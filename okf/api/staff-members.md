@@ -45,7 +45,7 @@ sources:
   - id: summary-service
     resource: ../../src/staff-members/staff-member-summary.service.ts
     title: StaffMemberSummaryService — 영역 메뉴 권한 → 범위 → 영역 읽기
-    last_modified: 2026-11-20T01:49:27Z
+    last_modified: 2026-11-30T05:00:00Z
   - id: payroll-account
     resource: ../../src/staff-members/payroll-account.ts
     title: readPayrollAccount — 신고 정보 급여 계좌 읽기 · 풀기(키 없음 · 실패면 unavailable). 직원 상세 근로계약 요약 · 급여명세서 상세가 같이 씀
