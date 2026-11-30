@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-24T07:50:11Z }
+generated: { by: claude-code/opus-5.5, at: 2026-11-30T05:00:00Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
@@ -131,7 +131,10 @@ sources:
 확정의 `PERIOD_NOT_ENDED` 와 같은 판정, 작성 중 · 검토 중이 아니면 null. 화면이 그 전에 [확정]을 막는다, WHALEERP-690),
 그 명세서 직원 레코드의 퇴직일 `retiredDate`(`staff_members.retired_date`, YYYY-MM-DD, 없으면 null — 화면이 「퇴직 · 퇴직 예정」을 보인다, WHALEERP-764),
 4대보험 가입 여부 `isHealthPensionInsured` · `isEmploymentInjuryInsured`(아래 「4대보험 가입 여부」 — 가림을 정한 뒤에 읽어 가린 명세서에는
-읽지도 않는다). 임시저장 · 다시 계산 · 확정 · 확정 취소 · 발송 · 재발송은 모두 이 상세(`PayslipListService.findOne`)를 다시 읽어 돌려준다.
+읽지도 않는다), 그 명세서 직원의 급여 계좌 `canViewPayrollAccount` · `payrollAccount`(`{ bankName, accountNumber } | null`) · `payrollAccountUnavailable`
+(2026-11-30 — 관리자웹이 급여를 보내는 화면에서 바로 복사하게. 직원 상세 근로계약 요약과 같은 판정 `AdminScopeService.canManageStaffAccount` ·
+같은 읽기 `readPayrollAccount`(`src/staff-members/payroll-account.ts`): 본사 역할이 가맹 점포 직원을 보면 false 이고 신고 정보를 읽지도 풀지도
+않는다, 키가 없거나 풀 수 없으면 계좌만 null · unavailable true. 가린 명세서(404)에는 묻지도 않는다). 임시저장 · 다시 계산 · 확정 · 확정 취소 · 발송 · 재발송은 모두 이 상세(`PayslipListService.findOne`)를 다시 읽어 돌려준다.
 
 # 4대보험 가입 여부 (WHALEERP-756)
 

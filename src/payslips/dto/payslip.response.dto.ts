@@ -9,6 +9,7 @@ import {
   PayslipReviewReasonValue,
   PayslipStatus,
 } from '@prisma/client';
+import { StaffMemberPayrollAccountDto } from '../../staff-members/dto/staff-member-summary.response.dto';
 
 /** 공용 enum 스키마 PayslipReviewReason 의 설명 — 이 enum 을 쓰는 칸의 설명이 공용 스키마에 올라가지 않게 두 칸 모두 같은 값을 준다 */
 const REVIEW_REASON_ENUM_DESCRIPTION =
@@ -230,6 +231,20 @@ export class PayslipDetailResponseDto {
   logs: PayslipLogDto[];
   /** 발송 이력, 보낸 순서 */
   dispatches: PayslipDispatchDto[];
+  /**
+   * 이 관리자가 이 직원의 급여 계좌를 볼 수 있는가 — 직원 상세 근로계약 요약(canViewPayrollAccount)과 같은 판정이다. 본사 역할이 가맹
+   * 점포 직원을 보면 false(운영 정책 TAX-07 · TAX-08, 재영 2026-10-29). false 이면 화면은 「급여 계좌」 줄 자체를 숨긴다(2026-11-30)
+   */
+  canViewPayrollAccount: boolean;
+  /**
+   * 그 명세서 직원의 신고 정보 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음). 급여를 보내는 화면에서 바로 복사하게
+   * 싣는다(2026-11-30). 신고 정보가 없으면 null. canViewPayrollAccount 가 false 이면 신고 정보를 읽지 않고 항상 null. 풀 수 없으면 null 이고
+   * payrollAccountUnavailable 이 true
+   */
+  @ApiProperty({ type: StaffMemberPayrollAccountDto, nullable: true })
+  payrollAccount: StaffMemberPayrollAccountDto | null;
+  /** 신고 정보는 있지만 지금 풀 수 없다(암호화 키 없음 · 복호화 실패, WHALEERP-758). canViewPayrollAccount 가 false 이거나 신고 정보가 없으면 false */
+  payrollAccountUnavailable: boolean;
 }
 
 /** 요약의 한 묶음 — 명세서 건수와 지급 합계(grossPayAmount 의 합) */

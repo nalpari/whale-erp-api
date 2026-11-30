@@ -1,6 +1,12 @@
 import { InternalServerErrorException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { AdminScopeService } from '../admin-scope/admin-scope.service';
+import {
+  encryptPersonalData,
+  staffTaxProfileAad,
+} from '../common/personal-data-cipher';
+import { PERSONAL_DATA_KEY } from '../common/personal-data-key.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { PayslipListService } from './payslip-list.service';
 import { validContractWhere } from './payslip-attendance-reasons';
@@ -29,6 +35,7 @@ beforeEach(() => {
 });
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+const KEY = randomBytes(32);
 
 const row = (over: object = {}) => ({
   payslipId: 40,
@@ -118,7 +125,10 @@ const detailRow = (over: object = {}) => ({
 
 describe('PayslipListService', () => {
   let service: PayslipListService;
-  let scope: { getManageableStores: jest.Mock };
+  let scope: {
+    getManageableStores: jest.Mock;
+    canManageStaffAccount: jest.Mock;
+  };
   let prisma: {
     $transaction: jest.Mock;
     payslip: {
@@ -132,6 +142,8 @@ describe('PayslipListService', () => {
     staffMember: { findUniqueOrThrow: jest.Mock };
     store: { findMany: jest.Mock };
     adminAccount: { findMany: jest.Mock };
+    staffTaxProfile: { findUnique: jest.Mock };
+    codeItem: { findFirst: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -143,6 +155,8 @@ describe('PayslipListService', () => {
           { storeId: 6, storeTypeCode: 'FRANCHISE' },
         ],
       }),
+      // 급여 계좌를 볼 수 있는가 — 기본은 볼 수 없음(신고 정보를 읽지 않는다)
+      canManageStaffAccount: jest.fn().mockResolvedValue(false),
     };
     prisma = {
       $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
@@ -176,12 +190,15 @@ describe('PayslipListService', () => {
           .fn()
           .mockResolvedValue([{ adminAccountId: 77, name: '김관리' }]),
       },
+      staffTaxProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      codeItem: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const module = await Test.createTestingModule({
       providers: [
         PayslipListService,
         { provide: PrismaService, useValue: prisma },
         { provide: AdminScopeService, useValue: scope },
+        { provide: PERSONAL_DATA_KEY, useValue: KEY },
       ],
     }).compile();
     service = module.get(PayslipListService);
@@ -1065,6 +1082,81 @@ describe('PayslipListService', () => {
           },
         ],
         dispatches: [],
+        canViewPayrollAccount: false,
+        payrollAccount: null,
+        payrollAccountUnavailable: false,
+      });
+    });
+
+    describe('급여 계좌(2026-11-30) — 직원 상세 근로계약 요약과 같은 판정 · 같은 읽기', () => {
+      const sealed = (plain: string, staffId = 30) =>
+        encryptPersonalData(
+          KEY,
+          plain,
+          staffTaxProfileAad('payroll_account_number_encrypted', staffId),
+        );
+
+      it('볼 수 없으면(본사 역할의 가맹 직원) 신고 정보를 읽지 않고 줄을 숨기게 false · null', async () => {
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          canViewPayrollAccount: false,
+          payrollAccount: null,
+          payrollAccountUnavailable: false,
+        });
+        expect(scope.canManageStaffAccount).toHaveBeenCalledWith(
+          9,
+          30,
+          undefined,
+        );
+        expect(prisma.staffTaxProfile.findUnique).not.toHaveBeenCalled();
+      });
+
+      it('볼 수 있으면 그 명세서 직원의 은행 이름 · 계좌번호 전체', async () => {
+        scope.canManageStaffAccount.mockResolvedValue(true);
+        prisma.staffTaxProfile.findUnique.mockResolvedValue({
+          bankCode: 'B004',
+          payrollAccountNumberEncrypted: sealed('12345678901234'),
+        });
+        prisma.codeItem.findFirst.mockResolvedValue({ label: 'KB국민은행' });
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          canViewPayrollAccount: true,
+          payrollAccount: {
+            bankName: 'KB국민은행',
+            accountNumber: '12345678901234',
+          },
+          payrollAccountUnavailable: false,
+        });
+        expect(firstArg(prisma.staffTaxProfile.findUnique)).toMatchObject({
+          where: { staffMemberId: 30 },
+        });
+      });
+
+      it('볼 수 있어도 신고 정보가 없으면 null', async () => {
+        scope.canManageStaffAccount.mockResolvedValue(true);
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          canViewPayrollAccount: true,
+          payrollAccount: null,
+          payrollAccountUnavailable: false,
+        });
+      });
+
+      it('풀 수 없으면(다른 직원의 AAD 로 봉인됨) 계좌만 null · payrollAccountUnavailable — 명세서는 그대로 준다', async () => {
+        scope.canManageStaffAccount.mockResolvedValue(true);
+        prisma.staffTaxProfile.findUnique.mockResolvedValue({
+          bankCode: 'B004',
+          payrollAccountNumberEncrypted: sealed('12345678901234', 31),
+        });
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          payslipId: 40,
+          canViewPayrollAccount: true,
+          payrollAccount: null,
+          payrollAccountUnavailable: true,
+        });
+      });
+
+      it('가려지는 명세서(404)는 볼 수 있는지 묻지도 않는다', async () => {
+        prisma.payslip.findFirst.mockResolvedValue(null);
+        await expect(service.findOne(9, 40)).resolves.toBeNull();
+        expect(scope.canManageStaffAccount).not.toHaveBeenCalled();
       });
     });
 
