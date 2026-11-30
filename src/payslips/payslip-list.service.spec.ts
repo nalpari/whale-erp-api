@@ -1171,6 +1171,14 @@ describe('PayslipListService', () => {
         expect(firstArg(prisma.adminAccount.findFirst)).toMatchObject({
           where: { adminAccountId: 9 },
         });
+        // 급여명세서가 아니라 근로계약 관리 메뉴의 조회 권한을 묻는다 — 계좌를 보는 사람 범위가 넓어지지 않게(2026-11-30 사용자 결정)
+        expect(firstArg(prisma.roleGroupMenu.count)).toMatchObject({
+          where: {
+            roleGroupId: 3,
+            OR: [{ isReadable: true }],
+            menu: { url: '/contracts' },
+          },
+        });
       });
 
       it('가려지는 명세서(404)는 볼 수 있는지 묻지도 않는다', async () => {
