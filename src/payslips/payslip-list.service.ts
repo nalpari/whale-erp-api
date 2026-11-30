@@ -51,7 +51,11 @@ import {
   payslipInsurance,
   payslipInsuranceMany,
 } from './payslip-insurance';
-import type { TargetBpContext } from '../auth/menu-permission.guard';
+import {
+  adminHasMenuAction,
+  type TargetBpContext,
+} from '../auth/menu-permission.guard';
+import { CONTRACTS_MENU } from '../contracts/contracts-menu';
 import { targetStores } from '../admin-scope/target-stores';
 import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
 import {
@@ -576,12 +580,18 @@ export class PayslipListService {
       }),
       storeInfoOf(this.prisma, [found.storeId]),
     ]);
-    // 급여 계좌(2026-11-30) — 직원 상세 근로계약 요약과 같은 판정 · 같은 읽기. 볼 수 없으면 신고 정보를 읽지도 풀지도 않는다(재영 2026-10-29)
-    const canViewPayrollAccount = await this.scope.canManageStaffAccount(
-      adminAccountId,
-      p.staffMemberId,
-      bp,
-    );
+    // 급여 계좌(2026-11-30) — 지금까지 계좌번호를 볼 수 있던 사람 범위를 넓히지 않는다(사용자 결정): 직원 상세 근로계약 칸처럼 근로계약
+    // 관리 조회 권한이 있어야 하고, 범위 판정도 같다(canManageStaffAccount — 본사 역할의 가맹 직원은 false). 볼 수 없으면 신고 정보를 읽지도
+    // 풀지도 않는다(재영 2026-10-29). 메뉴 권한이 없으면 범위는 묻지 않는다
+    const canViewPayrollAccount =
+      (await adminHasMenuAction(this.prisma, adminAccountId, CONTRACTS_MENU, [
+        'read',
+      ])) &&
+      (await this.scope.canManageStaffAccount(
+        adminAccountId,
+        p.staffMemberId,
+        bp,
+      ));
     const [changedByName, confirmable, insurance, account] = await Promise.all([
       adminNames(
         this.prisma,

@@ -141,9 +141,10 @@ describe('PayslipListService', () => {
     contract: { findMany: jest.Mock; count: jest.Mock };
     staffMember: { findUniqueOrThrow: jest.Mock };
     store: { findMany: jest.Mock };
-    adminAccount: { findMany: jest.Mock };
     staffTaxProfile: { findUnique: jest.Mock };
     codeItem: { findFirst: jest.Mock };
+    adminAccount: { findMany: jest.Mock; findFirst: jest.Mock };
+    roleGroupMenu: { count: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -189,7 +190,11 @@ describe('PayslipListService', () => {
         findMany: jest
           .fn()
           .mockResolvedValue([{ adminAccountId: 77, name: '김관리' }]),
+        // 근로계약 관리 조회 권한(급여 계좌) — 사용 중인 관리자, 권한 그룹 3
+        findFirst: jest.fn().mockResolvedValue({ roleGroupId: 3 }),
       },
+      // 기본은 근로계약 관리 조회 권한 있음
+      roleGroupMenu: { count: jest.fn().mockResolvedValue(1) },
       staffTaxProfile: { findUnique: jest.fn().mockResolvedValue(null) },
       codeItem: { findFirst: jest.fn().mockResolvedValue(null) },
     };
@@ -1150,6 +1155,21 @@ describe('PayslipListService', () => {
           canViewPayrollAccount: true,
           payrollAccount: null,
           payrollAccountUnavailable: true,
+        });
+      });
+
+      it('근로계약 관리 조회 권한이 없으면 급여명세서 권한만으로는 보지 않는다 — 범위도 묻지 않고 신고 정보도 읽지 않는다', async () => {
+        prisma.roleGroupMenu.count.mockResolvedValue(0);
+        scope.canManageStaffAccount.mockResolvedValue(true);
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          canViewPayrollAccount: false,
+          payrollAccount: null,
+          payrollAccountUnavailable: false,
+        });
+        expect(scope.canManageStaffAccount).not.toHaveBeenCalled();
+        expect(prisma.staffTaxProfile.findUnique).not.toHaveBeenCalled();
+        expect(firstArg(prisma.adminAccount.findFirst)).toMatchObject({
+          where: { adminAccountId: 9 },
         });
       });
 

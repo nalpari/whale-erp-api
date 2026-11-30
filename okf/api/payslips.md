@@ -132,7 +132,7 @@ sources:
 그 명세서 직원 레코드의 퇴직일 `retiredDate`(`staff_members.retired_date`, YYYY-MM-DD, 없으면 null — 화면이 「퇴직 · 퇴직 예정」을 보인다, WHALEERP-764),
 4대보험 가입 여부 `isHealthPensionInsured` · `isEmploymentInjuryInsured`(아래 「4대보험 가입 여부」 — 가림을 정한 뒤에 읽어 가린 명세서에는
 읽지도 않는다), 그 명세서 직원의 급여 계좌 `canViewPayrollAccount` · `payrollAccount`(`{ bankName, accountNumber } | null`) · `payrollAccountUnavailable`
-(2026-11-30 — 관리자웹이 급여를 보내는 화면에서 바로 복사하게. 직원 상세 근로계약 요약과 같은 판정 `AdminScopeService.canManageStaffAccount` ·
+(2026-11-30 — 관리자웹이 급여를 보내는 화면에서 바로 복사하게. 근로계약 관리(`/contracts`) 조회 권한이 있어야 한다 — 급여명세서 권한만으로는 보지 않아 계좌를 보는 사람 범위가 넓어지지 않는다(사용자 결정). 직원 상세 근로계약 요약과 같은 판정 `AdminScopeService.canManageStaffAccount` ·
 같은 읽기 `readPayrollAccount`(`src/staff-members/payroll-account.ts`): 본사 역할이 가맹 점포 직원을 보면 false 이고 신고 정보를 읽지도 풀지도
 않는다, 키가 없거나 풀 수 없으면 계좌만 null · unavailable true. 가린 명세서(404)에는 묻지도 않는다). 임시저장 · 다시 계산 · 확정 · 확정 취소 · 발송 · 재발송은 모두 이 상세(`PayslipListService.findOne`)를 다시 읽어 돌려준다.
 
