@@ -511,7 +511,8 @@ async function consentOf(
 
 /**
  * 오늘(근무일) 출근을 막는 까닭(ATT-12, 2026-10-08 재영) — 오늘을 덮는 체결 완료 근로계약이 없거나(근무스케줄과 같은
- * `contractCovers`), 퇴직일이 지났다. 서명 대기 계약이 있으면 그 계약으로 안내한다 — 날인하면 바로 출근할 수 있다.
+ * `contractCovers`), 퇴직일이 지났다. 체결할 계약 — 직원 서명 대기나 직원 수정 요청(수정 요청만 있어도 같다, ATT-08 · CTR-27 ·
+ * WHALEERP-777) — 이 있으면 그 계약으로 안내한다. 까닭 값은 앱 호환으로 CONTRACT_PENDING_SIGNATURE 그대로다.
  */
 async function checkInBlockOf(
   db: Db,
@@ -531,7 +532,7 @@ async function checkInBlockOf(
     : await db.contract.findFirst({
         where: {
           staffMemberId: member.staffMemberId,
-          status: 'PENDING_SIGNATURE',
+          status: { in: ['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] },
         },
         orderBy: { contractId: 'desc' },
         select: { contractId: true },

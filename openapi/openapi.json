@@ -16127,7 +16127,7 @@
             "description": "ALREADY_CHECKED_IN — 어느 소속에든 열린 출근이 있음(openCheckIn 을 함께)"
           },
           "422": {
-            "description": "STORE_CLOSED — 폐점한 근무지 / CONTRACT_PENDING_SIGNATURE — 직원 서명 대기 계약(contractId) / NO_CONTRACT — 오늘이 서명 완료 근로계약 기간 밖이거나 퇴직일이 지남 (ATT-12)"
+            "description": "STORE_CLOSED — 폐점한 근무지 / CONTRACT_PENDING_SIGNATURE — 직원 서명 대기 · 직원 수정 요청 계약(contractId, ATT-08 · CTR-27) / NO_CONTRACT — 오늘이 서명 완료 근로계약 기간 밖이거나 퇴직일이 지남 (ATT-12)"
           }
         },
         "security": [
@@ -34910,7 +34910,7 @@
           "contractId": {
             "type": "number",
             "nullable": true,
-            "description": "서명 대기 계약 — 「계약서 보기」로 연다. 그 밖에는 null"
+            "description": "체결할 계약(직원 서명 대기 · 직원 수정 요청 중 가장 최근, ATT-08 · CTR-27) — 「계약서 보기」로 연다. 그 밖에는 null"
           }
         },
         "required": [

@@ -146,6 +146,25 @@ describe('MyAttendanceService', () => {
       });
     });
 
+    it('출퇴근 화면도 직원 수정 요청 계약만 있으면 CONTRACT_PENDING_SIGNATURE 와 그 계약 — 출근 등록과 같은 판정(ATT-08 · CTR-27, WHALEERP-777)', async () => {
+      db.contract.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ contractId: 55 });
+      const res = await service.get(12, 30);
+      expect(res.checkInBlock).toEqual({
+        reason: 'CONTRACT_PENDING_SIGNATURE',
+        contractId: 55,
+      });
+      expect(db.contract.findFirst).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            staffMemberId: 30,
+            status: { in: ['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] },
+          },
+        }),
+      );
+    });
+
     it('내 소속이 아니면 404 — 소속 규칙은 직원 앱과 같다(체결 완료 · 가입 완료 · 재직)', async () => {
       db.staffMember.findFirst.mockResolvedValue(null);
       await expect(service.get(12, 30)).rejects.toBeInstanceOf(
@@ -335,6 +354,29 @@ describe('MyAttendanceService', () => {
         code: 'CONTRACT_PENDING_SIGNATURE',
         contractId: 44,
       });
+      expect(db.attendanceRecord.create).not.toHaveBeenCalled();
+    });
+
+    it('직원 수정 요청 계약만 있어도 422 CONTRACT_PENDING_SIGNATURE 와 그 계약 — 서명 대기와 같다(ATT-08 · CTR-27, WHALEERP-777)', async () => {
+      db.contract.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ contractId: 55 });
+      const r = await codeOf(
+        service.checkIn(12, { staffMemberId: 30, locationReadId: 900 }),
+      );
+      expect(r.type).toBe(UnprocessableEntityException);
+      expect(r.body).toMatchObject({
+        code: 'CONTRACT_PENDING_SIGNATURE',
+        contractId: 55,
+      });
+      expect(db.contract.findFirst).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            staffMemberId: 30,
+            status: { in: ['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] },
+          },
+        }),
+      );
       expect(db.attendanceRecord.create).not.toHaveBeenCalled();
     });
 
