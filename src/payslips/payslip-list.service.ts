@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   PayslipReviewReasonValue,
   PayslipStatus,
@@ -16,8 +16,13 @@ import {
 } from '../admin-scope/hq-sharing';
 import { adminNames } from '../common/admin-names';
 import { containsText } from '../common/contains-text';
+import { PERSONAL_DATA_KEY } from '../common/personal-data-key.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { addDays } from '../staff-members/kst-date';
+import {
+  NO_PAYROLL_ACCOUNT,
+  readPayrollAccount,
+} from '../staff-members/payroll-account';
 import {
   PayslipListQueryDto,
   PayslipSummaryQueryDto,
@@ -46,7 +51,11 @@ import {
   payslipInsurance,
   payslipInsuranceMany,
 } from './payslip-insurance';
-import type { TargetBpContext } from '../auth/menu-permission.guard';
+import {
+  adminHasMenuAction,
+  type TargetBpContext,
+} from '../auth/menu-permission.guard';
+import { CONTRACTS_MENU } from '../contracts/contracts-menu';
 import { targetStores } from '../admin-scope/target-stores';
 import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
 import {
@@ -286,9 +295,12 @@ const zeroCounts = (): PayslipStatusCountsDto => ({
  */
 @Injectable()
 export class PayslipListService {
+  private readonly logger = new Logger(PayslipListService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scope: AdminScopeService,
+    @Inject(PERSONAL_DATA_KEY) private readonly key: Buffer | null,
   ) {}
 
   /** 목록. 관리자 계정이 없거나 사용 중이 아니면 null(컨트롤러가 403). */
@@ -568,7 +580,19 @@ export class PayslipListService {
       }),
       storeInfoOf(this.prisma, [found.storeId]),
     ]);
-    const [changedByName, confirmable, insurance] = await Promise.all([
+    // 급여 계좌(2026-11-30) — 지금까지 계좌번호를 볼 수 있던 사람 범위를 넓히지 않는다(사용자 결정): 직원 상세 근로계약 칸처럼 근로계약
+    // 관리 조회 권한이 있어야 하고, 범위 판정도 같다(canManageStaffAccount — 본사 역할의 가맹 직원은 false). 볼 수 없으면 신고 정보를 읽지도
+    // 풀지도 않는다(재영 2026-10-29). 메뉴 권한이 없으면 범위는 묻지 않는다
+    const canViewPayrollAccount =
+      (await adminHasMenuAction(this.prisma, adminAccountId, CONTRACTS_MENU, [
+        'read',
+      ])) &&
+      (await this.scope.canManageStaffAccount(
+        adminAccountId,
+        p.staffMemberId,
+        bp,
+      ));
+    const [changedByName, confirmable, insurance, account] = await Promise.all([
       adminNames(
         this.prisma,
         p.payslipLogs.map((l) => l.changedBy),
@@ -590,6 +614,14 @@ export class PayslipListService {
         : null,
       // 4대보험 가입 여부 — 화면이 공제 줄을 보이고 감춘다(WHALEERP-756). 가림을 정한 뒤라 가린 명세서에는 읽지 않는다
       payslipInsurance(this.prisma, p),
+      canViewPayrollAccount
+        ? readPayrollAccount(
+            this.prisma,
+            this.key,
+            p.staffMemberId,
+            this.logger,
+          )
+        : NO_PAYROLL_ACCOUNT,
     ]);
     return {
       payslipId: p.payslipId,
@@ -631,6 +663,8 @@ export class PayslipListService {
         changedByName: changedByName.get(l.changedBy) ?? null,
       })),
       dispatches: p.payslipDispatches,
+      canViewPayrollAccount,
+      ...account,
     };
   }
 }
