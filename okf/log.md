@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-01
+* **Update**: [Notification templates](/api/notification-templates.md) — 알림 템플릿 관리를 메뉴 권한으로 판정한다(WHALEERP-737, 2026-11-20 김지영 결정). 마이그레이션 `20261201144038_team3_notification_templates_menu` 가 시스템관리 아래 공통코드 관리(MN000216) 다음에 「알림 템플릿 관리」(`/notification-templates`, 다음 메뉴 코드)를 넣고 뒤 형제 순서를 민다. 권한은 PM000001 넷 모두, 지우지 않은 PA 권한 그룹은 MN000216 행의 네 값을 복사한다(배포 전후 보이는 범위가 같다). 컨트롤러는 `assertPlatformAdmin` 을 걷고 메서드마다 `@MenuPermission(…, { platformOnly: true })` — 공통코드 관리 권한만 있는 PA 는 403. 1팀 메뉴 데이터라 1팀 리뷰.
+
 ## 2026-11-30
 * **Update**: [Payslips](/api/payslips.md) · [Staff members](/api/staff-members.md) — 급여명세서 상세(`GET /payslips/:id` 와 그 상세를 돌려주는 동작들)에 그 직원의 급여 계좌 `canViewPayrollAccount` · `payrollAccount` · `payrollAccountUnavailable` 을 싣는다 — 직원 상세 근로계약 요약과 같은 판정 · 같은 읽기(`readPayrollAccount` 로 옮겨 함께 씀). 관리자웹이 급여를 보내는 화면에서 계좌를 바로 복사한다(사용자 지정).
 
