@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-01
+* **Update**: [Attendance](/api/attendance.md) — 출근을 막을 때 직원 수정 요청 계약도 직원 서명 대기처럼 「체결할 계약 있음」(`CONTRACT_PENDING_SIGNATURE` · `contractId`)으로 본다(WHALEERP-777, 운영 정책 ATT-08 · CTR-27). 수정 요청 계약만 있는 직원이 「근로계약 기간이 아닙니다」로 안내되던 것. 까닭 값 · 응답 모양 그대로, `GET /me/attendance` 의 `checkInBlock` 도 같다. 관리자 웹 대신 등록 기준은 그대로. 마이그레이션 없음.
+
 ## 2026-11-30
 * **Update**: [Payslips](/api/payslips.md) · [Staff members](/api/staff-members.md) — 급여명세서 상세(`GET /payslips/:id` 와 그 상세를 돌려주는 동작들)에 그 직원의 급여 계좌 `canViewPayrollAccount` · `payrollAccount` · `payrollAccountUnavailable` 을 싣는다 — 직원 상세 근로계약 요약과 같은 판정 · 같은 읽기(`readPayrollAccount` 로 옮겨 함께 씀). 관리자웹이 급여를 보내는 화면에서 계좌를 바로 복사한다(사용자 지정).
 
