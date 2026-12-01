@@ -138,7 +138,11 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
     bmId = await admin('bm', bpCodeId, 'BM', 'BM000001');
 
     // 메뉴 권한(WHALEERP-737). 공통코드 관리(MN000216) 조회만 있는 PA 와 알림 템플릿 관리 조회만 있는 PA.
-    const menuId = async (where: { menuCode: string } | { url: string }) =>
+    const menuId = async (
+      where:
+        | { menuCode: string }
+        | { url: string; serviceCode: string; status: 'ACTIVE' },
+    ) =>
       (
         await prisma.menu.findFirstOrThrow({
           where: { ...where, isDeleted: false },
@@ -181,7 +185,14 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
     );
     paReadOnlyId = await pa(
       'paread',
-      await paGroup('조회만', await menuId({ url: '/notification-templates' })),
+      await paGroup(
+        '조회만',
+        await menuId({
+          url: '/notification-templates',
+          serviceCode: 'PLATFORM',
+          status: 'ACTIVE',
+        }),
+      ),
     );
   });
 
@@ -192,7 +203,10 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
     await prisma.notificationTemplate.deleteMany({
       where: { notificationTemplateId: { in: createdIds } },
     });
-    const adminIds = [pmId, bmId, paCodesOnlyId, paReadOnlyId];
+    // 준비가 중간에 멈춰도 만든 것만 지운다 — undefined 가 섞이면 Prisma 가 in 배열을 거부한다.
+    const adminIds = [pmId, bmId, paCodesOnlyId, paReadOnlyId].filter(
+      (id): id is number => typeof id === 'number',
+    );
     await prisma.adminSession.deleteMany({
       where: { adminAccountId: { in: adminIds } },
     });
