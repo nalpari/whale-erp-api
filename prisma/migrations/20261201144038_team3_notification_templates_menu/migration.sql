@@ -5,6 +5,9 @@
 -- 시스템관리(MN000212) 아래 플랫폼 공통코드 관리(MN000216) 바로 다음에 두고, 뒤 형제의 순서를 하나씩 민다.
 -- 메뉴 코드는 플랫폼 메뉴 관리의 자동 채번과 같이 지금 가장 큰 코드 + 1 이다.
 --
+-- 권한을 줄 메뉴는 「새로 넣은 메뉴」 — 시스템관리 아래 사용 중인 플랫폼 메뉴로 좁힌다. 같은 url 의 사용중지 · 다른 서비스
+-- 메뉴가 남아 있어도 그쪽에는 권한이 들어가지 않는다(사용 중 · 지우지 않은 같은 url 은 menus_url_active_key 로 하나뿐).
+--
 -- 권한: 플랫폼 마스터(PM000001)는 넷 모두. 지우지 않은 플랫폼 관리자(PA) 권한 그룹은 MN000216 행의 네 값을 그대로
 -- 복사한다 — 지금 헤더에 이 메뉴가 보이는 계정이 정확히 MN000216 조회 권한이 있는 계정이라, 배포 뒤 막히거나 넓어지는
 -- 계정이 없다.
@@ -26,14 +29,16 @@ INSERT INTO "role_group_menus" ("role_group_id", "menu_id", "is_readable", "is_c
 SELECT rg."role_group_id", t."menu_id", true, true, true, true
   FROM "role_groups" rg, "menus" t
  WHERE rg."role_code" = 'PM000001' AND NOT rg."is_deleted"
-   AND t."url" = '/notification-templates' AND NOT t."is_deleted";
+   AND t."url" = '/notification-templates' AND NOT t."is_deleted" AND t."service_code" = 'PLATFORM' AND t."status" = 'ACTIVE'
+       AND t."parent_menu_id" = (SELECT "menu_id" FROM "menus" WHERE "menu_code" = 'MN000212');
 
 INSERT INTO "role_group_menus" ("role_group_id", "menu_id", "is_readable", "is_creatable", "is_updatable", "is_deletable")
 SELECT r."role_group_id", t."menu_id", r."is_readable", r."is_creatable", r."is_updatable", r."is_deletable"
   FROM "role_group_menus" r
   JOIN "role_groups" rg ON rg."role_group_id" = r."role_group_id" AND rg."role_type_code" = 'PA' AND NOT rg."is_deleted"
   JOIN "menus" codes ON codes."menu_id" = r."menu_id" AND codes."menu_code" = 'MN000216'
-  JOIN "menus" t ON t."url" = '/notification-templates' AND NOT t."is_deleted"
+  JOIN "menus" t ON t."url" = '/notification-templates' AND NOT t."is_deleted" AND t."service_code" = 'PLATFORM' AND t."status" = 'ACTIVE'
+       AND t."parent_menu_id" = (SELECT "menu_id" FROM "menus" WHERE "menu_code" = 'MN000212')
  WHERE NOT r."is_deleted";
 
 DO $$
@@ -56,7 +61,8 @@ BEGIN
     RAISE EXCEPTION '시스템관리 아래 메뉴 순서가 겹친다';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM "role_group_menus" x JOIN "role_groups" rg USING ("role_group_id") JOIN "menus" t USING ("menu_id")
-                  WHERE t."url" = '/notification-templates' AND NOT t."is_deleted" AND rg."role_code" = 'PM000001'
+                  WHERE t."url" = '/notification-templates' AND NOT t."is_deleted" AND t."service_code" = 'PLATFORM' AND t."status" = 'ACTIVE'
+       AND t."parent_menu_id" = (SELECT "menu_id" FROM "menus" WHERE "menu_code" = 'MN000212') AND rg."role_code" = 'PM000001'
                     AND NOT x."is_deleted" AND x."is_readable" AND x."is_creatable" AND x."is_updatable" AND x."is_deletable") THEN
     RAISE EXCEPTION 'PM000001 의 알림 템플릿 관리 권한이 들어가지 않았다';
   END IF;
@@ -66,7 +72,8 @@ BEGIN
                JOIN "menus" codes ON codes."menu_id" = r."menu_id" AND codes."menu_code" = 'MN000216'
               WHERE NOT r."is_deleted"
                 AND NOT EXISTS (SELECT 1 FROM "role_group_menus" n JOIN "menus" t ON t."menu_id" = n."menu_id"
-                                 WHERE t."url" = '/notification-templates' AND NOT t."is_deleted" AND NOT n."is_deleted"
+                                 WHERE t."url" = '/notification-templates' AND NOT t."is_deleted" AND t."service_code" = 'PLATFORM' AND t."status" = 'ACTIVE'
+       AND t."parent_menu_id" = (SELECT "menu_id" FROM "menus" WHERE "menu_code" = 'MN000212') AND NOT n."is_deleted"
                                    AND n."role_group_id" = r."role_group_id"
                                    AND (n."is_readable", n."is_creatable", n."is_updatable", n."is_deletable")
                                      = (r."is_readable", r."is_creatable", r."is_updatable", r."is_deletable"))) THEN
