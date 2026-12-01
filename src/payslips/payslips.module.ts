@@ -10,11 +10,14 @@ import { PayslipListService } from './payslip-list.service';
 import { PayslipPurgeScheduler } from './payslip-purge';
 import { PayslipSendService } from './payslip-send.service';
 import { PayslipsController } from './payslips.controller';
+import { personalDataKeyProvider } from '../common/personal-data-key.provider';
 
 @Module({
   imports: [AdminScopeModule, BatchModule],
   controllers: [PayslipsController, MyPayslipsController],
   providers: [
+    // 급여명세서 상세의 급여 계좌(2026-11-30)를 풀 키
+    personalDataKeyProvider,
     PayslipListService,
     PayslipDraftService,
     PayslipEditService,

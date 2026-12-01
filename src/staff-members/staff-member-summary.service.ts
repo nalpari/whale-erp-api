@@ -12,19 +12,14 @@ import {
   requireAreaRead,
   type TargetBpContext,
 } from '../auth/menu-permission.guard';
-import { bankNameOf } from '../common/bank-name';
 import { dateOnly } from '../common/date-only';
-import {
-  decryptPersonalData,
-  staffTaxProfileAad,
-} from '../common/personal-data-cipher';
 import { PERSONAL_DATA_KEY } from '../common/personal-data-key.provider';
 import { amountOf, BASE_PAY_ITEM_CODE } from '../payslips/payslip-shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { kstTimeOf, workDateOf } from '../work-schedules/work-schedule-rules';
+import { NO_PAYROLL_ACCOUNT, readPayrollAccount } from './payroll-account';
 import {
   StaffMemberContractSummaryResponseDto,
-  StaffMemberPayrollAccountDto,
   StaffMemberPayslipSummaryResponseDto,
   StaffMemberRecentPayslipDto,
   StaffMemberSendLogResponseDto,
@@ -81,14 +76,6 @@ const toRecentPayslip = (p: PayslipRow): StaffMemberRecentPayslipDto => {
   };
 };
 
-/** 급여 계좌를 보이지 않을 때(볼 수 없는 관리자 · 신고 정보 없음) */
-const NO_ACCOUNT = { payrollAccount: null, payrollAccountUnavailable: false };
-/** 신고 정보는 있지만 풀 수 없을 때(키 없음 · 복호화 실패, WHALEERP-758) */
-const ACCOUNT_UNAVAILABLE = {
-  payrollAccount: null,
-  payrollAccountUnavailable: true,
-};
-
 /**
  * 직원 상세 요약(WHALEERP-183)의 영역들 — 근로계약 · 근무스케줄 · 급여명세서 · TO-DO · 발송 이력(WHALEERP-136). 영역마다 경로가 따로라 한 영역이
  * 실패해도 나머지는 그대로 온다. 경로는 직원 정보 관리 조회 권한(컨트롤러)을 거치고, 여기서 그 영역 메뉴의 조회 권한을
@@ -137,8 +124,13 @@ export class StaffMemberSummaryService {
       bp,
     );
     const account = canViewPayrollAccount
-      ? await this.payrollAccount(staffMemberId)
-      : NO_ACCOUNT;
+      ? await readPayrollAccount(
+          this.prisma,
+          this.key,
+          staffMemberId,
+          this.logger,
+        )
+      : NO_PAYROLL_ACCOUNT;
     if (!c) return { contract: null, canViewPayrollAccount, ...account };
     return {
       canViewPayrollAccount,
@@ -153,50 +145,6 @@ export class StaffMemberSummaryService {
         lastSentAt: c.sentAt,
         renewalDate: dateOnly(renewalDateOf(c, now)),
       },
-    };
-  }
-
-  /**
-   * 신고 정보의 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음, 2026-10-29 노영주). 신고 정보가 없으면 null.
-   * 급여 지급 방식과 상관없이 준다. 키가 없거나 풀 수 없으면 계좌만 null · payrollAccountUnavailable true 로 두고 계약 칸은
-   * 그대로 준다 — 근로계약 상세의 신고 정보(UNAVAILABLE)와 같다(WHALEERP-758). 계좌번호는 로그 · 오류에 남기지 않는다.
-   */
-  private async payrollAccount(staffMemberId: number): Promise<{
-    payrollAccount: StaffMemberPayrollAccountDto | null;
-    payrollAccountUnavailable: boolean;
-  }> {
-    const profile = await this.prisma.staffTaxProfile.findUnique({
-      where: { staffMemberId },
-      select: { bankCode: true, payrollAccountNumberEncrypted: true },
-    });
-    if (!profile) return NO_ACCOUNT;
-    const key = this.key;
-    if (!key) {
-      this.logger.error(
-        `PERSONAL_DATA_ENCRYPTION_KEY 가 비어 신고 정보를 풀 수 없습니다 — staffMemberId=${staffMemberId}`,
-      );
-      return ACCOUNT_UNAVAILABLE;
-    }
-    let accountNumber: string;
-    try {
-      accountNumber = decryptPersonalData(
-        key,
-        profile.payrollAccountNumberEncrypted,
-        staffTaxProfileAad('payroll_account_number_encrypted', staffMemberId),
-      );
-    } catch (err) {
-      this.logger.error(
-        `신고 정보를 풀 수 없습니다 — staffMemberId=${staffMemberId} 칸=payroll_account_number_encrypted: ${(err as Error).message}`,
-        (err as Error).stack,
-      );
-      return ACCOUNT_UNAVAILABLE;
-    }
-    return {
-      payrollAccount: {
-        bankName: await bankNameOf(this.prisma, profile.bankCode),
-        accountNumber,
-      },
-      payrollAccountUnavailable: false,
     };
   }
 
