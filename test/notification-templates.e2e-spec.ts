@@ -80,6 +80,9 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
   let prisma: PrismaService;
   let pmId: number;
   let bmId: number;
+  let paCodesOnlyId: number;
+  let paReadOnlyId: number;
+  const paGroupIds: number[] = [];
   let bpCodeId: number;
   const createdIds: number[] = [];
   const n = randomInt(100_000, 999_999);
@@ -133,6 +136,53 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
       ).adminAccountId;
     pmId = await admin('pm', platformBp.bpCodeId, 'PM', 'PM000001');
     bmId = await admin('bm', bpCodeId, 'BM', 'BM000001');
+
+    // 메뉴 권한(WHALEERP-737). 공통코드 관리(MN000216) 조회만 있는 PA 와 알림 템플릿 관리 조회만 있는 PA.
+    const menuId = async (where: { menuCode: string } | { url: string }) =>
+      (
+        await prisma.menu.findFirstOrThrow({
+          where: { ...where, isDeleted: false },
+        })
+      ).menuId;
+    const paGroup = async (key: string, menu: number) => {
+      const { roleGroupId } = await prisma.roleGroup.create({
+        data: {
+          roleCode: `PA${n + paGroupIds.length}`,
+          bpCodeId: platformBp.bpCodeId,
+          roleTypeCode: 'PA',
+          name: `템플릿 e2e ${key} ${n}`,
+        },
+      });
+      paGroupIds.push(roleGroupId);
+      await prisma.roleGroupMenu.create({
+        data: { roleGroupId, menuId: menu, isReadable: true },
+      });
+      return roleGroupId;
+    };
+    const pa = async (key: string, roleGroupId: number) =>
+      (
+        await prisma.adminAccount.create({
+          data: {
+            loginId: `tpl${key}${n}`,
+            name: `템플릿${key}`,
+            bpCodeId: platformBp.bpCodeId,
+            passwordHash: '!',
+            roleTypeCode: 'PA',
+            roleGroupId,
+            joinPathCode: 'PLATFORM_REGISTERED',
+            accountStatusCode: 'ACTIVE',
+            isAllStores: true,
+          },
+        })
+      ).adminAccountId;
+    paCodesOnlyId = await pa(
+      'pacode',
+      await paGroup('공통코드만', await menuId({ menuCode: 'MN000216' })),
+    );
+    paReadOnlyId = await pa(
+      'paread',
+      await paGroup('조회만', await menuId({ url: '/notification-templates' })),
+    );
   });
 
   afterAll(async () => {
@@ -142,11 +192,18 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
     await prisma.notificationTemplate.deleteMany({
       where: { notificationTemplateId: { in: createdIds } },
     });
+    const adminIds = [pmId, bmId, paCodesOnlyId, paReadOnlyId];
     await prisma.adminSession.deleteMany({
-      where: { adminAccountId: { in: [pmId, bmId] } },
+      where: { adminAccountId: { in: adminIds } },
     });
     await prisma.adminAccount.deleteMany({
-      where: { adminAccountId: { in: [pmId, bmId] } },
+      where: { adminAccountId: { in: adminIds } },
+    });
+    await prisma.roleGroupMenu.deleteMany({
+      where: { roleGroupId: { in: paGroupIds } },
+    });
+    await prisma.roleGroup.deleteMany({
+      where: { roleGroupId: { in: paGroupIds } },
     });
     await deleteBps(prisma, { where: { bpCodeId } });
     await app.close();
@@ -354,6 +411,50 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
     expect(
       (await call('get', '/notification-templates?channel=WRONG')).status,
     ).toBe(400);
+  });
+
+  it('메뉴 권한으로 판정한다 — 공통코드 관리만 있는 PA 는 403, 조회만 있는 PA 는 읽기만', async () => {
+    const list = '/notification-templates?channel=EMAIL';
+    expect((await call('get', list, undefined, paCodesOnlyId)).status).toBe(
+      403,
+    );
+    expect((await call('get', list, undefined, paReadOnlyId)).status).toBe(200);
+    const [first] = ((await call('get', list)).body as TemplateListResponseDto)
+      .items;
+    const found = await detail(first.id);
+    expect(
+      (
+        await call(
+          'get',
+          `/notification-templates/${first.id}`,
+          undefined,
+          paReadOnlyId,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(
+          'post',
+          `/notification-templates/${first.id}/restore`,
+          { updatedAt: found.updatedAt },
+          paReadOnlyId,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          'patch',
+          `/notification-templates/${first.id}/active`,
+          { updatedAt: found.updatedAt, isActive: found.isActive },
+          paReadOnlyId,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await call('post', '/notification-templates', {}, paReadOnlyId)).status,
+    ).toBe(403);
   });
 
   describe('기본 템플릿 고치기 · 되돌리기', () => {
