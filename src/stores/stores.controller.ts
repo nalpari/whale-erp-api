@@ -77,6 +77,7 @@ import { StoreExcelSource } from './store-excel.source';
 import {
   STORE_IMAGE_MAX_BYTES,
   StoreManagementService,
+  SUB_IMAGE_NOT_FOUND,
   type StoreImageUpload,
 } from './store-management.service';
 
@@ -426,12 +427,17 @@ export class StoresController {
     );
   }
 
-  /** 서브 이미지 하나 지우기. 뒤의 것이 한 칸씩 당겨진다. 없거나 이미 지운 이미지여도 204. */
+  /**
+   * 서브 이미지 하나 지우기. 뒤의 것이 한 칸씩 당겨진다. 이 점포의 이미 지운 서브 이미지면 204(두 번 눌러도 같다), 이 점포의 서브
+   * 이미지가 아닌 id(대표 이미지 · 다른 점포 · 없는 id)는 404.
+   */
   @Delete(':id/sub-images/:fileId')
   @MenuPermission('update')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
-  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  @ApiNotFoundResponse({
+    description: `${NOT_FOUND_DESCRIPTION} · 이 점포의 서브 이미지가 아닌 fileId(대표 이미지 · 다른 점포 · 없는 id)`,
+  })
   @ApiConflictResponse({ description: '폐점한 점포 · 소속 BP 미사용' })
   removeSubImage(
     @CurrentUser() user: AuthUser,
@@ -442,8 +448,7 @@ export class StoresController {
     const storeId = idOf(rawId);
     // 1..2147483647 밖이면 DB 에 묻지 않고 404 — 점포 id 와 같다.
     const fileId = parseRouteId(rawFileId);
-    if (fileId === null)
-      throw new NotFoundException('서브 이미지를 찾을 수 없습니다');
+    if (fileId === null) throw new NotFoundException(SUB_IMAGE_NOT_FOUND);
     return this.management.removeSubImage(user.id, bp, storeId, fileId);
   }
 }

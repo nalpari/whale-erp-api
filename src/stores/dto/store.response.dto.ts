@@ -4,7 +4,11 @@ import {
   StoreImageFileType,
   type Weekday,
 } from '@prisma/client';
-import { STORE_AMENITIES, WEEKDAYS } from '../store-operation-info';
+import {
+  type BreakGroup,
+  STORE_AMENITIES,
+  WEEKDAYS,
+} from '../store-operation-info';
 import {
   StoreClosingCheckResponseDto,
   StoreClosingResultResponseDto,
@@ -105,7 +109,10 @@ export class StoreBreakTimeResponseDto {
  * 묶음 브레이크 타임. 묶음 요일이 모두 같은 값일 때 그 값, 아니면 null 이다 — api 는 늘 같은 값을 넣으므로 다른 것은 DB 를
  * 직접 고친 경우뿐이고, 그때 요일마다의 값은 businessHours 의 breakStartTime · breakEndTime 에 있다.
  */
-export class StoreBreakTimesResponseDto {
+export class StoreBreakTimesResponseDto implements Record<
+  BreakGroup,
+  StoreBreakTimeResponseDto | null
+> {
   /** 평일(월~금) */
   weekday: StoreBreakTimeResponseDto | null;
   /** 주말(토 · 일) */
@@ -192,7 +199,7 @@ export class StoreDetailResponseDto {
   subImages: StoreSubImageResponseDto[];
   /** 점포 소개(줄바꿈 그대로). 없으면 null. */
   introduction: string | null;
-  /** 영업시간 — 월~일 7행, 넣은 적이 없으면 빈 목록 */
+  /** 영업시간 — 월~일 7행, 영업시간이 없으면 빈 목록 */
   businessHours: StoreBusinessHourResponseDto[];
   breakTimes: StoreBreakTimesResponseDto;
   /** 편의시설 — 목록 순서(GET /enums/StoreAmenity 의 순서) */

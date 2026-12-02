@@ -1,10 +1,10 @@
 ---
 type: Reference
 title: Team 1 physical schema
-description: The PostgreSQL schema for 1팀's 30 tables (auth · BP · stores · facilities · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
+description: The PostgreSQL schema for 1팀's 32 tables (auth · BP · stores · facilities · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T01:32:00Z }
 sources:
   - id: team1-migration
     resource: ../../prisma/migrations/20261006000000_team1_initial/migration.sql
@@ -17,7 +17,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 48개 + 1팀 32개)
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -69,7 +69,7 @@ sources:
   - id: store-operation-info-migration
     resource: ../../prisma/migrations/20261202001826_team1_store_operation_info/migration.sql
     title: 점포 운영정보 — stores.introduction · 대표/서브 이미지(EXCLUDE DEFERRABLE) · store_business_hours · store_amenities
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: terms-demo-migration
     resource: ../../prisma/migrations/20261019124121_team1_terms_demo_content/migration.sql
     title: 약관 v1.0 6건 제목 · 본문을 목업 데모 문구로 (출시 전 예외 UPDATE)
@@ -141,7 +141,8 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   - `admin_accounts.email` unique among non-withdrawn accounts, while `login_id`
     is unique **including** withdrawn and deleted rows (a full index) — an id is
     never reissued, an address may be;
-  - one undeleted 대표 이미지 per store;
+  - one undeleted 대표 이미지 per store — replaced by `store_image_files_store_id_main_key` (MAIN only)
+    in `20261202001826` (below);
   - 권한명 unique per (BP, 관리계정) with `NULLS NOT DISTINCT`, so two groups with
     no manager cannot share a name either.
 - **One more partial unique index, added later** —
@@ -243,7 +244,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   `store_image_files_display_order_range` (MAIN ↔ NULL, SUB ↔ 1–9) and
   `store_image_files_store_id_display_order_excl` — an **`EXCLUDE USING btree … DEFERRABLE INITIALLY
   IMMEDIATE`**, not a unique index, so one `UPDATE` can swap sub image orders. New tables
-  `store_business_hours` (PK store × `weekday`, TIME columns, CHECKs
+  `store_business_hours` (PK `store_id` × `day_of_week` of enum `weekday`, TIME columns, CHECKs
   `store_business_hours_open_close_pair` · `store_business_hours_break_pair` — pairs, end after start,
   so nothing past midnight) and `store_amenities` (PK store × enum `store_amenity`, 17 values with
   `COMMENT ON TYPE`; no `is_deleted`, replaced as a set like `post_audiences`). Six SQL-only
@@ -256,7 +257,8 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   a path that skipped it would race the others into two holders of one number. The CHECK (32) and
   partial unique (5) lists above count the initial DDL: the HQ migration dropped one of those
   partial uniques (`bp_codes_biz_registration_number_key`) and three of those CHECKs
-  (`bp_codes_trade_name_length`, `bp_codes_biz_category_length`, `bp_codes_biz_item_length`).
+  (`bp_codes_trade_name_length`, `bp_codes_biz_category_length`, `bp_codes_biz_item_length`), and the
+  store operation info replaced one more partial unique (`store_image_files_store_id_key`).
 
 The `'WITHDRAWN'` literal in two of those was a placeholder while the
 `ACCOUNT_STATUS` code value was undecided; the initial-data migration fixes it as

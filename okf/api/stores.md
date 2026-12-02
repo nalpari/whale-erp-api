@@ -4,24 +4,24 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T01:32:00Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
     title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: store-operation-info
     resource: ../../src/stores/store-operation-info.ts
     title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행), breakTimesOf, 이력 문구
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: store-operation-info-migration
     resource: ../../prisma/migrations/20261202001826_team1_store_operation_info/migration.sql
     title: stores.introduction · store_image_files 대표/서브 · store_business_hours · store_amenities
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: hq-store
     resource: ../../src/stores/hq-store.ts
     title: 본사 점포 — createHqStore · saveHqProfile · syncHqStatus · hqStatusOf(운영 조건 = missingForHqOperation, 주소 · 연락처 제외)
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: next-store-code
     resource: ../../src/stores/next-store-code.ts
     title: claimStoreCode — 점포코드 잠금 · 채번(점포 등록 · 본사 생성 공용)
@@ -41,7 +41,7 @@ sources:
   - id: stores-controller
     resource: ../../src/stores/stores.controller.ts
     title: /stores routes and the menu permission per action (`/stores`, MN000002 today)
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: store-excel
     resource: ../../src/stores/store-excel.ts
     title: 점포 목록 엑셀 — 화면 [표] 보기와 같은 열 · 서식(정책은 공통 엑셀)
@@ -49,7 +49,7 @@ sources:
   - id: store-format
     resource: ../../src/stores/store-format.ts
     title: 상태 전환 · 운영 조건 · 진행 중 근로계약 · 이력 보존 기한 · 라벨
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: store-business-verifier
     resource: ../../src/stores/store-business-verifier.ts
     title: STORE_BUSINESS_VERIFIER — 국세청 진위확인 slot
@@ -61,7 +61,7 @@ sources:
   - id: save-store-dto
     resource: ../../src/stores/dto/save-store.dto.ts
     title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto · ReorderStoreSubImagesDto
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: list-stores-query
     resource: ../../src/stores/dto/list-stores-query.dto.ts
     title: ListStoresQueryDto · StoreExcelQueryDto · StoreHistoryPageDto
@@ -69,7 +69,7 @@ sources:
   - id: store-response
     resource: ../../src/stores/dto/store.response.dto.ts
     title: 목록 · 상세 · 이력 · 이미지 · 서브 이미지 · 운영정보 · 인증 결과 · 수정 결과 응답
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: stores-module
     resource: ../../src/stores/stores.module.ts
     title: StoresModule — StorageModule, NtsModule verifier provider, StoreClosingsModule
@@ -81,7 +81,7 @@ sources:
   - id: stores-db-e2e
     resource: ../../test/stores-db.e2e-spec.ts
     title: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만
-    last_modified: 2026-12-02T06:00:00Z
+    last_modified: 2026-12-02T01:32:00Z
   - id: stores-e2e
     resource: ../../test/stores.e2e-spec.ts
     title: DB 없는 e2e — 쿼리 · 본문 변환, 가드 연동, 뺀 bpCodeId 쿼리의 400
@@ -446,7 +446,9 @@ the 대표 is `MAIN` with no order, and every older row became `MAIN`. The detai
   or removed meanwhile) is 409 「서브 이미지가 그 사이 바뀌었습니다. 다시 불러온 뒤 순서를 정해 주세요.」;
   the same order is a no-op without history.
 - `DELETE /stores/:id/sub-images/:fileId` flags the row and pulls the later ones up a place; 204
-  also when it is gone already.
+  also when this store's sub image is gone already (a second click). A `fileId` that is not one of this
+  store's sub images — the 대표 이미지, another store's, or none — is 404 「서브 이미지를 찾을 수 없습니다」, since a 204
+  would tell the screen something was removed when nothing was.
 - All three need the **update** permission and follow the edit rules (폐점 · BP 미사용 409), and like
   the 대표 they do not touch `stores.updated_at`. Each is one 「서브 이미지」 history row whose
   before · after list the images in order as `1. 이름 / 2. 이름`, with ` (#fileId)` on names that repeat — phone
@@ -454,8 +456,9 @@ the 대표 is `MAIN` with no order, and every older row became `MAIN`. The detai
   An upload first renumbers from 1 if the orders have a gap (a hand-edited DB), so 「count + 1」 cannot collide.
 - **The order is unique through an `EXCLUDE … DEFERRABLE` constraint, not a unique index** — the
   reorder writes all orders in one `UPDATE … FROM (VALUES …)`, and a row-by-row unique index would
-  refuse the moment two orders swap. The deferred check runs at the end of the statement. The nine
-  cap is the app's only. A `CHECK` ties MAIN ↔ no order and SUB ↔ 1–9 (with an explicit
+  refuse the moment two orders swap. The deferred check runs at the end of the statement. **The DB caps it at
+  nine too** — the order CHECK (1–9) with the order uniqueness — but that violation is a 500, so the app
+  counts first for the 409; raising the cap needs a migration for the CHECK as well. A `CHECK` ties MAIN ↔ no order and SUB ↔ 1–9 (with an explicit
   `IS NOT NULL` — `BETWEEN` on NULL is NULL, which a CHECK lets through; PGlite caught that).
 
 # 운영정보 — 소개 · 영업시간 · 브레이크 타임 · 편의시설
@@ -472,8 +475,11 @@ Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, fron
   group value is written into every row of the group, so it must fall inside the hours of every day in
   that group that has hours, and a group with no day of hours cannot have one (400s, e.g.
   「주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.」). The detail rebuilds `breakTimes` from the rows
-  (a group whose rows disagree reads as null) and also shows each day's `breakStartTime` · `breakEndTime`.
-- `amenities` — distinct values of the DB enum `StoreAmenity` (17, Korean via `GET /enums`); the detail
+  (a group whose rows disagree reads as null) and also shows each day's `breakStartTime` · `breakEndTime`
+  — **draw the group values**: a day without hours still carries its group's break. A group whose rows
+  disagree (only a hand-edited DB) is written per day in the history, so saving it as null keeps what was lost.
+- `amenities` — distinct values of the DB enum `store_amenity` (17; `StoreAmenity` in `GET /enums` and
+  Swagger, `StoreAmenityValue` in Prisma, whose model took the plain name); the detail
   returns them in enum order. Stored as `store_amenities` rows, replaced as a set when changed.
 - Hours and amenities are rewritten only when they differ, and each changed item is one history row —
   「점포 소개」, 「영업시간」 (`월 09:00~18:00 / … / 일 정기휴무`), 「브레이크 타임」 (`평일 15:00~16:00 / 주말 -`),

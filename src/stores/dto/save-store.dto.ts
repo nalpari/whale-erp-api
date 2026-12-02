@@ -39,6 +39,7 @@ import {
 } from '../store-format';
 import {
   STORE_AMENITIES,
+  STORE_SUB_IMAGE_MAX,
   TEN_MINUTE_TIME,
   WEEKDAYS,
 } from '../store-operation-info';
@@ -325,7 +326,8 @@ export class SaveStoreDto {
   introduction?: string | null;
 
   /**
-   * 영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 저장할 때마다 이 목록으로 바꾼다. 운영 조건이 아니다.
+   * 영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).
+   * 저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.
    */
   @ValidateIf(notOmitted)
   @IsArray()
@@ -396,7 +398,7 @@ export class UpdateStoreDto extends SaveStoreDto {
 export class ReorderStoreSubImagesDto {
   /** 서브 이미지 fileId 를 보일 순서대로. @example [83, 81, 82] */
   @IsArray()
-  @ArrayMaxSize(9)
+  @ArrayMaxSize(STORE_SUB_IMAGE_MAX)
   @ArrayUnique({ message: '같은 이미지가 두 번 있습니다.' })
   @IsInt({ each: true })
   @Min(1, { each: true })

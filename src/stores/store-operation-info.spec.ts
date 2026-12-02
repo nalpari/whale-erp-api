@@ -155,6 +155,42 @@ describe('store-operation-info', () => {
       ).not.toThrow();
     });
 
+    // 시작만 보는 테스트로는 「끝 > 영업 끝」 검사가 빠져도 모른다 — 요일마다 영업 끝이 달라 한 요일만 넘는 경우.
+    it('브레이크 끝이 그 묶음 어느 요일의 영업 끝을 넘으면 400', () => {
+      expect(
+        message(() =>
+          planBusinessHours(week({ SAT: { closeTime: '15:00' } }), {
+            weekend: { startTime: '14:00', endTime: '16:00' },
+          }),
+        ),
+      ).toBe('주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.');
+    });
+
+    it('묶음 안 시각 없는 요일 행에도 브레이크 값이 들어간다 — 상세는 묶음 값(breakTimes)으로 그린다', () => {
+      const rows = planBusinessHours(
+        week({ WED: { openTime: null, closeTime: null } }),
+        { weekday: { startTime: '15:00', endTime: '16:00' } },
+      );
+      expect(rows[2]).toMatchObject({
+        dayOfWeek: 'WED',
+        openTime: null,
+        breakStartTime: '15:00',
+        breakEndTime: '16:00',
+      });
+    });
+
+    it('하루의 마지막 칸 23:40~23:50 과 00:00 시작을 받는다', () => {
+      const allDay = { openTime: '00:00', closeTime: '23:50' };
+      const rows = planBusinessHours(week({ SAT: allDay, SUN: allDay }), {
+        weekend: { startTime: '23:40', endTime: '23:50' },
+      });
+      expect(rows[5]).toMatchObject({
+        openTime: '00:00',
+        closeTime: '23:50',
+        breakStartTime: '23:40',
+      });
+    });
+
     it('묶음에 시각이 있는 요일이 하나도 없으면 브레이크 타임을 받지 않는다', () => {
       const closed = { openTime: null, closeTime: null };
       expect(
@@ -221,6 +257,18 @@ describe('store-operation-info', () => {
       });
       expect(breakTimesText(rows)).toBe('평일 15:00~16:00 / 주말 -');
       expect(breakTimesText(planBusinessHours(week(), {}))).toBeNull();
+    });
+
+    // 묶음 안 요일 값이 서로 다르면(DB 를 직접 고친 경우) 묶음 값은 null 이다. 「-」만 남기면 화면이 그 묶음을 null 로 다시
+    // 보내 지워질 때 무엇이 지워졌는지 이력에 남지 않는다 — 그 묶음은 요일마다 적는다.
+    it('브레이크 타임 — 묶음 안 요일 값이 다르면 그 묶음은 요일마다 적는다', () => {
+      const rows = planBusinessHours(week(), {
+        weekday: { startTime: '15:00', endTime: '16:00' },
+      });
+      rows[2] = { ...rows[2], breakStartTime: null, breakEndTime: null };
+      expect(breakTimesText(rows)).toBe(
+        '평일 (월 15:00~16:00 · 화 15:00~16:00 · 수 - · 목 15:00~16:00 · 금 15:00~16:00) / 주말 -',
+      );
     });
 
     it('편의시설 — enum 순서 · 한글, 없으면 null', () => {

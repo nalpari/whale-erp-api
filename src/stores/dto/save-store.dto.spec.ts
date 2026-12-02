@@ -105,8 +105,9 @@ describe('SaveStoreDto 운영정보', () => {
         },
       ],
     });
-    expect(errorsOf(day('09:10'))).toEqual([]);
-    for (const bad of ['09:05', '9:00', '24:00', '09:00:00'])
+    for (const ok of ['09:10', '00:00', '23:50'])
+      expect(errorsOf(day(ok))).toEqual([]);
+    for (const bad of ['09:05', '9:00', '24:00', '09:00:00', '23:55'])
       expect(errorsOf(day(bad))).toEqual(['시각은 10분 단위 HH:MM 입니다.']);
   });
 

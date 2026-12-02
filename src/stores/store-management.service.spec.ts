@@ -2999,6 +2999,37 @@ describe('StoreManagementService', () => {
       expect(String(warn.mock.calls[0][1])).toContain('no credentials');
     });
 
+    // 서브 이미지가 생겨 상세 한 번에 서명이 10건까지 된다 — 자격 증명이 깨지면 모두 실패하므로, 목록 썸네일처럼 건수와 첫 원인을
+    // 한 줄로 남긴다.
+    it('상세의 대표 · 서브 이미지 서명이 모두 실패해도 warn 은 한 줄 — 건수 · 첫 저장소 키 · 원인', async () => {
+      const file = (fileId: number, kind: string, order: number | null) => ({
+        fileId,
+        fileName: `${fileId}.png`,
+        fileType: 'PNG',
+        sizeBytes: 1,
+        storageKey: `stores/11/${fileId}.png`,
+        imageKind: kind,
+        displayOrder: order,
+      });
+      prisma.store.findFirst.mockResolvedValue(
+        storeRow({
+          imageFiles: [
+            file(1, 'MAIN', null),
+            file(2, 'SUB', 1),
+            file(3, 'SUB', 2),
+          ],
+        }),
+      );
+      storage!.downloadUrl.mockRejectedValue(new Error('no credentials'));
+      const detail = await service.detail(BM, OWN_BP, 11);
+      expect(detail.image?.url).toBeNull();
+      expect(detail.subImages.map((i) => i.url)).toEqual([null, null]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('3/3건');
+      expect(warn.mock.calls[0][0]).toContain('stores/11/1.png');
+      expect(String(warn.mock.calls[0][1])).toContain('no credentials');
+    });
+
     it('S3 올리기 실패는 503 으로 바꾸기 전에 원인을 error 로 남긴다', async () => {
       storage!.put.mockRejectedValue(new Error('AccessDenied'));
       await expect(
@@ -3305,6 +3336,22 @@ describe('StoreManagementService', () => {
         ).rejects.toThrow('운영 중인 점포의 연락처는 지울 수 없습니다.');
       });
 
+      // 좌표처럼 폐점으로 저장할 때도 지울 수 없다 — 화면은 주소 · 연락처를 다시 보낸다.
+      it('운영 → 폐점으로 저장할 때도 있던 주소 · 연락처를 지울 수 없다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ storeStatusCode: 'OPERATING', businessProfile: verified }),
+        );
+        await expect(
+          service.update(
+            BM,
+            OWN_BP,
+            11,
+            updateDto({ storeStatus: 'CLOSED', address: null }),
+          ),
+        ).rejects.toThrow('운영 중인 점포의 주소는 지울 수 없습니다.');
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      });
+
       it('이미 운영 중인데 주소 · 연락처가 빈 점포는 빈 채로도 저장된다(좌표와 같다, 2026-12-02 사용자 결정)', async () => {
         prisma.store.findFirst.mockResolvedValue(
           storeRow({
@@ -3353,6 +3400,17 @@ describe('StoreManagementService', () => {
           data: [{ storeId: 50, amenity: 'DELIVERY', createdBy: 7 }],
         });
         expect(historyRows().map((h) => h.field)).toEqual(['등록']);
+      });
+
+      it('영업시간 규칙을 어기면 트랜잭션 전에 400', async () => {
+        await expect(
+          service.create(BM, OWN_BP, {
+            ...updateDto(),
+            storeTypeCode: 'DIRECT',
+            businessHours: week().slice(0, 3),
+          } as unknown as CreateStoreDto),
+        ).rejects.toThrow('영업시간은 월~일 일곱 요일을 함께 보냅니다.');
+        expect(prisma.$transaction).not.toHaveBeenCalled();
       });
 
       it('영업시간이 없으면 행을 만들지 않는다', async () => {
@@ -3506,9 +3564,9 @@ describe('StoreManagementService', () => {
               }),
           );
           await service.addSubImage(BM, OWN_BP, 11, upload);
-          expect(tx.$executeRaw.mock.calls[0][0].values).toEqual(
-            expect.arrayContaining([81, 1, 82, 2]),
-          );
+          expect(tx.$executeRaw.mock.calls[0][0].values).toEqual([
+            7, 81, 1, 82, 2,
+          ]);
           expect(
             prisma.storeImageFile.create.mock.calls[0][0].data.displayOrder,
           ).toBe(3);
@@ -3586,9 +3644,7 @@ describe('StoreManagementService', () => {
           );
           const sql = tx.$executeRaw.mock.calls[0][0];
           expect(sql.strings.join('')).toContain('UPDATE store_image_files');
-          expect(sql.values).toEqual(
-            expect.arrayContaining([83, 1, 81, 2, 82, 3]),
-          );
+          expect(sql.values).toEqual([7, 83, 1, 81, 2, 82, 3]);
           expect(historyRows()).toEqual([
             expect.objectContaining({
               field: '서브 이미지',
@@ -3660,9 +3716,9 @@ describe('StoreManagementService', () => {
             where: { fileId: 82 },
             data: { isDeleted: true, updatedBy: 7 },
           });
-          expect(tx.$executeRaw.mock.calls[0][0].values).toEqual(
-            expect.arrayContaining([81, 1, 83, 2]),
-          );
+          expect(tx.$executeRaw.mock.calls[0][0].values).toEqual([
+            7, 81, 1, 83, 2,
+          ]);
           expect(historyRows()).toEqual([
             expect.objectContaining({
               field: '서브 이미지',
@@ -3680,13 +3736,47 @@ describe('StoreManagementService', () => {
           expect(tx.$executeRaw).not.toHaveBeenCalled();
         });
 
-        it('없거나 이미 지운 이미지면 아무것도 하지 않는다(204)', async () => {
+        it('이 점포의 이미 지운 서브 이미지면 아무것도 하지 않는다(204 — 두 번 눌러도 같다)', async () => {
           tx.storeImageFile.findMany = jest
             .fn()
             .mockResolvedValue([sub(81, 1)]);
+          tx.storeImageFile.count = jest.fn().mockResolvedValue(1);
           await service.removeSubImage(BM, OWN_BP, 11, 99);
+          expect(tx.storeImageFile.count.mock.calls[0][0].where).toEqual({
+            fileId: 99,
+            storeId: 11,
+            imageKind: 'SUB',
+            isDeleted: true,
+          });
           expect(tx.storeImageFile.update).not.toHaveBeenCalled();
           expect(historyRows()).toEqual([]);
+        });
+
+        // 대표 이미지 id 나 다른 점포 이미지 id 를 204 로 받으면 화면은 지운 줄 알지만 아무것도 지워지지 않는다.
+        it('이 점포의 서브 이미지가 아닌 id(대표 · 다른 점포 · 없는 id)는 404', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1)]);
+          tx.storeImageFile.count = jest.fn().mockResolvedValue(0);
+          await expect(
+            service.removeSubImage(BM, OWN_BP, 11, 70),
+          ).rejects.toThrow(
+            new NotFoundException('서브 이미지를 찾을 수 없습니다'),
+          );
+          expect(tx.storeImageFile.update).not.toHaveBeenCalled();
+        });
+
+        it('폐점한 점포면 순서 바꾸기 · 지우기 모두 409', async () => {
+          prisma.store.findFirst.mockResolvedValue(
+            storeRow({ storeStatusCode: 'CLOSED' }),
+          );
+          await expect(
+            service.reorderSubImages(BM, OWN_BP, 11, [81]),
+          ).rejects.toBeInstanceOf(ConflictException);
+          await expect(
+            service.removeSubImage(BM, OWN_BP, 11, 81),
+          ).rejects.toBeInstanceOf(ConflictException);
+          expect(prisma.$transaction).not.toHaveBeenCalled();
         });
       });
     });

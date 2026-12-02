@@ -87,6 +87,7 @@ import {
   hhmmOf,
   planBusinessHours,
   sortAmenities,
+  STORE_SUB_IMAGE_MAX,
   toTime,
 } from './store-operation-info';
 import { dateOnly } from '../common/date-only';
@@ -126,10 +127,10 @@ const NTS_WINDOW_MS = 3_600_000;
  */
 const VERIFIED_REUSE_MS = 600_000;
 
-/** 대표 이미지 한 장의 상한. 정책「JPG · PNG 5MB 이하」, DB CHECK 와 같다. */
+/** 점포 이미지(대표 · 서브) 한 장의 상한. 정책「JPG · PNG 5MB 이하」, DB CHECK 와 같다. */
 export const STORE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 /**
- * 대표 이미지는 늘 썸네일과 함께 올린다 — 목록 카드가 thumbnailUrl 을 쓰고, thumbnailUrl 은 사본이 있는지 보지 않는다
+ * 점포 이미지(대표 · 서브)는 늘 썸네일과 함께 올린다 — 목록 카드가 thumbnailUrl 을 쓰고, thumbnailUrl 은 사본이 있는지 보지 않는다
  * (okf storage: 업무마다 옵션을 바꾸지 않는다). true 는 긴 변 320px 이다.
  */
 export const STORE_IMAGE_THUMBNAIL: ThumbnailOption = true;
@@ -137,13 +138,12 @@ export const STORE_IMAGE_THUMBNAIL: ThumbnailOption = true;
 const STORE_IMAGE_TYPES = Object.values(StoreImageFileType);
 const IMAGE_FIELD = '대표 이미지';
 const SUB_IMAGE_FIELD = '서브 이미지';
-/** 서브 이미지 상한. DB 는 순서 1~9(CHECK)만 보고, 장 수는 여기서 본다. */
-export const STORE_SUB_IMAGE_MAX = 9;
 const SUB_IMAGE_FULL = `서브 이미지는 ${STORE_SUB_IMAGE_MAX}장까지 올릴 수 있습니다.`;
 const SUB_IMAGES_CHANGED =
   '서브 이미지가 그 사이 바뀌었습니다. 다시 불러온 뒤 순서를 정해 주세요.';
+export const SUB_IMAGE_NOT_FOUND = '서브 이미지를 찾을 수 없습니다';
 
-/** multipart 로 받은 대표 이미지 한 장 */
+/** multipart 로 받은 점포 이미지(대표 · 서브) 한 장 */
 export type StoreImageUpload = {
   buffer: Buffer;
   size: number;
@@ -421,8 +421,8 @@ export class StoreManagementService implements OnModuleInit {
     // 읽기를 동시에 보내지 않는다 — e2e 의 PGlite 소켓 서버가 연결을 하나만 받는다(문의 · 공지와 같은 관례).
     const staff = await this.staffCounts([storeId]);
     const transitions = await this.transitionsOf(store);
-    const url = await this.imageUrl(image);
-    const subImages = await this.subImagesOf(subs);
+    const [url, ...subUrls] = await this.imageUrls([image, ...subs]);
+    const subImages = subs.map((row, i) => subImageOf(row, subUrls[i]));
     const hours = store.businessHours.map(hourPlanOf);
     const profile = store.businessProfile;
     return {
@@ -982,7 +982,8 @@ export class StoreManagementService implements OnModuleInit {
           return created;
         }),
     );
-    return imageOf(saved, await this.imageUrl(saved));
+    const [url] = await this.imageUrls([saved]);
+    return imageOf(saved, url);
   }
 
   /**
@@ -1106,7 +1107,15 @@ export class StoreManagementService implements OnModuleInit {
       await lockEditableStore(tx, storeId);
       const subs = await findSubImages(tx, storeId);
       const target = subs.find((s) => s.fileId === fileId);
-      if (!target) return;
+      if (!target) {
+        // 이 점포의 이미 지운 서브면 두 번 누른 것 — 204. 대표 · 다른 점포 · 없는 id 를 204 로 받으면 화면은 지운 줄 알지만
+        // 아무것도 지워지지 않으므로 404 다.
+        const removed = await tx.storeImageFile.count({
+          where: { fileId, storeId, imageKind: 'SUB', isDeleted: true },
+        });
+        if (!removed) throw new NotFoundException(SUB_IMAGE_NOT_FOUND);
+        return;
+      }
       await tx.storeImageFile.update({
         where: { fileId },
         data: { isDeleted: true, updatedBy: by },
@@ -1176,13 +1185,8 @@ export class StoreManagementService implements OnModuleInit {
   private async subImagesOf(
     rows: (SubImageRow & { displayOrder: number | null })[],
   ): Promise<StoreSubImageResponseDto[]> {
-    const result: StoreSubImageResponseDto[] = [];
-    for (const row of rows)
-      result.push({
-        ...imageOf(row, await this.imageUrl(row)),
-        displayOrder: row.displayOrder ?? 0,
-      });
-    return result;
+    const urls = await this.imageUrls(rows);
+    return rows.map((row, i) => subImageOf(row, urls[i]));
   }
 
   /** 대표 이미지 지우기. 행만 지움 표시하고 파일은 남긴다. 이미지가 없으면 아무것도 하지 않는다. */
@@ -1207,19 +1211,35 @@ export class StoreManagementService implements OnModuleInit {
    * 상세 · 올린 직후에 보여 줄 원본의 서명한 주소(5분). 저장소가 없거나 서명이 실패하면 null — 조회는 막지
    * 않는다. 서명은 로컬 계산이라 실패는 대개 자격 증명 · 키 문제다.
    */
-  private async imageUrl(
-    image: { storageKey: string; fileName: string } | undefined,
-  ): Promise<string | null> {
-    if (!image || !this.storage) return null;
-    try {
-      return await this.storage.downloadUrl(image.storageKey, image.fileName);
-    } catch (error) {
-      this.logger.warn(
-        `점포 이미지 서명 주소를 만들지 못했다 storageKey=${image.storageKey}`,
-        stackOf(error),
-      );
-      return null;
+  /**
+   * 점포 이미지(대표 · 서브) 원본의 서명한 주소들. 서명 실패는 null 로 두고, 몇 건이 실패했는지와 첫 저장소 키 · 원인을 warn 한 줄로
+   * 남긴다 — 상세 한 번에 10건까지 서명하고, 자격 증명이 깨지면 모두 실패하므로(목록 썸네일과 같은 방식). 차례대로 부른다.
+   */
+  private async imageUrls(
+    images: ({ storageKey: string; fileName: string } | undefined)[],
+  ): Promise<(string | null)[]> {
+    const storage = this.storage;
+    if (!storage) return images.map(() => null);
+    const failures: { storageKey: string; error: unknown }[] = [];
+    const urls: (string | null)[] = [];
+    for (const image of images) {
+      if (!image) {
+        urls.push(null);
+        continue;
+      }
+      try {
+        urls.push(await storage.downloadUrl(image.storageKey, image.fileName));
+      } catch (error) {
+        failures.push({ storageKey: image.storageKey, error });
+        urls.push(null);
+      }
     }
+    if (failures.length)
+      this.logger.warn(
+        `점포 이미지 서명 주소를 만들지 못했다 ${failures.length}/${images.filter(Boolean).length}건 첫 storageKey=${failures[0].storageKey}`,
+        stackOf(failures[0].error),
+      );
+    return urls;
   }
 
   /**
@@ -1657,6 +1677,14 @@ function renumberSubImages(
   return tx.$executeRaw(
     Prisma.sql`UPDATE store_image_files AS f SET display_order = v.display_order, updated_by = ${by}, updated_at = now() FROM (VALUES ${values}) AS v(file_id, display_order) WHERE f.file_id = v.file_id`,
   );
+}
+
+/** 서브 이미지 응답 한 장. SUB 는 CHECK(store_image_files_display_order_range)가 순서를 NOT NULL 로 묶는다 — 다른 값으로 바꿔 넣지 않는다. */
+function subImageOf(
+  row: SubImageRow & { displayOrder: number | null },
+  url: string | null,
+): StoreSubImageResponseDto {
+  return { ...imageOf(row, url), displayOrder: row.displayOrder! };
 }
 
 /**

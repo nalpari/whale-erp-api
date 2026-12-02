@@ -32,7 +32,7 @@ describe('hq-store', () => {
     storeChangeHistory: { createMany: jest.fn().mockResolvedValue({}) },
   });
 
-  describe('hqStatusOf — 일반 점포의 운영 조건과 같다(사업자 인증 · 좌표 · BP 사용)', () => {
+  describe('hqStatusOf — 사업자 인증 · 좌표 · BP 사용만 본다(일반 점포의 주소 · 연락처 조건은 빼고)', () => {
     const base = {
       bizRegistrationNumber: '1234567890',
       latitude: 37.5,

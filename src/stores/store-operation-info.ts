@@ -12,6 +12,12 @@ export const WEEKDAYS = Object.values(Weekday);
 /** 편의시설 17개 — DB enum store_amenity 의 순서. 화면 · 이력은 이 순서로 보인다. */
 export const STORE_AMENITIES = Object.values(StoreAmenityValue);
 
+/**
+ * 서브 이미지 상한. DB 도 CHECK(서브 순서 1~9)와 EXCLUDE(지우지 않은 서브끼리 순서 고유)로 9장을 넘지 못하게 하지만, 그 위반은
+ * 500 이 되므로 409 문구를 주려고 앱이 먼저 센다. 바꾸면 store_image_files_display_order_range 도 새 마이그레이션으로 바꾼다.
+ */
+export const STORE_SUB_IMAGE_MAX = 9;
+
 /** 10분 단위 HH:MM, 00:00~23:50. 자정을 넘기는 영업은 아직 정하지 않아 받지 않는다. */
 export const TEN_MINUTE_TIME = /^([01][0-9]|2[0-3]):[0-5]0$/;
 
@@ -20,7 +26,7 @@ const BREAK_GROUPS = {
   weekday: { label: '평일', days: ['MON', 'TUE', 'WED', 'THU', 'FRI'] },
   weekend: { label: '주말', days: ['SAT', 'SUN'] },
 } as const satisfies Record<string, { label: string; days: Weekday[] }>;
-type BreakGroup = keyof typeof BREAK_GROUPS;
+export type BreakGroup = keyof typeof BREAK_GROUPS;
 const GROUP_KEYS = Object.keys(BREAK_GROUPS) as BreakGroup[];
 
 const DAY_LABELS = {
@@ -166,18 +172,31 @@ export function businessHoursText(rows: BusinessHourPlan[]): string | null {
     .join(' / ');
 }
 
-/** 브레이크 타임 이력 문구 — 묶음 값. 둘 다 없으면 null. @example 평일 15:00~16:00 / 주말 - */
+/**
+ * 브레이크 타임 이력 문구 — 묶음 값. 둘 다 없으면 null. @example 평일 15:00~16:00 / 주말 -
+ * 묶음 안 요일 값이 서로 다르면(DB 를 직접 고친 경우) 그 묶음은 요일마다 적는다 — 묶음 값이 null 이라 화면이 null 로 다시
+ * 보내 지워질 때, 「-」만 남기면 무엇이 지워졌는지 이력에 남지 않는다. @example 평일 (월 15:00~16:00 · 화 - · …) / 주말 -
+ */
 export function breakTimesText(rows: BusinessHourPlan[]): string | null {
+  if (rows.every((r) => !r.breakStartTime)) return null;
   const groups = breakTimesOf(rows);
-  // 묶음 값이 없는데 요일 값이 남은 행(직접 고친 DB)도 바뀐 것으로 보이게 요일 값을 함께 본다.
-  if (
-    GROUP_KEYS.every((k) => !groups[k]) &&
-    rows.every((r) => !r.breakStartTime)
-  )
-    return null;
+  const range = (start: string | null, end: string | null) =>
+    start ? `${start}~${end}` : '-';
   return GROUP_KEYS.map((k) => {
+    const { label, days } = BREAK_GROUPS[k];
     const g = groups[k];
-    return `${BREAK_GROUPS[k].label} ${g ? `${g.startTime}~${g.endTime}` : '-'}`;
+    if (g) return `${label} ${range(g.startTime, g.endTime)}`;
+    const group = rows.filter((r) =>
+      (days as readonly Weekday[]).includes(r.dayOfWeek),
+    );
+    if (group.every((r) => !r.breakStartTime)) return `${label} -`;
+    const perDay = group
+      .map(
+        (r) =>
+          `${DAY_LABELS[r.dayOfWeek]} ${range(r.breakStartTime, r.breakEndTime)}`,
+      )
+      .join(' · ');
+    return `${label} (${perDay})`;
   }).join(' / ');
 }
 
