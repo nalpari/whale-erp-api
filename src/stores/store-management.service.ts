@@ -55,6 +55,7 @@ import type {
   StoreHistoryListResponseDto,
   StoreImageResponseDto,
   StoreListResponseDto,
+  StoreSubImageResponseDto,
   StoreTransitionCheckResponseDto,
   UpdateStoreResponseDto,
 } from './dto/store.response.dto';
@@ -77,6 +78,18 @@ import {
   statusLabel,
   STORE_TYPES,
 } from './store-format';
+import {
+  amenitiesText,
+  type BusinessHourPlan,
+  breakTimesOf,
+  breakTimesText,
+  businessHoursText,
+  hhmmOf,
+  planBusinessHours,
+  sortAmenities,
+  STORE_SUB_IMAGE_MAX,
+  toTime,
+} from './store-operation-info';
 import { dateOnly } from '../common/date-only';
 import { SIGNED_ONCE } from '../contracts/signed-contract';
 import {
@@ -114,18 +127,23 @@ const NTS_WINDOW_MS = 3_600_000;
  */
 const VERIFIED_REUSE_MS = 600_000;
 
-/** 대표 이미지 한 장의 상한. 정책「JPG · PNG 5MB 이하」, DB CHECK 와 같다. */
+/** 점포 이미지(대표 · 서브) 한 장의 상한. 정책「JPG · PNG 5MB 이하」, DB CHECK 와 같다. */
 export const STORE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 /**
- * 대표 이미지는 늘 썸네일과 함께 올린다 — 목록 카드가 thumbnailUrl 을 쓰고, thumbnailUrl 은 사본이 있는지 보지 않는다
+ * 점포 이미지(대표 · 서브)는 늘 썸네일과 함께 올린다 — 목록 카드가 thumbnailUrl 을 쓰고, thumbnailUrl 은 사본이 있는지 보지 않는다
  * (okf storage: 업무마다 옵션을 바꾸지 않는다). true 는 긴 변 320px 이다.
  */
 export const STORE_IMAGE_THUMBNAIL: ThumbnailOption = true;
 /** 허용 종류는 file_type 컬럼의 enum 이다 — 업무 코드에 목록을 따로 적지 않는다. */
 const STORE_IMAGE_TYPES = Object.values(StoreImageFileType);
 const IMAGE_FIELD = '대표 이미지';
+const SUB_IMAGE_FIELD = '서브 이미지';
+const SUB_IMAGE_FULL = `서브 이미지는 ${STORE_SUB_IMAGE_MAX}장까지 올릴 수 있습니다.`;
+const SUB_IMAGES_CHANGED =
+  '서브 이미지가 그 사이 바뀌었습니다. 다시 불러온 뒤 순서를 정해 주세요.';
+export const SUB_IMAGE_NOT_FOUND = '서브 이미지를 찾을 수 없습니다';
 
-/** multipart 로 받은 대표 이미지 한 장 */
+/** multipart 로 받은 점포 이미지(대표 · 서브) 한 장 */
 export type StoreImageUpload = {
   buffer: Buffer;
   size: number;
@@ -139,12 +157,19 @@ const IMAGE_SELECT = {
   sizeBytes: true,
   storageKey: true,
 } as const;
-/** 지우지 않은 대표 이미지는 점포당 하나다(부분 고유 인덱스). */
+/** 지우지 않은 대표 이미지는 점포당 하나다(부분 고유 인덱스). 목록 카드는 대표만 쓴다. */
 const LIVE_IMAGE = {
-  where: { isDeleted: false },
+  where: { isDeleted: false, imageKind: 'MAIN' },
   select: IMAGE_SELECT,
   take: 1,
 } as const;
+const SUB_IMAGE_SELECT = { ...IMAGE_SELECT, displayOrder: true } as const;
+type SubImageRow = Prisma.StoreImageFileGetPayload<{
+  select: typeof SUB_IMAGE_SELECT;
+}>;
+/** 지우지 않은 서브 이미지 — 점포 안에서 순서 1..n 으로 빈틈없이 둔다(지울 때 다시 매긴다). */
+const liveSubImages = (storeId: number) =>
+  ({ storeId, isDeleted: false, imageKind: 'SUB' }) as const;
 
 const FLOOR_SELECT = {
   storeFloorId: true,
@@ -183,7 +208,26 @@ const DETAIL_SELECT = {
     select: FLOOR_SELECT,
     orderBy: { storeFloorId: 'asc' },
   },
-  imageFiles: LIVE_IMAGE,
+  // 대표 1장과 서브(순서대로)를 함께 읽어 나눈다 — 한 관계를 두 번 고를 수 없다.
+  imageFiles: {
+    where: { isDeleted: false },
+    select: { ...IMAGE_SELECT, imageKind: true, displayOrder: true },
+    orderBy: [{ displayOrder: 'asc' }, { fileId: 'asc' }],
+  },
+  introduction: true,
+  // enum 순서(월~일 · 편의시설 목록 순)로 정렬된다.
+  businessHours: {
+    select: {
+      dayOfWeek: true,
+      isRegularHoliday: true,
+      openTime: true,
+      closeTime: true,
+      breakStartTime: true,
+      breakEndTime: true,
+    },
+    orderBy: { dayOfWeek: 'asc' },
+  },
+  amenities: { select: { amenity: true }, orderBy: { amenity: 'asc' } },
 } satisfies Prisma.StoreSelect;
 
 type StoreDetailRow = Prisma.StoreGetPayload<{ select: typeof DETAIL_SELECT }>;
@@ -372,11 +416,14 @@ export class StoreManagementService implements OnModuleInit {
   ): Promise<StoreDetailResponseDto> {
     const caller = await this.loadCaller(callerId, bp);
     const store = await this.findStore(this.prisma, caller, storeId);
-    const [image] = store.imageFiles;
+    const image = store.imageFiles.find((i) => i.imageKind === 'MAIN');
+    const subs = store.imageFiles.filter((i) => i.imageKind === 'SUB');
     // 읽기를 동시에 보내지 않는다 — e2e 의 PGlite 소켓 서버가 연결을 하나만 받는다(문의 · 공지와 같은 관례).
     const staff = await this.staffCounts([storeId]);
     const transitions = await this.transitionsOf(store);
-    const url = await this.imageUrl(image);
+    const [url, ...subUrls] = await this.imageUrls([image, ...subs]);
+    const subImages = subs.map((row, i) => subImageOf(row, subUrls[i]));
+    const hours = store.businessHours.map(hourPlanOf);
     const profile = store.businessProfile;
     return {
       storeId: store.storeId,
@@ -420,6 +467,11 @@ export class StoreManagementService implements OnModuleInit {
         seatCount: f.seatCount,
       })),
       image: image ? imageOf(image, url) : null,
+      subImages,
+      introduction: store.introduction,
+      businessHours: hours,
+      breakTimes: breakTimesOf(hours),
+      amenities: sortAmenities(store.amenities.map((a) => a.amenity)),
       transitions,
       createdAt: store.createdAt,
       createdByName: store.creator?.name ?? null,
@@ -493,6 +545,7 @@ export class StoreManagementService implements OnModuleInit {
       // 관리자 웹은 403 문구로 화면 동작을 가른다 — 공용 문구만 쓴다(auth/access-messages).
       throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
     assertCoordinatePair(dto);
+    const hours = hoursOf(dto);
     const { isPlatform, targetBpCodeId: bpCodeId } = caller;
     // 본문의 bpCodeId 는 front 가 아직 보내서 받아 두는 칸이다 — 대상 BP 와 같을 때만 받는다.
     if (dto.bpCodeId && dto.bpCodeId !== bpCodeId)
@@ -546,6 +599,8 @@ export class StoreManagementService implements OnModuleInit {
           await tx.storeFloor.createMany({
             data: floors.map((f) => ({ storeId, ...f, createdBy: by })),
           });
+        await writeHours(tx, storeId, hours, by);
+        await writeAmenities(tx, storeId, dto.amenities ?? [], by);
         // 일부 점포만 맡은 계정은 매핑된 점포만 본다 — 자기가 만든 점포를 볼 수 있게 매핑한다.
         // 전체 점포 계정은 매핑 없이도 BP 의 모든 점포를 본다.
         // 담당 점포가 늘었으니 계정의 @updatedAt 도 올린다 — 열어 둔 관리자 수정 화면이 이 점포를 모른 채
@@ -604,6 +659,7 @@ export class StoreManagementService implements OnModuleInit {
     dto: UpdateStoreDto,
   ): Promise<UpdateStoreResponseDto> {
     assertCoordinatePair(dto);
+    const hours = hoursOf(dto);
     const caller = await this.loadCaller(callerId, bp);
     const store = await this.findStore(this.prisma, caller, storeId);
     const from = store.storeStatusCode;
@@ -640,23 +696,34 @@ export class StoreManagementService implements OnModuleInit {
       );
     }
 
-    // 운영 조건은 운영으로 바꿀 때만 본다. 이미 운영 중인 점포는 인증 없이 들어온 것도 있고(이 API 전에
-    // 들어온 점포) 그대로 고칠 수 있어야 한다. 그런 점포에서 막는 것은 있던 좌표를 지우는 것 하나 — 출퇴근
-    // 위치 확인이 쓴다.
-    if (
-      from === 'OPERATING' &&
-      store.latitude != null &&
-      store.longitude != null &&
-      (dto.latitude == null || dto.longitude == null)
-    )
-      throw new BadRequestException(
-        '운영 중인 점포의 좌표는 지울 수 없습니다.',
-      );
+    // 운영 조건은 운영으로 바꿀 때만 본다. 이미 운영 중인 점포는 인증 · 주소 · 연락처 없이 들어온 것도 있고(이 API ·
+    // 그 조건 전에 들어온 점포) 그대로 고칠 수 있어야 한다. 그런 점포에서 막는 것은 있던 좌표(출퇴근 위치 확인이 쓴다) ·
+    // 주소 · 연락처를 지우는 것이다 — 주소 · 연락처도 좌표와 같게 다룬다(2026-12-02 사용자 결정).
+    if (from === 'OPERATING') {
+      if (
+        store.latitude != null &&
+        store.longitude != null &&
+        (dto.latitude == null || dto.longitude == null)
+      )
+        throw new BadRequestException(
+          '운영 중인 점포의 좌표는 지울 수 없습니다.',
+        );
+      if (store.address?.trim() && !dto.address?.trim())
+        throw new BadRequestException(
+          '운영 중인 점포의 주소는 지울 수 없습니다.',
+        );
+      if (store.phone?.trim() && !dto.phone?.trim())
+        throw new BadRequestException(
+          '운영 중인 점포의 연락처는 지울 수 없습니다.',
+        );
+    }
     if (from !== 'OPERATING' && dto.storeStatus === 'OPERATING') {
       const missing = missingForOperation({
         bizRegistrationNumber: identity?.bizRegistrationNumber ?? savedNumber,
         latitude: dto.latitude ?? null,
         longitude: dto.longitude ?? null,
+        address: dto.address ?? null,
+        phone: dto.phone ?? null,
         bpAccountStatusCode: store.bpCode.accountStatusCode,
       });
       if (missing.length)
@@ -674,6 +741,7 @@ export class StoreManagementService implements OnModuleInit {
             tx,
             store,
             dto,
+            hours,
             identity,
             by,
             isClosing,
@@ -692,6 +760,7 @@ export class StoreManagementService implements OnModuleInit {
     tx: Tx,
     store: StoreDetailRow,
     dto: UpdateStoreDto,
+    hours: BusinessHourPlan[],
     identity: BusinessIdentity | null,
     by: number,
     isClosing: boolean,
@@ -742,6 +811,21 @@ export class StoreManagementService implements OnModuleInit {
         });
     }
 
+    // 영업시간 · 편의시설은 바뀌었을 때만 지우고 다시 넣는다(층별 정보와 같다).
+    const beforeHours = store.businessHours.map(hourPlanOf);
+    if (JSON.stringify(beforeHours) !== JSON.stringify(hours)) {
+      await tx.storeBusinessHour.deleteMany({ where: { storeId } });
+      await writeHours(tx, storeId, hours, by);
+    }
+    const beforeAmenities = sortAmenities(
+      store.amenities.map((a) => a.amenity),
+    );
+    const amenities = sortAmenities(dto.amenities ?? []);
+    if (beforeAmenities.join() !== amenities.join()) {
+      await tx.storeAmenity.deleteMany({ where: { storeId } });
+      await writeAmenities(tx, storeId, amenities, by);
+    }
+
     await record(tx, storeId, by, [
       change('점포명', store.name, dto.name),
       change('점포 연락처', store.phone, dto.phone ?? null),
@@ -769,6 +853,22 @@ export class StoreManagementService implements OnModuleInit {
         ? null
         : change('점포상태', statusLabel(from), statusLabel(dto.storeStatus)),
       change('층별 정보', beforeFloors, afterFloors),
+      change('점포 소개', store.introduction, dto.introduction ?? null),
+      change(
+        '영업시간',
+        businessHoursText(beforeHours),
+        businessHoursText(hours),
+      ),
+      change(
+        '브레이크 타임',
+        breakTimesText(beforeHours),
+        breakTimesText(hours),
+      ),
+      change(
+        '편의시설',
+        amenitiesText(beforeAmenities),
+        amenitiesText(amenities),
+      ),
       ...profileChanges,
     ]);
     return isClosing ? this.closings.close(tx, [storeId], by) : null;
@@ -851,7 +951,199 @@ export class StoreManagementService implements OnModuleInit {
     assertImageEditable(await this.findStore(this.prisma, caller, storeId));
     // 저장소가 없다는 503 은 입력 · 범위 · 상태 검사 뒤에 낸다 — 404 · 409 를 가리지 않게.
     const storage = requireStorage(this.storage);
+    const by = caller.adminAccountId;
+    const saved = await this.saveUploaded(
+      storage,
+      storeId,
+      file,
+      kind,
+      (key, fileName) =>
+        this.prisma.$transaction(async (tx) => {
+          const old = await lockForImage(tx, storeId, by);
+          const created = await tx.storeImageFile.create({
+            data: {
+              storeId,
+              imageKind: 'MAIN',
+              fileName,
+              fileType: kind,
+              sizeBytes: file.size,
+              storageKey: key,
+              createdBy: by,
+            },
+            select: IMAGE_SELECT,
+          });
+          await record(tx, storeId, by, [
+            {
+              field: IMAGE_FIELD,
+              beforeValue: old?.fileName ?? null,
+              afterValue: fileName,
+            },
+          ]);
+          return created;
+        }),
+    );
+    const [url] = await this.imageUrls([saved]);
+    return imageOf(saved, url);
+  }
 
+  /**
+   * 서브 이미지 올리기 — 맨 뒤 순서로 붙인다(9장까지). 저장소에 올리기 전에 한 번 세고(가득 차면 올리지 않는다), 점포 행을
+   * 잠근 트랜잭션 안에서 다시 센다. 대표 이미지와 같은 형식 · 용량(JPG · PNG 5MB)이고 썸네일을 함께 만든다.
+   */
+  async addSubImage(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    file: StoreImageUpload | undefined,
+  ): Promise<StoreSubImageResponseDto> {
+    if (!file) throw new BadRequestException('서브 이미지 파일을 골라 주세요.');
+    const kind = assertUpload(file, STORE_IMAGE_TYPES, STORE_IMAGE_MAX_BYTES);
+    const caller = await this.loadCaller(callerId, bp);
+    assertImageEditable(await this.findStore(this.prisma, caller, storeId));
+    const count = await this.prisma.storeImageFile.count({
+      where: liveSubImages(storeId),
+    });
+    if (count >= STORE_SUB_IMAGE_MAX)
+      throw new ConflictException(SUB_IMAGE_FULL);
+    const storage = requireStorage(this.storage);
+    const by = caller.adminAccountId;
+    const saved = await this.saveUploaded(
+      storage,
+      storeId,
+      file,
+      kind,
+      (key, fileName) =>
+        this.prisma.$transaction(async (tx) => {
+          await lockEditableStore(tx, storeId);
+          const subs = await findSubImages(tx, storeId);
+          if (subs.length >= STORE_SUB_IMAGE_MAX)
+            throw new ConflictException(SUB_IMAGE_FULL);
+          // 「장 수 + 1」은 순서에 빈틈이 없어야 맞다. 손으로 고친 DB 처럼 빈틈(1 · 3)이 있으면 겹쳐 EXCLUDE 위반(23P01)이
+          // 500 이 되므로, 먼저 1부터 다시 매긴다(지우기가 늘 당겨 두므로 보통은 하지 않는다).
+          if (subs.some((s, i) => s.displayOrder !== i + 1))
+            await renumberSubImages(
+              tx,
+              subs.map((s) => s.fileId),
+              by,
+            );
+          const created = await tx.storeImageFile.create({
+            data: {
+              storeId,
+              imageKind: 'SUB',
+              displayOrder: subs.length + 1,
+              fileName,
+              fileType: kind,
+              sizeBytes: file.size,
+              storageKey: key,
+              createdBy: by,
+            },
+            select: SUB_IMAGE_SELECT,
+          });
+          await record(tx, storeId, by, [
+            change(
+              SUB_IMAGE_FIELD,
+              imageNames(subs),
+              imageNames([...subs, created]),
+            ),
+          ]);
+          return created;
+        }),
+    );
+    const [image] = await this.subImagesOf([saved]);
+    return image;
+  }
+
+  /**
+   * 서브 이미지 순서 바꾸기. 지금 서브 이미지 전체를 새 순서로 받는다 — 그 사이 올리거나 지워 목록이 다르면 409 다.
+   * 순서는 한 UPDATE 로 맞바꾼다(순서 고유가 DEFERRABLE 이라 문장 끝에 본다).
+   */
+  async reorderSubImages(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    fileIds: number[],
+  ): Promise<StoreSubImageResponseDto[]> {
+    const caller = await this.loadCaller(callerId, bp);
+    assertImageEditable(await this.findStore(this.prisma, caller, storeId));
+    const by = caller.adminAccountId;
+    const rows = await this.prisma.$transaction(async (tx) => {
+      await lockEditableStore(tx, storeId);
+      const subs = await findSubImages(tx, storeId);
+      const byId = new Map(subs.map((s) => [s.fileId, s]));
+      if (
+        fileIds.length !== subs.length ||
+        new Set(fileIds).size !== fileIds.length ||
+        fileIds.some((id) => !byId.has(id))
+      )
+        throw new ConflictException(SUB_IMAGES_CHANGED);
+      if (subs.every((s, i) => s.fileId === fileIds[i])) return subs;
+      await renumberSubImages(tx, fileIds, by);
+      await record(tx, storeId, by, [
+        change(
+          SUB_IMAGE_FIELD,
+          imageNames(subs),
+          imageNames(fileIds.map((id) => byId.get(id)!)),
+        ),
+      ]);
+      return findSubImages(tx, storeId);
+    });
+    return this.subImagesOf(rows);
+  }
+
+  /**
+   * 서브 이미지 하나 지우기. 행만 지움 표시하고(파일은 남긴다) 남은 것을 1부터 다시 매긴다 — 붙이기가 「장 수 + 1」을 쓰므로
+   * 순서에 빈틈이 없어야 한다. 없거나 이미 지운 이미지면 아무것도 하지 않는다.
+   */
+  async removeSubImage(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    fileId: number,
+  ): Promise<void> {
+    const caller = await this.loadCaller(callerId, bp);
+    assertImageEditable(await this.findStore(this.prisma, caller, storeId));
+    const by = caller.adminAccountId;
+    await this.prisma.$transaction(async (tx) => {
+      await lockEditableStore(tx, storeId);
+      const subs = await findSubImages(tx, storeId);
+      const target = subs.find((s) => s.fileId === fileId);
+      if (!target) {
+        // 이 점포의 이미 지운 서브면 두 번 누른 것 — 204. 대표 · 다른 점포 · 없는 id 를 204 로 받으면 화면은 지운 줄 알지만
+        // 아무것도 지워지지 않으므로 404 다.
+        const removed = await tx.storeImageFile.count({
+          where: { fileId, storeId, imageKind: 'SUB', isDeleted: true },
+        });
+        if (!removed) throw new NotFoundException(SUB_IMAGE_NOT_FOUND);
+        return;
+      }
+      await tx.storeImageFile.update({
+        where: { fileId },
+        data: { isDeleted: true, updatedBy: by },
+      });
+      const rest = subs.filter((s) => s !== target);
+      if (rest.some((s, i) => s.displayOrder !== i + 1))
+        await renumberSubImages(
+          tx,
+          rest.map((s) => s.fileId),
+          by,
+        );
+      await record(tx, storeId, by, [
+        change(SUB_IMAGE_FIELD, imageNames(subs), imageNames(rest)),
+      ]);
+    });
+  }
+
+  /**
+   * 저장소에 먼저 올리고 save 로 행을 넣는다. 행을 넣지 못하면 올린 파일을 지운다 — 행 없는 파일은 아무도 보지 못하는
+   * 쓰레기다. 지우기가 실패해도 원래 오류를 내고, 찾아 지울 수 있게 키를 남긴다.
+   */
+  private async saveUploaded<T>(
+    storage: StorageService,
+    storeId: number,
+    file: StoreImageUpload,
+    kind: StoreImageFileType,
+    save: (key: string, fileName: string) => Promise<T>,
+  ): Promise<T> {
     const key = StorageService.newKey('stores', storeId, kind);
     try {
       await storage.put(key, file.buffer, kind, {
@@ -870,34 +1162,9 @@ export class StoreManagementService implements OnModuleInit {
       );
     }
 
-    const fileName = imageFileName(file.originalname, kind);
-    const by = caller.adminAccountId;
-    let saved: Prisma.StoreImageFileGetPayload<{ select: typeof IMAGE_SELECT }>;
     try {
-      saved = await this.prisma.$transaction(async (tx) => {
-        const old = await lockForImage(tx, storeId, by);
-        const created = await tx.storeImageFile.create({
-          data: {
-            storeId,
-            fileName,
-            fileType: kind,
-            sizeBytes: file.size,
-            storageKey: key,
-            createdBy: by,
-          },
-          select: IMAGE_SELECT,
-        });
-        await record(tx, storeId, by, [
-          {
-            field: IMAGE_FIELD,
-            beforeValue: old?.fileName ?? null,
-            afterValue: fileName,
-          },
-        ]);
-        return created;
-      });
+      return await save(key, imageFileName(file.originalname, kind));
     } catch (error) {
-      // 행 없는 파일은 아무도 보지 못하는 쓰레기다. 지우기가 실패해도 원래 오류를 내고, 찾아 지울 수 있게 키를 남긴다.
       // COMMIT 뒤에 연결이 끊기면 행은 남았는데 오류가 올 수 있다 — 행이 가리키는 파일은 지우지 않는다.
       try {
         const referenced = await this.prisma.storeImageFile.count({
@@ -912,7 +1179,14 @@ export class StoreManagementService implements OnModuleInit {
       }
       throw error;
     }
-    return imageOf(saved, await this.imageUrl(saved));
+  }
+
+  /** 서브 이미지 응답 — 순서대로, 원본의 서명한 주소와 함께. */
+  private async subImagesOf(
+    rows: (SubImageRow & { displayOrder: number | null })[],
+  ): Promise<StoreSubImageResponseDto[]> {
+    const urls = await this.imageUrls(rows);
+    return rows.map((row, i) => subImageOf(row, urls[i]));
   }
 
   /** 대표 이미지 지우기. 행만 지움 표시하고 파일은 남긴다. 이미지가 없으면 아무것도 하지 않는다. */
@@ -937,19 +1211,35 @@ export class StoreManagementService implements OnModuleInit {
    * 상세 · 올린 직후에 보여 줄 원본의 서명한 주소(5분). 저장소가 없거나 서명이 실패하면 null — 조회는 막지
    * 않는다. 서명은 로컬 계산이라 실패는 대개 자격 증명 · 키 문제다.
    */
-  private async imageUrl(
-    image: { storageKey: string; fileName: string } | undefined,
-  ): Promise<string | null> {
-    if (!image || !this.storage) return null;
-    try {
-      return await this.storage.downloadUrl(image.storageKey, image.fileName);
-    } catch (error) {
-      this.logger.warn(
-        `점포 이미지 서명 주소를 만들지 못했다 storageKey=${image.storageKey}`,
-        stackOf(error),
-      );
-      return null;
+  /**
+   * 점포 이미지(대표 · 서브) 원본의 서명한 주소들. 서명 실패는 null 로 두고, 몇 건이 실패했는지와 첫 저장소 키 · 원인을 warn 한 줄로
+   * 남긴다 — 상세 한 번에 10건까지 서명하고, 자격 증명이 깨지면 모두 실패하므로(목록 썸네일과 같은 방식). 차례대로 부른다.
+   */
+  private async imageUrls(
+    images: ({ storageKey: string; fileName: string } | undefined)[],
+  ): Promise<(string | null)[]> {
+    const storage = this.storage;
+    if (!storage) return images.map(() => null);
+    const failures: { storageKey: string; error: unknown }[] = [];
+    const urls: (string | null)[] = [];
+    for (const image of images) {
+      if (!image) {
+        urls.push(null);
+        continue;
+      }
+      try {
+        urls.push(await storage.downloadUrl(image.storageKey, image.fileName));
+      } catch (error) {
+        failures.push({ storageKey: image.storageKey, error });
+        urls.push(null);
+      }
     }
+    if (failures.length)
+      this.logger.warn(
+        `점포 이미지 서명 주소를 만들지 못했다 ${failures.length}/${images.filter(Boolean).length}건 첫 storageKey=${failures[0].storageKey}`,
+        stackOf(failures[0].error),
+      );
+    return urls;
   }
 
   /**
@@ -1055,6 +1345,8 @@ export class StoreManagementService implements OnModuleInit {
           store.businessProfile?.bizRegistrationNumber ?? null,
         latitude: store.latitude,
         longitude: store.longitude,
+        address: store.address,
+        phone: store.phone,
         bpAccountStatusCode: store.bpCode.accountStatusCode,
       }),
       inProgressContractCount,
@@ -1332,8 +1624,15 @@ async function lockStore(
   return locked;
 }
 
+/** 점포 행을 잠그고 그사이 지워지거나 폐점하지 않았는지 다시 본다 — 이미지를 바꾸는 트랜잭션의 맨 앞. */
+async function lockEditableStore(tx: Tx, storeId: number): Promise<void> {
+  const locked = await lockStore(tx, storeId);
+  if (locked.storeStatusCode === 'CLOSED')
+    throw new ConflictException('폐점한 점포는 고칠 수 없습니다.');
+}
+
 /**
- * 점포 행을 잠그고 그사이 지워지거나 폐점하지 않았는지 다시 본 뒤, 지우지 않은 이미지를 지움 표시한다.
+ * 점포 행을 잠그고 그사이 지워지거나 폐점하지 않았는지 다시 본 뒤, 지우지 않은 대표 이미지를 지움 표시한다(서브는 그대로).
  * 지운 이미지(없으면 null)를 돌려준다.
  */
 async function lockForImage(
@@ -1341,11 +1640,9 @@ async function lockForImage(
   storeId: number,
   by: number,
 ): Promise<{ fileId: number; fileName: string } | null> {
-  const locked = await lockStore(tx, storeId);
-  if (locked.storeStatusCode === 'CLOSED')
-    throw new ConflictException('폐점한 점포는 고칠 수 없습니다.');
+  await lockEditableStore(tx, storeId);
   const old = await tx.storeImageFile.findFirst({
-    where: { storeId, isDeleted: false },
+    where: { storeId, isDeleted: false, imageKind: 'MAIN' },
     select: { fileId: true, fileName: true },
   });
   if (old)
@@ -1354,6 +1651,123 @@ async function lockForImage(
       data: { isDeleted: true, updatedBy: by },
     });
   return old;
+}
+
+/** 지우지 않은 서브 이미지를 순서대로. */
+function findSubImages(tx: Tx, storeId: number): Promise<SubImageRow[]> {
+  return tx.storeImageFile.findMany({
+    where: liveSubImages(storeId),
+    select: SUB_IMAGE_SELECT,
+    orderBy: [{ displayOrder: 'asc' }, { fileId: 'asc' }],
+  });
+}
+
+/**
+ * 서브 이미지 순서를 주어진 차례(1부터)로 한 UPDATE 에서 맞춘다. 행마다 보는 고유 인덱스라면 값을 맞바꾸는 중간에 걸리므로,
+ * 순서 고유는 EXCLUDE … DEFERRABLE 이다(문장 끝에 본다).
+ */
+function renumberSubImages(
+  tx: Tx,
+  orderedFileIds: number[],
+  by: number,
+): Promise<number> {
+  const values = Prisma.join(
+    orderedFileIds.map((id, i) => Prisma.sql`(${id}::int, ${i + 1}::int)`),
+  );
+  return tx.$executeRaw(
+    Prisma.sql`UPDATE store_image_files AS f SET display_order = v.display_order, updated_by = ${by}, updated_at = now() FROM (VALUES ${values}) AS v(file_id, display_order) WHERE f.file_id = v.file_id`,
+  );
+}
+
+/** 서브 이미지 응답 한 장. SUB 는 CHECK(store_image_files_display_order_range)가 순서를 NOT NULL 로 묶는다 — 다른 값으로 바꿔 넣지 않는다. */
+function subImageOf(
+  row: SubImageRow & { displayOrder: number | null },
+  url: string | null,
+): StoreSubImageResponseDto {
+  return { ...imageOf(row, url), displayOrder: row.displayOrder! };
+}
+
+/**
+ * 서브 이미지 이력 문구 — 순서대로 「1. 파일 이름」. 같은 이름이 둘 이상이면 그 이름들에 파일 id 를 붙인다 — 휴대폰 사진처럼
+ * 이름이 겹치면 순서를 바꿔도 전후 문구가 같아져 이력이 빠지기 때문이다. 없으면 null.
+ */
+function imageNames(
+  images: { fileId: number; fileName: string }[],
+): string | null {
+  const counts = new Map<string, number>();
+  for (const { fileName } of images)
+    counts.set(fileName, (counts.get(fileName) ?? 0) + 1);
+  return images.length
+    ? images
+        .map(
+          ({ fileId, fileName }, i) =>
+            `${i + 1}. ${fileName}${counts.get(fileName)! > 1 ? ` (#${fileId})` : ''}`,
+        )
+        .join(' / ')
+    : null;
+}
+
+/** 요청의 영업시간 · 브레이크 타임을 요일 행으로 — 규칙을 어기면 400(트랜잭션 전에 낸다). */
+function hoursOf(dto: SaveStoreDto): BusinessHourPlan[] {
+  return planBusinessHours(dto.businessHours ?? [], dto.breakTimes ?? {});
+}
+
+/** DB 의 영업시간 행 → 시각 글자(HH:MM) 행 */
+function hourPlanOf(row: {
+  dayOfWeek: BusinessHourPlan['dayOfWeek'];
+  isRegularHoliday: boolean;
+  openTime: Date | null;
+  closeTime: Date | null;
+  breakStartTime: Date | null;
+  breakEndTime: Date | null;
+}): BusinessHourPlan {
+  return {
+    dayOfWeek: row.dayOfWeek,
+    isRegularHoliday: row.isRegularHoliday,
+    openTime: hhmmOf(row.openTime),
+    closeTime: hhmmOf(row.closeTime),
+    breakStartTime: hhmmOf(row.breakStartTime),
+    breakEndTime: hhmmOf(row.breakEndTime),
+  };
+}
+
+async function writeHours(
+  tx: Tx,
+  storeId: number,
+  hours: BusinessHourPlan[],
+  by: number,
+): Promise<void> {
+  const time = (hm: string | null) => (hm === null ? null : toTime(hm));
+  if (hours.length)
+    await tx.storeBusinessHour.createMany({
+      data: hours.map((h) => ({
+        storeId,
+        dayOfWeek: h.dayOfWeek,
+        isRegularHoliday: h.isRegularHoliday,
+        openTime: time(h.openTime),
+        closeTime: time(h.closeTime),
+        breakStartTime: time(h.breakStartTime),
+        breakEndTime: time(h.breakEndTime),
+        createdBy: by,
+        updatedBy: by,
+      })),
+    });
+}
+
+async function writeAmenities(
+  tx: Tx,
+  storeId: number,
+  amenities: SaveStoreDto['amenities'],
+  by: number,
+): Promise<void> {
+  if (amenities.length)
+    await tx.storeAmenity.createMany({
+      data: sortAmenities(amenities).map((amenity) => ({
+        storeId,
+        amenity,
+        createdBy: by,
+      })),
+    });
 }
 
 /**
@@ -1397,6 +1811,7 @@ function storeFields(dto: SaveStoreDto) {
     latitude: dto.latitude ?? null,
     longitude: dto.longitude ?? null,
     isLocationApplied: dto.isLocationApplied,
+    introduction: dto.introduction ?? null,
   };
 }
 

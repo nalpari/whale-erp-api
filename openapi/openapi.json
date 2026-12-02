@@ -10845,6 +10845,213 @@
         ]
       }
     },
+    "/stores/{id}/sub-images": {
+      "post": {
+        "operationId": "StoresController_addSubImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreSubImageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "파일 없음 · JPG · PNG 가 아님 · 5MB 초과 · 파일 2개 이상 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더 · 가맹 계정의 등록"
+          },
+          "404": {
+            "description": "없거나 지운 점포 · 볼 수 없는 점포(대상 BP 밖 포함) · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "서브 이미지가 이미 9장 · 폐점한 점포 · 소속 BP 미사용"
+          },
+          "503": {
+            "description": "첨부파일 저장소가 설정되지 않았거나 올리기에 실패함"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "서브 이미지 올리기 — 맨 뒤 순서로 붙인다(점포당 9장까지). multipart 의 `file` 한 개, 대표 이미지와 같은 JPG · PNG 5MB 이하.\n등록 화면은 점포를 등록한 뒤 이 경로로 올린다. 수정 권한이 있어야 한다.",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/stores/{id}/sub-images/order": {
+      "put": {
+        "operationId": "StoresController_reorderSubImages",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderStoreSubImagesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StoreSubImageResponseDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 같은 fileId 가 두 번 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더 · 가맹 계정의 등록"
+          },
+          "404": {
+            "description": "없거나 지운 점포 · 볼 수 없는 점포(대상 BP 밖 포함) · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "보낸 목록이 지금 서브 이미지와 다름 · 폐점한 점포 · 소속 BP 미사용"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "서브 이미지 순서 바꾸기. 지금 서브 이미지 전체의 fileId 를 새 순서로 보낸다 — 그 사이 누가 올리거나 지워 목록이 다르면\n409(다시 불러온 뒤 정한다). 바뀐 순서의 서브 이미지 전체를 돌려준다.",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/stores/{id}/sub-images/{fileId}": {
+      "delete": {
+        "operationId": "StoresController_removeSubImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더 · 가맹 계정의 등록"
+          },
+          "404": {
+            "description": "없거나 지운 점포 · 볼 수 없는 점포(대상 BP 밖 포함) · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드) · 이 점포의 서브 이미지가 아닌 fileId(대표 이미지 · 다른 점포 · 없는 id)"
+          },
+          "409": {
+            "description": "폐점한 점포 · 소속 BP 미사용"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "서브 이미지 하나 지우기. 뒤의 것이 한 칸씩 당겨진다. 이 점포의 이미 지운 서브 이미지면 204(두 번 눌러도 같다), 이 점포의 서브\n이미지가 아닌 id(대표 이미지 · 다른 점포 · 없는 id)는 404.",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
     "/facilities": {
       "get": {
         "operationId": "FacilitiesController_list",
@@ -29476,6 +29683,29 @@
           "result"
         ]
       },
+      "StoreAmenity": {
+        "type": "string",
+        "enum": [
+          "PARKING",
+          "VALET_PARKING",
+          "WIFI",
+          "RESTROOM",
+          "SEPARATE_RESTROOMS",
+          "POWER_OUTLET",
+          "GROUP_SEATING",
+          "OUTDOOR_SEATING",
+          "HIGH_CHAIR",
+          "PET_FRIENDLY",
+          "NO_KIDS_ZONE",
+          "WHEELCHAIR_ACCESSIBLE",
+          "DELIVERY",
+          "DRIVE_THROUGH",
+          "RESERVATION",
+          "CORKAGE",
+          "PRIVATE_ROOM_RENTAL"
+        ],
+        "description": "편의시설 — 목록 순서(GET /enums/StoreAmenity 의 순서)"
+      },
       "StoreBusinessResponseDto": {
         "type": "object",
         "properties": {
@@ -29587,6 +29817,132 @@
           "url"
         ]
       },
+      "StoreSubImageResponseDto": {
+        "type": "object",
+        "properties": {
+          "fileType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreImageFileType"
+              }
+            ]
+          },
+          "fileId": {
+            "type": "number"
+          },
+          "fileName": {
+            "type": "string",
+            "description": "올린 원래 파일 이름"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "보여 줄 주소(서명, 5분 동안 유효). 저장소를 쓸 수 없으면 null."
+          },
+          "displayOrder": {
+            "type": "number",
+            "description": "순서 1~9"
+          }
+        },
+        "required": [
+          "fileType",
+          "fileId",
+          "fileName",
+          "sizeBytes",
+          "url",
+          "displayOrder"
+        ]
+      },
+      "StoreBusinessHourResponseDto": {
+        "type": "object",
+        "properties": {
+          "dayOfWeek": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "isRegularHoliday": {
+            "type": "boolean",
+            "description": "정기 휴무 — 휴무 요일도 시각을 가질 수 있다"
+          },
+          "openTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "closeTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "breakStartTime": {
+            "type": "string",
+            "nullable": true,
+            "description": "이 요일에 저장된 브레이크 타임. 저장은 묶음(평일 · 주말) 값을 요일마다 넣은 것이다."
+          },
+          "breakEndTime": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "dayOfWeek",
+          "isRegularHoliday",
+          "openTime",
+          "closeTime",
+          "breakStartTime",
+          "breakEndTime"
+        ]
+      },
+      "StoreBreakTimeResponseDto": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "description": "HH:MM"
+          },
+          "endTime": {
+            "type": "string",
+            "description": "HH:MM"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "StoreBreakTimesResponseDto": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "nullable": true,
+            "description": "평일(월~금)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreBreakTimeResponseDto"
+              }
+            ]
+          },
+          "weekend": {
+            "nullable": true,
+            "description": "주말(토 · 일)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreBreakTimeResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "weekday",
+          "weekend"
+        ]
+      },
       "StoreFloorResponseDto": {
         "type": "object",
         "properties": {
@@ -29632,6 +29988,8 @@
         "enum": [
           "BUSINESS_VERIFICATION",
           "COORDINATES",
+          "ADDRESS",
+          "PHONE",
           "BP_INACTIVE"
         ],
         "description": "운영으로 바꾸는 데 모자란 것. 비어 있으면 운영할 수 있다. 한글은 GET /enums/StoreOperationRequirement."
@@ -29699,6 +30057,13 @@
               "OPERATING",
               "CLOSED"
             ]
+          },
+          "amenities": {
+            "type": "array",
+            "description": "편의시설 — 목록 순서(GET /enums/StoreAmenity 의 순서)",
+            "items": {
+              "$ref": "#/components/schemas/StoreAmenity"
+            }
           },
           "storeId": {
             "type": "number"
@@ -29773,6 +30138,28 @@
               }
             ]
           },
+          "subImages": {
+            "description": "서브 이미지 — 순서대로, 없으면 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreSubImageResponseDto"
+            }
+          },
+          "introduction": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 소개(줄바꿈 그대로). 없으면 null."
+          },
+          "businessHours": {
+            "description": "영업시간 — 월~일 7행, 영업시간이 없으면 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreBusinessHourResponseDto"
+            }
+          },
+          "breakTimes": {
+            "$ref": "#/components/schemas/StoreBreakTimesResponseDto"
+          },
           "floors": {
             "type": "array",
             "items": {
@@ -29805,6 +30192,7 @@
         "required": [
           "storeTypeCode",
           "storeStatusCode",
+          "amenities",
           "storeId",
           "storeCode",
           "name",
@@ -29823,6 +30211,10 @@
           "staffCount",
           "business",
           "image",
+          "subImages",
+          "introduction",
+          "businessHours",
+          "breakTimes",
           "floors",
           "transitions",
           "createdAt",
@@ -29975,6 +30367,80 @@
           }
         }
       },
+      "StoreBusinessHourInputDto": {
+        "type": "object",
+        "properties": {
+          "dayOfWeek": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "isRegularHoliday": {
+            "type": "boolean",
+            "description": "정기 휴무"
+          },
+          "openTime": {
+            "type": "string",
+            "nullable": true,
+            "description": "영업 시작 — 10분 단위 HH:MM.",
+            "example": "09:00"
+          },
+          "closeTime": {
+            "type": "string",
+            "nullable": true,
+            "description": "영업 끝 — 10분 단위 HH:MM.",
+            "example": "18:00"
+          }
+        },
+        "required": [
+          "dayOfWeek",
+          "isRegularHoliday"
+        ]
+      },
+      "StoreBreakTimeInputDto": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "description": "10분 단위 HH:MM.",
+            "example": "15:00"
+          },
+          "endTime": {
+            "type": "string",
+            "description": "10분 단위 HH:MM, 시작보다 뒤.",
+            "example": "16:30"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "StoreBreakTimesInputDto": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreBreakTimeInputDto"
+              }
+            ]
+          },
+          "weekend": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreBreakTimeInputDto"
+              }
+            ]
+          }
+        }
+      },
       "BusinessIdentityInputDto": {
         "type": "object",
         "properties": {
@@ -30005,6 +30471,15 @@
       "CreateStoreDto": {
         "type": "object",
         "properties": {
+          "amenities": {
+            "type": "array",
+            "description": "편의시설 — 고른 것 전체(바꿔치기). 한글은 GET /enums/StoreAmenity. 서로 맞지 않는 값도 막지 않는다.",
+            "default": [],
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/StoreAmenity"
+            }
+          },
           "storeTypeCode": {
             "type": "string",
             "description": "점포 유형 — 등록 뒤 바꾸지 않는다",
@@ -30087,6 +30562,30 @@
               }
             ]
           },
+          "introduction": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 소개 — 500자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다). 운영 조건이 아니다.",
+            "maxLength": 500
+          },
+          "businessHours": {
+            "description": "영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).\n저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.",
+            "default": [],
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreBusinessHourInputDto"
+            }
+          },
+          "breakTimes": {
+            "description": "브레이크 타임 — 평일 · 주말. 영업시간 행에 함께 저장한다.",
+            "default": {},
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreBreakTimesInputDto"
+              }
+            ]
+          },
           "businessVerification": {
             "description": "사업자 인증. 인증한 화면에서만 보낸다 — 서버가 다시 확인하고 맞으면 사업자등록번호 · 대표자명 · 개업일자를\n저장한다. 이미 번호가 있는 점포는 재인증이라 번호 · 개업일자가 저장된 값과 같아야 한다.",
             "allOf": [
@@ -30097,11 +30596,14 @@
           }
         },
         "required": [
+          "amenities",
           "storeTypeCode",
           "name",
           "isLocationApplied",
           "floors",
-          "business"
+          "business",
+          "businessHours",
+          "breakTimes"
         ]
       },
       "CreateStoreResponseDto": {
@@ -30122,6 +30624,15 @@
       "UpdateStoreDto": {
         "type": "object",
         "properties": {
+          "amenities": {
+            "type": "array",
+            "description": "편의시설 — 고른 것 전체(바꿔치기). 한글은 GET /enums/StoreAmenity. 서로 맞지 않는 값도 막지 않는다.",
+            "default": [],
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/StoreAmenity"
+            }
+          },
           "updatedAt": {
             "type": "string",
             "description": "상세에서 받은 updatedAt 그대로 — 그 사이 누가 고쳤으면 409.",
@@ -30203,6 +30714,30 @@
               }
             ]
           },
+          "introduction": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 소개 — 500자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다). 운영 조건이 아니다.",
+            "maxLength": 500
+          },
+          "businessHours": {
+            "description": "영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).\n저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.",
+            "default": [],
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreBusinessHourInputDto"
+            }
+          },
+          "breakTimes": {
+            "description": "브레이크 타임 — 평일 · 주말. 영업시간 행에 함께 저장한다.",
+            "default": {},
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreBreakTimesInputDto"
+              }
+            ]
+          },
           "businessVerification": {
             "description": "사업자 인증. 인증한 화면에서만 보낸다 — 서버가 다시 확인하고 맞으면 사업자등록번호 · 대표자명 · 개업일자를\n저장한다. 이미 번호가 있는 점포는 재인증이라 번호 · 개업일자가 저장된 값과 같아야 한다.",
             "allOf": [
@@ -30213,12 +30748,15 @@
           }
         },
         "required": [
+          "amenities",
           "updatedAt",
           "storeStatus",
           "name",
           "isLocationApplied",
           "floors",
-          "business"
+          "business",
+          "businessHours",
+          "breakTimes"
         ]
       },
       "StoreClosingStoreResultDto": {
@@ -30348,6 +30886,29 @@
         },
         "required": [
           "closing"
+        ]
+      },
+      "ReorderStoreSubImagesDto": {
+        "type": "object",
+        "properties": {
+          "fileIds": {
+            "description": "서브 이미지 fileId 를 보일 순서대로.",
+            "example": [
+              83,
+              81,
+              82
+            ],
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 2147483647,
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "fileIds"
         ]
       },
       "FacilityGroup": {

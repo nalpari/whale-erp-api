@@ -23,6 +23,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
+  ApiCreatedResponse,
   ApiConsumes,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -57,6 +58,7 @@ import {
 } from './dto/list-stores-query.dto';
 import {
   CreateStoreDto,
+  ReorderStoreSubImagesDto,
   UpdateStoreDto,
   VerifyStoreBusinessDto,
 } from './dto/save-store.dto';
@@ -67,6 +69,7 @@ import {
   StoreHistoryListResponseDto,
   StoreImageResponseDto,
   StoreListResponseDto,
+  StoreSubImageResponseDto,
   StoreTransitionCheckResponseDto,
   UpdateStoreResponseDto,
 } from './dto/store.response.dto';
@@ -74,6 +77,7 @@ import { StoreExcelSource } from './store-excel.source';
 import {
   STORE_IMAGE_MAX_BYTES,
   StoreManagementService,
+  SUB_IMAGE_NOT_FOUND,
   type StoreImageUpload,
 } from './store-management.service';
 
@@ -357,6 +361,95 @@ export class StoresController {
     @Param('id') rawId: string,
   ): Promise<void> {
     await this.management.removeImage(user.id, bp, idOf(rawId));
+  }
+
+  /**
+   * 서브 이미지 올리기 — 맨 뒤 순서로 붙인다(점포당 9장까지). multipart 의 `file` 한 개, 대표 이미지와 같은 JPG · PNG 5MB 이하.
+   * 등록 화면은 점포를 등록한 뒤 이 경로로 올린다. 수정 권한이 있어야 한다.
+   */
+  @Post(':id/sub-images')
+  @MenuPermission('update')
+  @UseInterceptors(AttachmentsInterceptor('file', 1, STORE_IMAGE_MAX_BYTES))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiCreatedResponse({ type: StoreSubImageResponseDto })
+  @ApiBadRequestResponse({
+    description: `파일 없음 · JPG · PNG 가 아님 · 5MB 초과 · 파일 2개 이상 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  @ApiConflictResponse({
+    description: '서브 이미지가 이미 9장 · 폐점한 점포 · 소속 BP 미사용',
+  })
+  @ApiServiceUnavailableResponse({
+    description: '첨부파일 저장소가 설정되지 않았거나 올리기에 실패함',
+  })
+  addSubImage(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @UploadedFiles() files: StoreImageUpload[] | undefined,
+  ): Promise<StoreSubImageResponseDto> {
+    return this.management.addSubImage(user.id, bp, idOf(rawId), files?.[0]);
+  }
+
+  /**
+   * 서브 이미지 순서 바꾸기. 지금 서브 이미지 전체의 fileId 를 새 순서로 보낸다 — 그 사이 누가 올리거나 지워 목록이 다르면
+   * 409(다시 불러온 뒤 정한다). 바뀐 순서의 서브 이미지 전체를 돌려준다.
+   */
+  @Put(':id/sub-images/order')
+  @MenuPermission('update')
+  @ApiOkResponse({ type: [StoreSubImageResponseDto] })
+  @ApiBadRequestResponse({
+    description: `입력 형식 · 같은 fileId 가 두 번 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  @ApiConflictResponse({
+    description:
+      '보낸 목록이 지금 서브 이미지와 다름 · 폐점한 점포 · 소속 BP 미사용',
+  })
+  reorderSubImages(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Body() body: ReorderStoreSubImagesDto,
+  ): Promise<StoreSubImageResponseDto[]> {
+    return this.management.reorderSubImages(
+      user.id,
+      bp,
+      idOf(rawId),
+      body.fileIds,
+    );
+  }
+
+  /**
+   * 서브 이미지 하나 지우기. 뒤의 것이 한 칸씩 당겨진다. 이 점포의 이미 지운 서브 이미지면 204(두 번 눌러도 같다), 이 점포의 서브
+   * 이미지가 아닌 id(대표 이미지 · 다른 점포 · 없는 id)는 404.
+   */
+  @Delete(':id/sub-images/:fileId')
+  @MenuPermission('update')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({
+    description: `${NOT_FOUND_DESCRIPTION} · 이 점포의 서브 이미지가 아닌 fileId(대표 이미지 · 다른 점포 · 없는 id)`,
+  })
+  @ApiConflictResponse({ description: '폐점한 점포 · 소속 BP 미사용' })
+  removeSubImage(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Param('fileId') rawFileId: string,
+  ): Promise<void> {
+    const storeId = idOf(rawId);
+    // 1..2147483647 밖이면 DB 에 묻지 않고 404 — 점포 id 와 같다.
+    const fileId = parseRouteId(rawFileId);
+    if (fileId === null) throw new NotFoundException(SUB_IMAGE_NOT_FOUND);
+    return this.management.removeSubImage(user.id, bp, storeId, fileId);
   }
 }
 

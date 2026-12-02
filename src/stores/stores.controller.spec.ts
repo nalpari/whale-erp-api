@@ -59,6 +59,9 @@ describe('StoresController', () => {
     verifyBusiness: jest.fn(),
     putImage: jest.fn(),
     removeImage: jest.fn(),
+    addSubImage: jest.fn(),
+    reorderSubImages: jest.fn(),
+    removeSubImage: jest.fn(),
   };
   const excelExports = {
     request: jest.fn().mockResolvedValue({
@@ -98,6 +101,9 @@ describe('StoresController', () => {
     ['remove', 'delete'],
     ['putImage', 'update'],
     ['removeImage', 'update'],
+    ['addSubImage', 'update'],
+    ['reorderSubImages', 'update'],
+    ['removeSubImage', 'update'],
   ] as const)(
     '%s 은 가드가 /stores 메뉴의 %j 권한을 본다',
     (method, action) => {
@@ -125,6 +131,12 @@ describe('StoresController', () => {
     ['verifyBusiness', () => controller.verifyBusiness(USER, BP, {} as never)],
     ['putImage', () => controller.putImage(USER, BP, '11', [])],
     ['removeImage', () => controller.removeImage(USER, BP, '11')],
+    ['addSubImage', () => controller.addSubImage(USER, BP, '11', [])],
+    [
+      'reorderSubImages',
+      () => controller.reorderSubImages(USER, BP, '11', { fileIds: [] }),
+    ],
+    ['removeSubImage', () => controller.removeSubImage(USER, BP, '11', '81')],
   ])(
     '%s 은 서비스에 관리자 계정 id 와 대상 BP 를 넘긴다',
     async (method, call) => {
@@ -165,6 +177,9 @@ describe('StoresController', () => {
       'remove',
       'putImage',
       'removeImage',
+      'addSubImage',
+      'reorderSubImages',
+      'removeSubImage',
     ] as const)('%s 은 둘째 인자로 @TargetBp() 를 받는다', (method) => {
       expect(
         argsOf(StoresController, method).some(
@@ -209,6 +224,33 @@ describe('StoresController', () => {
     expect(management.putImage.mock.calls[0][3]).toBe(file);
     expect(management.putImage.mock.calls[1][3]).toBeUndefined();
   });
+
+  it('서브 이미지는 첫 파일 · 새 순서 · 경로의 파일 id 를 넘긴다 — 올리기는 201, 지우기는 204', async () => {
+    const file = { buffer: Buffer.from('x'), size: 1, originalname: 'a.png' };
+    await controller.addSubImage(USER, BP, '11', [file]);
+    expect(management.addSubImage).toHaveBeenCalledWith(5, BP, 11, file);
+    await controller.reorderSubImages(USER, BP, '11', { fileIds: [83, 81] });
+    expect(management.reorderSubImages).toHaveBeenCalledWith(
+      5,
+      BP,
+      11,
+      [83, 81],
+    );
+    await controller.removeSubImage(USER, BP, '11', '81');
+    expect(management.removeSubImage).toHaveBeenCalledWith(5, BP, 11, 81);
+    expect(methodMeta(HTTP_CODE_METADATA, 'addSubImage')).toBeUndefined();
+    expect(methodMeta(HTTP_CODE_METADATA, 'removeSubImage')).toBe(204);
+  });
+
+  it.each(['0', 'abc', '2147483648'])(
+    '서브 이미지 파일 id %s 는 서비스에 묻기 전에 404',
+    (raw) => {
+      expect(() => controller.removeSubImage(USER, BP, '11', raw)).toThrow(
+        NotFoundException,
+      );
+      expect(management.removeSubImage).not.toHaveBeenCalled();
+    },
+  );
 
   it('사업자 인증 확인은 본문을 그대로 넘긴다', async () => {
     const body = {
