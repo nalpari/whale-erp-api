@@ -2199,6 +2199,38 @@ enum StoreImageFileType {
   @@map("store_image_file_type")
 }
 
+/// 대표 · 서브 — 20261202001826_team1_store_operation_info
+enum StoreImageKind {
+  MAIN
+  SUB
+
+  @@map("store_image_kind")
+}
+
+/// 주차 · 발렛파킹 · 무선 인터넷 · 화장실 · 남녀 화장실 구분 · 콘센트 · 단체석 · 야외 좌석 · 유아의자 · 반려동물 동반 · 노키즈존 · 휠체어 이용 · 배달 · 드라이브스루 · 예약 · 콜키지 · 대관
+/// — 20261202001826. Prisma 이름은 모델 StoreAmenity 와 겹쳐 …Value 다. GET /enums 의 이름은 타입 이름에서 나와 StoreAmenity 다.
+enum StoreAmenityValue {
+  PARKING
+  VALET_PARKING
+  WIFI
+  RESTROOM
+  SEPARATE_RESTROOMS
+  POWER_OUTLET
+  GROUP_SEATING
+  OUTDOOR_SEATING
+  HIGH_CHAIR
+  PET_FRIENDLY
+  NO_KIDS_ZONE
+  WHEELCHAIR_ACCESSIBLE
+  DELIVERY
+  DRIVE_THROUGH
+  RESERVATION
+  CORKAGE
+  PRIVATE_ROOM_RENTAL
+
+  @@map("store_amenity")
+}
+
 /// 규칙 계산 · 공식 API
 enum PublicHolidaySource {
   RULE
@@ -2650,6 +2682,8 @@ model Store {
   isDeleted         Boolean   @default(false) @map("is_deleted")
   /// 본사 점포 여부 — BP 마다 살아 있는 본사 하나(부분 유일, SQL 전용), 직영 고정(CHECK). 점포 관리에서 보이지 않는다
   isHq              Boolean   @default(false) @map("is_hq")
+  /// 점포 소개 — 선택, 500자(CHECK, SQL 전용), 줄바꿈 보존 — 20261202001826
+  introduction      String?
   /// 등록 일시
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자
@@ -2671,6 +2705,8 @@ model Store {
   holidayMappings   HolidayStoreMapping[]  @relation("HolidayStoreMappingsStore")
   holidayExclusions HolidayExcludedStore[] @relation("HolidayExcludedStoresStore")
   facilities        Facility[]             @relation("FacilitiesStore")
+  businessHours     StoreBusinessHour[]    @relation("StoreBusinessHoursStore")
+  amenities         StoreAmenity[]         @relation("StoreAmenitiesStore")
 
   @@unique([storeCode], map: "stores_store_code_key")
   @@index([bpCodeId], map: "stores_bp_code_id_idx")
@@ -2712,36 +2748,91 @@ model StoreFloor {
   @@map("store_floors")
 }
 
-/// 점포 대표 이미지 파일
+/// 점포 이미지 파일 — 대표 1장 · 서브 9장까지
+/// 고유는 SQL 에만 있다: 지우지 않은 대표 점포당 1개(부분 고유), 지우지 않은 서브의 (store_id, display_order)(EXCLUDE DEFERRABLE) — 20261202001826
 model StoreImageFile {
   /// 파일 ID
-  fileId     Int                @id @default(autoincrement()) @map("file_id")
-  /// 점포 — stores FK, 삭제되지 않은 행은 점포당 1개
-  storeId    Int                @map("store_id")
+  fileId       Int                @id @default(autoincrement()) @map("file_id")
+  /// 점포 — stores FK, 삭제되지 않은 대표는 점포당 1개
+  storeId      Int                @map("store_id")
+  /// 이미지 구분 — MAIN 대표 · SUB 서브, 기본 MAIN
+  imageKind    StoreImageKind     @default(MAIN) @map("image_kind")
+  /// 서브 순서 — SUB 만 1~9(CHECK), MAIN 은 NULL
+  displayOrder Int?               @map("display_order")
   /// 원본 파일명
-  fileName   String             @map("file_name")
+  fileName     String             @map("file_name")
   /// 파일 구분 — JPG·PNG
-  fileType   StoreImageFileType @map("file_type")
+  fileType     StoreImageFileType @map("file_type")
   /// 파일 크기 — 5MB 이하
-  sizeBytes  Int                @map("size_bytes")
+  sizeBytes    Int                @map("size_bytes")
   /// 저장 위치 — 파일 저장소 키
-  storageKey String             @map("storage_key")
+  storageKey   String             @map("storage_key")
   /// 삭제 여부 — 교체·삭제 시 true
-  isDeleted  Boolean            @default(false) @map("is_deleted")
+  isDeleted    Boolean            @default(false) @map("is_deleted")
   /// 등록 일시
-  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자 — admin_accounts FK
-  createdBy  Int?               @map("created_by")
+  createdBy    Int?               @map("created_by")
   /// 최근 수정 일시
-  updatedAt  DateTime           @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
   /// 수정자 — admin_accounts FK
-  updatedBy  Int?               @map("updated_by")
+  updatedBy    Int?               @map("updated_by")
 
   store   Store         @relation("StoreImageFilesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_image_files_store_id_fkey")
   creator AdminAccount? @relation("StoreImageFilesCreatedBy", fields: [createdBy], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "store_image_files_created_by_fkey")
   updater AdminAccount? @relation("StoreImageFilesUpdatedBy", fields: [updatedBy], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "store_image_files_updated_by_fkey")
 
   @@map("store_image_files")
+}
+
+/// 점포 영업시간 — 요일마다 한 행. 20261202001826, 손으로 맞춘 모델이다(1팀 ERD 생성기에 아직 없다).
+/// CHECK 2(시작 · 끝 함께 · 끝 > 시작, 브레이크도 같다)와 외래키 created_by · updated_by 는 SQL 에만 있다 — 관리자는 정수 칸으로 둔다.
+model StoreBusinessHour {
+  /// 점포 — stores FK
+  storeId          Int       @map("store_id")
+  /// 요일 — MON~SUN
+  dayOfWeek        Weekday   @map("day_of_week")
+  /// 정기 휴무 여부 — 휴무 요일도 시각을 둘 수 있다
+  isRegularHoliday Boolean   @default(false) @map("is_regular_holiday")
+  /// 영업 시작 — 10분 단위, 끝과 함께
+  openTime         DateTime? @map("open_time") @db.Time(6)
+  /// 영업 끝 — 시작보다 뒤, 같은 날 안
+  closeTime        DateTime? @map("close_time") @db.Time(6)
+  /// 브레이크 타임 시작 — 평일 · 주말 묶음 값을 요일마다 넣는다
+  breakStartTime   DateTime? @map("break_start_time") @db.Time(6)
+  /// 브레이크 타임 끝
+  breakEndTime     DateTime? @map("break_end_time") @db.Time(6)
+  /// 등록 일시
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK(SQL 전용)
+  createdBy        Int?      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt        DateTime  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK(SQL 전용)
+  updatedBy        Int?      @map("updated_by")
+
+  store Store @relation("StoreBusinessHoursStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_business_hours_store_id_fkey")
+
+  @@id([storeId, dayOfWeek], map: "store_business_hours_pkey")
+  @@map("store_business_hours")
+}
+
+/// 점포 편의시설 — 고칠 때 지우고 다시 넣는다(is_deleted 없음). 20261202001826, 손으로 맞춘 모델이다.
+/// 외래키 created_by 는 SQL 에만 있다.
+model StoreAmenity {
+  /// 점포 — stores FK
+  storeId   Int               @map("store_id")
+  /// 편의시설
+  amenity   StoreAmenityValue
+  /// 등록 일시
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK(SQL 전용)
+  createdBy Int?              @map("created_by")
+
+  store Store @relation("StoreAmenitiesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_amenities_store_id_fkey")
+
+  @@id([storeId, amenity], map: "store_amenities_pkey")
+  @@map("store_amenities")
 }
 
 /// 점포 사업자정보

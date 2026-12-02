@@ -1,19 +1,27 @@
 ---
 type: API
 title: Store management
-description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 대표 이미지 (`PUT · DELETE /stores/:id/image`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증 and coordinates, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
+description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-18T05:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T06:00:00Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
-    title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-11-17T08:19:43Z
+    title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · excelCount · excelFile · excelScopeKey)
+    last_modified: 2026-12-02T06:00:00Z
+  - id: store-operation-info
+    resource: ../../src/stores/store-operation-info.ts
+    title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행), breakTimesOf, 이력 문구
+    last_modified: 2026-12-02T06:00:00Z
+  - id: store-operation-info-migration
+    resource: ../../prisma/migrations/20261202001826_team1_store_operation_info/migration.sql
+    title: stores.introduction · store_image_files 대표/서브 · store_business_hours · store_amenities
+    last_modified: 2026-12-02T06:00:00Z
   - id: hq-store
     resource: ../../src/stores/hq-store.ts
-    title: 본사 점포 — createHqStore · saveHqProfile · syncHqStatus · hqStatusOf(운영 조건 = missingForOperation)
-    last_modified: 2026-11-18T05:40:00Z
+    title: 본사 점포 — createHqStore · saveHqProfile · syncHqStatus · hqStatusOf(운영 조건 = missingForHqOperation, 주소 · 연락처 제외)
+    last_modified: 2026-12-02T06:00:00Z
   - id: next-store-code
     resource: ../../src/stores/next-store-code.ts
     title: claimStoreCode — 점포코드 잠금 · 채번(점포 등록 · 본사 생성 공용)
@@ -33,7 +41,7 @@ sources:
   - id: stores-controller
     resource: ../../src/stores/stores.controller.ts
     title: /stores routes and the menu permission per action (`/stores`, MN000002 today)
-    last_modified: 2026-11-09T10:00:00Z
+    last_modified: 2026-12-02T06:00:00Z
   - id: store-excel
     resource: ../../src/stores/store-excel.ts
     title: 점포 목록 엑셀 — 화면 [표] 보기와 같은 열 · 서식(정책은 공통 엑셀)
@@ -41,7 +49,7 @@ sources:
   - id: store-format
     resource: ../../src/stores/store-format.ts
     title: 상태 전환 · 운영 조건 · 진행 중 근로계약 · 이력 보존 기한 · 라벨
-    last_modified: 2026-11-09T08:00:00Z
+    last_modified: 2026-12-02T06:00:00Z
   - id: store-business-verifier
     resource: ../../src/stores/store-business-verifier.ts
     title: STORE_BUSINESS_VERIFIER — 국세청 진위확인 slot
@@ -52,16 +60,16 @@ sources:
     last_modified: 2026-10-15T06:37:12Z
   - id: save-store-dto
     resource: ../../src/stores/dto/save-store.dto.ts
-    title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto
-    last_modified: 2026-10-29T05:17:36Z
+    title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto · ReorderStoreSubImagesDto
+    last_modified: 2026-12-02T06:00:00Z
   - id: list-stores-query
     resource: ../../src/stores/dto/list-stores-query.dto.ts
     title: ListStoresQueryDto · StoreExcelQueryDto · StoreHistoryPageDto
     last_modified: 2026-10-29T05:17:36Z
   - id: store-response
     resource: ../../src/stores/dto/store.response.dto.ts
-    title: 목록 · 상세 · 이력 · 이미지 · 인증 결과 · 수정 결과 응답
-    last_modified: 2026-11-09T07:55:00Z
+    title: 목록 · 상세 · 이력 · 이미지 · 서브 이미지 · 운영정보 · 인증 결과 · 수정 결과 응답
+    last_modified: 2026-12-02T06:00:00Z
   - id: stores-module
     resource: ../../src/stores/stores.module.ts
     title: StoresModule — StorageModule, NtsModule verifier provider, StoreClosingsModule
@@ -73,7 +81,7 @@ sources:
   - id: stores-db-e2e
     resource: ../../test/stores-db.e2e-spec.ts
     title: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만
-    last_modified: 2026-11-06T02:00:00Z
+    last_modified: 2026-12-02T06:00:00Z
   - id: stores-e2e
     resource: ../../test/stores.e2e-spec.ts
     title: DB 없는 e2e — 쿼리 · 본문 변환, 가드 연동, 뺀 bpCodeId 쿼리의 400
@@ -181,8 +189,9 @@ detail, transition check, histories, edit, delete, image, verification — is th
 store that does not exist. The 본사 is created by signup and platform BP registration, and edited
 only through 마이페이지 BP 사업자정보 and platform BP edit ([admin authentication](/api/admin-auth.md),
 [BP masters](/api/bp-masters.md)) via `saveHqProfile` in `src/stores/hq-store.ts`. **Its status
-is never chosen**: `hqStatusOf` uses this screen's `missingForOperation` — 사업자 인증, coordinates,
-BP 사용 (the address is not a condition) — so it is 운영 exactly when all three hold and drops back
+is never chosen**: `hqStatusOf` uses `missingForHqOperation` — 사업자 인증, coordinates,
+BP 사용; the 주소 · 연락처 conditions of ordinary stores are left out (user decision 2026-12-02 — the 본사
+has no 연락처 input at all) — so it is 운영 exactly when all three hold and drops back
 to 미운영 the moment one is lost, even from 운영 (user decision); only BP withdrawal or deletion
 closes it. Those writes record into the 본사's `store_change_histories` (design D5), which this
 screen's history route will not show because it 404s the 본사 — **no route reads 본사 history
@@ -207,13 +216,18 @@ creates 미운영. The status travels in the same `PUT` as the rest of the form,
 status change and other edits commit together.[^store-format]
 
 - **운영 needs** a 사업자등록번호 (having one *is* being verified — there is no
-  separate flag), both coordinates, and an active BP. **It is checked only on the move
+  separate flag), both coordinates, a 점포 주소, a 점포 연락처 (both since 2026-12-02, front request;
+  blank after trim counts as missing), and an active BP. **It is checked only on the move
   into 운영**, not on every save of a store that is already 운영: such stores exist
   without a number (11 on the shared development DB, 2026-10-15, entered before this
   API, with no verification behind them), so
   checking every save would leave them editable only by closing them. The one thing
-  refused on an operating store is removing coordinates it has (400 — attendance
-  checks location against them). A verification sent in the same `PUT` counts. Phone and address may be empty, and
+  refused on an operating store is removing what it has: coordinates (400 — attendance
+  checks location against them), and since 2026-12-02 the address (「운영 중인 점포의 주소는 지울 수 없습니다.」)
+  and the phone (「운영 중인 점포의 연락처는 지울 수 없습니다.」). **An operating store that never had an address or
+  phone stays savable without them** (user decision 2026-12-02, same as coordinates — 7 of 20 operating stores
+  on the shared DB lacked one); the screen shows them in `missingForOperation` all the same. This applies to a
+  `PUT` that closes the store too — send the values back. A verification sent in the same `PUT` counts.
   휴업 · 폐업 is not looked at (STORE-2). What is missing is listed in the detail's
   `transitions` and in `transition-check` as the API enum `StoreOperationRequirement`
   (Korean in `GET /enums`); the `PUT` that falls short is a 400 naming the same items
@@ -416,6 +430,55 @@ through the shared [attachment storage](/api/storage.md), not the store form.[^s
   warning — one line per list page with the count and the first cause, since broken
   credentials fail every row — and a missing storage is warned about at boot.
 
+# 서브 이미지
+
+Up to nine per store beside the one 대표 이미지, same file rules, same storage and thumbnail
+(2026-12-02). They live in `store_image_files` with `image_kind = 'SUB'` and `display_order` 1–9;
+the 대표 is `MAIN` with no order, and every older row became `MAIN`. The detail's `image` stays the
+대표 and `subImages` lists the rest in order with `displayOrder`.
+
+- `POST /stores/:id/sub-images` (multipart `file`) appends at the end, 201 with the image. A tenth
+  is 409 「서브 이미지는 9장까지 올릴 수 있습니다.」 — counted before the upload and again under the
+  `stores` row lock, so two uploads on the eighth slot cannot both land. No file is 400
+  「서브 이미지 파일을 골라 주세요.」.
+- `PUT /stores/:id/sub-images/order` takes `{ fileIds }` — **every** live sub image, in the new
+  order — and returns the reordered list. A list that is not exactly the current set (someone added
+  or removed meanwhile) is 409 「서브 이미지가 그 사이 바뀌었습니다. 다시 불러온 뒤 순서를 정해 주세요.」;
+  the same order is a no-op without history.
+- `DELETE /stores/:id/sub-images/:fileId` flags the row and pulls the later ones up a place; 204
+  also when it is gone already.
+- All three need the **update** permission and follow the edit rules (폐점 · BP 미사용 409), and like
+  the 대표 they do not touch `stores.updated_at`. Each is one 「서브 이미지」 history row whose
+  before · after list the images in order as `1. 이름 / 2. 이름`, with ` (#fileId)` on names that repeat — phone
+  photos share names (`image.jpg`), and without it a reorder would read the same before and after and be dropped.
+  An upload first renumbers from 1 if the orders have a gap (a hand-edited DB), so 「count + 1」 cannot collide.
+- **The order is unique through an `EXCLUDE … DEFERRABLE` constraint, not a unique index** — the
+  reorder writes all orders in one `UPDATE … FROM (VALUES …)`, and a row-by-row unique index would
+  refuse the moment two orders swap. The deferred check runs at the end of the statement. The nine
+  cap is the app's only. A `CHECK` ties MAIN ↔ no order and SUB ↔ 1–9 (with an explicit
+  `IS NOT NULL` — `BETWEEN` on NULL is NULL, which a CHECK lets through; PGlite caught that).
+
+# 운영정보 — 소개 · 영업시간 · 브레이크 타임 · 편의시설
+
+Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, front request).
+
+- `introduction` — up to 500 characters, line breaks kept (`stores.introduction`, CHECK too).
+- `businessHours` — either empty or **all seven days** `MON`…`SUN` once each, as
+  `{ dayOfWeek, isRegularHoliday, openTime, closeTime }`. Times are 10-minute `HH:MM`; open and close
+  go together, and close must be after open — **a day running past midnight (or closing at 24:00) cannot
+  be stored yet**; the latest close is 23:50. A 정기 휴무 day may still carry hours. One row per day in
+  `store_business_hours`, TIME columns.
+- `breakTimes` — `{ weekday, weekend }` (월~금 · 토 · 일), each `{ startTime, endTime }` or null. The
+  group value is written into every row of the group, so it must fall inside the hours of every day in
+  that group that has hours, and a group with no day of hours cannot have one (400s, e.g.
+  「주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.」). The detail rebuilds `breakTimes` from the rows
+  (a group whose rows disagree reads as null) and also shows each day's `breakStartTime` · `breakEndTime`.
+- `amenities` — distinct values of the DB enum `StoreAmenity` (17, Korean via `GET /enums`); the detail
+  returns them in enum order. Stored as `store_amenities` rows, replaced as a set when changed.
+- Hours and amenities are rewritten only when they differ, and each changed item is one history row —
+  「점포 소개」, 「영업시간」 (`월 09:00~18:00 / … / 일 정기휴무`), 「브레이크 타임」 (`평일 15:00~16:00 / 주말 -`),
+  「편의시설」 (`주차 · 무선 인터넷`).
+
 # 사업자등록번호
 
 Unique **among undeleted 미운영 · 운영 stores**, across all BPs; a 폐점 or deleted
@@ -510,8 +573,9 @@ same way, `0507-****-1334`), the others as before.
 
 Every changed item becomes one `store_change_histories` row with the Korean label
 the demo shows (점포명, 점포 연락처, 주소, 위도 · 경도, 위치 적용 여부, 점포상태, 층별 정보,
-상호명, 대표자 연락처, 사업자주소, 업태, 종목, 사업자등록번호, 대표자명, 개업일자), plus 등록,
-삭제 and 대표 이미지 (written by the image routes, with the old and new file names).
+상호명, 대표자 연락처, 사업자주소, 업태, 종목, 사업자등록번호, 대표자명, 개업일자, 점포 소개, 영업시간,
+브레이크 타임, 편의시설), plus 등록, 삭제, 대표 이미지 and 서브 이미지 (written by the image routes, with the
+old and new file names).
 `retain_end_date` is the Korean date plus five years, and the history list shows
 only rows still inside it.
 

@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-02
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 운영정보(front 요청): 점포 소개(500자) · 영업시간(일곱 요일 함께, 10분 단위, 자정 넘김은 아직 막음) · 브레이크 타임(평일 · 주말 묶음, 그 요일 영업시간 안) · 편의시설(DB enum `StoreAmenity` 17종)을 점포 등록 · 수정 `PUT` 에 싣고, 서브 이미지 9장을 `POST /stores/:id/sub-images` · `PUT …/sub-images/order` · `DELETE …/sub-images/:fileId` 로 따로 올리고 · 순서 바꾸고 · 지운다. 모두 점포 변경 이력에 남는다. 운영 조건에 점포 주소 · 연락처를 더했다(`StoreOperationRequirement` `ADDRESS` · `PHONE`) — 좌표처럼 미운영 → 운영 전환에서만 보고, 운영 중 점포는 있던 값을 지우는 것만 막는다(사용자 결정). 본사 자동 상태는 세 조건 그대로(`missingForHqOperation`). 마이그레이션 `20261202001826_team1_store_operation_info` — 서브 순서 고유는 `EXCLUDE … DEFERRABLE`, 대표 이미지 부분 고유는 MAIN 만으로 바꿈. 1팀 모델 30 → 32. 머지 뒤 `db:deploy` 가 필요하다.
+
 ## 2026-12-01
 * **Update**: [Attendance](/api/attendance.md) — 출근을 막을 때 직원 수정 요청 계약도 직원 서명 대기처럼 「체결할 계약 있음」(`CONTRACT_PENDING_SIGNATURE` · `contractId`)으로 본다(WHALEERP-777, 운영 정책 ATT-08 · CTR-27). 수정 요청 계약만 있는 직원이 「근로계약 기간이 아닙니다」로 안내되던 것. 까닭 값 · 응답 모양 그대로, `GET /me/attendance` 의 `checkInBlock` 도 같다. 관리자 웹 대신 등록 기준은 그대로. 마이그레이션 없음.
 

@@ -100,6 +100,9 @@ function storeRow(overrides: Record<string, unknown> = {}) {
     businessProfile: null,
     floors: [],
     imageFiles: [],
+    introduction: null,
+    businessHours: [],
+    amenities: [],
     ...overrides,
   };
 }
@@ -116,6 +119,9 @@ function updateDto(overrides: Partial<UpdateStoreDto> = {}): UpdateStoreDto {
     isLocationApplied: true,
     floors: [],
     business: {},
+    businessHours: [],
+    breakTimes: {},
+    amenities: [],
     storeStatus: 'NOT_OPERATING',
     updatedAt: UPDATED_AT,
     ...overrides,
@@ -252,8 +258,17 @@ describe('StoreManagementService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       adminStoreMapping: { create: jest.fn().mockResolvedValue({}) },
+      storeBusinessHour: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      storeAmenity: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
       storeImageFile: {
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
         update: jest.fn().mockResolvedValue({}),
         create: jest.fn().mockImplementation(({ data }) =>
@@ -747,6 +762,9 @@ describe('StoreManagementService', () => {
       isLocationApplied: true,
       floors: [],
       business: {},
+      businessHours: [],
+      breakTimes: {},
+      amenities: [],
     };
 
     it('가맹 역할은 권한과 상관없이 403 이고 아무것도 쓰지 않는다', async () => {
@@ -2032,6 +2050,8 @@ describe('StoreManagementService', () => {
       fileType: 'JPG',
       sizeBytes: 2048,
       storageKey: 'stores/11/00000000-0000-4000-8000-000000000000.jpg',
+      imageKind: 'MAIN',
+      displayOrder: null,
     };
 
     describe('조회', () => {
@@ -2065,9 +2085,10 @@ describe('StoreManagementService', () => {
           savedImage.storageKey,
         );
         expect(storage!.downloadUrl).not.toHaveBeenCalled();
+        // 서브 이미지는 목록 카드에 쓰지 않는다 — 대표만 읽는다
         expect(
           prisma.store.findMany.mock.calls[0][0].select.imageFiles.where,
-        ).toEqual({ isDeleted: false });
+        ).toEqual({ isDeleted: false, imageKind: 'MAIN' });
       });
 
       it('상세는 지우지 않은 이미지 한 장과 서명한 주소를 준다', async () => {
@@ -2116,12 +2137,19 @@ describe('StoreManagementService', () => {
         expect(options).toEqual({ thumbnail: STORE_IMAGE_THUMBNAIL });
         // 같은 점포의 이미지 교체를 점포 행 잠금으로 줄 세운다.
         expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain('FOR UPDATE');
+        // 바꾸는 것은 대표 이미지뿐이다 — 서브 이미지는 그대로 둔다
+        expect(prisma.storeImageFile.findFirst.mock.calls[0][0].where).toEqual({
+          storeId: 11,
+          isDeleted: false,
+          imageKind: 'MAIN',
+        });
         expect(prisma.storeImageFile.update).toHaveBeenCalledWith({
           where: { fileId: 60 },
           data: { isDeleted: true, updatedBy: 7 },
         });
         expect(prisma.storeImageFile.create.mock.calls[0][0].data).toEqual({
           storeId: 11,
+          imageKind: 'MAIN',
           fileName: '서초점 외관.png',
           fileType: 'PNG',
           sizeBytes: 1024,
@@ -2370,6 +2398,9 @@ describe('StoreManagementService', () => {
       isLocationApplied: true,
       floors: [],
       business: {},
+      businessHours: [],
+      breakTimes: {},
+      amenities: [],
     };
 
     it('가맹관리자(FA)도 등록하지 못한다', async () => {
@@ -2643,6 +2674,9 @@ describe('StoreManagementService', () => {
       isLocationApplied: true,
       floors: [],
       business: {},
+      businessHours: [],
+      breakTimes: {},
+      amenities: [],
     };
     // tx 의 쓰기를 prisma 와 다른 mock 으로 갈라, 쓰기가 트랜잭션 밖(this.prisma)으로 새면 잡는다.
     function splitWrites() {
@@ -2953,6 +2987,8 @@ describe('StoreManagementService', () => {
               fileType: 'JPG',
               sizeBytes: 1,
               storageKey: key,
+              imageKind: 'MAIN',
+              displayOrder: null,
             },
           ],
         }),
@@ -3063,6 +3099,596 @@ describe('StoreManagementService', () => {
         failure,
       );
       expect(storage!.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  // 점포 운영정보(2026-12-02) — 점포 소개 · 영업시간 · 브레이크 타임 · 편의시설 · 서브 이미지, 운영 조건 주소 · 연락처
+  describe('운영정보', () => {
+    const week = (
+      open: string | null = '09:00',
+      close: string | null = '18:00',
+    ) =>
+      (['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const).map(
+        (dayOfWeek) => ({
+          dayOfWeek,
+          isRegularHoliday: dayOfWeek === 'SUN',
+          openTime: open,
+          closeTime: close,
+        }),
+      );
+    const t = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
+    /** DB 에서 읽은 영업시간 행 — 월~일 09:00~18:00, 일요일 정기휴무, 평일 브레이크 15:00~16:00 */
+    const savedHours = () =>
+      week().map((d) => ({
+        dayOfWeek: d.dayOfWeek,
+        isRegularHoliday: d.isRegularHoliday,
+        openTime: t('09:00'),
+        closeTime: t('18:00'),
+        breakStartTime: ['SAT', 'SUN'].includes(d.dayOfWeek)
+          ? null
+          : t('15:00'),
+        breakEndTime: ['SAT', 'SUN'].includes(d.dayOfWeek) ? null : t('16:00'),
+      }));
+
+    describe('update', () => {
+      it('점포 소개 · 영업시간 · 브레이크 타임 · 편의시설을 저장하고 바뀐 것마다 이력을 남긴다', async () => {
+        await service.update(
+          BM,
+          OWN_BP,
+          11,
+          updateDto({
+            introduction: '첫 줄\n둘째 줄',
+            businessHours: week(),
+            breakTimes: { weekday: { startTime: '15:00', endTime: '16:00' } },
+            amenities: ['WIFI', 'PARKING'],
+          }),
+        );
+        expect(prisma.store.updateMany.mock.calls[0][0].data.introduction).toBe(
+          '첫 줄\n둘째 줄',
+        );
+        expect(prisma.storeBusinessHour.deleteMany).toHaveBeenCalledWith({
+          where: { storeId: 11 },
+        });
+        const hourRows = prisma.storeBusinessHour.createMany.mock.calls[0][0]
+          .data as Record<string, unknown>[];
+        expect(hourRows).toHaveLength(7);
+        expect(hourRows[0]).toEqual({
+          storeId: 11,
+          dayOfWeek: 'MON',
+          isRegularHoliday: false,
+          openTime: t('09:00'),
+          closeTime: t('18:00'),
+          breakStartTime: t('15:00'),
+          breakEndTime: t('16:00'),
+          createdBy: 7,
+          updatedBy: 7,
+        });
+        expect(hourRows[6]).toMatchObject({
+          dayOfWeek: 'SUN',
+          isRegularHoliday: true,
+          breakStartTime: null,
+        });
+        expect(prisma.storeAmenity.deleteMany).toHaveBeenCalledWith({
+          where: { storeId: 11 },
+        });
+        expect(prisma.storeAmenity.createMany).toHaveBeenCalledWith({
+          data: [
+            { storeId: 11, amenity: 'PARKING', createdBy: 7 },
+            { storeId: 11, amenity: 'WIFI', createdBy: 7 },
+          ],
+        });
+        expect(historyRows()).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              field: '점포 소개',
+              beforeValue: null,
+              afterValue: '첫 줄\n둘째 줄',
+            }),
+            expect.objectContaining({
+              field: '영업시간',
+              beforeValue: null,
+              afterValue:
+                '월 09:00~18:00 / 화 09:00~18:00 / 수 09:00~18:00 / 목 09:00~18:00 / 금 09:00~18:00 / 토 09:00~18:00 / 일 정기휴무 09:00~18:00',
+            }),
+            expect.objectContaining({
+              field: '브레이크 타임',
+              beforeValue: null,
+              afterValue: '평일 15:00~16:00 / 주말 -',
+            }),
+            expect.objectContaining({
+              field: '편의시설',
+              beforeValue: null,
+              afterValue: '주차 · 무선 인터넷',
+            }),
+          ]),
+        );
+      });
+
+      it('바뀌지 않았으면 영업시간 · 편의시설을 다시 쓰지 않고 이력도 남기지 않는다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({
+            introduction: '소개',
+            businessHours: savedHours(),
+            amenities: [{ amenity: 'WIFI' }, { amenity: 'PARKING' }],
+          }),
+        );
+        await service.update(
+          BM,
+          OWN_BP,
+          11,
+          updateDto({
+            introduction: '소개',
+            businessHours: week(),
+            breakTimes: { weekday: { startTime: '15:00', endTime: '16:00' } },
+            amenities: ['PARKING', 'WIFI'],
+          }),
+        );
+        expect(prisma.storeBusinessHour.deleteMany).not.toHaveBeenCalled();
+        expect(prisma.storeAmenity.deleteMany).not.toHaveBeenCalled();
+        expect(historyRows()).toEqual([]);
+      });
+
+      it('수정은 화면 전체다 — 빼고 보내면 영업시간 · 편의시설을 지우고 이력을 남긴다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({
+            businessHours: savedHours(),
+            amenities: [{ amenity: 'WIFI' }],
+          }),
+        );
+        await service.update(BM, OWN_BP, 11, updateDto());
+        expect(prisma.storeBusinessHour.deleteMany).toHaveBeenCalled();
+        expect(prisma.storeBusinessHour.createMany).not.toHaveBeenCalled();
+        expect(prisma.storeAmenity.deleteMany).toHaveBeenCalled();
+        expect(prisma.storeAmenity.createMany).not.toHaveBeenCalled();
+        expect(historyRows().map((h) => [h.field, h.afterValue])).toEqual([
+          ['영업시간', null],
+          ['브레이크 타임', null],
+          ['편의시설', null],
+        ]);
+      });
+
+      it('영업시간 규칙을 어기면 트랜잭션 전에 400', async () => {
+        await expect(
+          service.update(
+            BM,
+            OWN_BP,
+            11,
+            updateDto({ businessHours: week().slice(0, 3) }),
+          ),
+        ).rejects.toThrow('영업시간은 월~일 일곱 요일을 함께 보냅니다.');
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('운영 조건 — 점포 주소 · 점포 연락처', () => {
+      const verified = {
+        bizRegistrationNumber: '1234567890',
+        bizCeoName: '김대표',
+        bizOpenDate: new Date('2020-03-02T00:00:00Z'),
+      };
+
+      it('미운영 → 운영은 주소 · 연락처가 있어야 한다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ businessProfile: verified }),
+        );
+        await expect(
+          service.update(
+            BM,
+            OWN_BP,
+            11,
+            updateDto({ storeStatus: 'OPERATING', phone: null, address: null }),
+          ),
+        ).rejects.toThrow(
+          '운영으로 바꾸려면 다음이 필요합니다 — 점포 주소, 점포 연락처.',
+        );
+      });
+
+      it('운영 중인 점포는 있던 주소 · 연락처를 지울 수 없다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ storeStatusCode: 'OPERATING', businessProfile: verified }),
+        );
+        await expect(
+          service.update(
+            BM,
+            OWN_BP,
+            11,
+            updateDto({ storeStatus: 'OPERATING', address: null }),
+          ),
+        ).rejects.toThrow('운영 중인 점포의 주소는 지울 수 없습니다.');
+        await expect(
+          service.update(
+            BM,
+            OWN_BP,
+            11,
+            updateDto({ storeStatus: 'OPERATING', phone: null }),
+          ),
+        ).rejects.toThrow('운영 중인 점포의 연락처는 지울 수 없습니다.');
+      });
+
+      it('이미 운영 중인데 주소 · 연락처가 빈 점포는 빈 채로도 저장된다(좌표와 같다, 2026-12-02 사용자 결정)', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({
+            storeStatusCode: 'OPERATING',
+            businessProfile: verified,
+            phone: null,
+            address: null,
+          }),
+        );
+        await expect(
+          service.update(
+            BM,
+            OWN_BP,
+            11,
+            updateDto({ storeStatus: 'OPERATING', phone: null, address: null }),
+          ),
+        ).resolves.toEqual({ closing: null });
+      });
+
+      it('상세 · 전환 확인의 missingForOperation 에 주소 · 연락처가 들어간다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ businessProfile: verified, phone: null, address: ' ' }),
+        );
+        const check = await service.transitionCheck(BM, OWN_BP, 11);
+        expect(check.missingForOperation).toEqual(['ADDRESS', 'PHONE']);
+      });
+    });
+
+    describe('create', () => {
+      it('점포 소개 · 영업시간 · 편의시설을 함께 저장한다(이력은 「등록」 하나)', async () => {
+        await service.create(BM, OWN_BP, {
+          ...updateDto(),
+          storeTypeCode: 'DIRECT',
+          introduction: '소개',
+          businessHours: week(),
+          breakTimes: {},
+          amenities: ['DELIVERY'],
+        } as unknown as CreateStoreDto);
+        expect(prisma.store.create.mock.calls[0][0].data.introduction).toBe(
+          '소개',
+        );
+        expect(
+          prisma.storeBusinessHour.createMany.mock.calls[0][0].data,
+        ).toHaveLength(7);
+        expect(prisma.storeAmenity.createMany).toHaveBeenCalledWith({
+          data: [{ storeId: 50, amenity: 'DELIVERY', createdBy: 7 }],
+        });
+        expect(historyRows().map((h) => h.field)).toEqual(['등록']);
+      });
+
+      it('영업시간이 없으면 행을 만들지 않는다', async () => {
+        await service.create(BM, OWN_BP, {
+          ...updateDto(),
+          storeTypeCode: 'DIRECT',
+        } as unknown as CreateStoreDto);
+        expect(prisma.storeBusinessHour.createMany).not.toHaveBeenCalled();
+        expect(prisma.storeAmenity.createMany).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('detail', () => {
+      it('점포 소개 · 영업시간 7행 · 묶음 브레이크 타임 · 편의시설 · 대표와 서브 이미지(순서대로)를 준다', async () => {
+        const image = (fileId: number, kind: string, order: number | null) => ({
+          fileId,
+          fileName: `${fileId}.png`,
+          fileType: 'PNG',
+          sizeBytes: 100,
+          storageKey: `stores/11/${fileId}.png`,
+          imageKind: kind,
+          displayOrder: order,
+        });
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({
+            introduction: '소개',
+            businessHours: savedHours(),
+            amenities: [{ amenity: 'PARKING' }, { amenity: 'WIFI' }],
+            imageFiles: [
+              image(81, 'SUB', 1),
+              image(82, 'SUB', 2),
+              image(80, 'MAIN', null),
+            ],
+          }),
+        );
+        const detail = await service.detail(BM, OWN_BP, 11);
+        expect(detail.introduction).toBe('소개');
+        expect(detail.businessHours).toHaveLength(7);
+        expect(detail.businessHours[0]).toEqual({
+          dayOfWeek: 'MON',
+          isRegularHoliday: false,
+          openTime: '09:00',
+          closeTime: '18:00',
+          breakStartTime: '15:00',
+          breakEndTime: '16:00',
+        });
+        expect(detail.breakTimes).toEqual({
+          weekday: { startTime: '15:00', endTime: '16:00' },
+          weekend: null,
+        });
+        expect(detail.amenities).toEqual(['PARKING', 'WIFI']);
+        expect(detail.image).toMatchObject({ fileId: 80 });
+        expect(detail.subImages).toEqual([
+          {
+            fileId: 81,
+            fileName: '81.png',
+            fileType: 'PNG',
+            sizeBytes: 100,
+            displayOrder: 1,
+            url: 'https://signed/stores/11/81.png',
+          },
+          expect.objectContaining({ fileId: 82, displayOrder: 2 }),
+        ]);
+        expect(
+          prisma.store.findFirst.mock.calls[0][0].select.imageFiles.orderBy,
+        ).toEqual([{ displayOrder: 'asc' }, { fileId: 'asc' }]);
+      });
+
+      it('운영정보가 없으면 null · 빈 목록', async () => {
+        const detail = await service.detail(BM, OWN_BP, 11);
+        expect(detail).toMatchObject({
+          introduction: null,
+          businessHours: [],
+          breakTimes: { weekday: null, weekend: null },
+          amenities: [],
+          image: null,
+          subImages: [],
+        });
+      });
+    });
+
+    describe('서브 이미지', () => {
+      const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const upload = { buffer: PNG, size: 1024, originalname: '내부.png' };
+      const sub = (fileId: number, displayOrder: number) => ({
+        fileId,
+        fileName: `${fileId}.png`,
+        fileType: 'PNG',
+        sizeBytes: 100,
+        storageKey: `stores/11/${fileId}.png`,
+        displayOrder,
+      });
+
+      describe('addSubImage', () => {
+        it('맨 뒤 순서로 올리고 이력에 서브 이미지 목록 전후를 남긴다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1), sub(82, 2)]);
+          prisma.storeImageFile.create.mockImplementation(
+            ({ data }: { data: { displayOrder: number; fileName: string } }) =>
+              Promise.resolve({
+                ...sub(90, data.displayOrder),
+                fileName: data.fileName,
+              }),
+          );
+          const saved = await service.addSubImage(BM, OWN_BP, 11, upload);
+
+          const [key, , kind, options] = storage!.put.mock.calls[0];
+          expect(key).toMatch(/^stores\/11\/[0-9a-f-]{36}\.png$/);
+          expect(kind).toBe('PNG');
+          expect(options).toEqual({ thumbnail: STORE_IMAGE_THUMBNAIL });
+          expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain(
+            'FOR UPDATE',
+          );
+          expect(tx.storeImageFile.findMany.mock.calls[0][0].where).toEqual({
+            storeId: 11,
+            isDeleted: false,
+            imageKind: 'SUB',
+          });
+          expect(prisma.storeImageFile.create.mock.calls[0][0].data).toEqual({
+            storeId: 11,
+            imageKind: 'SUB',
+            displayOrder: 3,
+            fileName: '내부.png',
+            fileType: 'PNG',
+            sizeBytes: 1024,
+            storageKey: key,
+            createdBy: 7,
+          });
+          expect(historyRows()).toEqual([
+            expect.objectContaining({
+              field: '서브 이미지',
+              beforeValue: '1. 81.png / 2. 82.png',
+              afterValue: '1. 81.png / 2. 82.png / 3. 내부.png',
+            }),
+          ]);
+          expect(saved).toMatchObject({ fileId: 90, displayOrder: 3 });
+        });
+
+        // 순서는 지우기가 늘 당겨 두지만, 손으로 고친 DB 처럼 빈틈(1 · 3)이 있으면 「장 수 + 1」이 3 과 겹쳐
+        // EXCLUDE 위반(23P01, Prisma 가 P2002 로 바꾸지 않는다)이 500 이 된다 — 붙이기 전에 1부터 다시 매긴다.
+        it('순서에 빈틈이 있으면 먼저 1부터 다시 매기고 맨 뒤에 붙인다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1), sub(82, 3)]);
+          prisma.storeImageFile.create.mockImplementation(
+            ({ data }: { data: { displayOrder: number; fileName: string } }) =>
+              Promise.resolve({
+                ...sub(90, data.displayOrder),
+                fileName: data.fileName,
+              }),
+          );
+          await service.addSubImage(BM, OWN_BP, 11, upload);
+          expect(tx.$executeRaw.mock.calls[0][0].values).toEqual(
+            expect.arrayContaining([81, 1, 82, 2]),
+          );
+          expect(
+            prisma.storeImageFile.create.mock.calls[0][0].data.displayOrder,
+          ).toBe(3);
+          expect(historyRows()[0]).toMatchObject({
+            beforeValue: '1. 81.png / 2. 82.png',
+            afterValue: '1. 81.png / 2. 82.png / 3. 내부.png',
+          });
+        });
+
+        it('이미 9장이면 올리기 전에 409 — 파일을 저장소에 보내지 않는다', async () => {
+          prisma.storeImageFile.count.mockResolvedValue(9);
+          await expect(
+            service.addSubImage(BM, OWN_BP, 11, upload),
+          ).rejects.toThrow(
+            new ConflictException('서브 이미지는 9장까지 올릴 수 있습니다.'),
+          );
+          expect(storage!.put).not.toHaveBeenCalled();
+          expect(prisma.storeImageFile.count.mock.calls[0][0].where).toEqual({
+            storeId: 11,
+            isDeleted: false,
+            imageKind: 'SUB',
+          });
+        });
+
+        it('잠금 안에서 다시 세어 9장이면 409 이고 올린 파일을 지운다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue(
+              Array.from({ length: 9 }, (_, i) => sub(81 + i, i + 1)),
+            );
+          await expect(
+            service.addSubImage(BM, OWN_BP, 11, upload),
+          ).rejects.toBeInstanceOf(ConflictException);
+          expect(prisma.storeImageFile.create).not.toHaveBeenCalled();
+          expect(storage!.delete).toHaveBeenCalledWith(
+            storage!.put.mock.calls[0][0],
+          );
+        });
+
+        it('파일이 없거나 JPG · PNG 가 아니면 400, 폐점한 점포는 409', async () => {
+          await expect(
+            service.addSubImage(BM, OWN_BP, 11, undefined),
+          ).rejects.toThrow('서브 이미지 파일을 골라 주세요.');
+          await expect(
+            service.addSubImage(BM, OWN_BP, 11, {
+              ...upload,
+              buffer: Buffer.from('GIF89a'),
+            }),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          prisma.store.findFirst.mockResolvedValue(
+            storeRow({ storeStatusCode: 'CLOSED' }),
+          );
+          await expect(
+            service.addSubImage(BM, OWN_BP, 11, upload),
+          ).rejects.toBeInstanceOf(ConflictException);
+          expect(storage!.put).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('reorderSubImages', () => {
+        it('지금 서브 이미지 전체를 새 순서로 받아 한 문장으로 순서를 바꾸고 이력을 남긴다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValueOnce([sub(81, 1), sub(82, 2), sub(83, 3)])
+            .mockResolvedValueOnce([sub(83, 1), sub(81, 2), sub(82, 3)]);
+          const list = await service.reorderSubImages(
+            BM,
+            OWN_BP,
+            11,
+            [83, 81, 82],
+          );
+
+          expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain(
+            'FOR UPDATE',
+          );
+          const sql = tx.$executeRaw.mock.calls[0][0];
+          expect(sql.strings.join('')).toContain('UPDATE store_image_files');
+          expect(sql.values).toEqual(
+            expect.arrayContaining([83, 1, 81, 2, 82, 3]),
+          );
+          expect(historyRows()).toEqual([
+            expect.objectContaining({
+              field: '서브 이미지',
+              beforeValue: '1. 81.png / 2. 82.png / 3. 83.png',
+              afterValue: '1. 83.png / 2. 81.png / 3. 82.png',
+            }),
+          ]);
+          expect(list.map((i) => [i.fileId, i.displayOrder])).toEqual([
+            [83, 1],
+            [81, 2],
+            [82, 3],
+          ]);
+        });
+
+        it('지금 목록과 다르면(그 사이 올리거나 지움) 409, 바꾸지 않는다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1), sub(82, 2)]);
+          await expect(
+            service.reorderSubImages(BM, OWN_BP, 11, [82]),
+          ).rejects.toThrow(
+            new ConflictException(
+              '서브 이미지가 그 사이 바뀌었습니다. 다시 불러온 뒤 순서를 정해 주세요.',
+            ),
+          );
+          await expect(
+            service.reorderSubImages(BM, OWN_BP, 11, [82, 99]),
+          ).rejects.toBeInstanceOf(ConflictException);
+          expect(tx.$executeRaw).not.toHaveBeenCalled();
+        });
+
+        // 휴대폰 사진은 이름이 겹치기 쉽다(image.jpg) — 이름만 적으면 전후가 같아 이력이 빠진다.
+        it('같은 이름끼리 순서를 바꿔도 이력을 남긴다 — 겹치는 이름에는 파일 id 를 붙인다', async () => {
+          const same = (fileId: number, displayOrder: number) => ({
+            ...sub(fileId, displayOrder),
+            fileName: 'image.jpg',
+          });
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValueOnce([same(81, 1), same(82, 2)])
+            .mockResolvedValueOnce([same(82, 1), same(81, 2)]);
+          await service.reorderSubImages(BM, OWN_BP, 11, [82, 81]);
+          expect(historyRows()).toEqual([
+            expect.objectContaining({
+              field: '서브 이미지',
+              beforeValue: '1. image.jpg (#81) / 2. image.jpg (#82)',
+              afterValue: '1. image.jpg (#82) / 2. image.jpg (#81)',
+            }),
+          ]);
+        });
+
+        it('순서가 그대로면 아무것도 쓰지 않는다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1), sub(82, 2)]);
+          await service.reorderSubImages(BM, OWN_BP, 11, [81, 82]);
+          expect(tx.$executeRaw).not.toHaveBeenCalled();
+          expect(historyRows()).toEqual([]);
+        });
+      });
+
+      describe('removeSubImage', () => {
+        it('지움 표시하고 남은 것을 1부터 다시 매기며 이력을 남긴다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1), sub(82, 2), sub(83, 3)]);
+          await service.removeSubImage(BM, OWN_BP, 11, 82);
+          expect(tx.storeImageFile.update).toHaveBeenCalledWith({
+            where: { fileId: 82 },
+            data: { isDeleted: true, updatedBy: 7 },
+          });
+          expect(tx.$executeRaw.mock.calls[0][0].values).toEqual(
+            expect.arrayContaining([81, 1, 83, 2]),
+          );
+          expect(historyRows()).toEqual([
+            expect.objectContaining({
+              field: '서브 이미지',
+              beforeValue: '1. 81.png / 2. 82.png / 3. 83.png',
+              afterValue: '1. 81.png / 2. 83.png',
+            }),
+          ]);
+        });
+
+        it('맨 뒤를 지우면 다시 매길 것이 없다', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1), sub(82, 2)]);
+          await service.removeSubImage(BM, OWN_BP, 11, 82);
+          expect(tx.$executeRaw).not.toHaveBeenCalled();
+        });
+
+        it('없거나 이미 지운 이미지면 아무것도 하지 않는다(204)', async () => {
+          tx.storeImageFile.findMany = jest
+            .fn()
+            .mockResolvedValue([sub(81, 1)]);
+          await service.removeSubImage(BM, OWN_BP, 11, 99);
+          expect(tx.storeImageFile.update).not.toHaveBeenCalled();
+          expect(historyRows()).toEqual([]);
+        });
+      });
     });
   });
 });
