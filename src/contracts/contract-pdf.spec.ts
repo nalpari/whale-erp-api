@@ -68,7 +68,7 @@ describe('contractPdfModel (보낸 원본 · 처리 완료본, WHALEERP-131)', (
     expect(m.dateLine).toEqual(['발송일', '2026년 10월 20일']);
     expect(m.signed).toBe(false);
     expect(m.note).toBe(
-      '근로자가 서명하기 전에 보낸 원본입니다. 체결된 계약서는 처리 완료본입니다.',
+      '근로자가 서명하기 전에 발송한 계약서입니다. 서명을 마친 계약서는 처리 완료본으로 따로 보관됩니다.',
     );
     expect(m.employer[1]).toEqual(['대표자', '-']);
     expect(m.employer[2]).toEqual(['사업자등록번호', '-']);

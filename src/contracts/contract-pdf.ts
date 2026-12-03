@@ -91,7 +91,7 @@ export function contractPdfModel(input: ContractPdfInput): ContractPdfModel {
     signed,
     note: signed
       ? null
-      : '근로자가 서명하기 전에 보낸 원본입니다. 체결된 계약서는 처리 완료본입니다.',
+      : '근로자가 서명하기 전에 발송한 계약서입니다. 서명을 마친 계약서는 처리 완료본으로 따로 보관됩니다.',
   };
 }
 
