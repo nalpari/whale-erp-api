@@ -2,6 +2,7 @@ import {
   END_TIME_PATTERN,
   START_TIME_PATTERN,
   breakFits,
+  contractSpans,
   coverageOf,
   defaultsOf,
   kstTimeOf,
@@ -130,5 +131,47 @@ describe('coverageOf', () => {
     expect(next[0]).toBe(1); // 00:00
     expect(next[3]).toBe(1); // 01:30
     expect(next[4]).toBe(0); // 02:00
+  });
+});
+
+describe('contractSpans (WHALEERP-787)', () => {
+  const c = (contractId: number, start: string, end: string | null) => ({
+    contractId,
+    startDate: d(start),
+    endDate: end ? d(end) : null,
+  });
+  const ids = (spans: ReturnType<typeof contractSpans>) =>
+    spans.map((s) => [s.fromDate, s.toDate, s.contract.contractId]);
+
+  it('기간 안에서 계약이 바뀌면 바뀐 날부터 새 계약 구간이다 — 겹치면 시작일이 늦은 계약', () => {
+    const spans = contractSpans(
+      [c(1, '2026-11-01', null), c(2, '2026-12-15', '2027-03-31')],
+      d('2026-12-03'),
+      d('2026-12-31'),
+      null,
+    );
+    expect(ids(spans)).toEqual([
+      ['2026-12-03', '2026-12-14', 1],
+      ['2026-12-15', '2026-12-31', 2],
+    ]);
+  });
+
+  it('덮는 계약이 없는 날 · 퇴직일 뒤는 빠진다 — 끊긴 뒤 같은 계약이 다시 덮지는 않는다', () => {
+    const spans = contractSpans(
+      [c(1, '2026-12-01', '2026-12-05'), c(2, '2026-12-08', null)],
+      d('2026-12-03'),
+      d('2026-12-12'),
+      d('2026-12-10'),
+    );
+    expect(ids(spans)).toEqual([
+      ['2026-12-03', '2026-12-05', 1],
+      ['2026-12-08', '2026-12-10', 2],
+    ]);
+  });
+
+  it('계약이 없으면 빈 목록', () => {
+    expect(contractSpans([], d('2026-12-03'), d('2026-12-03'), null)).toEqual(
+      [],
+    );
   });
 });
