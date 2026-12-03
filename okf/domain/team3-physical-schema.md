@@ -215,7 +215,7 @@ front repo beside this one).
 `contract_end_reason` (`REPLACED` 새 계약으로 대체 — one value to start) and two nullable columns to
 `contract_status_histories`: `end_reason` and `replaced_by_contract_id` (→ `contracts`, **`ON DELETE SET NULL`** — the
 replacing contract can be deleted by a 임시저장 delete, a later 대체 or the 3-year purge, possibly on another record; the
-reason stays). Two CHECKs keep the link only with `REPLACED` and the reason only on a row into `ENDED`; an index covers the FK. The two
+reason stays). Three CHECKs keep the link only with `REPLACED`, never on the row's own contract, and the reason only on a row into `ENDED`; an index covers the FK. The two
 columns are in `_model.py` (`ADD` · `ENUMS` · `FK_TARGET` · `CHECKS` · `INDEXES`) and `docs/raw` was regenerated; the migration is the
 lines that regeneration added. It is the first foreign key that is not `RESTRICT`, so `_model.FK_ON_DELETE` now maps
 (table, column) → `SET NULL`, read by both generators (anything absent stays `RESTRICT`). The same run synced the drifted

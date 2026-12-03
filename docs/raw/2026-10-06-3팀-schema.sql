@@ -1014,6 +1014,7 @@ ALTER TABLE "contracts" ADD CONSTRAINT "contracts_probation_wage_reduction_rate_
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_probation_pair" CHECK (("probation_months" IS NULL) = ("probation_wage_reduction_rate" IS NULL));
 ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_replaced_by_requires_reason" CHECK ("replaced_by_contract_id" IS NULL OR "end_reason" IS NOT DISTINCT FROM 'REPLACED');
 ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_end_reason_only_ended" CHECK ("end_reason" IS NULL OR "to_status" = 'ENDED');
+ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_replaced_by_not_self" CHECK ("replaced_by_contract_id" IS NULL OR "replaced_by_contract_id" <> "contract_id");
 ALTER TABLE "contract_documents" ADD CONSTRAINT "contract_documents_sent_at_for_generated" CHECK ("kind" NOT IN ('SENT_ORIGINAL', 'SIGNED_COPY') OR "sent_at" IS NOT NULL);
 ALTER TABLE "contract_work_days" ADD CONSTRAINT "contract_work_days_end_after_start" CHECK ("end_time" > "start_time");
 ALTER TABLE "contract_work_days" ADD CONSTRAINT "contract_work_days_break_pair" CHECK (("break_start_time" IS NULL) = ("break_end_time" IS NULL));
