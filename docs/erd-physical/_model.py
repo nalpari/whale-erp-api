@@ -624,11 +624,11 @@ CHECKS = [
     ("contracts", "probation_months_range", "\"probation_months\" BETWEEN 1 AND 3"),
     ("contracts", "probation_wage_reduction_rate_range", "\"probation_wage_reduction_rate\" BETWEEN 0 AND 10"),
     ("contracts", "probation_pair", "(\"probation_months\" IS NULL) = (\"probation_wage_reduction_rate\" IS NULL)"),
-    # 근무 시간은 같은 날 안이다 — 자정을 넘는 근무는 1차 목업에 없다
     # 대체한 새 계약은 대체 이유가 있을 때만 — 이유가 NULL 이면 "= 'REPLACED'" 는 UNKNOWN 이라 통과하므로 IS NOT DISTINCT FROM (WHALEERP-786)
     ("contract_status_histories", "replaced_by_requires_reason", "\"replaced_by_contract_id\" IS NULL OR \"end_reason\" IS NOT DISTINCT FROM 'REPLACED'"),
     # 종료 이유는 종료(ENDED)로 바꾼 줄에만 (WHALEERP-786)
     ("contract_status_histories", "end_reason_only_ended", "\"end_reason\" IS NULL OR \"to_status\" = 'ENDED'"),
+    # 근무 시간은 같은 날 안이다 — 자정을 넘는 근무는 1차 목업에 없다
     # 보낸 원본 · 처리 완료본은 어느 발송의 것인지 있어야 고유 제약(contract_id, kind, sent_at)이 한 장으로 막는다 (WHALEERP-131)
     ("contract_documents", "sent_at_for_generated", "\"kind\" NOT IN ('SENT_ORIGINAL', 'SIGNED_COPY') OR \"sent_at\" IS NOT NULL"),
     ("contract_work_days", "end_after_start", "\"end_time\" > \"start_time\""),

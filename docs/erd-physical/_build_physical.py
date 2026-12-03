@@ -692,7 +692,7 @@ def build_md(model, dropped, checks):
          "## 물리 규칙", "",
          "- 기본키 `{참조 단수}_id integer GENERATED ALWAYS AS IDENTITY`. 1:1·복합 PK 테이블(" + ", ".join(f"`{x}`" for x in sorted(M.KEEP_PK)) + ")은 외래키를 묶은 PK.",
          "- 외래키 `{참조 단수}_id integer`, 관리자를 가리키면 `{역할}_by`. `ON DELETE RESTRICT` — 삭제는 `is_deleted` 논리 삭제다."
-         + ("".join(" 예외: " + ", ".join(f"`{t}.{c}` {a}" for (t, c), a in M.FK_ON_DELETE.items()) + ".") if M.FK_ON_DELETE else ""),
+         + (" 예외: " + ", ".join(f"`{t}.{c}` {a}" for (t, c), a in M.FK_ON_DELETE.items()) + "." if M.FK_ON_DELETE else ""),
          "- 시각 `timestamptz(6)` · 날짜 `date` · 금액 `integer`(원 단위, BigInt 를 쓰지 않는다) · JSON `jsonb` · 암호화 값 `bytea`.",
          "- 논리 타입 enum 은 PostgreSQL enum, 운영 중 바뀌는 목록은 공통코드 `*_code text`(외래키 없음).",
          "- `is_deleted` 는 삭제가 가능한 테이블에만 둔다. `*_histories` · `*_logs` 에는 두지 않는다.",
