@@ -262,7 +262,7 @@ describe('ContractFilesService.make', () => {
         contractId: 1,
         kind: 'SIGNED_COPY',
         storageKey: key,
-        fileName: '근로계약서-처리완료본-1.pdf',
+        fileName: '근로계약서-서명완료본-1.pdf',
         sentAt: SENT_AT,
       }) as unknown,
     });
@@ -346,7 +346,7 @@ describe('ContractFilesService.make', () => {
     expect(resent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         kind: 'SENT_ORIGINAL',
-        fileName: '근로계약서-보낸원본-1-202610201000.pdf',
+        fileName: '근로계약서-서명요청본-1-202610201000.pdf',
         sentAt: SENT_AT,
       }) as unknown,
     });

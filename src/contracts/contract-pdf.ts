@@ -4,7 +4,7 @@ import { kstDateTime } from '../common/kst-date-time';
 import { bizNumberText, phoneText } from '../stores/store-excel';
 import { dateLabel, type ContractArticle } from './contract-template';
 
-// 근로계약서 보낸 원본 · 처리 완료본 PDF(WHALEERP-131). 조항은 직원 앱 화면과 같은 템플릿(contract-template)에서 오고, 이 파일은
+// 근로계약서 서명 요청본(SENT_ORIGINAL, 전 보낸 원본) · 서명 완료본(SIGNED_COPY, 전 처리 완료본) PDF(WHALEERP-131, 이름은 2026-12-02 사용자 지정). 조항은 직원 앱 화면과 같은 템플릿(contract-template)에서 오고, 이 파일은
 // 끝의 사업주 · 근로자 칸과 서명을 더한다. 데이터 → 칸(contractPdfModel)과 칸 → PDF(renderContractPdf)를 나눠 칸은 단위 테스트로 본다.
 // 글꼴은 급여명세서 PDF 와 같은 Pretendard(payslips/assets/fonts, nest-cli.json assets 가 dist 로 복사한다).
 
@@ -91,7 +91,7 @@ export function contractPdfModel(input: ContractPdfInput): ContractPdfModel {
     signed,
     note: signed
       ? null
-      : '근로자가 서명하기 전에 발송한 계약서입니다. 서명을 마친 계약서는 처리 완료본으로 따로 보관됩니다.',
+      : '근로자가 서명하기 전에 발송한 계약서입니다. 서명을 마친 계약서는 서명 완료본으로 따로 보관됩니다.',
   };
 }
 
@@ -100,9 +100,9 @@ export function contractPdfFileName(
   input: Pick<ContractPdfInput, 'kind' | 'contractId' | 'sentAt'>,
 ): string {
   if (input.kind === 'SIGNED_COPY')
-    return `근로계약서-처리완료본-${input.contractId}.pdf`;
+    return `근로계약서-서명완료본-${input.contractId}.pdf`;
   const at = kstDateTime(input.sentAt).replace(/\D/g, '');
-  return `근로계약서-보낸원본-${input.contractId}-${at}.pdf`;
+  return `근로계약서-서명요청본-${input.contractId}-${at}.pdf`;
 }
 
 const INK = '#1f2937';
