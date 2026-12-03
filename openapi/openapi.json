@@ -953,6 +953,42 @@
         ]
       }
     },
+    "/auth/admin/me/terms-reagreements": {
+      "post": {
+        "operationId": "AdminAuthController_agreeTermsAgain",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTermsReagreementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "사용할 수 없는 관리자 계정"
+          },
+          "409": {
+            "description": "보인 약관이 다시 동의할 약관과 다름(TERMS_CHANGED) · 다시 동의할 약관이 없음(TERMS_ALREADY_AGREED)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "약관 재동의 — 로그인 정보의 `account.reagreementTerms` 가 비어 있지 않을 때 관리자 웹이 동의 팝업을 띄우고 보인 약관 버전 id 들을\n보낸다(재동의 버전이 시행됐거나 미사용이던 계정이 다시 쓰게 된 경우). 동의 버전 · 일시를 옮기고 경로 「재동의」 · 접속 IP 로 이력을\n남긴다. 보인 버전이 다시 동의할 약관과 다르면 409(code TERMS_CHANGED — login-info 를 다시 받아 팝업을 다시 그린다), 다시 동의할\n것이 없으면 409(code TERMS_ALREADY_AGREED — 팝업을 내린다). 강제 비밀번호 변경 중에도 열려 있다 — 약관 동의만 하는 경로이고,\n미사용이던 계정은 임시 비밀번호로 돌아오기 쉬워 두 팝업이 어느 순서로 떠도 막히지 않게 한다.",
+        "tags": [
+          "AdminAuth"
+        ]
+      }
+    },
     "/auth/admin/me": {
       "get": {
         "operationId": "AdminAuthController_getProfile",
@@ -7181,6 +7217,410 @@
         "summary": "그 유형의 지금 시행 중인 약관과 본문(Markdown).",
         "tags": [
           "TermsVersions"
+        ]
+      }
+    },
+    "/terms-versions/types": {
+      "get": {
+        "operationId": "TermsVersionManagementController_types",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsTypeListResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "왼쪽 약관 유형 — 공통코드 `TERMS_TYPE` 순서, 유형마다 적용 중 · 시행 예정 버전.",
+        "tags": [
+          "TermsVersionManagement"
+        ]
+      }
+    },
+    "/terms-versions": {
+      "get": {
+        "operationId": "TermsVersionManagementController_list",
+        "parameters": [
+          {
+            "name": "termsTypeCode",
+            "required": true,
+            "in": "query",
+            "description": "약관 유형.",
+            "schema": {
+              "maxLength": 20,
+              "example": "TERMS_SERVICE",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedTermsVersionListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "없는 약관 유형"
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "한 유형의 버전 목록 — 버전 번호가 높은 것부터, 페이지 없이.",
+        "tags": [
+          "TermsVersionManagement"
+        ]
+      },
+      "post": {
+        "operationId": "TermsVersionManagementController_create",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTermsVersionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateTermsVersionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 없는 약관 유형 · 버전이 그 유형의 (지운 것 포함) 가장 높은 번호보다 높지 않음 · 시행일이 내일 이후가 아니거나 다른 버전 시행일보다 앞섬 · 위치정보 약관에 재동의를 끔"
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          },
+          "409": {
+            "description": "이미 있는 버전(지운 버전 포함)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "새 버전 등록 — 꺼진 채로 들어가고 시행일 0시 배치가 켠다.",
+        "tags": [
+          "TermsVersionManagement"
+        ]
+      }
+    },
+    "/terms-versions/{id}": {
+      "get": {
+        "operationId": "TermsVersionManagementController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedTermsVersionDetailResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          },
+          "404": {
+            "description": "약관 버전을 찾을 수 없습니다."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "버전 상세(본문 포함).",
+        "tags": [
+          "TermsVersionManagement"
+        ]
+      },
+      "put": {
+        "operationId": "TermsVersionManagementController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTermsVersionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "입력 형식 · 시행일 · 위치정보 약관에 재동의를 끔"
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          },
+          "404": {
+            "description": "약관 버전을 찾을 수 없습니다."
+          },
+          "409": {
+            "description": "시행 예정 버전이 아님"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "시행 예정 버전 수정 — 제목 · 시행일 · 본문 · 재동의 여부를 통째로 바꾼다.",
+        "tags": [
+          "TermsVersionManagement"
+        ]
+      },
+      "delete": {
+        "operationId": "TermsVersionManagementController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          },
+          "404": {
+            "description": "약관 버전을 찾을 수 없습니다."
+          },
+          "409": {
+            "description": "시행 예정 버전이 아님"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "시행 예정 버전 삭제 — 삭제 표시만 하고, 그 번호는 다시 쓰지 않는다.",
+        "tags": [
+          "TermsVersionManagement"
+        ]
+      }
+    },
+    "/terms-versions/{id}/agreements": {
+      "get": {
+        "operationId": "TermsVersionManagementController_agreements",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "쪽 번호(1부터).",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": true,
+            "in": "query",
+            "description": "한 쪽 건수(기본 20, 최대 200 — 화면은 20 · 50).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "관리자는 아이디 · 이름, 직원은 로그인 이메일 · 이름에 들어 있으면 나온다.",
+            "schema": {
+              "maxLength": 50,
+              "example": "kim",
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "required": false,
+            "in": "query",
+            "description": "동의 경로 — 위치정보 동의는 경로가 없어 이 조건을 주면 비어 있다",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SIGNUP",
+                "FIRST_LOGIN",
+                "REAGREEMENT",
+                "TERMS_CHANGED"
+              ]
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsAgreementListResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님(공용 문구)"
+          },
+          "404": {
+            "description": "약관 버전을 찾을 수 없습니다."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "그 버전의 동의 이력 — 늦게 동의한 것부터.",
+        "tags": [
+          "TermsVersionManagement"
         ]
       }
     },
@@ -19449,6 +19889,31 @@
           "order"
         ]
       },
+      "AdminReagreementTermsDto": {
+        "type": "object",
+        "properties": {
+          "termsVersionId": {
+            "type": "number"
+          },
+          "termsTypeCode": {
+            "type": "string",
+            "example": "TERMS_SERVICE"
+          },
+          "version": {
+            "type": "string",
+            "example": "v1.1"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "termsVersionId",
+          "termsTypeCode",
+          "version",
+          "title"
+        ]
+      },
       "AdminLoginInfoAccountDto": {
         "type": "object",
         "properties": {
@@ -19486,6 +19951,13 @@
           "isTermsAgreementRequired": {
             "type": "boolean",
             "description": "true 면 강제 변경 팝업 아래에 약관 동의를 붙인다(플랫폼등록 계정의 첫 로그인)."
+          },
+          "reagreementTerms": {
+            "description": "다시 동의할 약관(이용약관 · 개인정보 수집·이용 순) — 동의한 버전이 지금 적용 중인 버전과 다른 것. 재동의 버전이 시행됐거나, 미사용\n이던 계정이 그사이 약관이 바뀐 채 다시 쓰게 된 경우다. 비어 있지 않으면 재동의 팝업을 띄우고 `POST /auth/admin/me/terms-reagreements`\n에 이 `termsVersionId` 들을 보낸다. 첫 로그인 동의 대상(`isTermsAgreementRequired`)이면 늘 비어 있다.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminReagreementTermsDto"
+            }
           }
         },
         "required": [
@@ -19497,7 +19969,8 @@
           "bp",
           "isPasswordChangeRequired",
           "temporaryPasswordExpiresAt",
-          "isTermsAgreementRequired"
+          "isTermsAgreementRequired",
+          "reagreementTerms"
         ]
       },
       "MenuPermissionDto": {
@@ -19704,6 +20177,28 @@
         "required": [
           "newPassword",
           "newPasswordConfirm"
+        ]
+      },
+      "AdminTermsReagreementDto": {
+        "type": "object",
+        "properties": {
+          "termsVersionIds": {
+            "description": "보인 약관 버전 id — 다시 동의할 약관과 정확히 같아야 한다.",
+            "example": [
+              12
+            ],
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 2147483647,
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "termsVersionIds"
         ]
       },
       "AdminProfileResponseDto": {
@@ -25861,6 +26356,445 @@
           "version",
           "effectiveDate",
           "content"
+        ]
+      },
+      "TermsVersionBriefResponseDto": {
+        "type": "object",
+        "properties": {
+          "termsVersionId": {
+            "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "example": "v1.1"
+          },
+          "effectiveDate": {
+            "type": "string",
+            "description": "시행일 `YYYY-MM-DD`.",
+            "example": "2026-12-15"
+          }
+        },
+        "required": [
+          "termsVersionId",
+          "version",
+          "effectiveDate"
+        ]
+      },
+      "TermsTypeSummaryResponseDto": {
+        "type": "object",
+        "properties": {
+          "termsTypeCode": {
+            "type": "string",
+            "description": "공통코드 `TERMS_TYPE` 상세 코드.",
+            "example": "TERMS_SERVICE"
+          },
+          "label": {
+            "type": "string",
+            "description": "그 상세 코드의 이름."
+          },
+          "activeVersion": {
+            "nullable": true,
+            "description": "지금 적용 중인 버전 — 없으면 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TermsVersionBriefResponseDto"
+              }
+            ]
+          },
+          "scheduledVersion": {
+            "nullable": true,
+            "description": "시행 예정 버전 가운데 시행일이 가장 이른 것 — 없으면 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TermsVersionBriefResponseDto"
+              }
+            ]
+          },
+          "versionCount": {
+            "type": "number",
+            "description": "지우지 않은 버전 수 — 0 이면 「등록된 약관 없음」"
+          },
+          "nextVersion": {
+            "type": "string",
+            "description": "등록 창에 미리 채울 다음 번호 — 지운 버전까지 포함한 가장 높은 번호의 다음(없으면 v1.0). 목록은 지운 버전을 주지 않으므로 화면이\n셈하지 말고 이 값을 쓴다. 「더 높게」 검사의 하한도 이 값이다(이보다 낮으면 400 · 같은 번호면 409).",
+            "example": "v1.2"
+          }
+        },
+        "required": [
+          "termsTypeCode",
+          "label",
+          "activeVersion",
+          "scheduledVersion",
+          "versionCount",
+          "nextVersion"
+        ]
+      },
+      "TermsTypeListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TermsTypeSummaryResponseDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "TermsVersionState": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "SCHEDULED",
+          "PAST"
+        ],
+        "description": "적용 중 · 시행 예정 · 지난 버전 — 한글은 `GET /enums/TermsVersionState`. 시행 예정만 고치고 지울 수 있다"
+      },
+      "ManagedTermsVersionResponseDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "적용 중 · 시행 예정 · 지난 버전 — 한글은 `GET /enums/TermsVersionState`. 시행 예정만 고치고 지울 수 있다",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TermsVersionState"
+              }
+            ]
+          },
+          "termsVersionId": {
+            "type": "number"
+          },
+          "termsTypeCode": {
+            "type": "string",
+            "example": "TERMS_SERVICE"
+          },
+          "version": {
+            "type": "string",
+            "example": "v1.1"
+          },
+          "title": {
+            "type": "string"
+          },
+          "effectiveDate": {
+            "type": "string",
+            "description": "시행일 `YYYY-MM-DD`.",
+            "example": "2026-12-15"
+          },
+          "isReagreementRequired": {
+            "type": "boolean",
+            "description": "재동의 여부"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "등록 일시(ISO 8601)"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "등록자 이름 — 마이그레이션으로 넣은 버전은 null"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "최종수정 일시(ISO 8601) — 등록 뒤 고친 적이 없으면 null"
+          },
+          "updatedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "최종수정자 이름 — 고친 적이 없으면 null"
+          }
+        },
+        "required": [
+          "state",
+          "termsVersionId",
+          "termsTypeCode",
+          "version",
+          "title",
+          "effectiveDate",
+          "isReagreementRequired",
+          "createdAt",
+          "createdByName",
+          "updatedAt",
+          "updatedByName"
+        ]
+      },
+      "ManagedTermsVersionListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedTermsVersionResponseDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "ManagedTermsVersionDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "적용 중 · 시행 예정 · 지난 버전 — 한글은 `GET /enums/TermsVersionState`. 시행 예정만 고치고 지울 수 있다",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TermsVersionState"
+              }
+            ]
+          },
+          "termsVersionId": {
+            "type": "number"
+          },
+          "termsTypeCode": {
+            "type": "string",
+            "example": "TERMS_SERVICE"
+          },
+          "version": {
+            "type": "string",
+            "example": "v1.1"
+          },
+          "title": {
+            "type": "string"
+          },
+          "effectiveDate": {
+            "type": "string",
+            "description": "시행일 `YYYY-MM-DD`.",
+            "example": "2026-12-15"
+          },
+          "isReagreementRequired": {
+            "type": "boolean",
+            "description": "재동의 여부"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "등록 일시(ISO 8601)"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "등록자 이름 — 마이그레이션으로 넣은 버전은 null"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "최종수정 일시(ISO 8601) — 등록 뒤 고친 적이 없으면 null"
+          },
+          "updatedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "최종수정자 이름 — 고친 적이 없으면 null"
+          },
+          "content": {
+            "type": "string",
+            "description": "본문(Markdown)"
+          }
+        },
+        "required": [
+          "state",
+          "termsVersionId",
+          "termsTypeCode",
+          "version",
+          "title",
+          "effectiveDate",
+          "isReagreementRequired",
+          "createdAt",
+          "createdByName",
+          "updatedAt",
+          "updatedByName",
+          "content"
+        ]
+      },
+      "TermsAgreementChannel": {
+        "type": "string",
+        "enum": [
+          "SIGNUP",
+          "FIRST_LOGIN",
+          "REAGREEMENT",
+          "TERMS_CHANGED"
+        ],
+        "description": "동의 경로 — 한글은 `GET /enums/TermsAgreementChannel`. 위치정보 동의는 경로를 남기지 않아 null"
+      },
+      "TermsAgreementResponseDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "nullable": true,
+            "description": "동의 경로 — 한글은 `GET /enums/TermsAgreementChannel`. 위치정보 동의는 경로를 남기지 않아 null",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TermsAgreementChannel"
+              }
+            ]
+          },
+          "agreementId": {
+            "type": "number",
+            "description": "이력 줄 ID — 관리자 · 직원 · 위치정보 동의 표가 달라 같은 값이 다른 유형에서 다시 나올 수 있다"
+          },
+          "loginId": {
+            "type": "string",
+            "nullable": true,
+            "description": "관리자 아이디, 직원은 로그인 이메일"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "이름"
+          },
+          "roleName": {
+            "type": "string",
+            "nullable": true,
+            "description": "관리자 권한 유형(BP 마스터 등) — 직원은 null"
+          },
+          "workplaceNames": {
+            "description": "직원의 근무지(점포) 이름들 — 관리자는 빈 목록",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bpNames": {
+            "description": "BP 상호명들 — 관리자는 하나, 직원은 근무지의 BP",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "agreedAt": {
+            "type": "string",
+            "description": "동의 일시(ISO 8601)"
+          },
+          "clientAddress": {
+            "type": "string",
+            "nullable": true,
+            "description": "접속 IP — 남기지 않은 경로(약관변경 · 위치정보)는 null"
+          }
+        },
+        "required": [
+          "channel",
+          "agreementId",
+          "loginId",
+          "name",
+          "roleName",
+          "workplaceNames",
+          "bpNames",
+          "agreedAt",
+          "clientAddress"
+        ]
+      },
+      "TermsAgreementListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TermsAgreementResponseDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "CreateTermsVersionDto": {
+        "type": "object",
+        "properties": {
+          "termsTypeCode": {
+            "type": "string",
+            "description": "약관 유형 — 플랫폼 공통코드 `TERMS_TYPE` 의 사용 중 상세 코드.",
+            "example": "TERMS_SERVICE",
+            "maxLength": 20
+          },
+          "version": {
+            "type": "string",
+            "description": "버전 — `v` + 숫자 `.` 숫자(v1.1). 그 유형에서 고유하고, 지운 버전의 번호도 다시 쓰지 않는다.",
+            "example": "v1.1",
+            "pattern": "^v\\d{1,4}\\.\\d{1,4}$"
+          },
+          "title": {
+            "type": "string",
+            "description": "제목(본문 머리). 1~100자.",
+            "maxLength": 100
+          },
+          "effectiveDate": {
+            "type": "string",
+            "description": "시행일 — 내일(한국) 이후, 그 유형의 다른 버전 시행일보다 뒤.",
+            "example": "2026-12-15"
+          },
+          "content": {
+            "type": "string",
+            "description": "본문(Markdown — `## 조 제목` · `1. 항` · `- 목록` · `| 표 |`).",
+            "maxLength": 100000
+          },
+          "isReagreementRequired": {
+            "type": "boolean",
+            "description": "재동의 여부 — 켜면 시행 뒤 다음 로그인(앱 실행) 때 다시 동의받고, 끄면 시행일 0시에 그때 동의해 있던 사용 계정을 동의로 본다\n(간주 동의, 동의 경로 「약관변경」)."
+          }
+        },
+        "required": [
+          "termsTypeCode",
+          "version",
+          "title",
+          "effectiveDate",
+          "content",
+          "isReagreementRequired"
+        ]
+      },
+      "CreateTermsVersionResponseDto": {
+        "type": "object",
+        "properties": {
+          "termsVersionId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "termsVersionId"
+        ]
+      },
+      "UpdateTermsVersionDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "제목(본문 머리). 1~100자.",
+            "maxLength": 100
+          },
+          "effectiveDate": {
+            "type": "string",
+            "description": "시행일 — 내일(한국) 이후, 그 유형의 다른 버전 시행일보다 뒤.",
+            "example": "2026-12-15"
+          },
+          "content": {
+            "type": "string",
+            "description": "본문(Markdown — `## 조 제목` · `1. 항` · `- 목록` · `| 표 |`).",
+            "maxLength": 100000
+          },
+          "isReagreementRequired": {
+            "type": "boolean",
+            "description": "재동의 여부 — 켜면 시행 뒤 다음 로그인(앱 실행) 때 다시 동의받고, 끄면 시행일 0시에 그때 동의해 있던 사용 계정을 동의로 본다\n(간주 동의, 동의 경로 「약관변경」)."
+          }
+        },
+        "required": [
+          "title",
+          "effectiveDate",
+          "content",
+          "isReagreementRequired"
         ]
       },
       "PayslipReviewReason": {

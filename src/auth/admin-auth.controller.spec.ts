@@ -109,3 +109,44 @@ describe('AdminAuthController getMyLoginInfoVersion', () => {
     expect(version).toHaveBeenCalledWith(7);
   });
 });
+
+// 약관 재동의 — login-info 의 reagreementTerms 가 있으면 관리자 웹이 팝업 뒤 부른다.
+describe('AdminAuthController agreeTermsAgain', () => {
+  const handler = Object.getOwnPropertyDescriptor(
+    AdminAuthController.prototype,
+    'agreeTermsAgain',
+  )?.value as object;
+
+  it('POST me/terms-reagreements 이고 남기면 204, 관리자 토큰만', () => {
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(
+      RequestMethod.POST,
+    );
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(
+      'me/terms-reagreements',
+    );
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBe(
+      HttpStatus.NO_CONTENT,
+    );
+    expect(Reflect.getMetadata(USER_TYPES, handler)).toEqual(['admin']);
+  });
+
+  // 미사용이던 계정은 임시 비밀번호로 돌아오기 쉽다 — 강제 변경 팝업과 재동의 팝업이 어느 순서로 떠도 막히지 않게
+  it('강제 비밀번호 변경 중에도 열린다(약관 동의만 하는 경로)', () =>
+    expect(Reflect.getMetadata(ALLOW_PASSWORD_CHANGE_PENDING, handler)).toBe(
+      true,
+    ));
+
+  it('호출자 · 보인 버전 · 접속 IP 를 서비스에 넘긴다', async () => {
+    const agree = jest.fn().mockResolvedValue(undefined);
+    const controller = Object.create(
+      AdminAuthController.prototype,
+    ) as AdminAuthController;
+    Object.assign(controller, { termsReagreement: { agree } });
+    await controller.agreeTermsAgain(
+      { type: 'admin', id: 7, loginId: 'a', sid: 1 },
+      { termsVersionIds: [11] },
+      '1.2.3.4',
+    );
+    expect(agree).toHaveBeenCalledWith(7, { termsVersionIds: [11] }, '1.2.3.4');
+  });
+});

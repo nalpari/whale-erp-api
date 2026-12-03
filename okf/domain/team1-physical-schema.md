@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 32 tables (auth · BP · stores · facilities · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T01:32:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T00:56:34Z }
 sources:
   - id: team1-migration
     resource: ../../prisma/migrations/20261006000000_team1_initial/migration.sql
@@ -70,6 +70,10 @@ sources:
     resource: ../../prisma/migrations/20261202001826_team1_store_operation_info/migration.sql
     title: 점포 운영정보 — stores.introduction · 대표/서브 이미지(EXCLUDE DEFERRABLE) · store_business_hours · store_amenities
     last_modified: 2026-12-02T01:32:00Z
+  - id: terms-version-management-migration
+    resource: ../../prisma/migrations/20261203054151_team1_terms_version_management/migration.sql
+    title: 이용약관 관리 — terms_versions.is_reagreement_required · 버전 모양 · 제목 길이 CHECK · 메뉴 /terms-versions
+    last_modified: 2026-12-03T00:56:34Z
   - id: terms-demo-migration
     resource: ../../prisma/migrations/20261019124121_team1_terms_demo_content/migration.sql
     title: 약관 v1.0 6건 제목 · 본문을 목업 데모 문구로 (출시 전 예외 UPDATE)
@@ -117,16 +121,16 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-68 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+70 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
-the 본사 점포 migration and six from the store operation info, less the four of the initial DDL's
+the 본사 점포 migration, six from the store operation info and two from the terms version management, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); four CHECKs were
 later widened in place, not added
 (the `schema.prisma` header still counts the initial DDL's
-37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
+37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
 the same trap as 3팀's, whose CHECKs live only in their DDL migration.
 
 - **CHECK constraints** (32) — code formats (`^BP[0-9]{6}$`, `^MN[0-9]{6}$`,
@@ -250,6 +254,13 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   `COMMENT ON TYPE`; no `is_deleted`, replaced as a set like `post_audiences`). Six SQL-only
   constraints in all, one dropped; the `*_by` foreign keys into `admin_accounts` are SQL-only and stay
   plain `Int`.[^store-operation-info-migration]
+- **이용약관 관리** — `20261203054151_team1_terms_version_management` ([이용약관 관리](/api/terms-version-management.md)) —
+  not in 1팀's ERD generator in front; `schema.prisma` edited by hand (`TermsVersion.isReagreementRequired`). Adds
+  `terms_versions.is_reagreement_required` (재동의 여부, default false) and two SQL-only CHECKs:
+  `terms_versions_version_format` (`^v[0-9]{1,4}\.[0-9]{1,4}$`) and `terms_versions_title_length` (1–100). The
+  `(terms_type_code, version)` full unique index already kept a deleted version's number from being reused. The same file inserts the
+  PLATFORM menu 「이용약관 관리」(`/terms-versions`, under MN000212, menu code = the largest code + 1) and its PM000001 row, with a `DO`
+  block that checks the menu, URL overlap and permission.[^terms-version-management-migration]
 - **One lock now guards every business number** — with the database unique gone, uniqueness is the
   duplicate check run inside the write transaction under
   `pg_advisory_xact_lock(hashtext('stores:biz:<번호>'))`. Every path that writes a number takes the
@@ -443,6 +454,7 @@ must be absent, and no lunar holiday may appear after 2050.
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
 [^prisma-schema]: Prisma 스키마 (3팀 48개 + 1팀 32개)
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설
+[^terms-version-management-migration]: 이용약관 관리 — 재동의 여부 칸 · 버전 모양 · 제목 길이 CHECK · 메뉴
 [^holiday-migration]: 공식 휴일 1346행 (규칙 명세는 머리말에)
 [^holiday-api-names-migration]: 규칙 계산 공식 휴일 이름을 공공 API 표기로(2000~2100 전체)
 [^menus-url-unique-migration]: 사용 중 메뉴 url 부분 유니크 인덱스(menus_url_active_key)

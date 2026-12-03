@@ -4,7 +4,7 @@ title: Public 약관 API
 description: GET /public-terms-versions and /public-terms-versions/{termsTypeCode} — the 약관 in force, tabbed by 공통코드 TERMS_TYPE, readable without login; it picks the same version signup records an agreement to.
 tags: [terms, public, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-10-29T05:17:36Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T03:30:00Z }
 sources:
   - id: terms-versions-service
     resource: ../../src/terms-versions/terms-versions.service.ts
@@ -76,6 +76,11 @@ The six `v1.0` bodies came from the 관리자 웹 mockup (`auth.js` `TERMS`) thr
 migration, and since then the database is the source; changing the mockup changes
 nothing.[^terms-demo-migration] Why that migration edited agreed-to rows in place,
 and the rule after launch, are in [Team 1 physical schema](/domain/team1-physical-schema.md).
+
+From 2026-12-03 a new version is written by the platform operator on 관리자 웹 「이용약관 관리」
+([이용약관 관리](/api/terms-version-management.md)), not by a migration: it is created switched off
+(`is_active = false`), and the hourly batch `terms-version-activate` switches it on once its 시행일 arrives — so
+these routes keep serving the old version until then, and pick the new one up without any change here.
 
 The menu name in two of those bodies was changed the same way, in place on v1.0 with no new version
 (2026-10-29, 사용자 결정 — the screen is 「마이페이지」, not 「MY PAGE」): `TERMS_SERVICE` 제12조 now reads

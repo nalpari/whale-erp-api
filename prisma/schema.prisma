@@ -2274,6 +2274,8 @@ model TermsVersion {
   effectiveDate  DateTime @map("effective_date") @db.Date
   /// 사용 여부 — 현재 적용 중인 버전
   isActive       Boolean  @default(false) @map("is_active")
+  /// 재동의 여부 — 켜면 시행 뒤 다음 로그인(앱 실행) 때 다시 동의받고, 끄면 시행일 0시에 사용 계정을 동의로 본다(간주 동의)
+  isReagreementRequired Boolean @default(false) @map("is_reagreement_required")
   /// 삭제 여부
   isDeleted      Boolean  @default(false) @map("is_deleted")
   /// 등록 일시

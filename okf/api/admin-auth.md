@@ -4,7 +4,7 @@ title: Admin authentication
 description: 관리자 웹 login (1팀 admin_accounts) — login · refresh · logout over admin_sessions, temporary-password login, 아이디 찾기 (masked login id), GET /auth/admin/login-info for the screen, the per-request menu-permission guard, the public 공통코드 API (platform BP only), a platform user's stores and 공통코드 of a picked BP, the store list version (`stores-version`, `me/stores`) the header store picker refreshes by, and the login info version (`me/login-info-version`) the screen re-reads login-info by.
 tags: [auth, jwt, security, session, admin, codes]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-11-18T05:10:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:00:00Z }
 sources:
   - id: access-messages
     resource: ../../src/auth/access-messages.ts
@@ -45,7 +45,7 @@ sources:
   - id: admin-login-info-service
     resource: ../../src/auth/admin-login-info.service.ts
     title: Login info — account, menu tree with CRUD, managed stores, codes; its version (account · role group · group menus · menus · BP rows)
-    last_modified: 2026-11-17T06:50:00Z
+    last_modified: 2026-12-03T05:00:00Z
   - id: menu-permission-guard
     resource: ../../src/auth/menu-permission.guard.ts
     title: '@MenuPermission(action | action[], { platformOnly }) — menu by the controller path, per-request check, target BP (X-Bp-Code-Id → @TargetBp())'
@@ -96,6 +96,7 @@ sources:
 | `POST /auth/admin/login-id-find-attempts` | yes | `{ name, email }` → `{ maskedLoginId }` for an active match, else the same 404 |
 | `POST /auth/admin/password-change` | admin | `{ newPassword, newPasswordConfirm, isTermsAgreed? }` → 204. 강제 변경 — no current password asked |
 | `GET /auth/admin/login-info` | admin | `{ account, menus, stores, codes }` as of the call. Deleted account 401, 미사용 · 탈퇴 403 `ACCOUNT_UNAVAILABLE_MESSAGE` (2026-11-02) |
+| `POST /auth/admin/me/terms-reagreements` | admin | 약관 재동의 — `{ termsVersionIds }` must equal login-info's `account.reagreementTerms` ids (the agreed version column differs from the one in force: a 재동의 version took effect, or an account that was 미사용 missed the deemed agreement). 204, 409 `TERMS_CHANGED` / `TERMS_ALREADY_AGREED`, 403 unusable account. Open during a forced password change too (a returning account often comes back on a temporary password). Not enforced by the guard — the screen blocks until agreed ([이용약관 관리](/api/terms-version-management.md), 2026-12-03) |
 | `GET /auth/admin/me/login-info-version` | admin | `{ version }` — compare only. Changes when the account, its role group, that group's menu permissions, any menu or the account's BP changes. Missing, deleted, 미사용 or 탈퇴 account 403 `ACCOUNT_UNAVAILABLE_MESSAGE`; 403 during a forced password change like `me/stores`; not throttled (an authenticated read polled on focus) |
 | `GET /auth/admin/me/stores` | admin | only login-info's `stores`, as `{ items, total }` — same rule (platform `[]`, deleted account 401; an unused or withdrawn one gets `[]` with 200 — `listStores` finds only an `ACTIVE` account — while login-info and both version routes answer it 403), 403 during a forced password change like the version route (only the popup is open then), not throttled. 관리자 웹 calls it when the stores version below changes, instead of re-reading menus and codes |
 | `GET /auth/admin/me` | admin | 마이페이지(S-JXKHCM) — `{ loginId, name, phone, email, roleTypeCode, createdAt, lastLoginAt }` for the signed-in admin's own account only (`CurrentUser().id`, never a BP/customer context). Deleted 404, 미사용 · 탈퇴 403 `ACCOUNT_UNAVAILABLE_MESSAGE` (2026-11-02) |

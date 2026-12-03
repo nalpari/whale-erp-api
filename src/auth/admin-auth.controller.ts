@@ -27,6 +27,7 @@ import { AdminLoginIdFindService } from './admin-login-id-find.service';
 import { AdminLoginInfoService } from './admin-login-info.service';
 import { AdminMyPasswordService } from './admin-my-password.service';
 import { AdminPasswordChangeService } from './admin-password-change.service';
+import { AdminTermsReagreementService } from './admin-terms-reagreement.service';
 import { AdminProfileService } from './admin-profile.service';
 import { AdminWithdrawalService } from './admin-withdrawal.service';
 import { AdminTemporaryPasswordService } from './admin-temporary-password.service';
@@ -52,6 +53,7 @@ import { AdminStoreListResponseDto } from './dto/admin-store-list.response.dto';
 import { AdminMyPasswordChangeDto } from './dto/admin-my-password-change.dto';
 import { AdminPasswordVerificationDto } from './dto/admin-password-verification.dto';
 import { AdminPasswordChangeDto } from './dto/admin-password-change.dto';
+import { AdminTermsReagreementDto } from './dto/admin-terms-reagreement.dto';
 import { AdminProfileEmailAvailabilityQueryDto } from './dto/admin-profile-email-availability-query.dto';
 import { AdminProfileEmailAvailabilityResponseDto } from './dto/admin-profile-email-availability.response.dto';
 import { AdminProfileUpdateDto } from './dto/admin-profile-update.dto';
@@ -86,6 +88,7 @@ export class AdminAuthController {
     private readonly withdrawal: AdminWithdrawalService,
     private readonly bpProfile: BpProfileService,
     private readonly profile: AdminProfileService,
+    private readonly termsReagreement: AdminTermsReagreementService,
   ) {}
 
   /** 관리자 웹 로그인. 잠금 → 아이디 · 비밀번호 → 계정 상태 순으로 판정한다. 잠김 429, 미사용 403. */
@@ -272,6 +275,32 @@ export class AdminAuthController {
   ): Promise<void> {
     if (user.type !== 'admin') throw new UnauthorizedException();
     return this.passwordChange.changeRequired(user.id, dto, ip);
+  }
+
+  /**
+   * 약관 재동의 — 로그인 정보의 `account.reagreementTerms` 가 비어 있지 않을 때 관리자 웹이 동의 팝업을 띄우고 보인 약관 버전 id 들을
+   * 보낸다(재동의 버전이 시행됐거나 미사용이던 계정이 다시 쓰게 된 경우). 동의 버전 · 일시를 옮기고 경로 「재동의」 · 접속 IP 로 이력을
+   * 남긴다. 보인 버전이 다시 동의할 약관과 다르면 409(code TERMS_CHANGED — login-info 를 다시 받아 팝업을 다시 그린다), 다시 동의할
+   * 것이 없으면 409(code TERMS_ALREADY_AGREED — 팝업을 내린다). 강제 비밀번호 변경 중에도 열려 있다 — 약관 동의만 하는 경로이고,
+   * 미사용이던 계정은 임시 비밀번호로 돌아오기 쉬워 두 팝업이 어느 순서로 떠도 막히지 않게 한다.
+   */
+  @ApiBearerAuth()
+  @UserTypes('admin')
+  @AllowPasswordChangePending()
+  @ApiConflictResponse({
+    description:
+      '보인 약관이 다시 동의할 약관과 다름(TERMS_CHANGED) · 다시 동의할 약관이 없음(TERMS_ALREADY_AGREED)',
+  })
+  @ApiForbiddenResponse({ description: '사용할 수 없는 관리자 계정' })
+  @Post('me/terms-reagreements')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  agreeTermsAgain(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AdminTermsReagreementDto,
+    @Ip() ip: string | undefined,
+  ): Promise<void> {
+    if (user.type !== 'admin') throw new UnauthorizedException();
+    return this.termsReagreement.agree(user.id, dto, ip);
   }
 
   /**
