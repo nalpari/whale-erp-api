@@ -443,9 +443,11 @@ describe('ContractsService.updateWorker', () => {
       updateMany: jest.fn(),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     });
-    await service
-      .updateWorker(9, 7, dto({ phone: NEW_PHONE, replaceContractIds: [5] }))
-      .catch(() => undefined);
+    await service.updateWorker(
+      9,
+      7,
+      dto({ phone: NEW_PHONE, replaceContractIds: [5] }),
+    );
     expect(tx.contractStatusHistory.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         contractId: 5,

@@ -52,8 +52,8 @@ sources:
     last_modified: 2026-11-18T05:47:36Z
   - id: contract-response-dto
     resource: ../../src/contracts/dto/contract.response.dto.ts
-    title: 근로계약 응답 DTO — 목록 statusCounts · staffJoinState · staffRetired, 상세 칸
-    last_modified: 2026-11-19T04:54:46Z
+    title: 근로계약 응답 DTO — 목록 statusCounts · staffJoinState · staffRetired · endReason, 상세 칸 · histories endReason
+    last_modified: 2026-12-03T02:33:52Z
   - id: list-query
     resource: ../../src/contracts/dto/list-contracts-query.dto.ts
     title: ListContractsQueryDto
