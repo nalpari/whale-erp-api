@@ -306,6 +306,13 @@ def self_check(cat, model, dropped):
                 fk_err.append(f"{t.name}.{c.name} → {c.ref[0]} 기본키를 모름")
             if c.lc.ltype == "id" and not c.pk and not c.fk and not c.name.endswith("_id"):
                 fk_err.append(f"{t.name}.{c.name}: id 타입인데 외래키도 _id 도 아님")
+    # 삭제 동작 표의 오타는 말없이 RESTRICT 가 된다 — 외래키 칸이고 쓸 수 있는 동작인지 본다
+    fk_cols = {(t.name, c.name) for t in model.values() for c in t.cols if c.ref}
+    for key, action in M.FK_ON_DELETE.items():
+        if key not in fk_cols:
+            fk_err.append(f"{key[0]}.{key[1]}: _model.FK_ON_DELETE 에 있는데 외래키 칸이 아님")
+        if action not in ("RESTRICT", "SET NULL"):
+            fk_err.append(f"{key[0]}.{key[1]}: 삭제 동작 {action} — RESTRICT · SET NULL 만 쓴다")
     for t in model.values():
         n = t.name
         # 같은 칸이 두 번이면 CREATE TABLE 이 실패한다. 논리 카탈로그에 칸이 생겼는데 _model.ADD 에도 남아 있으면 이렇게 된다.
@@ -684,8 +691,8 @@ def build_md(model, dropped, checks):
          "- 1팀 테이블 `stores` · `bp_codes` · `admin_accounts` 는 만들지 않고 정수 기본키를 외래키로 참조한다. 1팀 schema.sql 을 먼저 적용한 DB 에 얹는다.", "",
          "## 물리 규칙", "",
          "- 기본키 `{참조 단수}_id integer GENERATED ALWAYS AS IDENTITY`. 1:1·복합 PK 테이블(" + ", ".join(f"`{x}`" for x in sorted(M.KEEP_PK)) + ")은 외래키를 묶은 PK.",
-         "- 외래키 `{참조 단수}_id integer`, 관리자를 가리키면 `{역할}_by`. `ON DELETE RESTRICT` — 삭제는 `is_deleted` 논리 삭제다. "
-         + "예외: " + ", ".join(f"`{t}.{c}` {a}" for (t, c), a in M.FK_ON_DELETE.items()) + ".",
+         "- 외래키 `{참조 단수}_id integer`, 관리자를 가리키면 `{역할}_by`. `ON DELETE RESTRICT` — 삭제는 `is_deleted` 논리 삭제다."
+         + ("".join(" 예외: " + ", ".join(f"`{t}.{c}` {a}" for (t, c), a in M.FK_ON_DELETE.items()) + ".") if M.FK_ON_DELETE else ""),
          "- 시각 `timestamptz(6)` · 날짜 `date` · 금액 `integer`(원 단위, BigInt 를 쓰지 않는다) · JSON `jsonb` · 암호화 값 `bytea`.",
          "- 논리 타입 enum 은 PostgreSQL enum, 운영 중 바뀌는 목록은 공통코드 `*_code text`(외래키 없음).",
          "- `is_deleted` 는 삭제가 가능한 테이블에만 둔다. `*_histories` · `*_logs` 에는 두지 않는다.",
