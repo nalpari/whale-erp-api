@@ -1043,7 +1043,7 @@ describe('직원 근로계약 날인 (e2e, DB)', () => {
 
       const copy = await signedCopyOf(contractId);
       expect(copy).toMatchObject({
-        fileName: `근로계약서-처리완료본-${contractId}.pdf`,
+        fileName: `근로계약서-서명완료본-${contractId}.pdf`,
         sentAt,
       });
       const pdf = stored.get(copy.storageKey)!;

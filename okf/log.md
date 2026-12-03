@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-03
+* **Update**: [Contracts API](/api/contracts-api.md) — 근로계약서 파일 이름을 화면 말로(사용자 지정): enum `contract_document_kind` `SENT_ORIGINAL` 한글 「발송 원본」 → 「서명 요청본」(설명 마이그레이션 `20261203093241_team3_contract_document_labels` — 머지 뒤 `db:deploy`), 내려받는 PDF 이름 `근로계약서-서명요청본-…` · `근로계약서-서명완료본-…`, 서명 요청본 PDF 안내와 직원 앱 오류 문구도 「서명 완료본」.
 * **Update**: [근무스케줄](/api/work-schedules.md) — 기간 등록에서 날이 하나도 없는 줄이 있으면 400 「기간 안에 고른 요일에 해당하는 날이 없는 줄이 있습니다.」 — 전엔 다른 줄이 있으면 그 줄만 조용히 빠지고 201 이었다(WHALEERP-787 리뷰).
 * **Update**: [Work schedules](/api/work-schedules.md) — 기간 등록의 요일을 직원 줄마다(WHALEERP-787, 2026-12-03 재영): `POST /work-schedules/range` 의 공통 `weekdays` 를 없애고 `rows[]` 마다 `weekdays`(1개 이상)와 선택 구간 `fromDate · toDate` 를 받는다. 줄의 구간 안에서 그 줄의 요일 날만 만들고, 구간이 기간 밖이거나 같은 직원의 줄끼리 같은 날이 겹치면 400, 500건은 줄마다 날 수의 합. `GET /work-schedules/assignable-staff` 에 선택 `toDate`(기간 안 하루라도 받을 수 있는 직원)와 직원마다 `contracts[{ fromDate, toDate, workDays[] }]`(날마다 덮는 계약의 구간 — 기간 안에서 계약이 바뀌면 바뀐 날부터 새 구간)를 더했다. 하위 호환 없음(관리자 웹만 씀). 마이그레이션 없음.
 
