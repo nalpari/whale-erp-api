@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-03
+* **Update**: [Work schedules](/api/work-schedules.md) — 기간 등록의 요일을 직원 줄마다(WHALEERP-787, 2026-12-03 재영): `POST /work-schedules/range` 의 공통 `weekdays` 를 없애고 `rows[]` 마다 `weekdays`(1개 이상)와 선택 구간 `fromDate · toDate` 를 받는다. 줄의 구간 안에서 그 줄의 요일 날만 만들고, 구간이 기간 밖이거나 같은 직원의 줄끼리 같은 날이 겹치면 400, 500건은 줄마다 날 수의 합. `GET /work-schedules/assignable-staff` 에 선택 `toDate`(기간 안 하루라도 받을 수 있는 직원)와 직원마다 `contracts[{ fromDate, toDate, workDays[] }]`(날마다 덮는 계약의 구간 — 기간 안에서 계약이 바뀌면 바뀐 날부터 새 구간)를 더했다. 하위 호환 없음(관리자 웹만 씀). 마이그레이션 없음.
+
 ## 2026-12-02
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 운영정보(front 요청): 점포 소개(500자) · 영업시간(일곱 요일 함께, 10분 단위, 자정 넘김은 아직 막음) · 브레이크 타임(평일 · 주말 묶음, 그 요일 영업시간 안) · 편의시설(DB enum `store_amenity` 17종, `GET /enums` 의 `StoreAmenity`)을 점포 등록 · 수정 `PUT` 에 싣고, 서브 이미지 9장을 `POST /stores/:id/sub-images` · `PUT …/sub-images/order` · `DELETE …/sub-images/:fileId` 로 따로 올리고 · 순서 바꾸고 · 지운다. 모두 점포 변경 이력에 남는다. 운영 조건에 점포 주소 · 연락처를 더했다(`StoreOperationRequirement` `ADDRESS` · `PHONE`) — 좌표처럼 미운영 → 운영 전환에서만 보고, 운영 중 점포는 있던 값을 지우는 것만 막는다(사용자 결정). 본사 자동 상태는 세 조건 그대로(`missingForHqOperation`). 마이그레이션 `20261202001826_team1_store_operation_info` — 서브 순서 고유는 `EXCLUDE … DEFERRABLE`, 대표 이미지 부분 고유는 MAIN 만으로 바꿈. 1팀 모델 30 → 32. 머지 뒤 `db:deploy` 가 필요하다.
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 같은 PR 리뷰 반영: 서브 이미지 지우기는 이 점포의 서브 이미지가 아닌 `fileId`(대표 · 다른 점포 · 없는 id)면 404(이미 지운 이 점포 서브는 그대로 204), 9장 상한은 DB 도 순서 CHECK · 고유로 묶는다고 바로잡음, 묶음 안 요일 값이 다른 브레이크 타임은 이력에 요일마다 적음, 상세의 이미지 서명 실패 warn 을 한 줄로 묶음, 영업시간 표 PK 칸 이름(`day_of_week`) 정정.

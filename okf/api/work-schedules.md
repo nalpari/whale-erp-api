@@ -9,11 +9,11 @@ sources:
   - id: service
     resource: ../../src/work-schedules/work-schedules.service.ts
     title: WorkSchedulesService — 선택지 · 기본값 · 등록 · 수정 · 삭제
-    last_modified: 2026-11-19T07:22:17Z
+    last_modified: 2026-12-03T01:30:00Z
   - id: rules
     resource: ../../src/work-schedules/work-schedule-rules.ts
-    title: 근무일 + 시각 → 순간, 근무일 계산, 계약 휴게 → 분
-    last_modified: 2026-10-22T05:42:53Z
+    title: 근무일 + 시각 → 순간, 근무일 계산, 계약 휴게 → 분, 기간 안 계약 구간(contractSpans)
+    last_modified: 2026-12-03T01:30:00Z
   - id: my-controller
     resource: ../../src/work-schedules/my-work-schedules.controller.ts
     title: /me/work-schedules — 직원 앱 월 달력(#205)
@@ -21,7 +21,7 @@ sources:
   - id: controller
     resource: ../../src/work-schedules/work-schedules.controller.ts
     title: /work-schedules
-    last_modified: 2026-11-19T07:22:17Z
+    last_modified: 2026-12-03T01:30:00Z
   - id: notice
     resource: ../../src/work-schedules/work-schedule-notice.ts
     title: 저장 알림 — 직원 알림 · 앱 푸시 발송 대기(#201)
@@ -45,10 +45,10 @@ sources:
 |---|---|---|
 | `GET /work-schedules?storeId=&from=&to=` | read | 주간 · 월간 보기(42일 이하) — `{ staff, items, days }`, 아래 「List」 |
 | `GET /work-schedules/histories?storeId=&from=&to=&staffMemberId=&page=&pageSize=` | read | 변경 이력(#608) `{ items, total }`, 아래 「History」 |
-| `GET /work-schedules/assignable-staff?storeId=&workDate=` | create | 그 근무일에 받을 수 있는 직원(아래), 이름순 `{ items: { staffMemberId, name, phoneLast4, jobTitle }[] }` |
+| `GET /work-schedules/assignable-staff?storeId=&workDate=&toDate=` | create | 그 근무일(`toDate` 를 주면 기간 안 하루라도)에 받을 수 있는 직원(아래), 이름순 `{ items: { staffMemberId, name, phoneLast4, jobTitle, contracts: { fromDate, toDate, workDays: { weekday, startTime, endTime, breakMinutes }[] }[] }[] }` — `contracts` 는 날마다 덮는 계약의 구간(WHALEERP-787), 아래 「Range」 |
 | `GET /work-schedules/defaults?staffMemberId=&workDate=` | create or update | 근무일을 덮는 계약의 그 요일 `contract_work_days` → `{ startTime, endTime, breakMinutes }`, 계약 근무일이 아니면 셋 다 null |
 | `POST /work-schedules/bulk` | create | 일괄 등록(#199) `{ workDate, rows[1~100] }` → `{ created, failed[{ index, staffMemberId, statusCode, code, message }] }`, 아래 「Bulk」 |
-| `POST /work-schedules/range` | create | 기간 등록(WHALEERP-730) `{ fromDate, toDate, weekdays[0~6], rows[1~100] }` → `{ created, failed[{ index, workDate, staffMemberId, statusCode, code, message }] }`, 아래 「Range」 |
+| `POST /work-schedules/range` | create | 기간 등록(WHALEERP-730) `{ fromDate, toDate, rows[1~100]{ …일괄 줄, weekdays[0~6], fromDate?, toDate? } }` → `{ created, failed[{ index, workDate, staffMemberId, statusCode, code, message }] }`, 아래 「Range」 |
 | `GET · POST /work-schedules/copy-last-week` | create | 지난 주 복사 미리보기 · 복사(#200 · #204), 아래 「Copy last week」 |
 | `POST /work-schedules` | create | `{ staffMemberId, workDate, startTime, endTime, breakMinutes }` → 201 근무스케줄 |
 | `PATCH /work-schedules/:id` | update | 근무일 · 시각 · 휴게를 모두 다시 보낸다. 직원은 못 바꾼다 |
@@ -120,10 +120,12 @@ every route — they all go through `scopeOf` — before the scope is read. 직�
 
 # Range
 
-`POST /work-schedules/range` 는 시작일 ~ 종료일 가운데 고른 요일마다 직원별 줄(일괄 등록과 같은 모양, 1명이면 한 줄)로 한 건씩 만든다(WHALEERP-730, 2026-11-17 재영 — 근무일을 하루씩 넣으면 반복이 많고 저장마다 알림 메일이 따로 갔다).[^service]
+`POST /work-schedules/range` 는 시작일 ~ 종료일 안에서 직원별 줄마다 그 줄의 요일 · 구간에 해당하는 날에 한 건씩 만든다(WHALEERP-730, 2026-11-17 재영 — 근무일을 하루씩 넣으면 반복이 많고 저장마다 알림 메일이 따로 갔다 · 요일을 줄마다 WHALEERP-787, 2026-12-03 재영 — 공통 요일 한 줄이면 평일 직원과 주말 직원을 함께 넣을 때 한쪽에 계약에 없는 요일이 들어갔다).[^service]
 
-- 기간은 최대 92일(`RANGE_MAX_DAYS`), 요일은 0(일) ~ 6(토) 1~7개. 휴일(BP 휴일 · 공휴일)도 기간에 든다 — 쉬는 날은 관리자가 요일로 뺀다.
-- 종료일이 앞서거나 92일을 넘거나 고른 요일의 날이 없거나, 날 수 × 줄 수가 500건(`RANGE_MAX_ITEMS` — 한 건마다 트랜잭션이라 프록시 · 화면 시간 초과보다 확실히 짧게, 직원 5명 × 92일 · 10명 × 50일)을 넘으면 400 — 아무것도 저장하지 않는다.
+- 기간은 최대 92일(`RANGE_MAX_DAYS`). 줄마다 요일 0(일) ~ 6(토) 1~7개와 선택 구간 `fromDate · toDate`(기간 안, 없으면 기간 전체)를 받는다. 휴일(BP 휴일 · 공휴일)도 기간에 든다 — 쉬는 날은 관리자가 요일로 뺀다.
+- 화면은 직원을 고르면 직원 목록의 `contracts`(날마다 그날을 덮는 체결 완료 계약 — 시작일이 늦은 계약, 한 건 등록의 `staffFor` 와 같다 — 을 이어지는 날끼리 묶어 기간 안으로 자른 구간, `contractSpans`)로 줄을 채운다. 구간마다 계약 근무일을 (시작 · 종료 · 휴게)가 같은 것끼리 묶어 한 줄로 보내므로, 계약이 기간 안에서 바뀐 직원은 바뀐 날부터 새 계약의 요일 · 시간으로 들어간다. 퇴직일 뒤 · 계약 없는 날은 구간에 들지 않는다. 종료된 계약의 끝은 `contractCovers` 와 같다(종료일, 없으면 종료 처리한 날).
+- 줄의 구간이 기간을 벗어나거나, 같은 직원의 줄끼리 같은 날이 겹치면(구간과 요일이 함께 겹침) 400 — 「같은 직원의 줄끼리 같은 날이 겹칩니다.」. 기간 등록에서 같은 직원이 여러 줄이면 쪼갠 근무가 아니라 요일 · 구간이 다른 줄이다(쪼갠 근무는 하루 등록 · 일괄 등록으로 넣는다).
+- 종료일이 앞서거나 92일을 넘거나 고른 요일의 날이 없거나, 줄마다 그 줄에 해당하는 날 수를 더한 합이 500건(`RANGE_MAX_ITEMS` — 한 건마다 트랜잭션이라 프록시 · 화면 시간 초과보다 확실히 짧게, 직원 5명 × 92일 · 10명 × 50일)을 넘으면 400 — 아무것도 저장하지 않는다.
 - BP 를 고르지 않았으면 기간을 보기 전에 400(다른 경로와 같다). 걸린 시간은 `work schedule range … in Nms` 로그로 남긴다 — 한 건마다 트랜잭션이라 건수만큼 오래 걸린다(상한을 실제 시간으로 맞출 때 본다).
 - 저장은 일괄 등록과 같은 `insertEach` 다 — 한 건마다 따로, 근무일 순 · 줄 순. 넣을 수 없는 날(계약 없음 · 가입 전 · 퇴직일 뒤 · 겹침 등)은 건너뛰어 `failed` 에 그 근무일(`workDate`)과 함께 넣고 나머지는 저장한다. 예상 못 한 저장 오류(500 `WORK_SCHEDULE_SAVE_FAILED`)의 안내는 「잠시 뒤 그날만 다시 등록해 주세요」다 — 기간 화면에는 줄만 다시 보내는 길이 없다(일괄 등록은 「이 줄만 다시 시도」, 재영 리뷰).
 - 알림은 다 저장한 뒤 직원마다 한 번이고, 하나하나 적지 않고 「11월 17일(화)~11월 21일(토) 근무 3건 추가」로 묶는다(`rangeText` — 그 직원에게 실제로 생긴 첫 날 ~ 마지막 날, 하루뿐이면 날짜 하나). 메일도 직원마다 한 통, 기다리지 않는다.
