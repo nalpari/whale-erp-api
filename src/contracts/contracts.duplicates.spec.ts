@@ -636,6 +636,61 @@ describe('ContractsService 계약 중복 검사', () => {
       expect(db.contractStatusHistory.updateMany).not.toHaveBeenCalled();
     });
 
+    it('임시저장의 번호를 바꾸면 이 계약을 가리키던 대체 링크를 먼저 비운다 — 새 번호의 대체는 그 뒤에 남긴다(WHALEERP-786)', async () => {
+      contractRows([
+        {
+          contractId: 5,
+          status: 'PENDING_SEND',
+          staffMemberId: 2,
+          startDate: null,
+          endDate: null,
+          staffMember: { name: '남도현' },
+        },
+      ]);
+      db.contract.findUnique.mockImplementation(
+        ({ where }: { where: { contractId: number } }) =>
+          Promise.resolve(
+            where.contractId === 5
+              ? {
+                  status: 'PENDING_SEND',
+                  storeId: 11,
+                  staffMember: { phone: '01011112222' },
+                }
+              : {
+                  status: 'DRAFT',
+                  staffMemberId: 3,
+                  storeId: 11,
+                  staffMember: { phone: '01090145563' },
+                },
+          ),
+      );
+
+      await service.update(
+        9,
+        7,
+        dto({
+          phone: '01011112222',
+          isTemporarySave: true,
+          replaceContractIds: [5],
+        }),
+      );
+
+      expect(db.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+        where: { replacedByContractId: 7 },
+        data: { replacedByContractId: null },
+      });
+      expect(
+        db.contractStatusHistory.updateMany.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        db.contractStatusHistory.create.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('근무지 · 번호가 그대로면 대체 링크를 건드리지 않는다(WHALEERP-786)', async () => {
+      await service.update(9, 7, dto({ isTemporarySave: true }));
+      expect(db.contractStatusHistory.updateMany).not.toHaveBeenCalled();
+    });
+
     it('대체를 확인하면 기존 임시저장을 지우고, 계약이 남지 않은 그 레코드도 지운다', async () => {
       contractRows([
         {

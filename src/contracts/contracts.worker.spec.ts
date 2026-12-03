@@ -63,6 +63,7 @@ describe('ContractsService.updateWorker', () => {
         Promise<unknown>,
         [Prisma.ContractStatusHistoryCreateArgs]
       >;
+      updateMany: jest.Mock;
     };
   };
   let prisma: { $transaction: jest.Mock; contract: { findUnique: jest.Mock } };
@@ -133,6 +134,7 @@ describe('ContractsService.updateWorker', () => {
           Promise<unknown>,
           [Prisma.ContractStatusHistoryCreateArgs]
         >(),
+        updateMany: jest.fn(),
       },
     };
     prisma = {
@@ -452,6 +454,14 @@ describe('ContractsService.updateWorker', () => {
         replacedByContractId: 7,
       }) as unknown,
     });
+    // 번호를 옮기면 이 계약이 전에 대체한 계약의 링크를 먼저 비운다 — 새 번호의 대체보다 앞서
+    expect(tx.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+      where: { replacedByContractId: 7 },
+      data: { replacedByContractId: null },
+    });
+    expect(
+      tx.contractStatusHistory.updateMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(tx.contractStatusHistory.create.mock.invocationCallOrder[0]);
   });
 
   it('새 번호의 같은 점포 임시저장을 대체하려면 삭제 권한도 있어야 한다 — 없으면 409 전에 403(api #97 리뷰)', async () => {

@@ -60,6 +60,7 @@ import {
   lockStaffForReplace,
   linkReplacement,
   replaceContracts,
+  unlinkReplacement,
   signedOverlap,
 } from './contract-duplicates';
 import { renewalDateOf } from './contract-renewal';
@@ -2057,6 +2058,12 @@ export class ContractsService {
         );
         if (previousStart !== null) throw renewalStartTooEarly(previousStart);
       }
+      // 근무지 · 번호를 옮기면 이 계약이 전에 대체한 계약의 링크를 비운다 — 새 근무지 · 번호의 대체보다 먼저(WHALEERP-786)
+      if (
+        dto.storeId !== current.storeId ||
+        dto.phone !== current.staffMember.phone
+      )
+        await unlinkReplacement(tx, contractId);
       // 이어 쓰는 이 계약이 대체한 계약이다 — 종료 이력에 바로 남긴다(WHALEERP-786)
       await replaceContracts(tx, replaced, dto, contractId);
       // 바로잡기로 체결 완료를 닫은 레코드의 직무 · 고용 형태 · 입사일을 다시 맞춘다 — 이어받는 재계약은 레코드에 쓰지
@@ -2341,6 +2348,8 @@ export class ContractsService {
         );
         await requireReplaceActions(tx, adminAccountId, replaced, ASK_DELETER);
         checkReplace(replaced, dto.replaceContractIds);
+        // 번호를 옮기면 이 계약이 전에 대체한 계약의 링크를 비운다 — 새 번호의 대체보다 먼저(WHALEERP-786)
+        await unlinkReplacement(tx, contractId);
         // 번호를 고친 이 계약이 대체한 계약이다 — 종료 이력에 바로 남긴다(WHALEERP-786)
         await replaceContracts(
           tx,

@@ -81,6 +81,7 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
         Promise<unknown>,
         [Prisma.ContractStatusHistoryCreateArgs]
       >;
+      updateMany: jest.Mock;
     };
   };
   let scope: { canManageStaffAt: jest.Mock; canManageStaffAccount: jest.Mock };
@@ -171,6 +172,7 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
           Promise<unknown>,
           [Prisma.ContractStatusHistoryCreateArgs]
         >(),
+        updateMany: jest.fn(),
       },
     };
     prisma = {

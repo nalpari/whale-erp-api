@@ -11,6 +11,7 @@ import {
   replacedRenewals,
   linkReplacement,
   replaceContracts,
+  unlinkReplacement,
   shiftOverlaps,
 } from './contract-duplicates';
 import { CreateContractDto } from './dto/create-contract.dto';
@@ -627,5 +628,18 @@ describe('linkReplacement (WHALEERP-786)', () => {
     );
     await linkReplacement(d as unknown as Prisma.TransactionClient, [], 42);
     expect(d.contractStatusHistory.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('unlinkReplacement (WHALEERP-786)', () => {
+  it('이 계약을 대체한 새 계약으로 가리키는 링크를 비운다 — 이유(REPLACED)는 남긴다', async () => {
+    const d = {
+      contractStatusHistory: { updateMany: jest.fn() },
+    };
+    await unlinkReplacement(d as unknown as Prisma.TransactionClient, 7);
+    expect(d.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+      where: { replacedByContractId: 7 },
+      data: { replacedByContractId: null },
+    });
   });
 });

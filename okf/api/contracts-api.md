@@ -426,7 +426,9 @@ What it refuses, before writing:
   edited); `POST` closes the old ones before it creates the new contract, so it writes the reason first and fills
   the id right after the create (`linkReplacement`). The FK is `ON DELETE SET NULL`: when the replacing contract is
   deleted later (a 임시저장 deleted, replaced in turn, or purged with its record), the reason stays and only the link
-  goes; a list that changed meanwhile is asked
+  goes. Likewise when the replacing 임시저장 later moves to another 근무지 or 번호 (`PUT`, `PATCH /:id/worker`), the links to it
+  are cleared before that save's own 대체 (`unlinkReplacement`) — 「새 계약 보기」 must not lead to another store's or
+  person's contract; a list that changed meanwhile is asked
   again. The `SENT` invitations of the replaced contracts' records become `EXPIRED` — a link
   must not lead to an ended contract, and a retiring or differently named record is not
   reused, so the next send would not close them (api #65 re-review). Each contract is row-locked (`FOR UPDATE`, before its child rows —

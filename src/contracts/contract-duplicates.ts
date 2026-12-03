@@ -370,6 +370,21 @@ export async function linkReplacement(
 }
 
 /**
+ * 이 계약을 대체한 새 계약으로 가리키는 링크를 비운다(WHALEERP-786) — 대체한 임시저장의 근무지 · 번호를 나중에 바꾸면, 닫힌 계약의
+ * 「새 계약 보기」가 다른 점포 · 번호의 계약을 가리킨 채 남지 않게. 이유(REPLACED)는 남는다 — 그 계약이 대체로 끝난 사실은 그대로다.
+ * 이번 저장의 새 대체(replaceContracts)보다 먼저 부른다 — 뒤에 부르면 방금 남긴 링크까지 비운다.
+ */
+export async function unlinkReplacement(
+  db: Prisma.TransactionClient,
+  contractId: number,
+): Promise<void> {
+  await db.contractStatusHistory.updateMany({
+    where: { replacedByContractId: contractId },
+    data: { replacedByContractId: null },
+  });
+}
+
+/**
  * 가입 전(초안 · 초대) 직원 레코드 중 계약이 하나도 남지 않은 것을 지운다. 대체로 계약을 잃은 레코드가 쌓여
  * 같은 사람의 레코드가 점포에 여럿 되지 않게 한다. keep 은 새 계약이 쓰는 레코드다.
  */
