@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-03
-* **Update**: [Contracts API](/api/contracts-api.md) — 근로계약서 파일 이름을 화면 말로(사용자 지정): enum `contract_document_kind` `SENT_ORIGINAL` 한글 「발송 원본」 → 「서명 요청본」(설명 마이그레이션 `20261203003241_team3_contract_document_labels` — 머지 뒤 `db:deploy`), 내려받는 PDF 이름 `근로계약서-서명요청본-…` · `근로계약서-서명완료본-…`, 서명 요청본 PDF 안내와 직원 앱 오류 문구도 「서명 완료본」.
+* **Update**: [Contracts API](/api/contracts-api.md) — 근로계약서 파일 이름을 화면 말로(사용자 지정): enum `contract_document_kind` `SENT_ORIGINAL` 한글 「발송 원본」 → 「서명 요청본」(설명 마이그레이션 `20261203093241_team3_contract_document_labels` — 머지 뒤 `db:deploy`), 내려받는 PDF 이름 `근로계약서-서명요청본-…` · `근로계약서-서명완료본-…`, 서명 요청본 PDF 안내와 직원 앱 오류 문구도 「서명 완료본」.
 
 ## 2026-12-02
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 운영정보(front 요청): 점포 소개(500자) · 영업시간(일곱 요일 함께, 10분 단위, 자정 넘김은 아직 막음) · 브레이크 타임(평일 · 주말 묶음, 그 요일 영업시간 안) · 편의시설(DB enum `store_amenity` 17종, `GET /enums` 의 `StoreAmenity`)을 점포 등록 · 수정 `PUT` 에 싣고, 서브 이미지 9장을 `POST /stores/:id/sub-images` · `PUT …/sub-images/order` · `DELETE …/sub-images/:fileId` 로 따로 올리고 · 순서 바꾸고 · 지운다. 모두 점포 변경 이력에 남는다. 운영 조건에 점포 주소 · 연락처를 더했다(`StoreOperationRequirement` `ADDRESS` · `PHONE`) — 좌표처럼 미운영 → 운영 전환에서만 보고, 운영 중 점포는 있던 값을 지우는 것만 막는다(사용자 결정). 본사 자동 상태는 세 조건 그대로(`missingForHqOperation`). 마이그레이션 `20261202001826_team1_store_operation_info` — 서브 순서 고유는 `EXCLUDE … DEFERRABLE`, 대표 이미지 부분 고유는 MAIN 만으로 바꿈. 1팀 모델 30 → 32. 머지 뒤 `db:deploy` 가 필요하다.
