@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OpenAPIObject } from '@nestjs/swagger';
-import { nullableToOpenApi30 } from './document';
+import { nullableToOpenApi30, nullableViolations } from './document';
 
 type SchemaOrRef = NonNullable<
   NonNullable<OpenAPIObject['components']>['schemas']
@@ -164,27 +164,7 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
     const doc: unknown = JSON.parse(
       readFileSync(join(__dirname, '../../openapi/openapi.json'), 'utf8'),
     );
-    const bad: string[] = [];
-    const walk = (node: unknown, path: string) => {
-      if (Array.isArray(node)) {
-        node.forEach((x, i) => walk(x, `${path}/${i}`));
-        return;
-      }
-      if (!node || typeof node !== 'object') return;
-      const o = node as Record<string, unknown>;
-      if (
-        o.nullable === true &&
-        (typeof o.type !== 'string' ||
-          'allOf' in o ||
-          'oneOf' in o ||
-          'anyOf' in o ||
-          (Array.isArray(o.enum) && !o.enum.includes(null)))
-      )
-        bad.push(path);
-      for (const [k, v] of Object.entries(o)) walk(v, `${path}/${k}`);
-    };
-    walk(doc, '');
-    expect(bad).toEqual([]);
+    expect(nullableViolations(doc as OpenAPIObject)).toEqual([]);
   });
 
   it('예시 · 기본값 · x- 값 안은 바꾸지 않고, 없는 참조는 던진다', () => {
@@ -212,5 +192,73 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
         }),
       ),
     ).toThrow('OpenAPI 참조 대상이 없다: #/components/schemas/Gone');
+  });
+
+  it('properties 의 필드 이름 default · example 와 응답 default 도 스키마로 본다', () => {
+    const ref = { $ref: '#/components/schemas/Status' };
+    const doc = docOf({
+      default: { nullable: true, allOf: [ref] },
+      example: { nullable: true, allOf: [ref] },
+    });
+    doc.paths = {
+      '/x': {
+        get: {
+          responses: {
+            default: {
+              description: 'x',
+              content: {
+                'application/json': {
+                  schema: { nullable: true, allOf: [ref] },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    nullableToOpenApi30(doc);
+    const nullRef = {
+      anyOf: [ref, { type: 'string', nullable: true, enum: [null] }],
+    };
+    expect(propsOf(doc).default).toEqual(nullRef);
+    expect(propsOf(doc).example).toEqual(nullRef);
+    expect(nullableViolations(doc)).toEqual([]);
+  });
+
+  it('배열 컴포넌트는 null 분기에 items 를 둔다', () => {
+    const doc = docOf({
+      tags: { nullable: true, allOf: [{ $ref: '#/components/schemas/Tags' }] },
+    });
+    doc.components!.schemas!.Tags = {
+      type: 'array',
+      items: { type: 'string' },
+    };
+    nullableToOpenApi30(doc);
+    expect(propsOf(doc).tags).toEqual({
+      anyOf: [
+        { $ref: '#/components/schemas/Tags' },
+        { type: 'array', items: {}, nullable: true, enum: [null] },
+      ],
+    });
+  });
+
+  it('모르는 모양은 조건을 잃지 않게 그대로 두고 nullableViolations 가 찾는다', () => {
+    const ref = { $ref: '#/components/schemas/Status' };
+    const withAnyOf = {
+      nullable: true,
+      allOf: [ref],
+      anyOf: [{ enum: ['A'] }],
+    };
+    const external = {
+      nullable: true,
+      allOf: [{ $ref: 'other.json#/Status' }],
+    };
+    const doc = nullableToOpenApi30(docOf({ withAnyOf, external }));
+    expect(propsOf(doc).withAnyOf).toEqual(withAnyOf);
+    expect(propsOf(doc).external).toEqual(external);
+    expect(nullableViolations(doc)).toEqual([
+      '/components/schemas/Row/properties/withAnyOf',
+      '/components/schemas/Row/properties/external',
+    ]);
   });
 });

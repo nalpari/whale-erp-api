@@ -21,7 +21,29 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
 
 type Schema = Record<string, unknown>;
 
-const SKIP_KEYS = new Set(['example', 'examples', 'default']);
+// 예시 · 기본값 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다
+const DATA_KEYS = new Set(['example', 'examples', 'default']);
+// 이 키의 값은 이름 → 스키마(응답) 맵이다. 그 안의 키(필드 이름 `default` · 응답 `default` 등)는 데이터 키가 아니다
+const MAP_KEYS = new Set(['properties', 'schemas', 'responses']);
+const COMPONENT_REF = /^#\/components\/schemas\/([^/]+)$/;
+
+/** 스키마가 올 수 있는 곳을 깊이 우선으로 따라가며 visit 이 돌려준 값으로 바꾼다(자식 먼저). */
+function walk(
+  node: unknown,
+  visit: (o: Schema, path: string) => unknown,
+  path = '',
+  isMap = false,
+): unknown {
+  if (Array.isArray(node))
+    return node.map((x, i) => walk(x, visit, `${path}/${i}`));
+  if (!node || typeof node !== 'object') return node;
+  const o = node as Schema;
+  for (const key of Object.keys(o)) {
+    if (!isMap && (DATA_KEYS.has(key) || key.startsWith('x-'))) continue;
+    o[key] = walk(o[key], visit, `${path}/${key}`, !isMap && MAP_KEYS.has(key));
+  }
+  return isMap ? o : visit(o, path);
+}
 
 /**
  * null 을 받는 칸을 OpenAPI 3.0 규칙에 맞게 고친다. 문서를 제자리에서 바꾸고 돌려준다.
@@ -32,46 +54,68 @@ const SKIP_KEYS = new Set(['example', 'examples', 'default']);
  *   받지 않는다 → `anyOf: [{ $ref }, null 만 받는 분기]`. 이름 있는 스키마를 그대로 가리켜 생성 타입은 뜻이 같다
  *   (openapi-typescript 가 enum 참조는 `X | (null)`, 객체 참조는 `X | (never | null)` 로 쓴다).
  * - `{ type, nullable: true, enum: [...] }` — enumName 없는 인라인 enum. 목록에 null 이 없다 → 목록 끝에 null 을 더한다.
- * null 만 받는 분기는 참조한 스키마의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다. type 이 없는 스키마는
- * object 로 본다(지금은 없다). oneOf 가 아니라 anyOf 다 — 참조한 스키마가 나중에 null 을 받게 돼도 두 분기가 겹쳐 깨지지 않게.
- * 이미 바꾼 문서에 다시 적용해도 그대로다.
+ * null 만 받는 분기는 참조한 컴포넌트의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다. type 이 없는 컴포넌트는
+ * object 로, 배열이면 items 를 함께 둔다. oneOf 가 아니라 anyOf 다 — 참조한 스키마가 나중에 null 을 받게 돼도 두 분기가
+ * 겹쳐 깨지지 않게. 이미 바꾼 문서에 다시 적용해도 그대로다.
+ * 모르는 모양(로컬 컴포넌트가 아닌 참조 · anyOf/oneOf 와 함께 쓴 경우)은 조건을 잃지 않게 건드리지 않는다 —
+ * `nullableViolations` 가 찾아 테스트가 알린다. 로컬 컴포넌트를 가리키는데 대상이 없으면 문서가 깨진 것이라 던진다.
  */
 export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
   const schemas = (doc.components?.schemas ?? {}) as Record<string, Schema>;
-  const typeOf = (ref: string): unknown => {
-    // JSON Pointer 이스케이프(~1 = /, ~0 = ~)를 푼다. 없는 참조는 문서가 깨진 것이라 export 에서 드러나게 던진다
-    const name = (ref.split('/').pop() ?? '')
-      .replace(/~1/g, '/')
-      .replace(/~0/g, '~');
-    const target = schemas[name];
+  const nullBranch = (ref: string): Schema | undefined => {
+    const m = COMPONENT_REF.exec(ref);
+    if (!m) return undefined;
+    // JSON Pointer 이스케이프(~1 = /, ~0 = ~)를 푼다
+    const target = schemas[m[1].replace(/~1/g, '/').replace(/~0/g, '~')];
     if (!target) throw new Error(`OpenAPI 참조 대상이 없다: ${ref}`);
-    return target.type ?? 'object';
+    const type = target.type ?? 'object';
+    return type === 'array'
+      ? { type, items: {}, nullable: true, enum: [null] }
+      : { type, nullable: true, enum: [null] };
   };
-  const fix = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(fix);
-    if (!node || typeof node !== 'object') return node;
-    const o = node as Schema;
-    // 예시 · 기본값 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다
-    for (const key of Object.keys(o))
-      if (!SKIP_KEYS.has(key) && !key.startsWith('x-')) o[key] = fix(o[key]);
+  const fix = (o: Schema): unknown => {
     if (o.nullable !== true) return o;
     const allOf = o.allOf as Schema[] | undefined;
-    if (allOf?.length === 1 && typeof allOf[0].$ref === 'string') {
+    if (
+      allOf?.length === 1 &&
+      typeof allOf[0].$ref === 'string' &&
+      !('anyOf' in o) &&
+      !('oneOf' in o)
+    ) {
+      const branch = nullBranch(allOf[0].$ref);
+      if (!branch) return o;
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { allOf: _allOf, nullable: _nullable, type: _type, ...rest } = o;
-      return {
-        ...rest,
-        anyOf: [
-          allOf[0],
-          { type: typeOf(allOf[0].$ref), nullable: true, enum: [null] },
-        ],
-      };
+      return { ...rest, anyOf: [allOf[0], branch] };
     }
     if (Array.isArray(o.enum) && !o.enum.includes(null))
       o.enum = [...(o.enum as unknown[]), null];
     return o;
   };
-  fix(doc.paths);
-  fix(doc.components);
+  walk(doc.paths, fix, '/paths');
+  walk(doc.components, fix, '/components');
   return doc;
+}
+
+/**
+ * 3.0 이 null 을 받지 못하는 nullable 모양이 남은 곳(경로)을 찾는다 — type 이 없거나, allOf/oneOf/anyOf 와 함께 쓰였거나,
+ * enum 에 null 이 없다. 예시 · 기본값 안은 보지 않는다(nullableToOpenApi30 과 같은 순회).
+ */
+export function nullableViolations(doc: OpenAPIObject): string[] {
+  const bad: string[] = [];
+  const check = (o: Schema, path: string): Schema => {
+    if (
+      o.nullable === true &&
+      (typeof o.type !== 'string' ||
+        'allOf' in o ||
+        'oneOf' in o ||
+        'anyOf' in o ||
+        (Array.isArray(o.enum) && !o.enum.includes(null)))
+    )
+      bad.push(path);
+    return o;
+  };
+  walk(doc.paths, check, '/paths');
+  walk(doc.components, check, '/components');
+  return bad;
 }
