@@ -909,6 +909,18 @@ describe('근무스케줄 (e2e, DB)', () => {
           toDate: day(60),
           rows: [line(directId), { ...line(directId), fromDate: day(60) }],
         },
+        // 다른 줄은 날이 있어도 한 줄이라도 날이 없으면 그 줄만 빠지지 않고 400
+        {
+          fromDate: day(59),
+          toDate: day(60),
+          rows: [
+            { ...line(directId), toDate: day(59) },
+            {
+              ...line(directId, [(weekdayOf59 + 2) % 7]),
+              fromDate: day(60),
+            },
+          ],
+        },
       ])
         expect(
           (await asAdmin('post', '/work-schedules/range', payload)).status,

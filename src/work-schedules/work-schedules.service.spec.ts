@@ -905,6 +905,19 @@ describe('WorkSchedulesService', () => {
           toDate: '2026-10-25',
           rows: [line(11, [1, 3]), line(11, [3, 5])],
         },
+        // 다른 줄엔 날이 있어도 10-21(수) 하루 구간에 월요일만 고른 줄이 있음
+        {
+          fromDate: '2026-10-19',
+          toDate: '2026-10-25',
+          rows: [
+            line(11),
+            {
+              ...line(12, [1]),
+              fromDate: '2026-10-21',
+              toDate: '2026-10-21',
+            },
+          ],
+        },
       ];
       for (const c of cases)
         await expect(service.rangeCreate(ADMIN, c)).rejects.toBeInstanceOf(

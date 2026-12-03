@@ -849,6 +849,7 @@ export class WorkSchedulesService {
       const weekdays = new Set(line.weekdays);
       const days = taken.get(line.staffMemberId) ?? new Set<string>();
       taken.set(line.staffMemberId, days);
+      const before = items.length;
       for (let t = lineFrom.getTime(); t <= lineTo.getTime(); t += DAY_MS) {
         const day = new Date(t);
         if (!weekdays.has(day.getUTCDay())) continue;
@@ -860,11 +861,12 @@ export class WorkSchedulesService {
         days.add(workDate);
         items.push({ index, workDate, line });
       }
+      // 날이 없는 줄은 조용히 빠지지 않게 막는다 — 줄이 하나 이상이라 0건도 여기서 막힌다
+      if (items.length === before)
+        throw new BadRequestException(
+          '기간 안에 고른 요일에 해당하는 날이 없는 줄이 있습니다.',
+        );
     }
-    if (items.length === 0)
-      throw new BadRequestException(
-        '기간 안에 고른 요일에 해당하는 날이 없습니다.',
-      );
     if (items.length > RANGE_MAX_ITEMS)
       throw new BadRequestException(
         `한 번에 근무스케줄 ${RANGE_MAX_ITEMS}건까지 등록할 수 있습니다(${items.length}건). 기간이나 직원을 나눠 주세요.`,
