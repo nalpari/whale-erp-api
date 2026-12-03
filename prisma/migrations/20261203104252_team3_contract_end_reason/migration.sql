@@ -24,8 +24,9 @@ ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_historie
 -- CreateIndex
 CREATE INDEX "contract_status_histories_replaced_by_contract_id_idx" ON "contract_status_histories" ("replaced_by_contract_id");
 
--- 대체한 새 계약은 대체 이유가 있을 때만 남는다
-ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_replaced_by_requires_reason" CHECK ("replaced_by_contract_id" IS NULL OR "end_reason" = 'REPLACED');
+-- 대체한 새 계약은 대체 이유가 있을 때만 남는다 — 이유가 NULL 이면 "= 'REPLACED'" 는 UNKNOWN 이라 CHECK 가 통과시키므로
+-- IS NOT DISTINCT FROM 으로 본다(PR-Agent)
+ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_replaced_by_requires_reason" CHECK ("replaced_by_contract_id" IS NULL OR "end_reason" IS NOT DISTINCT FROM 'REPLACED');
 -- 종료 이유는 종료(ENDED)로 바꾼 줄에만 있다
 ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_end_reason_only_ended" CHECK ("end_reason" IS NULL OR "to_status" = 'ENDED');
 
