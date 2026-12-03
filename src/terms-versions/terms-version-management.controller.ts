@@ -46,7 +46,7 @@ import {
 
 /**
  * 이용약관 관리(`/terms-versions`, 플랫폼 시스템관리 · 목업 docs/mockup/system/terms.html). 메뉴는 마이그레이션
- * `20261203054151_team1_terms_version_management` 이 넣는다. @MenuPermission 으로 메뉴 권한을, platformOnly 로 호출자가
+ * `20261203144259_team1_terms_version_management` 이 넣는다. @MenuPermission 으로 메뉴 권한을, platformOnly 로 호출자가
  * 플랫폼 BP 의 사용 중 PM · PA 인지 본다. 로그인 전 화면이 읽는 공개 약관은 `GET /public-terms-versions` 다.
  */
 @ApiBearerAuth()

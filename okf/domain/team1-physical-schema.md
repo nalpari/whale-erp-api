@@ -71,7 +71,7 @@ sources:
     title: 점포 운영정보 — stores.introduction · 대표/서브 이미지(EXCLUDE DEFERRABLE) · store_business_hours · store_amenities
     last_modified: 2026-12-02T01:32:00Z
   - id: terms-version-management-migration
-    resource: ../../prisma/migrations/20261203054151_team1_terms_version_management/migration.sql
+    resource: ../../prisma/migrations/20261203144259_team1_terms_version_management/migration.sql
     title: 이용약관 관리 — terms_versions.is_reagreement_required · 버전 모양 · 제목 길이 CHECK · 메뉴 /terms-versions
     last_modified: 2026-12-03T00:56:34Z
   - id: terms-demo-migration
@@ -254,7 +254,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   `COMMENT ON TYPE`; no `is_deleted`, replaced as a set like `post_audiences`). Six SQL-only
   constraints in all, one dropped; the `*_by` foreign keys into `admin_accounts` are SQL-only and stay
   plain `Int`.[^store-operation-info-migration]
-- **이용약관 관리** — `20261203054151_team1_terms_version_management` ([이용약관 관리](/api/terms-version-management.md)) —
+- **이용약관 관리** — `20261203144259_team1_terms_version_management` ([이용약관 관리](/api/terms-version-management.md)) —
   not in 1팀's ERD generator in front; `schema.prisma` edited by hand (`TermsVersion.isReagreementRequired`). Adds
   `terms_versions.is_reagreement_required` (재동의 여부, default false) and two SQL-only CHECKs:
   `terms_versions_version_format` (`^v[0-9]{1,4}\.[0-9]{1,4}$`) and `terms_versions_title_length` (1–100). The

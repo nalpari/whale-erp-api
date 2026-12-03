@@ -31,7 +31,7 @@ sources:
     title: AdminTermsReagreementService · outdatedAdminTerms (관리자 재동의)
     last_modified: 2026-12-03T05:00:00Z
   - id: terms-management-migration
-    resource: ../../prisma/migrations/20261203054151_team1_terms_version_management/migration.sql
+    resource: ../../prisma/migrations/20261203144259_team1_terms_version_management/migration.sql
     title: is_reagreement_required · 버전 모양 · 제목 길이 CHECK · 메뉴 /terms-versions · PM000001 권한
     last_modified: 2026-12-03T00:56:34Z
   - id: terms-mockup
@@ -46,7 +46,7 @@ sources:
 목업 머리 주석의 결정 Q1 · Q2 · Q3 · Q5 · Q6 을 따른다(Q4 불리한 변경 메일은 빠졌다). 로그인 전 화면이 읽는 약관은 여전히
 [Public 약관 API](/api/terms-versions.md) 이고, 이 화면이 그 API 가 고르는 버전을 바꾸는 유일한 길이다.
 
-메뉴는 마이그레이션 `20261203054151_team1_terms_version_management` 이 넣는다 — 플랫폼 시스템관리(MN000212) 아래 「이용약관 관리」,
+메뉴는 마이그레이션 `20261203144259_team1_terms_version_management` 이 넣는다 — 플랫폼 시스템관리(MN000212) 아래 「이용약관 관리」,
 url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(환경마다 다를 수 있다), 플랫폼 마스터(PM000001)에 네 권한. 경로는 모두
 `@MenuPermission(action, { platformOnly: true })` — 플랫폼 BP 의 사용 중 PM · PA 만.[^terms-management-migration][^terms-management-controller]
 
