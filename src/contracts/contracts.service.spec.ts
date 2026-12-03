@@ -55,6 +55,8 @@ describe('ContractsService', () => {
     signDeadlineAt: new Date('2026-10-01T02:00:00Z'),
     previousContractId: null,
     contractsAsPrevious: [],
+    // 마지막 종료 이력(WHALEERP-786) — 종료되지 않았으면 비어 있다
+    contractStatusHistories: [],
     staffMember: {
       name: '권도윤',
       joinStatus: 'INVITED',
@@ -176,12 +178,46 @@ describe('ContractsService', () => {
         // 서명 대기라 갱신 예정이 아니다
         renewalDate: null,
         previousContractId: null,
+        endReason: null,
       },
     ]);
     expect(result.statusCounts).toEqual({
       ...zero,
       PENDING_SIGNATURE: 30,
       SIGNED: 11,
+    });
+  });
+
+  it('종료된 계약은 마지막 종료 이력의 이유를 싣는다 — 대체면 REPLACED, 이유 없는 종료 · 종료가 아닌 계약은 null(WHALEERP-786)', async () => {
+    prisma.contract.findMany.mockResolvedValueOnce([
+      {
+        ...row,
+        contractId: 1,
+        status: 'ENDED',
+        contractStatusHistories: [{ endReason: 'REPLACED' }],
+      },
+      {
+        ...row,
+        contractId: 2,
+        status: 'ENDED',
+        contractStatusHistories: [{ endReason: null }],
+      },
+      { ...row, contractId: 3, status: 'PENDING_SIGNATURE' },
+    ]);
+    const result = await service.list(9, { page: 1, pageSize: 20 });
+    expect(result.items.map((i) => [i.contractId, i.endReason])).toEqual([
+      [1, 'REPLACED'],
+      [2, null],
+      [3, null],
+    ]);
+    expect(
+      prisma.contract.findMany.mock.calls[0][0].include
+        ?.contractStatusHistories,
+    ).toEqual({
+      where: { toStatus: 'ENDED' },
+      orderBy: [{ changedAt: 'desc' }, { contractStatusHistoryId: 'desc' }],
+      take: 1,
+      select: { endReason: true },
     });
   });
 

@@ -9,7 +9,9 @@ import {
   periodsOverlap,
   renewedPreviousIds,
   replacedRenewals,
+  linkReplacement,
   replaceContracts,
+  unlinkReplacement,
   shiftOverlaps,
 } from './contract-duplicates';
 import { CreateContractDto } from './dto/create-contract.dto';
@@ -249,8 +251,17 @@ describe('replaceContracts', () => {
       invitation: { updateMany: jest.fn() },
     };
   };
-  const run = (d: ReturnType<typeof db>, c: InProgressContract) =>
-    replaceContracts(d as unknown as Prisma.TransactionClient, [c], at);
+  const run = (
+    d: ReturnType<typeof db>,
+    c: InProgressContract,
+    replacedBy?: number,
+  ) =>
+    replaceContracts(
+      d as unknown as Prisma.TransactionClient,
+      [c],
+      at,
+      replacedBy,
+    );
 
   it('임시저장은 직원 행 · 계약 행을 먼저 잠근 뒤 행을 지운다 — 상태가 그대로일 때만', async () => {
     const d = db('DRAFT');
@@ -290,15 +301,52 @@ describe('replaceContracts', () => {
       where: { contractId: 9, status: 'PENDING_SIGNATURE' },
       data: { status: 'ENDED' },
     });
+    // 종료 이유는 대체(WHALEERP-786) — 새 계약을 아직 만들기 전이면(작성) 링크는 비워 두고 만든 뒤 채운다(linkReplacement)
     expect(d.contractStatusHistory.create).toHaveBeenCalledWith({
       data: {
         contractId: 9,
         fromStatus: 'PENDING_SIGNATURE',
         toStatus: 'ENDED',
         actor: 'ADMIN',
+        endReason: 'REPLACED',
+        replacedByContractId: null,
       },
     });
     expect(d.contract.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('잘못 올린 계약 바로잡기로 체결 완료를 닫아도 종료 이유는 대체다 — 새 계약이 그 계약을 갈아 끼운다(WHALEERP-786, 2026-12-03 김민식)', async () => {
+    const d = db('SIGNED');
+    await run(
+      d,
+      { contractId: 9, status: 'SIGNED', staffMemberId: 4, ...WHO },
+      42,
+    );
+    expect(d.contractStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        contractId: 9,
+        fromStatus: 'SIGNED',
+        toStatus: 'ENDED',
+        actor: 'ADMIN',
+        endReason: 'REPLACED',
+        replacedByContractId: 42,
+      },
+    });
+  });
+
+  it('대체한 계약을 이미 알면(이어 쓰기 · 근로자 정보 수정) 종료 이력에 그 계약을 바로 남긴다(WHALEERP-786)', async () => {
+    const d = db('PENDING_SIGNATURE');
+    await run(
+      d,
+      { contractId: 9, status: 'PENDING_SIGNATURE', staffMemberId: 4, ...WHO },
+      42,
+    );
+    expect(d.contractStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        endReason: 'REPLACED',
+        replacedByContractId: 42,
+      }) as unknown,
+    });
   });
 
   it('대체된 계약의 직원 레코드에 나가 있던 초대는 무효로 한다 — 종료된 계약으로 이어지는 링크를 남기지 않는다(api #65 재리뷰)', async () => {
@@ -534,5 +582,64 @@ describe('checkWorkTimeOverlap', () => {
       dto({ workDays: [] }),
     );
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('linkReplacement (WHALEERP-786)', () => {
+  const db = () => ({
+    contractStatusHistory: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+  });
+
+  it('새 계약을 만든 뒤 — 이번에 종료로 닫은 계약(임시저장 빼고)의 대체 이력에 새 계약을 채운다', async () => {
+    const d = db();
+    await linkReplacement(
+      d as unknown as Prisma.TransactionClient,
+      [
+        { contractId: 7, status: 'DRAFT', staffMemberId: 3, ...WHO },
+        {
+          contractId: 9,
+          status: 'PENDING_SIGNATURE',
+          staffMemberId: 4,
+          ...WHO,
+        },
+        { contractId: 10, status: 'PENDING_SEND', staffMemberId: 4, ...WHO },
+      ],
+      42,
+    );
+    expect(d.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+      where: {
+        contractId: { in: [9, 10] },
+        toStatus: 'ENDED',
+        endReason: 'REPLACED',
+        replacedByContractId: null,
+      },
+      data: { replacedByContractId: 42 },
+    });
+  });
+
+  it('닫은 계약이 없으면(없음 · 임시저장만) 쓰지 않는다', async () => {
+    const d = db();
+    await linkReplacement(
+      d as unknown as Prisma.TransactionClient,
+      [{ contractId: 7, status: 'DRAFT', staffMemberId: 3, ...WHO }],
+      42,
+    );
+    await linkReplacement(d as unknown as Prisma.TransactionClient, [], 42);
+    expect(d.contractStatusHistory.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('unlinkReplacement (WHALEERP-786)', () => {
+  it('이 계약을 대체한 새 계약으로 가리키는 링크를 비운다 — 이유(REPLACED)는 남긴다', async () => {
+    const d = {
+      contractStatusHistory: { updateMany: jest.fn() },
+    };
+    await unlinkReplacement(d as unknown as Prisma.TransactionClient, 7);
+    expect(d.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+      where: { replacedByContractId: 7 },
+      data: { replacedByContractId: null },
+    });
   });
 });

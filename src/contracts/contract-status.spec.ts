@@ -111,6 +111,23 @@ describe('전환 표', () => {
 });
 
 describe('transition', () => {
+  it('종료 이유 · 대체한 새 계약을 주면 그 이력 줄에 함께 남긴다(WHALEERP-786)', async () => {
+    const d = db();
+    await transition(tx(d), 7, 'ENDED', 'ADMIN', {
+      history: { endReason: 'REPLACED', replacedByContractId: 42 },
+    });
+    expect(d.contractStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        contractId: 7,
+        fromStatus: 'PENDING_SIGNATURE',
+        toStatus: 'ENDED',
+        actor: 'ADMIN',
+        endReason: 'REPLACED',
+        replacedByContractId: 42,
+      },
+    });
+  });
+
   it('계약 행을 잠그고 읽은 뒤, 읽은 상태를 조건으로 바꾸고 이력을 남긴다', async () => {
     const d = db();
     await expect(
