@@ -246,7 +246,7 @@ The same function rewrites nullable schemas to what OpenAPI 3.0.3 actually allow
 (`nullableToOpenApi30`). `@nestjs/swagger` emits `{ nullable: true, allOf: [{ $ref }] }` for a nullable enum
 (`enumName`) or nested DTO, but `nullable` only widens a `type` in the same schema object — the referenced
 schema still rejects `null`, and strict validators (ajv) refuse to compile it. Those become
-`oneOf: [{ $ref }, { type, nullable: true, enum: [null] }]`, and a nullable inline `enum` gets `null` appended.
+`anyOf: [{ $ref }, { type, nullable: true, enum: [null] }]`, and a nullable inline `enum` gets `null` appended.
 Generated client types stay `X | null` (openapi-typescript prints `X | (null)`).
 
 # Configuration profiles

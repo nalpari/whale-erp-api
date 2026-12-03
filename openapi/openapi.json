@@ -20521,7 +20521,7 @@
         "type": "object",
         "properties": {
           "status": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               },
@@ -20592,7 +20592,7 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -20606,7 +20606,7 @@
             ]
           },
           "joinState": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffJoinState"
               },
@@ -20620,7 +20620,7 @@
             ]
           },
           "employmentStatus": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentStatus"
               },
@@ -20652,7 +20652,7 @@
             "$ref": "#/components/schemas/StaffMemberStoreDto"
           },
           "invitation": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberInvitationDto"
               },
@@ -20666,7 +20666,7 @@
             ]
           },
           "linkHold": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberLinkHoldDto"
               },
@@ -20680,7 +20680,7 @@
             ]
           },
           "contract": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberContractDto"
               },
@@ -20772,7 +20772,7 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -20786,7 +20786,7 @@
             ]
           },
           "joinState": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffJoinState"
               },
@@ -20800,7 +20800,7 @@
             ]
           },
           "employmentStatus": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentStatus"
               },
@@ -20815,7 +20815,7 @@
           },
           "hqSharingConsent": {
             "description": "본사 제공 동의 상태 — 가맹 점포 직원만 동의 · 미동의, 직영 점포 직원은 null. 계정의 동의 칸이라 철회하면 바로\n미동의이고, 가입 전(계정 없음)은 미동의다. 본사 역할(BM · BA)은 미동의 직원의 상세를 열지 못한다(404, ATT-30)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HqSharingConsentState"
               },
@@ -20884,7 +20884,7 @@
             "$ref": "#/components/schemas/StaffMemberStoreDto"
           },
           "invitation": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberInvitationDto"
               },
@@ -20898,7 +20898,7 @@
             ]
           },
           "linkHold": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberLinkHoldDto"
               },
@@ -20912,7 +20912,7 @@
             ]
           },
           "contract": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberContractDto"
               },
@@ -20988,7 +20988,7 @@
         "properties": {
           "employmentType": {
             "description": "계약 유형. 작성 중이면 비어 있을 수 있다",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -21002,7 +21002,7 @@
             ]
           },
           "contractMethod": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
               },
@@ -21016,7 +21016,7 @@
             ]
           },
           "status": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               },
@@ -21070,7 +21070,7 @@
         "properties": {
           "payrollAccount": {
             "description": "신고 정보의 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음). 신고 정보가 없으면 null. 계약이 없어도\n신고 정보가 있으면 오고, 급여 지급 방식(계좌 · 현금)과 상관없다. canViewPayrollAccount 가 false 이면 신고 정보를\n읽지 않고 항상 null. 신고 정보를 풀 수 없으면(키 없음 · 복호화 실패) null 이고 payrollAccountUnavailable 이 true",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberPayrollAccountDto"
               },
@@ -21085,7 +21085,7 @@
           },
           "contract": {
             "description": "계약이 없으면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberContractSummaryDto"
               },
@@ -21381,7 +21381,7 @@
         "type": "object",
         "properties": {
           "fromStatus": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/TodoStatus"
               },
@@ -22621,7 +22621,7 @@
           },
           "franchiseMaster": {
             "description": "가맹 관리자의 연결 가맹 마스터. 다른 역할은 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/BpAdminAccountRefDto"
               },
@@ -23582,7 +23582,7 @@
           },
           "manager": {
             "description": "관리계정 — FA 그룹을 만든 가맹 마스터. BA 는 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/BpRoleGroupManagerResponseDto"
               },
@@ -23632,7 +23632,7 @@
             "type": "string"
           },
           "createdBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -23651,7 +23651,7 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -23771,7 +23771,7 @@
         "properties": {
           "blockedReason": {
             "description": "바꿀 수 없는 이유. 한글은 GET /enums/PlatformRoleMenuBlockReason. 바꿀 수 있으면 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleMenuBlockReason"
               },
@@ -23945,7 +23945,7 @@
           },
           "editBlockedReason": {
             "description": "고칠 수 없는 이유. 한글은 GET /enums/PlatformRoleGroupLockReason.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
               },
@@ -23959,7 +23959,7 @@
             ]
           },
           "deleteBlockedReason": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
               },
@@ -23982,7 +23982,7 @@
           },
           "manager": {
             "description": "관리계정 — FA 그룹을 만든 가맹 마스터. BA 는 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/BpRoleGroupManagerResponseDto"
               },
@@ -24032,7 +24032,7 @@
             "type": "string"
           },
           "createdBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -24051,7 +24051,7 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -24342,7 +24342,7 @@
             "type": "string"
           },
           "createdBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -24361,7 +24361,7 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -24428,7 +24428,7 @@
           },
           "editBlockedReason": {
             "description": "고칠 수 없는 이유. 고칠 수 있으면 null. 한글은 GET /enums/PlatformRoleGroupLockReason.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
               },
@@ -24442,7 +24442,7 @@
             ]
           },
           "deleteBlockedReason": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
               },
@@ -24492,7 +24492,7 @@
             "type": "string"
           },
           "createdBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -24511,7 +24511,7 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
               },
@@ -24822,7 +24822,7 @@
           },
           "parent": {
             "description": "상위 메뉴. 최상위(1단계)면 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformMenuParentResponseDto"
               },
@@ -24871,7 +24871,7 @@
             "type": "string"
           },
           "createdBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformMenuActorResponseDto"
               },
@@ -24890,7 +24890,7 @@
             "description": "최종수정일시 — 저장할 때 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PlatformMenuActorResponseDto"
               },
@@ -25447,7 +25447,7 @@
           },
           "withdrawal": {
             "description": "탈퇴 정보 — 탈퇴한 BP 만, 아니면 null. 화면 「사유 보기」 팝업이 쓴다.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/BpMasterWithdrawalResponseDto"
               },
@@ -26105,7 +26105,7 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -26119,7 +26119,7 @@
             ]
           },
           "status": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayslipStatus"
               },
@@ -26659,7 +26659,7 @@
         "type": "object",
         "properties": {
           "status": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               },
@@ -26813,7 +26813,7 @@
             ]
           },
           "fromStatus": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayslipStatus"
               },
@@ -26827,7 +26827,7 @@
             ]
           },
           "toStatus": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayslipStatus"
               },
@@ -26937,7 +26937,7 @@
           },
           "payrollAccount": {
             "description": "그 명세서 직원의 신고 정보 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음). 급여를 보내는 화면에서 바로 복사하게\n싣는다(2026-11-30). 신고 정보가 없으면 null. canViewPayrollAccount 가 false 이면 신고 정보를 읽지 않고 항상 null. 풀 수 없으면 null 이고\npayrollAccountUnavailable 이 true",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberPayrollAccountDto"
               },
@@ -27181,7 +27181,7 @@
         "properties": {
           "previous": {
             "description": "같은 직원의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것). 없으면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayslipPreviousDto"
               },
@@ -27648,7 +27648,7 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -27662,7 +27662,7 @@
             ]
           },
           "contractMethod": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
               },
@@ -27693,7 +27693,7 @@
             "description": "원. 시급 — 고용 형태와 상관없이 시급이다(2026-10-12)"
           },
           "status": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               },
@@ -27708,7 +27708,7 @@
           },
           "draftAction": {
             "description": "초대 유형 판별 결과(초안 저장 때). 임시저장이면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractDraftAction"
               },
@@ -28186,7 +28186,7 @@
           },
           "draftAction": {
             "description": "시스템이 실제로 한 처리(WHALEERP-132). 보내지 않은 저장(임시저장 · 종이 계약 등록)은 null, 가입한 직원에게 앱으로 보냈으면\n즉시 발송(IMMEDIATE_SEND), 아니면 판별한 초대 유형 — 가입 초대(알림톡) · 소속 추가 확인 · 복귀 확인(소속 · 복귀를 확인하기\n전까지 직원에게 알림이 가지 않는다). 보내기 전에 다른 요청이 초대를 무효로 해 되돌렸거나, 판별값이 없는 옛 계약의 가입 전\n직원이라 나간 것이 없으면 null(상태는 지금 상태). 계약에 저장한 draftAction(상세 · 목록)과 다를 수 있다",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractDraftAction"
               },
@@ -28239,7 +28239,7 @@
         "properties": {
           "fromStatus": {
             "description": "처음 만든 줄은 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               },
@@ -28372,7 +28372,7 @@
             "nullable": true
           },
           "weeklyHoliday": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Weekday"
               },
@@ -28441,7 +28441,7 @@
             "description": "퇴직금 조항 문구"
           },
           "payMonth": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayMonth"
               },
@@ -28460,7 +28460,7 @@
           },
           "payMethod": {
             "description": "급여 지급 방식 — 계좌 · 현금",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayMethod"
               },
@@ -28498,7 +28498,7 @@
             }
           },
           "status": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               },
@@ -28529,7 +28529,7 @@
             "description": "YYYY-MM-DD"
           },
           "gender": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Gender"
               },
@@ -28543,7 +28543,7 @@
             ]
           },
           "contractMethod": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
               },
@@ -28558,7 +28558,7 @@
           },
           "draftAction": {
             "description": "초대 유형 판별 결과(초안 저장 때). 임시저장이면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractDraftAction"
               },
@@ -28928,7 +28928,7 @@
             ]
           },
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -28943,7 +28943,7 @@
           },
           "contractMethod": {
             "description": "전자계약 · 종이 계약",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
               },
@@ -29065,7 +29065,7 @@
             "description": "YYYY-MM-DD"
           },
           "gender": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Gender"
               },
@@ -29180,7 +29180,7 @@
         "type": "object",
         "properties": {
           "gender": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Gender"
               },
@@ -29359,7 +29359,7 @@
             "nullable": true
           },
           "weeklyHoliday": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Weekday"
               },
@@ -29428,7 +29428,7 @@
             "description": "퇴직금 조항 문구"
           },
           "payMonth": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayMonth"
               },
@@ -29447,7 +29447,7 @@
           },
           "payMethod": {
             "description": "급여 지급 방식 — 계좌 · 현금",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PayMethod"
               },
@@ -29492,7 +29492,7 @@
             ]
           },
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -29506,7 +29506,7 @@
             ]
           },
           "contractMethod": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
               },
@@ -29642,7 +29642,7 @@
         "type": "object",
         "properties": {
           "relatedType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NotificationRelatedType"
               },
@@ -29799,7 +29799,7 @@
         "properties": {
           "category": {
             "description": "수신 설정 묶음 — 지금 템플릿의 값. 템플릿이 없으면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
               },
@@ -29814,7 +29814,7 @@
           },
           "target": {
             "description": "눌러 열 곳. 관련 업무가 지워졌거나 내 재직 소속으로 닿을 수 없으면 null — 「열 수 없습니다」",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StaffNotificationTargetDto"
               },
@@ -30335,7 +30335,7 @@
         "properties": {
           "weekday": {
             "description": "평일(월~금)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeResponseDto"
               },
@@ -30350,7 +30350,7 @@
           },
           "weekend": {
             "description": "주말(토 · 일)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeResponseDto"
               },
@@ -30449,7 +30449,7 @@
           },
           "closing": {
             "description": "폐점 확인 — 막힘(퇴근하지 않은 출근)과 폐점하면 처리될 것(퇴직될 직원 · 종료될 대기 계약 · 확정하지 않은 급여명세서).\n점포 하나라 stores 는 한 건이고 total 과 같다. 이미 폐점한 점포는 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreClosingCheckResponseDto"
               },
@@ -30562,7 +30562,7 @@
           },
           "image": {
             "description": "대표 이미지. 없으면 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreImageResponseDto"
               },
@@ -30860,7 +30860,7 @@
         "type": "object",
         "properties": {
           "weekday": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeInputDto"
               },
@@ -30874,7 +30874,7 @@
             ]
           },
           "weekend": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeInputDto"
               },
@@ -31323,7 +31323,7 @@
         "type": "object",
         "properties": {
           "closing": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/StoreClosingResultResponseDto"
               },
@@ -31873,7 +31873,7 @@
           },
           "manager": {
             "description": "관리 담당자 — 고른 직원. 그 뒤 퇴직했어도 그대로 보인다",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/FacilityManagerDto"
               },
@@ -32405,7 +32405,7 @@
           },
           "noticeType": {
             "description": "공지사항 유형. 공지사항이면 필수.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -32486,7 +32486,7 @@
           },
           "noticeType": {
             "description": "공지사항 유형. 공지사항이면 필수.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -32596,7 +32596,7 @@
             ]
           },
           "noticeType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -32720,7 +32720,7 @@
             ]
           },
           "noticeType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -32821,7 +32821,7 @@
             ]
           },
           "noticeType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -32917,7 +32917,7 @@
             ]
           },
           "noticeType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -32954,7 +32954,7 @@
           },
           "prev": {
             "description": "이전 — 목록에서 바로 아래 글(대개 더 오래된 글. 상단 고정 글의 맨 아래에서는 그보다 새 일반 글일 수 있다).\n맨 아래면 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PostNeighborDto"
               },
@@ -32969,7 +32969,7 @@
           },
           "next": {
             "description": "다음 — 목록에서 바로 위 글(대개 더 새 글). 맨 위면 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PostNeighborDto"
               },
@@ -33014,7 +33014,7 @@
             ]
           },
           "noticeType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
               },
@@ -33088,7 +33088,7 @@
             ]
           },
           "preferenceCategory": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
               },
@@ -33238,7 +33238,7 @@
             ]
           },
           "preferenceCategory": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
               },
@@ -33335,7 +33335,7 @@
           },
           "preferenceCategory": {
             "description": "수신 설정 묶음 — 앱 푸시만",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
               },
@@ -33405,7 +33405,7 @@
           },
           "preferenceCategory": {
             "description": "수신 설정 묶음 — 앱 푸시만",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
               },
@@ -33693,7 +33693,7 @@
           },
           "replyMailResult": {
             "description": "마지막 답변 메일 결과(#597). 실패면 「답변 메일 다시 보내기」로 다시 보낸다. null 이면 보낸 적 없거나(시각도 null)\n결과를 아직 모른다(시각만 있음 — 보내는 중이거나 결과를 남기지 못함).",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/ReplyMailResult"
               },
@@ -34348,7 +34348,7 @@
           },
           "reply": {
             "description": "답변. 아직 없으면 null.",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/SupportInquiryReplyDto"
               },
@@ -34455,7 +34455,7 @@
           },
           "performer": {
             "description": "한 명 수행을 먼저 완료한 직원",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/TodoStaffDto"
               },
@@ -34670,7 +34670,7 @@
         "properties": {
           "fromStatus": {
             "description": "등록 때 줄은 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/TodoStatus"
               },
@@ -34798,7 +34798,7 @@
             "nullable": true
           },
           "performer": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/TodoStaffDto"
               },
@@ -35086,7 +35086,7 @@
           },
           "performer": {
             "description": "한 명 수행을 완료한 직원 — 근무지 동료에게 이름을 보인다(WORK-3)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/TodoStaffDto"
               },
@@ -35172,7 +35172,7 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
               },
@@ -35417,7 +35417,7 @@
           },
           "before": {
             "description": "변경 전 — 등록이면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/WorkScheduleHistoryValueDto"
               },
@@ -35432,7 +35432,7 @@
           },
           "after": {
             "description": "변경 후 — 삭제면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/WorkScheduleHistoryValueDto"
               },
@@ -36255,7 +36255,7 @@
           },
           "checkInBlock": {
             "description": "출근을 막는 까닭. 출근할 수 있으면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/CheckInBlockDto"
               },
@@ -36269,7 +36269,7 @@
             ]
           },
           "openCheckIn": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/OpenCheckInDto"
               },
@@ -36533,7 +36533,7 @@
         "properties": {
           "reviewReason": {
             "description": "확인 필요 사유 — 검토를 마치면 null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AttendanceReviewReason"
               },
@@ -36583,7 +36583,7 @@
         "type": "object",
         "properties": {
           "checkIn": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AttendancePunchDto"
               },
@@ -36597,7 +36597,7 @@
             ]
           },
           "checkOut": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AttendancePunchDto"
               },
@@ -36635,7 +36635,7 @@
           },
           "status": {
             "description": "그날 상태. 근무스케줄 시작 전이면 null(예정)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AttendanceDayStatus"
               },
@@ -36812,7 +36812,7 @@
           },
           "status": {
             "description": "그날 상태. 근무스케줄 시작 전이면 null(예정)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AttendanceDayStatus"
               },
@@ -36929,7 +36929,7 @@
           },
           "status": {
             "description": "그날 상태. 근무스케줄 시작 전이면 null(예정)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AttendanceDayStatus"
               },
@@ -37641,7 +37641,7 @@
           },
           "taxProfile": {
             "description": "이 소속에 낸 신고 정보. 아직 내지 않았거나 보존 기간이 지났으면(expired) null",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/MyTaxProfileDto"
               },
@@ -39267,7 +39267,7 @@
         "properties": {
           "staff": {
             "description": "직원 정보 관리 조회 권한",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeStaffCardDto"
               },
@@ -39290,7 +39290,7 @@
           },
           "todayAttendance": {
             "description": "출퇴근 현황 · 근무스케줄 관리 조회 권한 둘 다",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeAttendanceCardDto"
               },
@@ -39305,7 +39305,7 @@
           },
           "myInquiries": {
             "description": "문의사항 조회 권한",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeInquiryCardDto"
               },
@@ -39320,7 +39320,7 @@
           },
           "todayTodo": {
             "description": "오늘 TO-DO. TO-DO 리스트 관리 조회 권한. 본사 역할에게도 TO-DO 목록처럼 가리지 않고 센다(HOM-10 v278)",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeTodoCountDto"
               },
@@ -39385,7 +39385,7 @@
           },
           "todayTodo": {
             "description": "오늘 TO-DO — 카드의 todayTodo 와 같은 기준. 점포별 값을 더하면 카드와 같다",
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeTodoCountDto"
               },
@@ -39450,7 +39450,7 @@
             "description": "플랫폼 계정(플랫폼 마스터 · 플랫폼 관리자)이면 true — 현황 없이 안내만 보이고, 나머지 칸은 null · 빈 표다"
           },
           "cards": {
-            "oneOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeCardsDto"
               },

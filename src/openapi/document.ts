@@ -27,9 +27,11 @@ type Schema = Record<string, unknown>;
  * 3.0.3 에서 `nullable: true` 는 같은 스키마의 `type` 에 null 을 더할 뿐, `allOf` 로 끌어온 스키마나 `enum` 목록은 그대로
  * 적용된다. 그래서 @nestjs/swagger 가 만드는 두 모양은 엄격한 검증기에서 null 응답을 거부한다(PR-Agent, api #334).
  * - `{ nullable: true, allOf: [{ $ref }] }` — enum · 객체 DTO 를 가리키는 칸(`enumName` · 중첩 DTO). 참조한 스키마가 null 을
- *   받지 않는다 → `oneOf: [{ $ref }, null 만 받는 분기]`. 이름 있는 스키마를 그대로 가리켜 생성 타입은 여전히 `X | null` 이다.
+ *   받지 않는다 → `anyOf: [{ $ref }, null 만 받는 분기]`. 이름 있는 스키마를 그대로 가리켜 생성 타입은 여전히 `X | null` 이다.
  * - `{ type, nullable: true, enum: [...] }` — enumName 없는 인라인 enum. 목록에 null 이 없다 → 목록 끝에 null 을 더한다.
- * null 만 받는 분기는 참조한 스키마의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다.
+ * null 만 받는 분기는 참조한 스키마의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다. type 이 없는 스키마는
+ * object 로 본다(지금은 없다). oneOf 가 아니라 anyOf 다 — 참조한 스키마가 나중에 null 을 받게 돼도 두 분기가 겹쳐 깨지지 않게.
+ * 이미 바꾼 문서에 다시 적용해도 그대로다.
  */
 export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
   const schemas = (doc.components?.schemas ?? {}) as Record<string, Schema>;
@@ -47,7 +49,7 @@ export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
       const { allOf: _allOf, nullable: _nullable, type: _type, ...rest } = o;
       return {
         ...rest,
-        oneOf: [
+        anyOf: [
           allOf[0],
           { type: typeOf(allOf[0].$ref), nullable: true, enum: [null] },
         ],

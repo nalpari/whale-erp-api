@@ -13,6 +13,8 @@ const docOf = (properties: Record<string, SchemaOrRef>): OpenAPIObject => ({
     schemas: {
       Status: { type: 'string', enum: ['A', 'B'] },
       Child: { type: 'object', properties: { id: { type: 'number' } } },
+      Level: { type: 'number', enum: [1, 2] },
+      Loose: { description: 'type 없음' },
       Row: { type: 'object', properties },
     },
   },
@@ -22,7 +24,7 @@ const propsOf = (doc: OpenAPIObject) =>
     .properties;
 
 describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 맞게', () => {
-  it('nullable enum 참조(allOf)는 참조 · null 만 받는 string 분기의 oneOf, 설명은 남는다', () => {
+  it('nullable enum 참조(allOf)는 참조 · null 만 받는 string 분기의 anyOf, 설명은 남는다', () => {
     const doc = nullableToOpenApi30(
       docOf({
         status: {
@@ -34,7 +36,7 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
     );
     expect(propsOf(doc).status).toEqual({
       description: '상태',
-      oneOf: [
+      anyOf: [
         { $ref: '#/components/schemas/Status' },
         { type: 'string', nullable: true, enum: [null] },
       ],
@@ -52,7 +54,7 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
       }),
     );
     expect(propsOf(doc).child).toEqual({
-      oneOf: [
+      anyOf: [
         { $ref: '#/components/schemas/Child' },
         { type: 'object', nullable: true, enum: [null] },
       ],
@@ -101,7 +103,7 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
     };
     nullableToOpenApi30(doc);
     const nullRef = {
-      oneOf: [ref, { type: 'string', nullable: true, enum: [null] }],
+      anyOf: [ref, { type: 'string', nullable: true, enum: [null] }],
     };
     expect(propsOf(doc).required).toEqual({ allOf: [ref] });
     expect(propsOf(doc).text).toEqual({ type: 'string', nullable: true });
@@ -111,5 +113,46 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
       in: 'query',
       schema: nullRef,
     });
+  });
+
+  it('숫자 enum 참조는 number 분기, type 없는 참조 대상은 object 분기', () => {
+    const doc = nullableToOpenApi30(
+      docOf({
+        level: {
+          nullable: true,
+          allOf: [{ $ref: '#/components/schemas/Level' }],
+        },
+        loose: {
+          nullable: true,
+          allOf: [{ $ref: '#/components/schemas/Loose' }],
+        },
+      }),
+    );
+    expect(propsOf(doc).level).toEqual({
+      anyOf: [
+        { $ref: '#/components/schemas/Level' },
+        { type: 'number', nullable: true, enum: [null] },
+      ],
+    });
+    expect(propsOf(doc).loose).toEqual({
+      anyOf: [
+        { $ref: '#/components/schemas/Loose' },
+        { type: 'object', nullable: true, enum: [null] },
+      ],
+    });
+  });
+
+  it('두 번 적용해도 그대로다', () => {
+    const make = () =>
+      docOf({
+        status: {
+          nullable: true,
+          allOf: [{ $ref: '#/components/schemas/Status' }],
+        },
+        kind: { type: 'string', nullable: true, enum: ['X'] },
+      });
+    const once = nullableToOpenApi30(make());
+    const twice = nullableToOpenApi30(nullableToOpenApi30(make()));
+    expect(twice).toEqual(once);
   });
 });
