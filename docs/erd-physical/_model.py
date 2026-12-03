@@ -139,6 +139,9 @@ NOTE = {
     ("account_change_histories", "channel"): "본인·핀 재설정·관리자 초기화·관리자 정정",
     ("account_change_histories", "requested_by"): "관리자 초기화 · 관리자 정정일 때",
     ("notification_preferences", "enabled"): "기본 켬 — 네 묶음 모두 직원이 끈다. 꺼도 알림함에는 남는다 (NOTI-8, 2026-10-20 재영)",
+    # 화면 말로 바꾼 enum 한글 — 논리 카탈로그는 옛 이름이다 (20261109165622_team3_contract_status_labels · 20261203093241_team3_contract_document_labels)
+    ("contracts", "status"): "작성 중·서명 요청 전·직원 서명 대기·직원 수정 요청·서명 완료·서명 거절·계약 기간 만료·계약 종료",
+    ("contract_documents", "kind"): "서명 요청본·서명 완료본·종이 계약 근로계약서·임금계약서·서명 이미지 — 서명 이미지는 날인 때 그린 필기 서명 PNG, 계약서와 같은 저장소·보존 기간 (WHALEERP-145)",
 }
 
 # 물리에서 뺀 논리 컬럼 → 이유
@@ -201,6 +204,9 @@ ADD = {
     "contract_documents": [("storage_key", "", "원래 파일 이름", "text", "file_name", "올린 파일의 원래 이름 — 내려받으면 이 이름으로 저장된다 (종이 계약 날인본, 2026-10-15)"),
                            # 보낸 원본은 발송마다 한 장 — 어느 발송의 원본인지 남긴다 (WHALEERP-131, 2026-10-29 김민식)
                            ("checksum", "", "발송 일시", "datetime", "sent_at", "보낸 원본 · 처리 완료본이 담은 계약의 발송 일시(contracts.sent_at). 다른 파일은 NULL (WHALEERP-131, 2026-10-29 김민식)")],
+    # 새 계약으로 대체해 닫은 종료 이력에 이유와 새 계약을 남긴다 — 퇴직 · 관리자 종료 · 재계약 시작과 가린다 (WHALEERP-786, 2026-12-03 김민식)
+    "contract_status_histories": [("changed_at", "", "종료 이유", "enum", "end_reason", "종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체(REPLACED). 그 밖의 종료와 옛 이력은 NULL (WHALEERP-786)"),
+                                  ("end_reason", "FK", "대체한 새 계약", "id", "replaced_by_contract_id", "contracts FK. 종료 이유가 대체일 때만. 작성 경로는 새 계약을 만든 뒤 채운다. 새 계약이 지워지면 NULL(ON DELETE SET NULL) (WHALEERP-786)")],
     "contract_parties": [("entered_birth_date", "", "관리자 입력 성별", "enum", "entered_gender", "남 · 여 — 가입 값과 본인 대조 (WHALEERP-125, 2026-10-16)"),
                          ("entered_gender", "", "관리자 입력 외국인 여부", "bool", "is_foreigner", "체크하지 않으면 내국인 — 가입 값과 본인 대조 (WHALEERP-125, 2026-10-16)"),
                          ("verified_phone", "", "우편번호", "text", "zip_code", "직원 입력"),
@@ -268,6 +274,7 @@ FK_TARGET = {
     "unassigned_staff_member_id": "staff_members", "previous_staff_member_id": "staff_members",
     "invitation_id": "invitations",
     "contract_id": "contracts", "previous_contract_id": "contracts", "source_contract_id": "contracts",
+    "replaced_by_contract_id": "contracts",
     "work_schedule_id": "work_schedules",
     "attendance_record_id": "attendance_records", "check_in_attendance_record_id": "attendance_records",
     "todo_id": "todos", "payslip_id": "payslips",
@@ -281,6 +288,12 @@ FK_TARGET = {
                                      "reviewed_by", "proxy_by", "corrected_by", "confirmed_by", "sent_by",
                                      "replied_by", "processed_by", "processing_started_by", "downloaded_by",
                                      "modified_by")},
+}
+
+# 외래키 삭제 동작 — 적지 않은 외래키는 모두 RESTRICT(삭제는 is_deleted 논리 삭제다). (테이블, 컬럼) → SQL 동작
+FK_ON_DELETE = {
+    # 대체한 새 계약은 임시저장 삭제 · 다른 대체 · 퇴직 3년 뒤 파기로 지워질 수 있다 — 이유(REPLACED)는 남고 링크만 비운다 (WHALEERP-786)
+    ("contract_status_histories", "replaced_by_contract_id"): "SET NULL",
 }
 
 # 논리 PK 를 그대로 두는 테이블 (1:1 · 복합 PK)
@@ -333,11 +346,13 @@ ENUMS = {
     ("contracts", "status"): _CSTATUS,
     ("contracts", "draft_action"): ("contract_draft_action", ["SIGNUP_INVITE", "AFFILIATION_CONFIRM", "RETURN_CONFIRM", "IMMEDIATE_SEND"],
                                     "가입 초대 · 소속 추가 확인 · 복귀 확인 · 즉시 발송"),
+    # 「발송 원본」은 「서명 요청본」으로 (20261203093241_team3_contract_document_labels)
     ("contract_documents", "kind"): ("contract_document_kind", ["SENT_ORIGINAL", "SIGNED_COPY", "PAPER_EMPLOYMENT_CONTRACT", "WAGE_CONTRACT", "SIGNATURE"],
-                                     "발송 원본 · 서명 완료본 · 종이 계약 근로계약서 · 임금계약서 · 서명 이미지"),
+                                     "서명 요청본 · 서명 완료본 · 종이 계약 근로계약서 · 임금계약서 · 서명 이미지"),
     ("contract_status_histories", "from_status"): _CSTATUS,
     ("contract_status_histories", "to_status"): _CSTATUS,
     ("contract_status_histories", "actor"): _ACTOR,
+    ("contract_status_histories", "end_reason"): ("contract_end_reason", ["REPLACED"], "새 계약으로 대체"),
     ("work_schedule_histories", "change_type"): ("work_schedule_change_type", ["CREATED", "UPDATED", "DELETED"], "등록 · 수정 · 삭제"),
     ("attendance_records", "kind"): ("attendance_kind", ["CHECK_IN", "CHECK_OUT"], "출근 · 퇴근"),
     ("attendance_records", "review_reason"): ("attendance_review_reason", ["ACCURACY_EXCEEDED", "OUT_OF_RADIUS_CHECKIN", "OUT_OF_RADIUS_CHECKOUT", "MOCK_LOCATION", "LONG_SHIFT"],
@@ -609,6 +624,12 @@ CHECKS = [
     ("contracts", "probation_months_range", "\"probation_months\" BETWEEN 1 AND 3"),
     ("contracts", "probation_wage_reduction_rate_range", "\"probation_wage_reduction_rate\" BETWEEN 0 AND 10"),
     ("contracts", "probation_pair", "(\"probation_months\" IS NULL) = (\"probation_wage_reduction_rate\" IS NULL)"),
+    # 대체한 새 계약은 대체 이유가 있을 때만 — 이유가 NULL 이면 "= 'REPLACED'" 는 UNKNOWN 이라 통과하므로 IS NOT DISTINCT FROM (WHALEERP-786)
+    ("contract_status_histories", "replaced_by_requires_reason", "\"replaced_by_contract_id\" IS NULL OR \"end_reason\" IS NOT DISTINCT FROM 'REPLACED'"),
+    # 종료 이유는 종료(ENDED)로 바꾼 줄에만 (WHALEERP-786)
+    ("contract_status_histories", "end_reason_only_ended", "\"end_reason\" IS NULL OR \"to_status\" = 'ENDED'"),
+    # 이력이 속한 계약이 자기 자신으로 대체됐다고 남지 않게 (WHALEERP-786, front #353 PR-Agent)
+    ("contract_status_histories", "replaced_by_not_self", "\"replaced_by_contract_id\" IS NULL OR \"replaced_by_contract_id\" <> \"contract_id\""),
     # 근무 시간은 같은 날 안이다 — 자정을 넘는 근무는 1차 목업에 없다
     # 보낸 원본 · 처리 완료본은 어느 발송의 것인지 있어야 고유 제약(contract_id, kind, sent_at)이 한 장으로 막는다 (WHALEERP-131)
     ("contract_documents", "sent_at_for_generated", "\"kind\" NOT IN ('SENT_ORIGINAL', 'SIGNED_COPY') OR \"sent_at\" IS NOT NULL"),
@@ -704,6 +725,7 @@ INDEXES = [
     ("work_schedules", ["source_contract_id"]),
     ("contracts", ["previous_contract_id"]),
     ("staff_member_retirement_logs", ["contract_id"]),
+    ("contract_status_histories", ["replaced_by_contract_id"]),
     ("password_reset_links", ["account_id"]), ("email_find_attempts", ["phone_key", "attempted_at"]),
     ("invitation_code_attempts", ["phone_key", "attempted_at"]),
     ("staff_tax_profile_histories", ["staff_member_id", "changed_at"]),
