@@ -160,7 +160,7 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
 
   it('커밋된 openapi.json 에 3.0 이 null 을 받지 못하는 nullable 모양이 남지 않았다', () => {
     // 변환이 모르는 모양(type 없는 nullable · allOf/oneOf 와 함께 쓴 nullable · null 이 빠진 enum)이 DTO 가 늘거나
-    // @nestjs/swagger 를 올리며 생기면 여기서 잡는다
+    // @nestjs/swagger 를 올리며 생기면, `pnpm openapi:export` 로 다시 쓴 커밋본에서 잡는다
     const doc: unknown = JSON.parse(
       readFileSync(join(__dirname, '../../openapi/openapi.json'), 'utf8'),
     );
@@ -185,5 +185,32 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
     };
     walk(doc, '');
     expect(bad).toEqual([]);
+  });
+
+  it('예시 · 기본값 · x- 값 안은 바꾸지 않고, 없는 참조는 던진다', () => {
+    const doc = nullableToOpenApi30(
+      docOf({
+        status: {
+          type: 'object',
+          example: { nullable: true, enum: ['A'] },
+          'x-sample': { nullable: true, enum: ['A'] },
+        } as SchemaOrRef,
+      }),
+    );
+    expect(propsOf(doc).status).toEqual({
+      type: 'object',
+      example: { nullable: true, enum: ['A'] },
+      'x-sample': { nullable: true, enum: ['A'] },
+    });
+    expect(() =>
+      nullableToOpenApi30(
+        docOf({
+          gone: {
+            nullable: true,
+            allOf: [{ $ref: '#/components/schemas/Gone' }],
+          },
+        }),
+      ),
+    ).toThrow('OpenAPI 참조 대상이 없다: #/components/schemas/Gone');
   });
 });

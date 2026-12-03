@@ -21,6 +21,8 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
 
 type Schema = Record<string, unknown>;
 
+const SKIP_KEYS = new Set(['example', 'examples', 'default']);
+
 /**
  * null 을 받는 칸을 OpenAPI 3.0 규칙에 맞게 고친다. 문서를 제자리에서 바꾸고 돌려준다.
  *
@@ -36,13 +38,22 @@ type Schema = Record<string, unknown>;
  */
 export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
   const schemas = (doc.components?.schemas ?? {}) as Record<string, Schema>;
-  const typeOf = (ref: string): unknown =>
-    schemas[ref.split('/').pop() ?? '']?.type ?? 'object';
+  const typeOf = (ref: string): unknown => {
+    // JSON Pointer 이스케이프(~1 = /, ~0 = ~)를 푼다. 없는 참조는 문서가 깨진 것이라 export 에서 드러나게 던진다
+    const name = (ref.split('/').pop() ?? '')
+      .replace(/~1/g, '/')
+      .replace(/~0/g, '~');
+    const target = schemas[name];
+    if (!target) throw new Error(`OpenAPI 참조 대상이 없다: ${ref}`);
+    return target.type ?? 'object';
+  };
   const fix = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(fix);
     if (!node || typeof node !== 'object') return node;
     const o = node as Schema;
-    for (const key of Object.keys(o)) o[key] = fix(o[key]);
+    // 예시 · 기본값 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다
+    for (const key of Object.keys(o))
+      if (!SKIP_KEYS.has(key) && !key.startsWith('x-')) o[key] = fix(o[key]);
     if (o.nullable !== true) return o;
     const allOf = o.allOf as Schema[] | undefined;
     if (allOf?.length === 1 && typeof allOf[0].$ref === 'string') {
