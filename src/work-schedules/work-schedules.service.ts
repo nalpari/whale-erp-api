@@ -10,7 +10,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Weekday } from '@prisma/client';
 import {
   AdminScopeService,
   hidesPersonalData,
@@ -67,6 +67,7 @@ import {
 } from './work-schedule-notice';
 import {
   breakFits,
+  contractSpans,
   coverageOf,
   defaultsOf,
   kstTimeOf,
@@ -89,6 +90,27 @@ const SAVE_FAILURE_LIMIT = 3;
 /** 조회 기간의 최대 일수 — 월간 달력 6주 */
 const MAX_LIST_DAYS = 42;
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
+/** contract_work_days.weekday → 0(일) ~ 6(토) */
+const WEEKDAY_NUMBERS: Record<Weekday, number> = {
+  SUN: 0,
+  MON: 1,
+  TUE: 2,
+  WED: 3,
+  THU: 4,
+  FRI: 5,
+  SAT: 6,
+};
+
+/** 기간의 일수(둘 다 포함). 종료일이 앞서거나 92일을 넘으면 400 */
+function rangeDaysOf(from: Date, to: Date): number {
+  const days = Math.round((to.getTime() - from.getTime()) / DAY_MS) + 1;
+  if (days < 1) throw new BadRequestException('종료일이 시작일보다 앞섭니다.');
+  if (days > RANGE_MAX_DAYS)
+    throw new BadRequestException(
+      `기간은 최대 ${RANGE_MAX_DAYS}일까지 정할 수 있습니다.`,
+    );
+  return days;
+}
 
 type Tx = Prisma.TransactionClient;
 
@@ -590,31 +612,113 @@ export class WorkSchedulesService {
     };
   }
 
-  /** 등록의 직원 선택지. 그 근무일에 받을 수 있는 직원을 이름순으로. 본사 계정이 가맹 점포를 보면 동의한 직원만(ATT-30) */
+  /**
+   * 등록의 직원 선택지 — 그 근무일(종료일을 주면 기간 안 하루라도)에 받을 수 있는 직원을 이름순으로. 직원마다 날마다 덮는 체결
+   * 완료 계약의 구간과 그 계약 근무일을 싣는다 — 화면이 기간 등록 줄의 요일 · 시간을 채운다(WHALEERP-787). 본사 계정이 가맹
+   * 점포를 보면 동의한 직원만(ATT-30)
+   */
   async assignableStaff(
     adminAccountId: number,
     storeId: number,
     workDate: string,
     bp?: TargetBpContext,
+    toDateText: string = workDate,
   ): Promise<WorkScheduleStaffResponseDto> {
     const scope = await this.scopeOf(adminAccountId, bp);
+    const from = toDate(workDate);
+    const to = toDate(toDateText);
+    rangeDaysOf(from, to);
     const hidesStore = scope.storeHides(storeId);
     if (hidesStore === null) throw new NotFoundException(STORE_NOT_FOUND);
+    // 기간 안 어느 날을 덮을 수 있는 계약 — 날마다 덮는지는 contractSpans 가 contractCovers 와 같은 끝(종료일 · 종료 처리한 날)으로 본다
+    const signed = {
+      startDate: { lte: to },
+      OR: [
+        { status: 'SIGNED' },
+        {
+          status: 'ENDED',
+          contractStatusHistories: { some: { toStatus: 'SIGNED' } },
+        },
+      ],
+    } as const satisfies Prisma.ContractWhereInput;
     const rows = await this.prisma.staffMember.findMany({
       where: {
         storeId,
-        ...schedulable(toDate(workDate)),
+        joinStatus: 'JOINED',
+        contracts: { some: signed },
+        OR: [{ retiredDate: null }, { retiredDate: { gte: from } }],
         ...(hidesStore ? scope.hiddenWhere(storeId) : {}),
       },
-      select: { staffMemberId: true, name: true, phone: true, jobTitle: true },
+      select: {
+        staffMemberId: true,
+        name: true,
+        phone: true,
+        jobTitle: true,
+        retiredDate: true,
+        contracts: {
+          where: signed,
+          select: {
+            contractId: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+            contractStatusHistories: {
+              where: { toStatus: 'ENDED' },
+              select: { changedAt: true },
+              orderBy: { changedAt: 'desc' },
+              take: 1,
+            },
+            contractWorkDays: {
+              select: {
+                weekday: true,
+                startTime: true,
+                endTime: true,
+                breakStartTime: true,
+                breakEndTime: true,
+              },
+            },
+          },
+        },
+      },
       orderBy: [{ name: 'asc' }, { staffMemberId: 'asc' }],
     });
-    return {
-      items: rows.map(({ phone, ...r }) => ({
-        ...r,
-        phoneLast4: phone.slice(-4),
+    const items = rows.map(({ phone, retiredDate, contracts, ...r }) => ({
+      ...r,
+      phoneLast4: phone.slice(-4),
+      contracts: contractSpans(
+        contracts
+          // 종료일도 종료 이력도 없는 종료 계약은 아무 날도 덮지 않는다(contractCovers 와 같다)
+          .filter(
+            (c) =>
+              c.status !== 'ENDED' ||
+              c.endDate ||
+              c.contractStatusHistories.length,
+          )
+          .map((c) => ({
+            ...c,
+            startDate: c.startDate!,
+            // 종료일이 비면 체결 완료는 끝없음, 종료된 계약은 종료 처리한 날(한국 날짜)까지(contractCovers 와 같다)
+            endDate:
+              c.endDate ??
+              (c.status === 'ENDED' && c.contractStatusHistories[0]
+                ? workDateOf(c.contractStatusHistories[0].changedAt)
+                : null),
+          })),
+        from,
+        to,
+        retiredDate,
+      ).map((span) => ({
+        fromDate: span.fromDate,
+        toDate: span.toDate,
+        workDays: span.contract.contractWorkDays
+          .map((day) => ({
+            weekday: WEEKDAY_NUMBERS[day.weekday],
+            ...defaultsOf(day),
+          }))
+          .sort((x, y) => x.weekday - y.weekday),
       })),
-    };
+    }));
+    return { items: items.filter((item) => item.contracts.length > 0) };
   }
 
   /**
@@ -729,41 +833,57 @@ export class WorkSchedulesService {
     const scope = await this.scopeOf(adminAccountId, bp);
     const from = toDate(dto.fromDate);
     const to = toDate(dto.toDate);
-    const days = Math.round((to.getTime() - from.getTime()) / DAY_MS) + 1;
-    if (days < 1)
-      throw new BadRequestException('종료일이 시작일보다 앞섭니다.');
-    if (days > RANGE_MAX_DAYS)
-      throw new BadRequestException(
-        `기간은 최대 ${RANGE_MAX_DAYS}일까지 정할 수 있습니다.`,
-      );
-    const weekdays = new Set(dto.weekdays);
-    const dates: string[] = [];
-    for (let d = 0; d < days; d++) {
-      const day = new Date(from.getTime() + d * DAY_MS);
-      if (weekdays.has(day.getUTCDay()))
-        dates.push(day.toISOString().slice(0, 10));
+    rangeDaysOf(from, to);
+    // 줄마다 그 줄의 구간(없으면 기간 전체) 안에서 그 줄의 요일에 해당하는 날(WHALEERP-787)
+    const taken = new Map<number, Set<string>>();
+    const items: {
+      index: number;
+      workDate: string;
+      line: BulkWorkScheduleRowDto;
+    }[] = [];
+    for (const [index, line] of dto.rows.entries()) {
+      const lineFrom = line.fromDate ? toDate(line.fromDate) : from;
+      const lineTo = line.toDate ? toDate(line.toDate) : to;
+      if (lineFrom < from || lineTo > to || lineTo < lineFrom)
+        throw new BadRequestException('줄의 구간이 기간을 벗어납니다.');
+      const weekdays = new Set(line.weekdays);
+      const days = taken.get(line.staffMemberId) ?? new Set<string>();
+      taken.set(line.staffMemberId, days);
+      for (let t = lineFrom.getTime(); t <= lineTo.getTime(); t += DAY_MS) {
+        const day = new Date(t);
+        if (!weekdays.has(day.getUTCDay())) continue;
+        const workDate = isoDate(day);
+        if (days.has(workDate))
+          throw new BadRequestException(
+            '같은 직원의 줄끼리 같은 날이 겹칩니다.',
+          );
+        days.add(workDate);
+        items.push({ index, workDate, line });
+      }
     }
-    if (dates.length === 0)
+    if (items.length === 0)
       throw new BadRequestException(
         '기간 안에 고른 요일에 해당하는 날이 없습니다.',
       );
-    if (dates.length * dto.rows.length > RANGE_MAX_ITEMS)
+    if (items.length > RANGE_MAX_ITEMS)
       throw new BadRequestException(
-        `한 번에 근무스케줄 ${RANGE_MAX_ITEMS}건까지 등록할 수 있습니다(날 ${dates.length}일 × 줄 ${dto.rows.length}개). 기간이나 직원을 나눠 주세요.`,
+        `한 번에 근무스케줄 ${RANGE_MAX_ITEMS}건까지 등록할 수 있습니다(${items.length}건). 기간이나 직원을 나눠 주세요.`,
       );
+    // 근무일 순 · 줄 순으로 저장한다
+    items.sort(
+      (x, y) => x.workDate.localeCompare(y.workDate) || x.index - y.index,
+    );
     const started = Date.now();
     const { created, failed } = await this.insertEach(
       scope,
       adminAccountId,
-      dates.flatMap((workDate) =>
-        dto.rows.map((line, index) => ({ index, workDate, line })),
-      ),
+      items,
       'range',
     );
     await this.noticeEach(created, true);
     // 한 건마다 트랜잭션이라 건수가 많으면 오래 걸린다 — 상한(RANGE_MAX_ITEMS)을 맞추려고 걸린 시간을 남긴다
     this.logger.log(
-      `work schedule range ${dates.length} days x ${dto.rows.length} rows: created ${created.length}, failed ${failed.length} in ${Date.now() - started}ms`,
+      `work schedule range ${items.length} items, ${dto.rows.length} rows: created ${created.length}, failed ${failed.length} in ${Date.now() - started}ms`,
     );
     return { created: created.map(toDto), failed };
   }

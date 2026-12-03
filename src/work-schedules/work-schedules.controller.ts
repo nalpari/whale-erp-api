@@ -155,6 +155,7 @@ export class WorkSchedulesController {
       query.storeId,
       query.workDate,
       bp,
+      query.toDate,
     );
   }
 

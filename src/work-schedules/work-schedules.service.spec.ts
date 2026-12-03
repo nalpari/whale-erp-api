@@ -481,6 +481,129 @@ describe('WorkSchedulesService', () => {
       });
     });
 
+    it('기간이면 직원마다 날마다 덮는 계약의 구간 · 근무일을 싣고, 구간이 없는 직원은 뺀다(WHALEERP-787)', async () => {
+      const t = (hhmm: string) => new Date(`1970-01-01T${hhmm}:00.000Z`);
+      const workDay = (weekday: string, start: string, end: string) => ({
+        weekday,
+        startTime: t(start),
+        endTime: t(end),
+        breakStartTime: t('12:00'),
+        breakEndTime: t('12:30'),
+      });
+      db.staffMember.findMany.mockResolvedValue([
+        {
+          staffMemberId: 11,
+          name: '김알바',
+          phone: '01012345678',
+          jobTitle: '바리스타',
+          retiredDate: null,
+          contracts: [
+            {
+              contractId: 1,
+              status: 'ENDED',
+              startDate: d('2026-11-01'),
+              endDate: null,
+              // 종료 처리한 날(한국 날짜 12-14)까지
+              contractStatusHistories: [
+                { changedAt: new Date('2026-12-14T10:00:00.000Z') },
+              ],
+              contractWorkDays: [workDay('SAT', '09:00', '18:00')],
+            },
+            {
+              contractId: 2,
+              status: 'SIGNED',
+              startDate: d('2026-12-15'),
+              endDate: null,
+              contractStatusHistories: [],
+              contractWorkDays: [
+                workDay('FRI', '07:00', '14:00'),
+                workDay('MON', '07:00', '14:00'),
+              ],
+            },
+            {
+              // 종료일도 종료 이력도 없는 종료 계약은 시작일이 늦어도 덮지 않는다(contractCovers 와 같다)
+              contractId: 3,
+              status: 'ENDED',
+              startDate: d('2026-12-20'),
+              endDate: null,
+              contractStatusHistories: [],
+              contractWorkDays: [workDay('SUN', '10:00', '11:00')],
+            },
+          ],
+        },
+        {
+          staffMemberId: 12,
+          name: '박퇴직',
+          phone: '01099998888',
+          jobTitle: '홀',
+          retiredDate: d('2026-12-02'),
+          contracts: [],
+        },
+      ]);
+      const res = await service.assignableStaff(
+        ADMIN,
+        3,
+        '2026-12-03',
+        undefined,
+        '2026-12-31',
+      );
+      expect(callArg(db.staffMember.findMany, 0)).toMatchObject({
+        where: {
+          OR: [
+            { retiredDate: null },
+            { retiredDate: { gte: d('2026-12-03') } },
+          ],
+        },
+      });
+      expect(res.items).toEqual([
+        {
+          staffMemberId: 11,
+          name: '김알바',
+          phoneLast4: '5678',
+          jobTitle: '바리스타',
+          contracts: [
+            {
+              fromDate: '2026-12-03',
+              toDate: '2026-12-14',
+              workDays: [
+                {
+                  weekday: 6,
+                  startTime: '09:00',
+                  endTime: '18:00',
+                  breakMinutes: 30,
+                },
+              ],
+            },
+            {
+              fromDate: '2026-12-15',
+              toDate: '2026-12-31',
+              workDays: [
+                {
+                  weekday: 1,
+                  startTime: '07:00',
+                  endTime: '14:00',
+                  breakMinutes: 30,
+                },
+                {
+                  weekday: 5,
+                  startTime: '07:00',
+                  endTime: '14:00',
+                  breakMinutes: 30,
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('기간의 종료일이 앞서거나 92일을 넘으면 400', async () => {
+      for (const to of ['2026-12-02', '2027-03-05'])
+        await expect(
+          service.assignableStaff(ADMIN, 3, '2026-12-03', undefined, to),
+        ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
     it('범위 밖 점포는 404', async () => {
       await expect(
         service.assignableStaff(ADMIN, 99, '2026-10-21'),
@@ -754,8 +877,10 @@ describe('WorkSchedulesService', () => {
   });
 
   describe('rangeCreate (기간 등록, WHALEERP-730)', () => {
-    const line = (staffMemberId: number) => ({
+    const ALL = [0, 1, 2, 3, 4, 5, 6];
+    const line = (staffMemberId: number, weekdays: number[] = ALL) => ({
       staffMemberId,
+      weekdays,
       startTime: '09:00',
       endTime: '13:00',
       breakMinutes: 0,
@@ -763,22 +888,33 @@ describe('WorkSchedulesService', () => {
 
     it('종료일이 앞서거나 92일을 넘거나 고른 요일의 날이 없거나 500건을 넘으면 400 — 아무것도 저장하지 않는다', async () => {
       const cases = [
-        { fromDate: '2026-10-21', toDate: '2026-10-20', weekdays: [1] },
+        { fromDate: '2026-10-21', toDate: '2026-10-20', rows: [line(11, [1])] },
         // 10-01 ~ 다음 해 01-01 은 93일
-        { fromDate: '2026-10-01', toDate: '2027-01-01', weekdays: [1] },
+        { fromDate: '2026-10-01', toDate: '2027-01-01', rows: [line(11, [1])] },
         // 10-21(수) 하루에 월요일만 고름
-        { fromDate: '2026-10-21', toDate: '2026-10-21', weekdays: [1] },
+        { fromDate: '2026-10-21', toDate: '2026-10-21', rows: [line(11, [1])] },
+        // 줄의 구간이 기간을 벗어남(WHALEERP-787)
+        {
+          fromDate: '2026-10-19',
+          toDate: '2026-10-25',
+          rows: [{ ...line(11), fromDate: '2026-10-18' }],
+        },
+        // 같은 직원의 줄끼리 같은 날(10-21 수)이 겹침 — 요일은 겹쳐도 구간이 다르면 괜찮다(아래)
+        {
+          fromDate: '2026-10-19',
+          toDate: '2026-10-25',
+          rows: [line(11, [1, 3]), line(11, [3, 5])],
+        },
       ];
       for (const c of cases)
-        await expect(
-          service.rangeCreate(ADMIN, { ...c, rows: [line(11)] }),
-        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.rangeCreate(ADMIN, c)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
       // 10-01 ~ 12-31 은 92일(받는 최대) — 92일 × 6줄 = 552건(상한 500)
       await expect(
         service.rangeCreate(ADMIN, {
           fromDate: '2026-10-01',
           toDate: '2026-12-31',
-          weekdays: [0, 1, 2, 3, 4, 5, 6],
           rows: Array.from({ length: 6 }, (_, i) => line(11 + i)),
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -795,8 +931,7 @@ describe('WorkSchedulesService', () => {
       const res = await service.rangeCreate(ADMIN, {
         fromDate: '2026-10-19',
         toDate: '2026-10-21',
-        weekdays: [1, 2, 3],
-        rows: [line(11)],
+        rows: [line(11, [1, 2, 3])],
       });
       expect(res.created).toHaveLength(2);
       expect(res.failed).toEqual([
@@ -824,7 +959,6 @@ describe('WorkSchedulesService', () => {
       const res = await service.rangeCreate(ADMIN, {
         fromDate: '2026-10-01',
         toDate: '2026-10-10',
-        weekdays: [0, 1, 2, 3, 4, 5, 6],
         rows: [line(11)],
       });
       expect(db.workSchedule.create).toHaveBeenCalledTimes(7);
@@ -862,7 +996,6 @@ describe('WorkSchedulesService', () => {
       const res = await service.rangeCreate(ADMIN, {
         fromDate: '2026-10-01',
         toDate: '2026-10-03',
-        weekdays: [0, 1, 2, 3, 4, 5, 6],
         rows: [line(11), line(12)],
       });
       // 11 · 12 · 11 · 12 · 11 · 12 — 11 의 저장 오류는 세 번이지만 사이사이 12 의 거절로 끊겨 여섯 다 시도한다
@@ -909,8 +1042,7 @@ describe('WorkSchedulesService', () => {
       const res = await service.rangeCreate(ADMIN, {
         fromDate: '2026-10-19',
         toDate: '2026-10-25',
-        weekdays: [1, 3, 5],
-        rows: [line(11), line(12)],
+        rows: [line(11, [1, 3, 5]), line(12, [1, 3, 5])],
       });
 
       expect(res.created.map((r) => r.workDate)).toEqual([
@@ -933,6 +1065,54 @@ describe('WorkSchedulesService', () => {
         (noticeSpy.mock.calls[0][2] as { changes: unknown[] }).changes,
       ).toHaveLength(3);
       noticeSpy.mockRestore();
+    });
+
+    it('줄마다 자기 요일 · 구간의 날만 만든다 — 계약이 바뀐 직원은 구간별 줄, 500건은 줄마다 날 수의 합(WHALEERP-787)', async () => {
+      let id = 100;
+      db.workSchedule.create.mockImplementation(
+        ({
+          data,
+        }: {
+          data: { staffMemberId: number; startAt: Date; endAt: Date };
+        }) =>
+          Promise.resolve(scheduleRow({ ...data, workScheduleId: (id += 1) })),
+      );
+      // 10-19(월) ~ 10-25(일). 11 은 평일, 12 는 10-21 까지 화 · 10-22 부터 화 · 토(계약이 바뀜)
+      const res = await service.rangeCreate(ADMIN, {
+        fromDate: '2026-10-19',
+        toDate: '2026-10-25',
+        rows: [
+          line(11, [1, 2, 3, 4, 5]),
+          { ...line(12, [2]), toDate: '2026-10-21' },
+          { ...line(12, [2, 6]), fromDate: '2026-10-22' },
+        ],
+      });
+      const made = (n: number) =>
+        callArg(db.workSchedule.create, n) as {
+          data: { staffMemberId: number };
+        };
+      expect(db.workSchedule.create).toHaveBeenCalledTimes(7);
+      expect(
+        Array.from({ length: 7 }, (_, n) => made(n).data.staffMemberId),
+      ).toEqual([11, 11, 12, 11, 11, 11, 12]);
+      expect(res.created.map((r) => r.workDate)).toEqual([
+        '2026-10-19',
+        '2026-10-20',
+        '2026-10-20',
+        '2026-10-21',
+        '2026-10-22',
+        '2026-10-23',
+        '2026-10-24',
+      ]);
+
+      // 92일 × 6줄이어도 월요일만이면 13일 × 6줄 = 78건이라 받는다(전엔 날 × 줄 수 = 552건으로 막았다)
+      db.workSchedule.create.mockClear();
+      await service.rangeCreate(ADMIN, {
+        fromDate: '2026-10-01',
+        toDate: '2026-12-31',
+        rows: Array.from({ length: 6 }, (_, i) => line(11 + i, [1])),
+      });
+      expect(db.workSchedule.create).toHaveBeenCalledTimes(13 * 6);
     });
   });
 

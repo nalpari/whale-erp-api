@@ -657,10 +657,10 @@ describe('근무스케줄 (e2e, DB)', () => {
         {
           fromDate: day(71),
           toDate: day(71),
-          weekdays: [0, 1, 2, 3, 4, 5, 6],
           rows: [
             {
               staffMemberId: directId,
+              weekdays: [0, 1, 2, 3, 4, 5, 6],
               startTime: '09:00',
               endTime: '10:00',
               breakMinutes: 0,
@@ -830,8 +830,12 @@ describe('근무스케줄 (e2e, DB)', () => {
   });
 
   describe('기간 등록 POST /work-schedules/range (WHALEERP-730)', () => {
-    const line = (staffMemberId: number) => ({
+    const line = (
+      staffMemberId: number,
+      weekdays: number[] = [0, 1, 2, 3, 4, 5, 6],
+    ) => ({
       staffMemberId,
+      weekdays,
       startTime: '09:00',
       endTime: '13:00',
       breakMinutes: 0,
@@ -844,8 +848,7 @@ describe('근무스케줄 (e2e, DB)', () => {
       const res = await asAdmin('post', '/work-schedules/range', {
         fromDate: day(88),
         toDate: day(94),
-        weekdays,
-        rows: [line(directId), line(unjoinedId)],
+        rows: [line(directId, weekdays), line(unjoinedId, weekdays)],
       });
       expect(res.status).toBe(201);
       const body = res.body as {
@@ -881,28 +884,34 @@ describe('근무스케줄 (e2e, DB)', () => {
       expect(notices[0].body).toMatch(/~.* 근무 2건 추가/);
     });
 
-    it('종료일이 앞서거나 92일을 넘거나 고른 요일의 날이 없으면 400 이고 아무것도 저장하지 않는다', async () => {
+    it('종료일이 앞서거나 92일을 넘거나 고른 요일의 날이 없거나 줄의 구간 · 날이 맞지 않으면 400 이고 아무것도 저장하지 않는다', async () => {
       const before = await prisma.workSchedule.count({
         where: { staffMemberId: directId },
       });
       const weekdayOf59 = addDays(today, 59).getUTCDay();
       for (const payload of [
-        { fromDate: day(59), toDate: day(58), weekdays: [0, 1, 2, 3, 4, 5, 6] },
-        { fromDate: day(59), toDate: day(151), weekdays: [1] },
+        { fromDate: day(59), toDate: day(58), rows: [line(directId)] },
+        { fromDate: day(59), toDate: day(151), rows: [line(directId, [1])] },
         {
           fromDate: day(59),
           toDate: day(59),
-          weekdays: [(weekdayOf59 + 1) % 7],
+          rows: [line(directId, [(weekdayOf59 + 1) % 7])],
         },
-        { fromDate: day(59), toDate: day(60), weekdays: [] },
+        { fromDate: day(59), toDate: day(60), rows: [line(directId, [])] },
+        // 줄의 구간이 기간 밖 · 같은 직원의 줄끼리 같은 날(WHALEERP-787)
+        {
+          fromDate: day(59),
+          toDate: day(60),
+          rows: [{ ...line(directId), toDate: day(61) }],
+        },
+        {
+          fromDate: day(59),
+          toDate: day(60),
+          rows: [line(directId), { ...line(directId), fromDate: day(60) }],
+        },
       ])
         expect(
-          (
-            await asAdmin('post', '/work-schedules/range', {
-              ...payload,
-              rows: [line(directId)],
-            })
-          ).status,
+          (await asAdmin('post', '/work-schedules/range', payload)).status,
         ).toBe(400);
       expect(
         await prisma.workSchedule.count({ where: { staffMemberId: directId } }),
