@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { OpenAPIObject } from '@nestjs/swagger';
 import { nullableToOpenApi30 } from './document';
 
@@ -154,5 +156,34 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
     const once = nullableToOpenApi30(make());
     const twice = nullableToOpenApi30(nullableToOpenApi30(make()));
     expect(twice).toEqual(once);
+  });
+
+  it('커밋된 openapi.json 에 3.0 이 null 을 받지 못하는 nullable 모양이 남지 않았다', () => {
+    // 변환이 모르는 모양(type 없는 nullable · allOf/oneOf 와 함께 쓴 nullable · null 이 빠진 enum)이 DTO 가 늘거나
+    // @nestjs/swagger 를 올리며 생기면 여기서 잡는다
+    const doc: unknown = JSON.parse(
+      readFileSync(join(__dirname, '../../openapi/openapi.json'), 'utf8'),
+    );
+    const bad: string[] = [];
+    const walk = (node: unknown, path: string) => {
+      if (Array.isArray(node)) {
+        node.forEach((x, i) => walk(x, `${path}/${i}`));
+        return;
+      }
+      if (!node || typeof node !== 'object') return;
+      const o = node as Record<string, unknown>;
+      if (
+        o.nullable === true &&
+        (typeof o.type !== 'string' ||
+          'allOf' in o ||
+          'oneOf' in o ||
+          'anyOf' in o ||
+          (Array.isArray(o.enum) && !o.enum.includes(null)))
+      )
+        bad.push(path);
+      for (const [k, v] of Object.entries(o)) walk(v, `${path}/${k}`);
+    };
+    walk(doc, '');
+    expect(bad).toEqual([]);
   });
 });

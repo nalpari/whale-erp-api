@@ -247,7 +247,7 @@ The same function rewrites nullable schemas to what OpenAPI 3.0.3 actually allow
 (`enumName`) or nested DTO, but `nullable` only widens a `type` in the same schema object — the referenced
 schema still rejects `null`, and strict validators (ajv) refuse to compile it. Those become
 `anyOf: [{ $ref }, { type, nullable: true, enum: [null] }]`, and a nullable inline `enum` gets `null` appended.
-Generated client types stay `X | null` (openapi-typescript prints `X | (null)`).
+Generated client types mean the same `X | null` (openapi-typescript prints `X | (null)` for enum refs, `X | (never | null)` for DTO refs). `document.spec.ts` also checks the committed `openapi/openapi.json` for any nullable shape this leaves behind.
 
 # Configuration profiles
 
