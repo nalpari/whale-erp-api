@@ -16,5 +16,48 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     // 보호되는 컨트롤러에 @ApiBearerAuth() 를 붙여 표시한다.
     .addBearerAuth()
     .build();
-  return SwaggerModule.createDocument(app, config);
+  return nullableToOpenApi30(SwaggerModule.createDocument(app, config));
+}
+
+type Schema = Record<string, unknown>;
+
+/**
+ * null 을 받는 칸을 OpenAPI 3.0 규칙에 맞게 고친다. 문서를 제자리에서 바꾸고 돌려준다.
+ *
+ * 3.0.3 에서 `nullable: true` 는 같은 스키마의 `type` 에 null 을 더할 뿐, `allOf` 로 끌어온 스키마나 `enum` 목록은 그대로
+ * 적용된다. 그래서 @nestjs/swagger 가 만드는 두 모양은 엄격한 검증기에서 null 응답을 거부한다(PR-Agent, api #334).
+ * - `{ nullable: true, allOf: [{ $ref }] }` — enum · 객체 DTO 를 가리키는 칸(`enumName` · 중첩 DTO). 참조한 스키마가 null 을
+ *   받지 않는다 → `oneOf: [{ $ref }, null 만 받는 분기]`. 이름 있는 스키마를 그대로 가리켜 생성 타입은 여전히 `X | null` 이다.
+ * - `{ type, nullable: true, enum: [...] }` — enumName 없는 인라인 enum. 목록에 null 이 없다 → 목록 끝에 null 을 더한다.
+ * null 만 받는 분기는 참조한 스키마의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다.
+ */
+export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
+  const schemas = (doc.components?.schemas ?? {}) as Record<string, Schema>;
+  const typeOf = (ref: string): unknown =>
+    schemas[ref.split('/').pop() ?? '']?.type ?? 'object';
+  const fix = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(fix);
+    if (!node || typeof node !== 'object') return node;
+    const o = node as Schema;
+    for (const key of Object.keys(o)) o[key] = fix(o[key]);
+    if (o.nullable !== true) return o;
+    const allOf = o.allOf as Schema[] | undefined;
+    if (allOf?.length === 1 && typeof allOf[0].$ref === 'string') {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { allOf: _allOf, nullable: _nullable, type: _type, ...rest } = o;
+      return {
+        ...rest,
+        oneOf: [
+          allOf[0],
+          { type: typeOf(allOf[0].$ref), nullable: true, enum: [null] },
+        ],
+      };
+    }
+    if (Array.isArray(o.enum) && !o.enum.includes(null))
+      o.enum = [...(o.enum as unknown[]), null];
+    return o;
+  };
+  fix(doc.paths);
+  fix(doc.components);
+  return doc;
 }

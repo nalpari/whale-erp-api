@@ -4,7 +4,7 @@ title: Whale ERP API
 description: NestJS 11 HTTP service over PostgreSQL via Prisma; every route needs a bearer token.
 tags: [nestjs, api, typescript]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-11-09T12:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:31:06Z }
 sources:
   - id: package-json
     resource: ../../package.json
@@ -241,6 +241,13 @@ The entrypoint creates the Nest application from `AppModule` and listens on
 Swagger at `/docs`; the document is built by `src/openapi/document.ts`, the one
 function `pnpm openapi:export` also calls, so the committed `openapi/openapi.json`
 matches what the server shows.
+
+The same function rewrites nullable schemas to what OpenAPI 3.0.3 actually allows
+(`nullableToOpenApi30`). `@nestjs/swagger` emits `{ nullable: true, allOf: [{ $ref }] }` for a nullable enum
+(`enumName`) or nested DTO, but `nullable` only widens a `type` in the same schema object — the referenced
+schema still rejects `null`, and strict validators (ajv) refuse to compile it. Those become
+`oneOf: [{ $ref }, { type, nullable: true, enum: [null] }]`, and a nullable inline `enum` gets `null` appended.
+Generated client types stay `X | null` (openapi-typescript prints `X | (null)`).
 
 # Configuration profiles
 

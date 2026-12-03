@@ -20521,10 +20521,16 @@
         "type": "object",
         "properties": {
           "status": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -20586,26 +20592,44 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "joinState": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffJoinState"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "employmentStatus": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -20628,29 +20652,44 @@
             "$ref": "#/components/schemas/StaffMemberStoreDto"
           },
           "invitation": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberInvitationDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "linkHold": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberLinkHoldDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contract": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberContractDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -20733,35 +20772,59 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "joinState": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffJoinState"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "employmentStatus": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "hqSharingConsent": {
-            "nullable": true,
             "description": "본사 제공 동의 상태 — 가맹 점포 직원만 동의 · 미동의, 직영 점포 직원은 null. 계정의 동의 칸이라 철회하면 바로\n미동의이고, 가입 전(계정 없음)은 미동의다. 본사 역할(BM · BA)은 미동의 직원의 상세를 열지 못한다(404, ATT-30)",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HqSharingConsentState"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -20821,29 +20884,44 @@
             "$ref": "#/components/schemas/StaffMemberStoreDto"
           },
           "invitation": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberInvitationDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "linkHold": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberLinkHoldDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contract": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberContractDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -20909,27 +20987,45 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "nullable": true,
             "description": "계약 유형. 작성 중이면 비어 있을 수 있다",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contractMethod": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "status": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -20973,22 +21069,32 @@
         "type": "object",
         "properties": {
           "payrollAccount": {
-            "nullable": true,
             "description": "신고 정보의 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음). 신고 정보가 없으면 null. 계약이 없어도\n신고 정보가 있으면 오고, 급여 지급 방식(계좌 · 현금)과 상관없다. canViewPayrollAccount 가 false 이면 신고 정보를\n읽지 않고 항상 null. 신고 정보를 풀 수 없으면(키 없음 · 복호화 실패) null 이고 payrollAccountUnavailable 이 true",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberPayrollAccountDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contract": {
-            "nullable": true,
             "description": "계약이 없으면 null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberContractSummaryDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -21275,10 +21381,16 @@
         "type": "object",
         "properties": {
           "fromStatus": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/TodoStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -22508,12 +22620,17 @@
             }
           },
           "franchiseMaster": {
-            "nullable": true,
             "description": "가맹 관리자의 연결 가맹 마스터. 다른 역할은 null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/BpAdminAccountRefDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23464,12 +23581,17 @@
             ]
           },
           "manager": {
-            "nullable": true,
             "description": "관리계정 — FA 그룹을 만든 가맹 마스터. BA 는 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/BpRoleGroupManagerResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23510,11 +23632,16 @@
             "type": "string"
           },
           "createdBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23524,11 +23651,16 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23563,7 +23695,8 @@
             "description": "이 호출자가 등록할 때 만들어지는 유형 — BP 마스터 BA, 가맹 마스터 FA, 나머지 null(등록 불가). 메뉴 등록 권한은\n보지 않는다 — 화면은 메뉴 권한과 합쳐 버튼을 보인다.",
             "enum": [
               "BA",
-              "FA"
+              "FA",
+              null
             ],
             "type": "string"
           },
@@ -23637,11 +23770,17 @@
         "type": "object",
         "properties": {
           "blockedReason": {
-            "nullable": true,
             "description": "바꿀 수 없는 이유. 한글은 GET /enums/PlatformRoleMenuBlockReason. 바꿀 수 있으면 null.",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleMenuBlockReason"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23805,19 +23944,31 @@
             ]
           },
           "editBlockedReason": {
-            "nullable": true,
             "description": "고칠 수 없는 이유. 한글은 GET /enums/PlatformRoleGroupLockReason.",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "deleteBlockedReason": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23830,12 +23981,17 @@
             "description": "역할로 지울 수 있고 본인이 연결된 그룹도 아닌가. false 의 이유는 deleteBlockedReason. 연결 사용자가 있는데 대체\n후보가 없는 것은 삭제 후보 조회로 알린다."
           },
           "manager": {
-            "nullable": true,
             "description": "관리계정 — FA 그룹을 만든 가맹 마스터. BA 는 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/BpRoleGroupManagerResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23876,11 +24032,16 @@
             "type": "string"
           },
           "createdBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -23890,11 +24051,16 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24176,11 +24342,16 @@
             "type": "string"
           },
           "createdBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24190,11 +24361,16 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24251,19 +24427,31 @@
             ]
           },
           "editBlockedReason": {
-            "nullable": true,
             "description": "고칠 수 없는 이유. 고칠 수 있으면 null. 한글은 GET /enums/PlatformRoleGroupLockReason.",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "deleteBlockedReason": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformRoleGroupLockReason"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24304,11 +24492,16 @@
             "type": "string"
           },
           "createdBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24318,11 +24511,16 @@
             "description": "최종수정일시. 권한명 · 설명 수정, 메뉴 저장, 삭제가 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/RoleGroupActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24623,12 +24821,17 @@
             "type": "string"
           },
           "parent": {
-            "nullable": true,
             "description": "상위 메뉴. 최상위(1단계)면 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformMenuParentResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24668,11 +24871,16 @@
             "type": "string"
           },
           "createdBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformMenuActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -24682,11 +24890,16 @@
             "description": "최종수정일시 — 저장할 때 그대로 돌려보낸다(동시 수정 확인)."
           },
           "updatedBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PlatformMenuActorResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -25233,12 +25446,17 @@
             ]
           },
           "withdrawal": {
-            "nullable": true,
             "description": "탈퇴 정보 — 탈퇴한 BP 만, 아니면 null. 화면 「사유 보기」 팝업이 쓴다.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/BpMasterWithdrawalResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -25887,18 +26105,30 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "status": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayslipStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -26429,10 +26659,16 @@
         "type": "object",
         "properties": {
           "status": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -26577,18 +26813,30 @@
             ]
           },
           "fromStatus": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayslipStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "toStatus": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayslipStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -26688,12 +26936,17 @@
             ]
           },
           "payrollAccount": {
-            "nullable": true,
             "description": "그 명세서 직원의 신고 정보 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음). 급여를 보내는 화면에서 바로 복사하게\n싣는다(2026-11-30). 신고 정보가 없으면 null. canViewPayrollAccount 가 false 이면 신고 정보를 읽지 않고 항상 null. 풀 수 없으면 null 이고\npayrollAccountUnavailable 이 true",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffMemberPayrollAccountDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -26927,12 +27180,17 @@
         "type": "object",
         "properties": {
           "previous": {
-            "nullable": true,
             "description": "같은 직원의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것). 없으면 null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayslipPreviousDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -27390,18 +27648,30 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contractMethod": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -27423,19 +27693,31 @@
             "description": "원. 시급 — 고용 형태와 상관없이 시급이다(2026-10-12)"
           },
           "status": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "draftAction": {
-            "nullable": true,
             "description": "초대 유형 판별 결과(초안 저장 때). 임시저장이면 null",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractDraftAction"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -27903,11 +28185,17 @@
             ]
           },
           "draftAction": {
-            "nullable": true,
             "description": "시스템이 실제로 한 처리(WHALEERP-132). 보내지 않은 저장(임시저장 · 종이 계약 등록)은 null, 가입한 직원에게 앱으로 보냈으면\n즉시 발송(IMMEDIATE_SEND), 아니면 판별한 초대 유형 — 가입 초대(알림톡) · 소속 추가 확인 · 복귀 확인(소속 · 복귀를 확인하기\n전까지 직원에게 알림이 가지 않는다). 보내기 전에 다른 요청이 초대를 무효로 해 되돌렸거나, 판별값이 없는 옛 계약의 가입 전\n직원이라 나간 것이 없으면 null(상태는 지금 상태). 계약에 저장한 draftAction(상세 · 목록)과 다를 수 있다",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractDraftAction"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -27950,11 +28238,17 @@
         "type": "object",
         "properties": {
           "fromStatus": {
-            "nullable": true,
             "description": "처음 만든 줄은 null",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28078,10 +28372,16 @@
             "nullable": true
           },
           "weeklyHoliday": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/Weekday"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28141,10 +28441,16 @@
             "description": "퇴직금 조항 문구"
           },
           "payMonth": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayMonth"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28153,11 +28459,17 @@
             "nullable": true
           },
           "payMethod": {
-            "nullable": true,
             "description": "급여 지급 방식 — 계좌 · 현금",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28186,10 +28498,16 @@
             }
           },
           "status": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28211,27 +28529,45 @@
             "description": "YYYY-MM-DD"
           },
           "gender": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/Gender"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contractMethod": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "draftAction": {
-            "nullable": true,
             "description": "초대 유형 판별 결과(초안 저장 때). 임시저장이면 null",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractDraftAction"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28592,19 +28928,31 @@
             ]
           },
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contractMethod": {
-            "nullable": true,
             "description": "전자계약 · 종이 계약",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28717,10 +29065,16 @@
             "description": "YYYY-MM-DD"
           },
           "gender": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/Gender"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28826,10 +29180,16 @@
         "type": "object",
         "properties": {
           "gender": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/Gender"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -28999,10 +29359,16 @@
             "nullable": true
           },
           "weeklyHoliday": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/Weekday"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -29062,10 +29428,16 @@
             "description": "퇴직금 조항 문구"
           },
           "payMonth": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayMonth"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -29074,11 +29446,17 @@
             "nullable": true
           },
           "payMethod": {
-            "nullable": true,
             "description": "급여 지급 방식 — 계좌 · 현금",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PayMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -29114,18 +29492,30 @@
             ]
           },
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "contractMethod": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ContractMethod"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -29252,10 +29642,16 @@
         "type": "object",
         "properties": {
           "relatedType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NotificationRelatedType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -29402,21 +29798,32 @@
         "type": "object",
         "properties": {
           "category": {
-            "nullable": true,
             "description": "수신 설정 묶음 — 지금 템플릿의 값. 템플릿이 없으면 null",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "target": {
-            "nullable": true,
             "description": "눌러 열 곳. 관련 업무가 지워졌거나 내 재직 소속으로 닿을 수 없으면 null — 「열 수 없습니다」",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StaffNotificationTargetDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -29927,22 +30334,32 @@
         "type": "object",
         "properties": {
           "weekday": {
-            "nullable": true,
             "description": "평일(월~금)",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "weekend": {
-            "nullable": true,
             "description": "주말(토 · 일)",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -29960,7 +30377,8 @@
             "nullable": true,
             "enum": [
               "GROUND",
-              "BASEMENT"
+              "BASEMENT",
+              null
             ]
           },
           "storeFloorId": {
@@ -30030,12 +30448,17 @@
             "description": "구독 · 정산 조건은 1차 범위 밖이라 보지 않는다 — 화면은 「1차 범위 밖」으로 보인다"
           },
           "closing": {
-            "nullable": true,
             "description": "폐점 확인 — 막힘(퇴근하지 않은 출근)과 폐점하면 처리될 것(퇴직될 직원 · 종료될 대기 계약 · 확정하지 않은 급여명세서).\n점포 하나라 stores 는 한 건이고 total 과 같다. 이미 폐점한 점포는 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreClosingCheckResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -30138,12 +30561,17 @@
             "$ref": "#/components/schemas/StoreBusinessResponseDto"
           },
           "image": {
-            "nullable": true,
             "description": "대표 이미지. 없으면 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreImageResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -30296,7 +30724,8 @@
             "description": "지상 · 지하",
             "enum": [
               "GROUND",
-              "BASEMENT"
+              "BASEMENT",
+              null
             ]
           },
           "floorNumber": {
@@ -30431,20 +30860,30 @@
         "type": "object",
         "properties": {
           "weekday": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeInputDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "weekend": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreBreakTimeInputDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -30884,11 +31323,16 @@
         "type": "object",
         "properties": {
           "closing": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/StoreClosingResultResponseDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -31428,12 +31872,17 @@
             "nullable": true
           },
           "manager": {
-            "nullable": true,
             "description": "관리 담당자 — 고른 직원. 그 뒤 퇴직했어도 그대로 보인다",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/FacilityManagerDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -31955,11 +32404,17 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
             "description": "공지사항 유형. 공지사항이면 필수.",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32030,11 +32485,17 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
             "description": "공지사항 유형. 공지사항이면 필수.",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32135,10 +32596,16 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32253,10 +32720,16 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32348,10 +32821,16 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32438,10 +32917,16 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32468,22 +32953,32 @@
             "description": "게시일(YYYY-MM-DD) — 게시 시작일, 없으면 등록 일시의 한국 날짜."
           },
           "prev": {
-            "nullable": true,
             "description": "이전 — 목록에서 바로 아래 글(대개 더 오래된 글. 상단 고정 글의 맨 아래에서는 그보다 새 일반 글일 수 있다).\n맨 아래면 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PostNeighborDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "next": {
-            "nullable": true,
             "description": "다음 — 목록에서 바로 위 글(대개 더 새 글). 맨 위면 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PostNeighborDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32519,10 +33014,16 @@
             ]
           },
           "noticeType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/NoticeType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32587,10 +33088,16 @@
             ]
           },
           "preferenceCategory": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32731,10 +33238,16 @@
             ]
           },
           "preferenceCategory": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32821,11 +33334,17 @@
             ]
           },
           "preferenceCategory": {
-            "nullable": true,
             "description": "수신 설정 묶음 — 앱 푸시만",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -32885,11 +33404,17 @@
             ]
           },
           "preferenceCategory": {
-            "nullable": true,
             "description": "수신 설정 묶음 — 앱 푸시만",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/PreferenceCategory"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -33167,11 +33692,17 @@
             ]
           },
           "replyMailResult": {
-            "nullable": true,
             "description": "마지막 답변 메일 결과(#597). 실패면 「답변 메일 다시 보내기」로 다시 보낸다. null 이면 보낸 적 없거나(시각도 null)\n결과를 아직 모른다(시각만 있음 — 보내는 중이거나 결과를 남기지 못함).",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/ReplyMailResult"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -33816,12 +34347,17 @@
             "description": "처리중으로 바뀐 시각 — 진행 이력의 「처리 중」 줄. 처리중을 거치지 않았으면 null."
           },
           "reply": {
-            "nullable": true,
             "description": "답변. 아직 없으면 null.",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/SupportInquiryReplyDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -33918,12 +34454,17 @@
             ]
           },
           "performer": {
-            "nullable": true,
             "description": "한 명 수행을 먼저 완료한 직원",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/TodoStaffDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -34128,11 +34669,17 @@
         "type": "object",
         "properties": {
           "fromStatus": {
-            "nullable": true,
             "description": "등록 때 줄은 null",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/TodoStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -34251,11 +34798,16 @@
             "nullable": true
           },
           "performer": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/TodoStaffDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -34533,12 +35085,17 @@
             "nullable": true
           },
           "performer": {
-            "nullable": true,
             "description": "한 명 수행을 완료한 직원 — 근무지 동료에게 이름을 보인다(WORK-3)",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/TodoStaffDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -34615,10 +35172,16 @@
         "type": "object",
         "properties": {
           "employmentType": {
-            "nullable": true,
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -34853,22 +35416,32 @@
             "type": "string"
           },
           "before": {
-            "nullable": true,
             "description": "변경 전 — 등록이면 null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/WorkScheduleHistoryValueDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "after": {
-            "nullable": true,
             "description": "변경 후 — 삭제면 null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/WorkScheduleHistoryValueDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -35681,21 +36254,31 @@
             "$ref": "#/components/schemas/AttendanceConsentDto"
           },
           "checkInBlock": {
-            "nullable": true,
             "description": "출근을 막는 까닭. 출근할 수 있으면 null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/CheckInBlockDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "openCheckIn": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/OpenCheckInDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -35784,7 +36367,8 @@
             "enum": [
               "OUT_OF_RADIUS_CHECKIN",
               "OUT_OF_RADIUS_CHECKOUT",
-              "MOCK_LOCATION"
+              "MOCK_LOCATION",
+              null
             ]
           },
           "attendanceRecordId": {
@@ -35948,11 +36532,17 @@
         "type": "object",
         "properties": {
           "reviewReason": {
-            "nullable": true,
             "description": "확인 필요 사유 — 검토를 마치면 null",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/AttendanceReviewReason"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -35993,20 +36583,30 @@
         "type": "object",
         "properties": {
           "checkIn": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/AttendancePunchDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "checkOut": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/AttendancePunchDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -36034,11 +36634,17 @@
             ]
           },
           "status": {
-            "nullable": true,
             "description": "그날 상태. 근무스케줄 시작 전이면 null(예정)",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/AttendanceDayStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -36205,11 +36811,17 @@
             ]
           },
           "status": {
-            "nullable": true,
             "description": "그날 상태. 근무스케줄 시작 전이면 null(예정)",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/AttendanceDayStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -36316,11 +36928,17 @@
             ]
           },
           "status": {
-            "nullable": true,
             "description": "그날 상태. 근무스케줄 시작 전이면 null(예정)",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/AttendanceDayStatus"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -37022,12 +37640,17 @@
             "description": "보존 기간(퇴직 + 3년, 운영 정책 RET-01 · TAX-08)이 지났는지 — 퇴직일이 파기 배치와 같은 기준(`retiredBefore`)보다 앞이면 true 이고\n그때 taxProfile 은 늘 null 이다(배치가 이미 지웠든 배치 전이든). 화면은 이것으로 「넣은 적 없음」과 「보존 기간이 지나 지움」을\n가른다(WHALEERP-772). 퇴직하지 않았거나 기한 안이면 false"
           },
           "taxProfile": {
-            "nullable": true,
             "description": "이 소속에 낸 신고 정보. 아직 내지 않았거나 보존 기간이 지났으면(expired) null",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/MyTaxProfileDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -37944,7 +38567,8 @@
               "DAILY",
               "WEEKLY",
               "MONTHLY",
-              "YEARLY"
+              "YEARLY",
+              null
             ]
           },
           "repeatEndType": {
@@ -37955,7 +38579,8 @@
             "enum": [
               "NONE",
               "UNTIL_DATE",
-              "COUNT"
+              "COUNT",
+              null
             ]
           },
           "repeatEndDate": {
@@ -38324,7 +38949,8 @@
               "DAILY",
               "WEEKLY",
               "MONTHLY",
-              "YEARLY"
+              "YEARLY",
+              null
             ]
           },
           "repeatEndType": {
@@ -38335,7 +38961,8 @@
             "enum": [
               "NONE",
               "UNTIL_DATE",
-              "COUNT"
+              "COUNT",
+              null
             ]
           },
           "repeatEndDate": {
@@ -38452,7 +39079,8 @@
               "DAILY",
               "WEEKLY",
               "MONTHLY",
-              "YEARLY"
+              "YEARLY",
+              null
             ],
             "type": "string"
           },
@@ -38463,7 +39091,8 @@
             "enum": [
               "NONE",
               "UNTIL_DATE",
-              "COUNT"
+              "COUNT",
+              null
             ],
             "type": "string"
           },
@@ -38637,12 +39266,17 @@
         "type": "object",
         "properties": {
           "staff": {
-            "nullable": true,
             "description": "직원 정보 관리 조회 권한",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HomeStaffCardDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -38655,32 +39289,47 @@
             "$ref": "#/components/schemas/HomeStoreCardDto"
           },
           "todayAttendance": {
-            "nullable": true,
             "description": "출퇴근 현황 · 근무스케줄 관리 조회 권한 둘 다",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HomeAttendanceCardDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "myInquiries": {
-            "nullable": true,
             "description": "문의사항 조회 권한",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HomeInquiryCardDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
           "todayTodo": {
-            "nullable": true,
             "description": "오늘 TO-DO. TO-DO 리스트 관리 조회 권한. 본사 역할에게도 TO-DO 목록처럼 가리지 않고 센다(HOM-10 v278)",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HomeTodoCountDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           }
@@ -38735,12 +39384,17 @@
             "description": "미출근 — 카드의 notCheckedIn 과 같은 판정 · 가림"
           },
           "todayTodo": {
-            "nullable": true,
             "description": "오늘 TO-DO — 카드의 todayTodo 와 같은 기준. 점포별 값을 더하면 카드와 같다",
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HomeTodoCountDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
@@ -38796,11 +39450,16 @@
             "description": "플랫폼 계정(플랫폼 마스터 · 플랫폼 관리자)이면 true — 현황 없이 안내만 보이고, 나머지 칸은 null · 빈 표다"
           },
           "cards": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
+            "oneOf": [
               {
                 "$ref": "#/components/schemas/HomeCardsDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
               }
             ]
           },
