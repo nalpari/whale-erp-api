@@ -156,7 +156,7 @@ describe('MyContractDocumentsService', () => {
           code: 'CONTRACT_STATUS_CONFLICT',
           status,
           message:
-            '처리 완료본은 서명이 완료된 근로계약에서만 받을 수 있습니다.',
+            '서명 완료본은 서명이 완료된 근로계약에서만 받을 수 있습니다.',
         },
       });
       expect(storage.downloadUrl).not.toHaveBeenCalled();

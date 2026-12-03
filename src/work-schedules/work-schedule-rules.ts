@@ -124,3 +124,50 @@ export function coverageOf(workDate: Date, spans: Span[]): number[] {
   }
   return slots;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ymdOf = (date: Date) => date.toISOString().slice(0, 10);
+
+/** 기간 안 계약 하나의 구간 — 날짜는 YYYY-MM-DD(둘 다 포함) */
+export type ContractSpan<C> = { fromDate: string; toDate: string; contract: C };
+
+/**
+ * 기간(from ~ to)의 날마다 그날을 덮는 계약을 골라, 같은 계약이 이어지는 날을 한 구간으로 묶는다(WHALEERP-787, 2026-12-03 재영).
+ * 계약 하나는 시작일 ~ 끝(종료일, 종료된 계약은 종료 처리한 날 — 없으면 끝없음)을 덮고, 둘이 덮으면 시작일이 늦은 것(같으면 id
+ * 가 큰 것)이다 — 한 건 등록의 계약 고르기(staffFor)와 같다. 퇴직일 뒤 · 덮는 계약이 없는 날은 구간에 들지 않는다.
+ */
+export function contractSpans<
+  C extends { contractId: number; startDate: Date; endDate: Date | null },
+>(
+  contracts: C[],
+  from: Date,
+  to: Date,
+  retiredDate: Date | null,
+): ContractSpan<C>[] {
+  const spans: ContractSpan<C>[] = [];
+  for (let t = from.getTime(); t <= to.getTime(); t += DAY_MS) {
+    const day = new Date(t);
+    const covering =
+      retiredDate && retiredDate < day
+        ? undefined
+        : contracts
+            .filter(
+              (c) => c.startDate <= day && (!c.endDate || c.endDate >= day),
+            )
+            .sort(
+              (a, b) =>
+                b.startDate.getTime() - a.startDate.getTime() ||
+                b.contractId - a.contractId,
+            )[0];
+    const last = spans.at(-1);
+    if (!covering) continue;
+    const ymd = ymdOf(day);
+    if (
+      last?.contract === covering &&
+      ymdOf(new Date(t - DAY_MS)) === last.toDate
+    )
+      last.toDate = ymd;
+    else spans.push({ fromDate: ymd, toDate: ymd, contract: covering });
+  }
+  return spans;
+}

@@ -89,7 +89,7 @@ sources:
   - id: my-contract-documents
     resource: ../../src/contracts/my-contract-documents.service.ts
     title: 직원 앱 근로계약 파일 내려받기 주소 (WHALEERP-146 · 149)
-    last_modified: 2026-10-29T05:17:36Z
+    last_modified: 2026-12-03T00:36:39Z
   - id: contract-purge
     resource: ../../src/contracts/contract-purge.ts
     title: 퇴직자 근로계약 파기 contract-purge (WHALEERP-645)
@@ -1287,7 +1287,7 @@ filled from the 대표자 or BP 연락처).
   정보 수정) and `ContractSendService.send` (재발송) call `afterSent` without waiting. 사업주 칸 = the store now;
   근로자 주소 is always empty (it is fixed at 날인, so it was not on the contract when sent — even when the batch
   makes the file after the 직원 signed); the 서명 칸 is empty and a note says it is the pre-signature copy.
-  A re-send makes a new one; earlier ones stay. File `근로계약서-보낸원본-{id}-{KST yyyymmddHHMM}.pdf`.
+  A re-send makes a new one; earlier ones stay. File `근로계약서-서명요청본-{id}-{KST yyyymmddHHMM}.pdf` (2026-12-02 — was `보낸원본`; the enum label of `SENT_ORIGINAL` is now 「서명 요청본」, migration `20261203093241_team3_contract_document_labels`). Its note reads 「근로자가 서명하기 전에 발송한 계약서입니다. 서명을 마친 계약서는 서명 완료본으로 따로 보관됩니다.」
 - **처리 완료본 (`SIGNED_COPY`)** — one per contract, needs the `SIGNATURE` row; the PNG is read back from storage
   and drawn in the 서명 칸. 사업주 칸 = the values on the party row (`employer_*`, fixed at 날인). A contract signed
   before those columns existed is made with the store's current values, logged, and those values are written to
@@ -1295,7 +1295,7 @@ filled from the 대표자 or BP 연락처).
   shows what the PDF shows; `employer_fixed_at`
   stays NULL — that NULL is the record that they are not 날인 시점 값. `employer_fixed_at` is the `→ SIGNED` history
   row's time (DB clock), the same as `signedAt`.
-  계약 체결일 = the latest `→ SIGNED` history row (KST date). File `근로계약서-처리완료본-{id}.pdf`.
+  계약 체결일 = the latest `→ SIGNED` history row (KST date). File `근로계약서-서명완료본-{id}.pdf` (2026-12-02 — was `처리완료본`).
 - **One copy each**: partial unique index `(contract_id, kind, sent_at) WHERE kind IN ('SENT_ORIGINAL', 'SIGNED_COPY')`
   plus a CHECK that those kinds carry `sent_at`. `make` reads under REPEATABLE READ (the terms and `sent_at` of one
   moment), uploads, then inserts; the loser of a race gets P2002, deletes its upload and answers `EXISTS`. A failed

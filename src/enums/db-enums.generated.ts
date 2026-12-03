@@ -52,7 +52,7 @@ export const DB_ENUMS: EnumSource = {
     ['FAILED', '실패'],
   ],
   ContractDocumentKind: [
-    ['SENT_ORIGINAL', '발송 원본'],
+    ['SENT_ORIGINAL', '서명 요청본'],
     ['SIGNED_COPY', '서명 완료본'],
     ['PAPER_EMPLOYMENT_CONTRACT', '종이 계약 근로계약서'],
     ['WAGE_CONTRACT', '임금계약서'],

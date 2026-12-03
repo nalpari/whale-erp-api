@@ -9565,7 +9565,7 @@
             "description": "내 계약이 아님(상세와 같은 본문) · 그 계약의 파일이 아님 · 상세 documents 에 없는 파일(직원 필기 서명)"
           },
           "409": {
-            "description": "CONTRACT_STATUS_CONFLICT — 처리 완료본(SIGNED_COPY)인데 서명 완료된 계약이 아님(직원 서명 대기 · 직원 수정 요청 · 서명 거절 · 계약 기간 만료, 서명 완료를 거치지 않은 종료). 본문 status 에 지금 상태"
+            "description": "CONTRACT_STATUS_CONFLICT — 서명 완료본(SIGNED_COPY)인데 서명 완료된 계약이 아님(직원 서명 대기 · 직원 수정 요청 · 서명 거절 · 계약 기간 만료, 서명 완료를 거치지 않은 종료). 본문 status 에 지금 상태"
           },
           "503": {
             "description": "첨부파일 저장소가 설정되지 않음"
@@ -15674,7 +15674,16 @@
             "name": "workDate",
             "required": true,
             "in": "query",
-            "description": "근무일 YYYY-MM-DD",
+            "description": "근무일 YYYY-MM-DD. 기간 등록이면 시작일",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "description": "기간 등록의 종료일 YYYY-MM-DD(선택, WHALEERP-787). 주면 기간 안 하루라도 받을 수 있는 직원이고, 직원마다 계약 구간을 기간\n안으로 잘라 싣는다. 근무일과 같거나 뒤, 92일 안",
             "schema": {
               "type": "string"
             }
@@ -34928,6 +34937,58 @@
           "total"
         ]
       },
+      "WorkScheduleContractDayDto": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "type": "number",
+            "description": "0(일) ~ 6(토)"
+          },
+          "startTime": {
+            "type": "string",
+            "description": "시작 HH:mm"
+          },
+          "endTime": {
+            "type": "string",
+            "description": "종료 HH:mm"
+          },
+          "breakMinutes": {
+            "type": "number",
+            "description": "휴게(분)"
+          }
+        },
+        "required": [
+          "weekday",
+          "startTime",
+          "endTime",
+          "breakMinutes"
+        ]
+      },
+      "WorkScheduleContractSpanDto": {
+        "type": "object",
+        "properties": {
+          "fromDate": {
+            "type": "string",
+            "description": "구간 시작일 YYYY-MM-DD(기간 안으로 자름)"
+          },
+          "toDate": {
+            "type": "string",
+            "description": "구간 종료일 YYYY-MM-DD(기간 안으로 자름)"
+          },
+          "workDays": {
+            "description": "계약 근무일(요일순). 계약에 근무일이 없으면 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkScheduleContractDayDto"
+            }
+          }
+        },
+        "required": [
+          "fromDate",
+          "toDate",
+          "workDays"
+        ]
+      },
       "WorkScheduleStaffItemDto": {
         "type": "object",
         "properties": {
@@ -34944,13 +35005,21 @@
           "jobTitle": {
             "type": "string",
             "description": "직무(예: 바리스타)"
+          },
+          "contracts": {
+            "description": "근무일(기간이면 기간 안 날마다)을 덮는 체결 완료 근로계약의 구간 — 날짜순. 계약이 바뀌면 바뀐 날부터 새 구간이고, 퇴직일 뒤 ·\n계약이 없는 날은 들지 않는다(WHALEERP-787, 2026-12-03 재영)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkScheduleContractSpanDto"
+            }
           }
         },
         "required": [
           "staffMemberId",
           "name",
           "phoneLast4",
-          "jobTitle"
+          "jobTitle",
+          "contracts"
         ]
       },
       "WorkScheduleStaffResponseDto": {
@@ -35127,7 +35196,7 @@
           "failed"
         ]
       },
-      "RangeCreateWorkSchedulesDto": {
+      "RangeWorkScheduleRowDto": {
         "type": "object",
         "properties": {
           "weekdays": {
@@ -35150,6 +35219,42 @@
           },
           "fromDate": {
             "type": "string",
+            "description": "줄의 구간 시작일 YYYY-MM-DD(선택) — 기간 안. 없으면 기간 시작일"
+          },
+          "toDate": {
+            "type": "string",
+            "description": "줄의 구간 종료일 YYYY-MM-DD(선택) — 기간 안. 없으면 기간 종료일"
+          },
+          "staffMemberId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "breakMinutes": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "weekdays",
+          "staffMemberId",
+          "startTime",
+          "endTime",
+          "breakMinutes"
+        ]
+      },
+      "RangeCreateWorkSchedulesDto": {
+        "type": "object",
+        "properties": {
+          "fromDate": {
+            "type": "string",
             "description": "시작일 YYYY-MM-DD"
           },
           "toDate": {
@@ -35157,17 +35262,16 @@
             "description": "종료일 YYYY-MM-DD — 시작일과 같거나 뒤, 시작일부터 92일 안"
           },
           "rows": {
-            "description": "직원별 줄. 1~100줄. 같은 직원이 여러 줄이면 쪼갠 근무다",
+            "description": "직원별 줄. 1~100줄. 같은 직원이 여러 줄이면 요일 · 구간이 다른 줄이다(같은 날이 겹치면 400)",
             "minItems": 1,
             "maxItems": 100,
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BulkWorkScheduleRowDto"
+              "$ref": "#/components/schemas/RangeWorkScheduleRowDto"
             }
           }
         },
         "required": [
-          "weekdays",
           "fromDate",
           "toDate",
           "rows"
