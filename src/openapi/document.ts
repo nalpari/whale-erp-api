@@ -23,7 +23,7 @@ type Schema = Record<string, unknown>;
 
 // 예시 · 기본값 · 허용 값 목록 · 링크 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다(스키마 자신의 enum 은 visit 이 본다)
 const DATA_KEYS = new Set(['example', 'examples', 'default', 'enum', 'links']);
-// 이 키의 값은 이름 → 스키마(응답 · 헤더 · 미디어 타입) 맵이다. 그 안의 키(필드 이름 `default` · 응답 `default` · 헤더
+// 이 키의 값은 이름 → 스키마(응답 · 헤더 · 미디어 타입 · 컴포넌트 파라미터 · 요청 본문) 맵이다(배열이면 그냥 목록). 그 안의 키(필드 이름 `default` · 응답 `default` · 헤더
 // `x-…` 등)는 데이터 · 확장 키가 아니다
 const MAP_KEYS = new Set([
   'properties',
@@ -31,6 +31,8 @@ const MAP_KEYS = new Set([
   'responses',
   'headers',
   'content',
+  'parameters',
+  'requestBodies',
 ]);
 // 참조와 함께 있어도 값의 범위를 바꾸지 않는 설명 키 — 이것만 있을 때 바꾼다. enum 같은 제약 키가 함께 있으면 null 분기와
 // 맞지 않아(바깥 enum 이 null 을 막는다) 그대로 둔다

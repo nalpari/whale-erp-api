@@ -372,4 +372,32 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
     });
     expect(nullableViolations(doc)).toEqual([]);
   });
+
+  it('컴포넌트 parameters · requestBodies 의 이름 default 도 스키마를 품은 항목으로 본다', () => {
+    const ref = { $ref: '#/components/schemas/Status' };
+    const doc = docOf({});
+    doc.components!.parameters = {
+      default: {
+        name: 'q',
+        in: 'query',
+        schema: { nullable: true, allOf: [ref] },
+      },
+    };
+    doc.components!.requestBodies = {
+      default: {
+        content: {
+          'application/json': { schema: { nullable: true, allOf: [ref] } },
+        },
+      },
+    };
+    nullableToOpenApi30(doc);
+    expect(nullableViolations(doc)).toEqual([]);
+    expect(doc.components!.parameters.default).toEqual({
+      name: 'q',
+      in: 'query',
+      schema: {
+        anyOf: [ref, { type: 'string', nullable: true, enum: [null] }],
+      },
+    });
+  });
 });
