@@ -63,9 +63,17 @@ export class WorkScheduleStaffQueryDto {
   @Max(MAX_ID)
   storeId: number;
 
-  /** 근무일 YYYY-MM-DD */
+  /** 근무일 YYYY-MM-DD. 기간 등록이면 시작일 */
   @IsDateOnly(DATE_MESSAGE)
   workDate: string;
+
+  /**
+   * 기간 등록의 종료일 YYYY-MM-DD(선택, WHALEERP-787). 주면 기간 안 하루라도 받을 수 있는 직원이고, 직원마다 계약 구간을 기간
+   * 안으로 잘라 싣는다. 근무일과 같거나 뒤, 92일 안
+   */
+  @IsOptional()
+  @IsDateOnly('종료일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
+  toDate?: string;
 }
 
 export class WorkScheduleDefaultsQueryDto {
@@ -111,6 +119,33 @@ export class WorkScheduleStaffItemDto {
   phoneLast4: string;
   /** 직무(예: 바리스타) */
   jobTitle: string;
+  /**
+   * 근무일(기간이면 기간 안 날마다)을 덮는 체결 완료 근로계약의 구간 — 날짜순. 계약이 바뀌면 바뀐 날부터 새 구간이고, 퇴직일 뒤 ·
+   * 계약이 없는 날은 들지 않는다(WHALEERP-787, 2026-12-03 재영)
+   */
+  contracts: WorkScheduleContractSpanDto[];
+}
+
+/** 계약 근무일 하나 — 그 요일의 계약 근무시간 */
+export class WorkScheduleContractDayDto {
+  /** 0(일) ~ 6(토) */
+  weekday: number;
+  /** 시작 HH:mm */
+  startTime: string;
+  /** 종료 HH:mm */
+  endTime: string;
+  /** 휴게(분) */
+  breakMinutes: number;
+}
+
+/** 기간 안에서 계약 하나가 덮는 구간 */
+export class WorkScheduleContractSpanDto {
+  /** 구간 시작일 YYYY-MM-DD(기간 안으로 자름) */
+  fromDate: string;
+  /** 구간 종료일 YYYY-MM-DD(기간 안으로 자름) */
+  toDate: string;
+  /** 계약 근무일(요일순). 계약에 근무일이 없으면 빈 목록 */
+  workDays: WorkScheduleContractDayDto[];
 }
 
 export class WorkScheduleStaffResponseDto {
@@ -266,24 +301,16 @@ export class BulkCreateWorkSchedulesResponseDto {
 /** 기간 등록의 최대 일수 — 시작일부터 종료일까지 92일(2026-11-17 재영, WHALEERP-730) */
 export const RANGE_MAX_DAYS = 92;
 /**
- * 기간 등록에서 한 번에 만드는 근무스케줄 최대 건수(줄 수 × 고른 날 수). 한 건마다 트랜잭션이라 건수만큼 오래 걸린다 — 프록시 ·
+ * 기간 등록에서 한 번에 만드는 근무스케줄 최대 건수(줄마다 그 줄에 해당하는 날 수의 합, WHALEERP-787). 한 건마다 트랜잭션이라 건수만큼 오래 걸린다 — 프록시 ·
  * 화면의 시간 초과(30~60초)보다 확실히 짧게(직원 5명 × 92일, 10명 × 50일). 처리 시간 로그로 보고 맞춘다
  */
 export const RANGE_MAX_ITEMS = 500;
 
 /**
- * 기간 등록(WHALEERP-730, 2026-11-17 재영). 시작일 ~ 종료일(최대 92일) 가운데 고른 요일마다, 직원별 줄의 시각 · 휴게로 한
- * 건씩 만든다. 휴일(BP 휴일 · 공휴일)도 기간에 들고, 쉬는 날은 관리자가 요일로 뺀다. 줄은 일괄 등록과 같은 모양이다(1명이면 한 줄).
+ * 기간 등록의 직원 한 줄(WHALEERP-787, 2026-12-03 재영). 줄의 구간(없으면 기간 전체) 안에서 줄의 요일마다 줄의 시각 · 휴게로
+ * 한 건씩 만든다. 화면이 계약 근무요일 · 시간으로 미리 채우고, 계약이 기간 안에서 바뀌면 계약 구간마다 줄을 나눠 보낸다
  */
-export class RangeCreateWorkSchedulesDto {
-  /** 시작일 YYYY-MM-DD */
-  @IsDateOnly('시작일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
-  fromDate: string;
-
-  /** 종료일 YYYY-MM-DD — 시작일과 같거나 뒤, 시작일부터 92일 안 */
-  @IsDateOnly('종료일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
-  toDate: string;
-
+export class RangeWorkScheduleRowDto extends BulkWorkScheduleRowDto {
   /** 넣을 요일 — 0(일) ~ 6(토), 1~7개 */
   @IsArray({ message: '요일은 0(일) ~ 6(토) 숫자 목록입니다.' })
   @ArrayMinSize(1, { message: '요일을 하나 이상 골라 주세요.' })
@@ -294,13 +321,38 @@ export class RangeCreateWorkSchedulesDto {
   @ApiProperty({ type: [Number], example: [1, 2, 3, 4, 5] })
   weekdays: number[];
 
-  /** 직원별 줄. 1~100줄. 같은 직원이 여러 줄이면 쪼갠 근무다 */
+  /** 줄의 구간 시작일 YYYY-MM-DD(선택) — 기간 안. 없으면 기간 시작일 */
+  @IsOptional()
+  @IsDateOnly('구간 시작일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
+  fromDate?: string;
+
+  /** 줄의 구간 종료일 YYYY-MM-DD(선택) — 기간 안. 없으면 기간 종료일 */
+  @IsOptional()
+  @IsDateOnly('구간 종료일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
+  toDate?: string;
+}
+
+/**
+ * 기간 등록(WHALEERP-730, 2026-11-17 재영). 시작일 ~ 종료일(최대 92일) 안에서 직원별 줄마다 그 줄의 요일 · 구간에 해당하는
+ * 날에 줄의 시각 · 휴게로 한 건씩 만든다(요일은 줄마다, WHALEERP-787). 휴일(BP 휴일 · 공휴일)도 기간에 들고, 쉬는 날은 관리자가
+ * 요일로 뺀다. 같은 직원의 줄끼리 같은 날이 겹치면 400 이다.
+ */
+export class RangeCreateWorkSchedulesDto {
+  /** 시작일 YYYY-MM-DD */
+  @IsDateOnly('시작일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
+  fromDate: string;
+
+  /** 종료일 YYYY-MM-DD — 시작일과 같거나 뒤, 시작일부터 92일 안 */
+  @IsDateOnly('종료일은 YYYY-MM-DD 형식의 있는 날짜입니다.')
+  toDate: string;
+
+  /** 직원별 줄. 1~100줄. 같은 직원이 여러 줄이면 요일 · 구간이 다른 줄이다(같은 날이 겹치면 400) */
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(100)
   @ValidateNested({ each: true })
-  @Type(() => BulkWorkScheduleRowDto)
-  rows: BulkWorkScheduleRowDto[];
+  @Type(() => RangeWorkScheduleRowDto)
+  rows: RangeWorkScheduleRowDto[];
 }
 
 /** 기간 등록에서 건너뛴 한 건 — 그 날 그 줄을 넣지 못한 까닭(계약 없음 · 퇴직일 뒤 · 겹침 등) */

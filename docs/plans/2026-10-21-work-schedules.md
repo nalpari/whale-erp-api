@@ -195,3 +195,11 @@ staff #205 — 근무 탭의 근무지 카드 · 시트(앱 전역 현재 근무
 - 근무스케줄 변경 메일 e2e 2건이 요일에 따라 실패했다. 「지난 주 복사」 시험이 같은 직원(directId)의 근무를 원본 주 월 · 수(오늘 +53~61)와 복사본 월 · 수(+60~68)에 넣는데, 메일 시험이 day(60) · day(62) 에 등록해 겹침 409 가 났기 때문이다. 메일이 0통인 것은 그 여파다.
 - 템플릿(EMAIL_SCHEDULE_CHANGED)은 마이그레이션 20261030142820 에 있고 코드와 같다. 운영 동작에는 문제가 없다.
 - 메일 시험의 날짜를 다른 시험이 쓰지 않는 day(100) · day(102) 로 옮긴다(그 시험의 +74~86 은 direct2Id 미리보기라 directId 와 상관없다). 테스트만 고치고 코드는 고치지 않는다.
+
+## 기간 등록 요일 · 시간을 직원마다 계약 값으로 (WHALEERP-787, 2026-12-03 재영)
+
+작업 위치: 워크트리 `~/.whale-erp-worktrees/whale-erp-api/machu-picchu`, 브랜치 `kyogre`. front 같은 이름 워크트리와 한 묶음이다. 기준은 명세 「여러 명 일괄 등록과 지난 주 복사」(커밋 0922629).
+
+- `POST /work-schedules/range`: 공통 `weekdays` 를 없애고 `rows[]` 마다 `weekdays`(1개 이상)와 선택 `fromDate · toDate`(구간, 기간 안)를 받는다. 줄의 구간 안에서 그 줄의 요일 날만 만든다. 구간이 기간 밖 · 같은 직원 줄끼리 같은 날 겹침은 400, 500건은 줄마다 날 수의 합이다. 하위 호환은 두지 않는다(관리자 웹만 쓴다).
+- `GET /work-schedules/assignable-staff`: 선택 `toDate` 를 주면 기간 안 하루라도 받을 수 있는 직원이다. 직원마다 `contracts[{ fromDate, toDate, workDays[] }]` 를 싣는다 — 날마다 그날을 덮는 계약(한 건 등록과 같은 고르기)을 이어지는 날끼리 묶은 구간(`contractSpans`). 화면이 이것으로 줄을 채우므로 기간 등록은 `GET defaults` 를 부르지 않는다.
+- 확인: 단위(`contractSpans` · 선택지 · 기간 등록) · e2e(일회용 DB) · `openapi:export`.
