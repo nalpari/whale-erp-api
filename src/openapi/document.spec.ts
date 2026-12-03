@@ -339,4 +339,37 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
       '/components/schemas/Row/properties/narrowed',
     ]);
   });
+
+  it('퍼센트 인코딩한 참조를 풀고, 응답 맵의 x- 확장 값은 건너뛰며, 참조 없는 allOf 는 가드가 보지 않는다', () => {
+    const encoded = {
+      nullable: true,
+      allOf: [{ $ref: '#/components/schemas/%53tatus' }],
+    };
+    const inlineAllOf = {
+      type: 'string',
+      nullable: true,
+      allOf: [{ type: 'string', nullable: true }],
+    };
+    const doc = docOf({ encoded, inlineAllOf });
+    doc.paths = {
+      '/x': {
+        get: {
+          responses: {
+            'x-fixture': { nullable: true, enum: ['A'] },
+          } as never,
+        },
+      },
+    };
+    nullableToOpenApi30(doc);
+    expect(propsOf(doc).encoded).toEqual({
+      anyOf: [
+        { $ref: '#/components/schemas/%53tatus' },
+        { type: 'string', nullable: true, enum: [null] },
+      ],
+    });
+    expect(doc.paths['/x'].get?.responses).toEqual({
+      'x-fixture': { nullable: true, enum: ['A'] },
+    });
+    expect(nullableViolations(doc)).toEqual([]);
+  });
 });

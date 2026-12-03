@@ -52,14 +52,19 @@ function walk(
   visit: (o: Schema, path: string) => unknown,
   path = '',
   isMap = false,
+  parentKey = '',
 ): unknown {
   if (Array.isArray(node))
     return node.map((x, i) => walk(x, visit, `${path}/${i}`));
   if (!node || typeof node !== 'object') return node;
   const o = node as Schema;
   for (const key of Object.keys(o)) {
-    if (!isMap && (DATA_KEYS.has(key) || key.startsWith('x-'))) continue;
-    o[key] = walk(o[key], visit, `${path}/${key}`, !isMap && MAP_KEYS.has(key));
+    // 맵 안에서도 응답 맵의 x- 는 확장 값이다(헤더 맵의 x- 는 헤더 이름이라 들어간다)
+    const extension =
+      key.startsWith('x-') && (!isMap || parentKey === 'responses');
+    if (extension || (!isMap && DATA_KEYS.has(key))) continue;
+    const childIsMap = !isMap && MAP_KEYS.has(key);
+    o[key] = walk(o[key], visit, `${path}/${key}`, childIsMap, key);
   }
   return isMap ? o : visit(o, path);
 }
@@ -86,8 +91,11 @@ export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
   const nullBranch = (ref: string, outerType: unknown): Schema | undefined => {
     const m = COMPONENT_REF.exec(ref);
     if (!m) return undefined;
-    // JSON Pointer 이스케이프(~1 = /, ~0 = ~)를 푼다
-    const target = schemas[m[1].replace(/~1/g, '/').replace(/~0/g, '~')];
+    // URI 프래그먼트의 퍼센트 인코딩, JSON Pointer 이스케이프(~1 = /, ~0 = ~) 순으로 푼다
+    const name = decodeURIComponent(m[1])
+      .replace(/~1/g, '/')
+      .replace(/~0/g, '~');
+    const target = schemas[name];
     if (!target) throw new Error(`OpenAPI 참조 대상이 없다: ${ref}`);
     // 바깥 type 을 떼도 제약이 줄지 않을 때만 바꾼다 — 참조 대상이 같은 type 을 가질 때(또는 바깥에 type 이 없을 때)
     if (outerType !== undefined && outerType !== target.type) return undefined;
@@ -125,7 +133,7 @@ export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
 }
 
 /**
- * 3.0 이 null 을 받지 못하는 nullable 모양이 남은 곳(경로)을 찾는다 — type 이 없거나, allOf 와 함께 쓰였거나,
+ * 3.0 이 null 을 받지 못하는 nullable 모양이 남은 곳(경로)을 찾는다 — type 이 없거나, 참조를 끌어온 allOf 와 함께 쓰였거나,
  * enum 에 null 이 없다. 예시 · 기본값 안은 보지 않는다(nullableToOpenApi30 과 같은 순회).
  */
 export function nullableViolations(doc: OpenAPIObject): string[] {
@@ -134,7 +142,9 @@ export function nullableViolations(doc: OpenAPIObject): string[] {
     if (
       o.nullable === true &&
       (typeof o.type !== 'string' ||
-        'allOf' in o ||
+        // 참조를 끌어온 allOf — 참조한 스키마가 null 을 받지 않는다
+        (Array.isArray(o.allOf) &&
+          (o.allOf as Schema[]).some((x) => typeof x?.$ref === 'string')) ||
         (Array.isArray(o.enum) && !o.enum.includes(null)))
     )
       bad.push(path);
