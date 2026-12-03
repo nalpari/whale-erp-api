@@ -446,7 +446,7 @@ describe('직원 자료 일괄 저장 (e2e, DB)', () => {
       ).toBe(404);
     });
 
-    it('배치가 zip 을 만든다 — 처리 완료본은 담고 발송 원본은 담지 않는다', async () => {
+    it('배치가 zip 을 만든다 — 서명 완료본은 담고 서명 요청본은 담지 않는다', async () => {
       expect(await app.get(BulkExportsService).processPending()).toBe(1);
       const row = await prisma.bulkExport.findUniqueOrThrow({
         where: { bulkExportId },
