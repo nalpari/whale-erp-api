@@ -1,22 +1,18 @@
 import type { Prisma } from '@prisma/client';
 import { kstToday } from '../staff-members/kst-date';
+import {
+  ADMIN_TERMS_COLUMNS,
+  ADMIN_TERMS_TYPES,
+  type AdminTermsType,
+  isAdminTermsType,
+} from '../terms-versions/terms-version-rules';
 
-/** 관리자 웹 필수 약관 둘 — 회원가입 · 첫 로그인 · 재동의가 같은 둘을 받는다 */
-export const ADMIN_TERMS_TYPES = ['TERMS_SERVICE', 'PRIVACY_COLLECT'] as const;
-export type AdminTermsType = (typeof ADMIN_TERMS_TYPES)[number];
-
-/** 관리자 계정이 동의한 버전 · 동의 일시를 담는 칸 쌍 */
-export const ADMIN_TERMS_COLUMNS = {
-  TERMS_SERVICE: {
-    version: 'termsOfUseVersionId',
-    agreedAt: 'termsOfUseAgreedAt',
-  },
-  PRIVACY_COLLECT: { version: 'privacyVersionId', agreedAt: 'privacyAgreedAt' },
-} as const;
+// 유형 · 칸 대응표는 전환 배치와 같은 것을 쓴다(terms-version-rules 한 곳)
+export { ADMIN_TERMS_COLUMNS, ADMIN_TERMS_TYPES, type AdminTermsType };
 
 export type AdminTermsVersion = {
   termsVersionId: number;
-  termsTypeCode: string;
+  termsTypeCode: AdminTermsType;
   version: string;
   title: string;
 };
@@ -27,7 +23,7 @@ export type AdminTermsVersion = {
  */
 export async function currentAdminTerms(db: {
   termsVersion: Pick<Prisma.TransactionClient['termsVersion'], 'findMany'>;
-}): Promise<Map<string, AdminTermsVersion>> {
+}): Promise<Map<AdminTermsType, AdminTermsVersion>> {
   const rows = await db.termsVersion.findMany({
     where: {
       termsTypeCode: { in: [...ADMIN_TERMS_TYPES] },
@@ -43,9 +39,12 @@ export async function currentAdminTerms(db: {
       title: true,
     },
   });
-  const current = new Map<string, AdminTermsVersion>();
-  for (const row of rows)
-    if (!current.has(row.termsTypeCode)) current.set(row.termsTypeCode, row);
+  const current = new Map<AdminTermsType, AdminTermsVersion>();
+  for (const row of rows) {
+    const type = row.termsTypeCode;
+    if (isAdminTermsType(type) && !current.has(type))
+      current.set(type, { ...row, termsTypeCode: type });
+  }
   return current;
 }
 
@@ -60,7 +59,7 @@ export function outdatedAdminTerms(
     termsOfUseVersionId: number | null;
     privacyVersionId: number | null;
   },
-  current: Map<string, AdminTermsVersion>,
+  current: Map<AdminTermsType, AdminTermsVersion>,
 ): AdminTermsVersion[] {
   if (account.termsAgreedAt === null) return [];
   return ADMIN_TERMS_TYPES.flatMap((type) => {

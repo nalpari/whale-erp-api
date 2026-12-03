@@ -13,7 +13,7 @@ import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { TermsVersionActivationService } from '../src/terms-versions/terms-version-activation.service';
 import { createBp, deleteBps } from './hq-bp';
 
-// 이용약관 관리(/terms-versions)와 시행일 0시 배치를 실제 DB 로 확인한다. 마이그레이션이 넣은 메뉴로 경로 권한을 찾는지,
+// 이용약관 관리(/terms-versions)와 약관 전환 배치를 실제 DB 로 확인한다. 마이그레이션이 넣은 메뉴로 경로 권한을 찾는지,
 // 간주 동의 SQL 이 맞는 계정에만 이력을 남기는지는 단위 테스트가 목으로 가정만 하므로 여기서만 증명된다.
 describe('이용약관 관리 (e2e, DB)', () => {
   let app: INestApplication<App>;
@@ -324,7 +324,41 @@ describe('이용약관 관리 (e2e, DB)', () => {
     expect((await call('get', `/terms-versions/${id}`, pmId)).status).toBe(404);
   });
 
-  it('0시 배치 — 시행일이 온 버전을 켜고, 이전 버전에 동의해 있던 계정만 간주 동의한다(다시 돌면 그대로)', async () => {
+  // 같은 유형에 동시에 쓰면 유형 advisory lock 이 차례를 세운다 — 잠금이 빠지면 같은 번호는 고유 인덱스 위반(500)으로, 번호가 다르고
+  // 시행일이 같은 둘은 DB 제약이 없어 둘 다 들어간다. 동시 연결이 필요해 PGlite(E2E_SINGLE_BACKEND=1)에서는 건너뛴다.
+  (process.env.E2E_SINGLE_BACKEND ? it.skip : it)(
+    '같은 유형에 동시에 등록하면 하나만 들어간다 — 같은 번호는 409, 같은 시행일은 400',
+    async () => {
+      const effectiveDate = ymd(addDays(kstToday(), 500));
+      const body = (version: string) => ({
+        termsTypeCode: 'TERMS_SERVICE',
+        version,
+        title: '동시 등록',
+        effectiveDate,
+        content: '## 제1조',
+        isReagreementRequired: false,
+      });
+      const remember = (res: request.Response) => {
+        if (res.status === 201) createdVersionIds.push(res.body.termsVersionId);
+        return res.status;
+      };
+      const same = await Promise.all([
+        send('post', '/terms-versions', pmId, body(`v101.${n % 10000}`)),
+        send('post', '/terms-versions', pmId, body(`v101.${n % 10000}`)),
+      ]);
+      expect(same.map(remember).sort()).toEqual([201, 409]);
+      const sameDate = await Promise.all([
+        send('post', '/terms-versions', pmId, body(`v102.${n % 10000}`)),
+        send('post', '/terms-versions', pmId, body(`v103.${n % 10000}`)),
+      ]);
+      expect(sameDate.map(remember).sort()).toEqual([201, 400]);
+      // 다음 시험이 이 날짜에 막히지 않게 지운다(번호는 지워도 다시 쓰지 않는다)
+      for (const id of createdVersionIds.slice(-2))
+        await call('delete', `/terms-versions/${id}`, pmId);
+    },
+  );
+
+  it('전환 배치 — 시행일이 온 버전을 켜고, 이전 버전에 동의해 있던 계정만 간주 동의한다(다시 돌면 그대로)', async () => {
     const today = kstToday();
     const add = async (
       termsTypeCode: string,
@@ -351,10 +385,13 @@ describe('이용약관 관리 (e2e, DB)', () => {
     );
     const staffPrivacyV2 = await add('STAFF_PRIVACY', staffPrivacyV1);
 
-    const run = () =>
-      prisma.$transaction((tx) =>
+    const run = async () => {
+      const result = await prisma.$transaction((tx) =>
         app.get(TermsVersionActivationService).run(tx),
       );
+      expect(result.failed).toEqual([]);
+      return result.changed;
+    };
     expect(await run()).toBeGreaterThanOrEqual(2);
 
     const flags = await prisma.termsVersion.findMany({

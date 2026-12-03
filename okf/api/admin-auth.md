@@ -4,7 +4,7 @@ title: Admin authentication
 description: 관리자 웹 login (1팀 admin_accounts) — login · refresh · logout over admin_sessions, temporary-password login, 아이디 찾기 (masked login id), GET /auth/admin/login-info for the screen, the per-request menu-permission guard, the public 공통코드 API (platform BP only), a platform user's stores and 공통코드 of a picked BP, the store list version (`stores-version`, `me/stores`) the header store picker refreshes by, and the login info version (`me/login-info-version`) the screen re-reads login-info by.
 tags: [auth, jwt, security, session, admin, codes]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T08:00:00Z }
 sources:
   - id: access-messages
     resource: ../../src/auth/access-messages.ts
@@ -24,8 +24,8 @@ sources:
     last_modified: 2026-10-22T04:31:00Z
   - id: admin-auth-controller
     resource: ../../src/auth/admin-auth.controller.ts
-    title: POST /auth/admin/login · refresh · logout · signup-session · login-id-find-attempts · me/password-change · me/password-verifications, GET /auth/admin/login-info · me · me/bp · me/email-availability · me/stores · me/login-info-version, PATCH /auth/admin/me · me/bp, POST /auth/admin/me/bp/business-verification
-    last_modified: 2026-11-09T10:00:00Z
+    title: POST /auth/admin/login · refresh · logout · signup-session · login-id-find-attempts · me/password-change · me/password-verifications · me/terms-reagreements, GET /auth/admin/login-info · me · me/bp · me/email-availability · me/stores · me/login-info-version, PATCH /auth/admin/me · me/bp, POST /auth/admin/me/bp/business-verification
+    last_modified: 2026-12-03T08:00:00Z
   - id: admin-profile-service
     resource: ../../src/auth/admin-profile.service.ts
     title: 마이페이지 내 정보(F-AMTDCK > S-JXKHCM) — get(사용 중이 아니면 403) · update(동시 수정 검사 · 임시 비밀번호 무효화, 이메일을 바꿔도 지금 비밀번호는 보지 않음) · checkEmailAvailable, 로그인한 관리자 자신만
@@ -96,7 +96,7 @@ sources:
 | `POST /auth/admin/login-id-find-attempts` | yes | `{ name, email }` → `{ maskedLoginId }` for an active match, else the same 404 |
 | `POST /auth/admin/password-change` | admin | `{ newPassword, newPasswordConfirm, isTermsAgreed? }` → 204. 강제 변경 — no current password asked |
 | `GET /auth/admin/login-info` | admin | `{ account, menus, stores, codes }` as of the call. Deleted account 401, 미사용 · 탈퇴 403 `ACCOUNT_UNAVAILABLE_MESSAGE` (2026-11-02) |
-| `POST /auth/admin/me/terms-reagreements` | admin | 약관 재동의 — `{ termsVersionIds }` must equal login-info's `account.reagreementTerms` ids (the agreed version column differs from the one in force: a 재동의 version took effect, or an account that was 미사용 missed the deemed agreement). 204, 409 `TERMS_CHANGED` / `TERMS_ALREADY_AGREED`, 403 unusable account. Open during a forced password change too (a returning account often comes back on a temporary password). Not enforced by the guard — the screen blocks until agreed ([이용약관 관리](/api/terms-version-management.md), 2026-12-03) |
+| `POST /auth/admin/me/terms-reagreements` | admin | 약관 재동의 — `{ termsVersionIds }` must equal login-info's `account.reagreementTerms` ids (the agreed version column differs from the one in force: a 재동의 version took effect, or an account that was 미사용 missed the deemed agreement). 204, 409 `TERMS_CHANGED` / `TERMS_ALREADY_AGREED` / `TERMS_AGREEMENT_REQUIRED` (never agreed — the first-login agreement takes it), 403 unusable account. Open during a forced password change too (a returning account often comes back on a temporary password). Not enforced by the guard — the screen blocks until agreed ([이용약관 관리](/api/terms-version-management.md), 2026-12-03) |
 | `GET /auth/admin/me/login-info-version` | admin | `{ version }` — compare only. Changes when the account, its role group, that group's menu permissions, any menu or the account's BP changes. Missing, deleted, 미사용 or 탈퇴 account 403 `ACCOUNT_UNAVAILABLE_MESSAGE`; 403 during a forced password change like `me/stores`; not throttled (an authenticated read polled on focus) |
 | `GET /auth/admin/me/stores` | admin | only login-info's `stores`, as `{ items, total }` — same rule (platform `[]`, deleted account 401; an unused or withdrawn one gets `[]` with 200 — `listStores` finds only an `ACTIVE` account — while login-info and both version routes answer it 403), 403 during a forced password change like the version route (only the popup is open then), not throttled. 관리자 웹 calls it when the stores version below changes, instead of re-reading menus and codes |
 | `GET /auth/admin/me` | admin | 마이페이지(S-JXKHCM) — `{ loginId, name, phone, email, roleTypeCode, createdAt, lastLoginAt }` for the signed-in admin's own account only (`CurrentUser().id`, never a BP/customer context). Deleted 404, 미사용 · 탈퇴 403 `ACCOUNT_UNAVAILABLE_MESSAGE` (2026-11-02) |
@@ -623,7 +623,9 @@ What `login-info` contains:
 - **codes** — every active group for the account's BP (next section).
 - **account** — includes `isPasswordChangeRequired`,
   `temporaryPasswordExpiresAt`, and `isTermsAgreementRequired` (플랫폼등록 and
-  no agreement yet) for the forced-change popup.
+  no agreement yet) for the forced-change popup, and `reagreementTerms` (약관 whose
+  agreed version differs from the one in force — empty for an account that never
+  agreed, which the first-login agreement takes; [이용약관 관리](/api/terms-version-management.md)).
 
 # Store list version
 
@@ -686,7 +688,8 @@ base64url, 22 chars), for the same reason per row rather than `max` and a count:
 | menus | every `menus` row, deleted included, `menu_id` order, with `parent_menu_id` · `sort_order` · `depth` | name · URL · status · added · deleted, and moves — 플랫폼 메뉴 관리's move keeps `updated_at` (so an open edit form does not 409), so the position is hashed itself |
 | bp | own `bp_codes.updated_at` | the BP's status |
 
-Not in it: 공통코드 `SERVICE` turned off (its menus drop out of `login-info`) and
+Not in it: the 약관 switch batch (it leaves `updated_at` alone, so an admin who stays
+signed in past a 시행일 is asked to agree again at the next `login-info`), 공통코드 `SERVICE` turned off (its menus drop out of `login-info`) and
 other 공통코드 edits — those reach the screen at the next login at the latest, or
 with the next re-read when something else moves the version. A permission-popup
 save with no change still bumps `role_groups.updated_at` for its optimistic lock, and

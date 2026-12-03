@@ -4,7 +4,7 @@ title: Public 약관 API
 description: GET /public-terms-versions and /public-terms-versions/{termsTypeCode} — the 약관 in force, tabbed by 공통코드 TERMS_TYPE, readable without login; it picks the same version signup records an agreement to.
 tags: [terms, public, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T03:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T08:00:00Z }
 sources:
   - id: terms-versions-service
     resource: ../../src/terms-versions/terms-versions.service.ts
@@ -45,11 +45,13 @@ The tab's address is not settled; the proposal is the raw code
 
 # The version shown is the version agreed to
 
-Both places that record an agreement — signup ([BP signup](/api/admin-signup.md))
-and the first-login password change ([Admin authentication](/api/admin-auth.md)) —
+Every place that records an agreement — signup ([BP signup](/api/admin-signup.md)),
+the first-login password change and the 관리자 약관 재동의 ([Admin authentication](/api/admin-auth.md),
+`currentAdminTerms`) —
 pick the row that is `is_active`, not deleted, and in force by **KST** today,
 latest 시행일 first. This API picks with the same rule, so the wording a visitor
-read is the version their agreement points at.[^terms-versions-service] The
+read is the version their agreement points at.[^terms-versions-service] The hourly
+switch batch's 간주 동의 records the version it just switched on. The
 password change skipped the 시행일 until it was aligned on 2026-10-19.
 
 A version registered ahead of its 시행일 stays invisible until that day. Comparing
@@ -82,7 +84,7 @@ From 2026-12-03 a new version is written by the platform operator on 관리자 �
 (`is_active = false`), and the hourly batch `terms-version-activate` switches it on once its 시행일 arrives — so
 these routes keep serving the old version until then, and pick the new one up without any change here.
 
-The menu name in two of those bodies was changed the same way, in place on v1.0 with no new version
+The menu name in two of those bodies was changed by migration too, in place on v1.0 with no new version
 (2026-10-29, 사용자 결정 — the screen is 「마이페이지」, not 「MY PAGE」): `TERMS_SERVICE` 제12조 now reads
 「마이페이지의 회원 탈퇴」 and `PRIVACY_COLLECT` 「마이페이지에서 언제든지 지울 수 있습니다」. A label fix before
 launch asks nobody to agree again. The migration fails unless exactly one row of each type

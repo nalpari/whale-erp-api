@@ -1,6 +1,6 @@
 /**
- * 이용약관 관리(`/terms-versions`)의 규칙 — 버전 상태, 시행일 순서, 0시 배치가 켤 버전, 동의 이력이 있는 곳.
- * 결정은 관리자 웹 목업 `docs/mockup/system/terms.html` 머리 주석 Q1 ~ Q6(2026-12-01 사용자)이다.
+ * 이용약관 관리(`/terms-versions`)의 규칙 — 버전 상태, 시행일 순서, 전환 배치가 켤 버전, 동의 이력이 있는 곳.
+ * 결정은 관리자 웹 목업 `docs/mockup/system/terms.html` 머리 주석 Q1 · Q2 · Q3 · Q5 · Q6(2026-12-01 사용자)이다.
  */
 
 /** 적용 중 · 시행 예정 · 지난 버전 — 저장값이 아니라 시행일과 사용 여부로 가른다 */
@@ -26,8 +26,8 @@ const latestFirst = (a: VersionRow, b: VersionRow) =>
 
 /**
  * 한 유형의 (지우지 않은) 버전마다 상태. 적용 중은 공개 약관 API · 동의를 남기는 곳과 같은 규칙으로 고른 하나 — 사용 중이고
- * 시행일이 오늘(KST) 이하인 것 가운데 가장 늦은 것. 시행일이 오늘 뒤면 시행 예정. 시행일이 오늘인데 0시 배치가 아직 켜지 않은
- * 버전은 그 몇 분 동안 지난 버전으로 보인다.
+ * 시행일이 오늘(KST) 이하인 것 가운데 가장 늦은 것. 시행일이 오늘 뒤면 시행 예정. 시행일이 오늘인데 전환 배치가 아직 켜지 않은
+ * 버전은 켜기 전까지(보통 0시 실행의 몇 분, 그 실행이 실패하면 다음 정각까지) 지난 버전으로 보인다.
  */
 export function termsStatesOf(
   rows: VersionRow[],
@@ -47,20 +47,35 @@ export function termsStatesOf(
 const ymd = (date: Date) => date.toISOString().slice(0, 10);
 
 /**
- * 시행일 검사 — 내일(KST) 이후이고, 그 유형의 다른 (지우지 않은) 버전 시행일보다 뒤여야 한다. 번호가 높은 버전이 먼저 지난
- * 버전이 되는 일을 막는다(목업 ④). 어긋나면 화면에 보일 문구, 맞으면 null.
+ * 시행일 검사 — 내일(KST) 이후이고, 그 유형의 다른 (지우지 않은) 버전 가운데 번호가 낮은 것들보다 뒤 · 높은 것들보다 앞이어야
+ * 한다. 번호가 높은 버전이 먼저 지난 버전이 되는 일을 막는다(목업 ④). 등록은 늘 가장 높은 번호라 「뒤」만, 시행 예정이 둘 이상일
+ * 때 앞 버전을 고치면 「앞」도 걸린다. 어긋나면 화면에 보일 문구, 맞으면 null.
  */
 export function effectiveDateError(
   effectiveDate: Date,
+  version: string,
   others: { version: string; effectiveDate: Date }[],
   today: Date,
 ): string | null {
   if (effectiveDate <= today) return '시행일은 내일 이후로 선택해 주세요.';
-  const latest = others
-    .filter((o) => o.effectiveDate >= effectiveDate)
+  const lowerLatest = others
+    .filter(
+      (o) =>
+        compareVersions(o.version, version) < 0 &&
+        o.effectiveDate >= effectiveDate,
+    )
     .sort((a, b) => b.effectiveDate.getTime() - a.effectiveDate.getTime())[0];
-  return latest
-    ? `시행일은 ${latest.version} 시행일(${ymd(latest.effectiveDate)}) 뒤로 선택해 주세요.`
+  if (lowerLatest)
+    return `시행일은 ${lowerLatest.version} 시행일(${ymd(lowerLatest.effectiveDate)}) 뒤로 선택해 주세요.`;
+  const higherEarliest = others
+    .filter(
+      (o) =>
+        compareVersions(o.version, version) > 0 &&
+        o.effectiveDate <= effectiveDate,
+    )
+    .sort((a, b) => a.effectiveDate.getTime() - b.effectiveDate.getTime())[0];
+  return higherEarliest
+    ? `시행일은 ${higherEarliest.version} 시행일(${ymd(higherEarliest.effectiveDate)}) 앞으로 선택해 주세요.`
     : null;
 }
 
@@ -123,28 +138,32 @@ export function reagreementError(
 }
 
 /**
- * 0시 배치가 켤 버전(목업 Q2). 시행일이 온 꺼진 버전 가운데 지금 적용 중보다 시행일이 늦은 가장 늦은 것 — 배치가 며칠 못 돌았어도
+ * 전환 배치가 켤 버전(목업 Q2). 시행일이 온 꺼진 버전 가운데 지금 적용 중보다 시행일이 늦은 가장 늦은 것 — 배치가 며칠 못 돌았어도
  * 마지막 것 하나만 켠다. 적용 중보다 앞선 꺼진 버전(손으로 끈 옛 버전)은 되살리지 않는다. 켤 것이 없으면 null(다시 돌아도 같다).
+ * `reagreement` 는 켤 것과 건너뛴 것(적용 중보다 뒤 · 시행일이 온 꺼진 버전) 가운데 하나라도 재동의면 true — 건너뛴 재동의 버전의
+ * 변경을 간주 동의로 덮지 않는다(2026-12-03 사용자).
  */
 export function dueVersion(
-  rows: VersionRow[],
+  rows: (VersionRow & { isReagreementRequired: boolean })[],
   today: Date,
-): { next: number; previous: number | null } | null {
+): { next: number; previous: number | null; reagreement: boolean } | null {
   const current = rows
     .filter((r) => r.isActive && r.effectiveDate <= today)
     .sort(latestFirst)[0];
-  const next = rows
+  const candidates = rows
     .filter(
       (r) =>
         !r.isActive &&
         r.effectiveDate <= today &&
         (!current || latestFirst(r, current) < 0),
     )
-    .sort(latestFirst)[0];
+    .sort(latestFirst);
+  const next = candidates[0];
   return next
     ? {
         next: next.termsVersionId,
         previous: current?.termsVersionId ?? null,
+        reagreement: candidates.some((r) => r.isReagreementRequired),
       }
     : null;
 }
@@ -155,9 +174,43 @@ export function dueVersion(
  */
 export type AgreementSource = 'ADMIN' | 'STAFF' | 'LOCATION';
 
+/** 관리자 웹 필수 약관 둘 — 회원가입 · 첫 로그인 · 재동의 · 간주 동의가 같은 둘을 받는다(이용약관 → 개인정보 순) */
+export const ADMIN_TERMS_TYPES = ['TERMS_SERVICE', 'PRIVACY_COLLECT'] as const;
+export type AdminTermsType = (typeof ADMIN_TERMS_TYPES)[number];
+
+/**
+ * 관리자 계정이 동의한 버전 · 동의 일시를 담는 칸 쌍 — Prisma 필드 이름과 DB 이름을 한 줄에 둔다. 재동의는 Prisma 이름으로, 간주 동의
+ * SQL 은 DB 이름으로 쓴다(SQL 에 넣으므로 이 표의 값만 쓴다). 유형마다 빠짐없이 있어야 한다.
+ */
+export const ADMIN_TERMS_COLUMNS = {
+  TERMS_SERVICE: {
+    version: 'termsOfUseVersionId',
+    agreedAt: 'termsOfUseAgreedAt',
+    versionSql: 'terms_of_use_version_id',
+    agreedAtSql: 'terms_of_use_agreed_at',
+  },
+  PRIVACY_COLLECT: {
+    version: 'privacyVersionId',
+    agreedAt: 'privacyAgreedAt',
+    versionSql: 'privacy_version_id',
+    agreedAtSql: 'privacy_agreed_at',
+  },
+} as const satisfies Record<
+  AdminTermsType,
+  {
+    version: 'termsOfUseVersionId' | 'privacyVersionId';
+    agreedAt: 'termsOfUseAgreedAt' | 'privacyAgreedAt';
+    versionSql: string;
+    agreedAtSql: string;
+  }
+>;
+
+export function isAdminTermsType(code: string): code is AdminTermsType {
+  return (ADMIN_TERMS_TYPES as readonly string[]).includes(code);
+}
+
 const SOURCES: Record<string, AgreementSource> = {
-  TERMS_SERVICE: 'ADMIN',
-  PRIVACY_COLLECT: 'ADMIN',
+  ...Object.fromEntries(ADMIN_TERMS_TYPES.map((t) => [t, 'ADMIN' as const])),
   STAFF_TERMS_SERVICE: 'STAFF',
   STAFF_PRIVACY: 'STAFF',
   MARKETING: 'STAFF',
@@ -169,9 +222,3 @@ export function agreementSourceOf(
 ): AgreementSource | null {
   return SOURCES[termsTypeCode] ?? null;
 }
-
-/** 관리자 계정이 동의한 버전을 담는 칸 — 간주 동의 때 새 버전으로 바꾼다 */
-export const ADMIN_TERMS_COLUMN = {
-  TERMS_SERVICE: 'termsOfUseVersionId',
-  PRIVACY_COLLECT: 'privacyVersionId',
-} as const;

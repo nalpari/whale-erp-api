@@ -218,7 +218,7 @@ describe('TermsVersionManagementService.detail', () => {
 });
 
 describe('TermsVersionManagementService.create — 새 버전 등록', () => {
-  it('유형마다 잠근 뒤, 꺼진 채로(0시 배치가 켠다) 등록자와 함께 넣는다', async () => {
+  it('유형마다 잠근 뒤, 꺼진 채로(전환 배치가 켠다) 등록자와 함께 넣는다', async () => {
     const { service, tx } = setup();
     tx.termsVersion.findMany.mockResolvedValue([
       { version: 'v1.0', effectiveDate: d('2026-10-01') },
@@ -292,6 +292,31 @@ describe('TermsVersionManagementService.create — 새 버전 등록', () => {
     expect(tx.termsVersion.create).not.toHaveBeenCalled();
   });
 
+  // 공통코드에 새 유형을 더해도 동의 이력을 남길 곳이 없으면 배치 간주 동의 · 동의 이력이 조용히 비어 버린다
+  it('동의 이력을 남길 곳이 정해지지 않은 유형은 400', async () => {
+    const { service, codes, tx } = setup();
+    codes.forPlatform.mockResolvedValue({
+      TERMS_TYPE: [{ value: 'NEW_TYPE', label: '새 약관' }],
+    });
+    await expect(
+      service.create(7, createDto({ termsTypeCode: 'NEW_TYPE' })),
+    ).rejects.toThrow(
+      new BadRequestException(
+        '동의 이력을 남길 곳이 정해지지 않은 약관 유형입니다.',
+      ),
+    );
+    expect(tx.termsVersion.create).not.toHaveBeenCalled();
+  });
+
+  it('한국 날짜로 오늘을 정한다 — UTC 로는 어제인 0시 30분에도 오늘 시행일은 400', async () => {
+    jest.setSystemTime(new Date('2026-12-02T15:30:00Z')); // KST 2026-12-03 00:30
+    const { service, tx } = setup();
+    tx.termsVersion.findFirst.mockResolvedValue(null);
+    await expect(
+      service.create(7, createDto({ effectiveDate: '2026-12-03' })),
+    ).rejects.toThrow('시행일은 내일 이후로 선택해 주세요.');
+  });
+
   it('시행일이 오늘(한국)이거나 다른 버전보다 앞이면 400', async () => {
     const { service, tx } = setup();
     tx.termsVersion.findFirst.mockResolvedValue(null);
@@ -346,6 +371,115 @@ describe('TermsVersionManagementService.update · remove — 시행 예정 버�
         isReagreementRequired: true,
         updatedBy: 8,
       },
+    });
+  });
+
+  // 시행 예정 v1.1 · v1.2 가 함께 있을 때 앞 버전 v1.1 을 고친다
+  describe('시행 예정이 둘일 때 앞 버전', () => {
+    const scheduled = () => {
+      const { service, tx } = setup();
+      tx.termsVersion.findFirst.mockResolvedValue(
+        version({
+          termsVersionId: 2,
+          version: 'v1.1',
+          effectiveDate: d('2026-12-15'),
+          isActive: false,
+        }),
+      );
+      tx.termsVersion.findMany.mockResolvedValue([
+        { version: 'v1.0', effectiveDate: d('2026-10-01') },
+        { version: 'v1.2', effectiveDate: d('2027-01-15') },
+      ]);
+      return { service, tx };
+    };
+    const dto = (effectiveDate: string) => ({
+      title: '제목만 고침',
+      effectiveDate,
+      content: 'c',
+      isReagreementRequired: false,
+    });
+
+    it('시행일을 그대로 두면 고칠 수 있다', async () => {
+      const { service, tx } = scheduled();
+      await service.update(8, 2, dto('2026-12-15'));
+      expect(tx.termsVersion.update).toHaveBeenCalled();
+    });
+
+    it('뒤 버전 시행일과 같거나 뒤로 옮기면 400 — 번호가 높은 버전이 먼저 시행되지 않게', async () => {
+      const { service, tx } = scheduled();
+      await expect(service.update(8, 2, dto('2027-02-01'))).rejects.toThrow(
+        new BadRequestException(
+          '시행일은 v1.2 시행일(2027-01-15) 앞으로 선택해 주세요.',
+        ),
+      );
+      expect(tx.termsVersion.update).not.toHaveBeenCalled();
+    });
+  });
+
+  it('위치정보 시행 예정 버전의 재동의를 끄면 400 — 수정은 행의 유형으로 판정한다', async () => {
+    const { service, tx } = setup();
+    tx.termsVersion.findFirst.mockResolvedValue(
+      version({
+        termsVersionId: 5,
+        termsTypeCode: 'LOCATION',
+        effectiveDate: d('2026-12-15'),
+        isActive: false,
+        isReagreementRequired: true,
+      }),
+    );
+    await expect(
+      service.update(8, 5, {
+        title: 't',
+        effectiveDate: '2026-12-15',
+        content: 'c',
+        isReagreementRequired: false,
+      }),
+    ).rejects.toThrow(/재동의를 켜 주세요/);
+    expect(tx.termsVersion.update).not.toHaveBeenCalled();
+  });
+
+  describe('잠근 뒤 다시 읽는다', () => {
+    const scheduledRow = version({
+      termsVersionId: 2,
+      effectiveDate: d('2026-12-15'),
+      isActive: false,
+    });
+
+    it('잠그는 사이 전환 배치가 켰으면 409', async () => {
+      const { service, tx } = setup();
+      tx.termsVersion.findFirst
+        .mockResolvedValueOnce(scheduledRow)
+        .mockResolvedValueOnce({ ...scheduledRow, isActive: true });
+      await expect(service.remove(8, 2)).rejects.toThrow(
+        new ConflictException('시행 예정 버전만 지울 수 있습니다.'),
+      );
+      expect(tx.termsVersion.update).not.toHaveBeenCalled();
+    });
+
+    it('잠그는 사이 다른 운영자가 지웠으면 404', async () => {
+      const { service, tx } = setup();
+      tx.termsVersion.findFirst
+        .mockResolvedValueOnce(scheduledRow)
+        .mockResolvedValueOnce(null);
+      await expect(service.remove(8, 2)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(tx.termsVersion.update).not.toHaveBeenCalled();
+    });
+
+    it('한국 날짜로 오늘 시행되는 버전은 0시 30분에 이미 시행 예정이 아니다(409)', async () => {
+      jest.setSystemTime(new Date('2026-12-02T15:30:00Z')); // KST 2026-12-03 00:30
+      const { service, tx } = setup();
+      tx.termsVersion.findFirst.mockResolvedValue(
+        version({
+          termsVersionId: 2,
+          effectiveDate: d('2026-12-03'),
+          isActive: false,
+        }),
+      );
+      await expect(service.remove(8, 2)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
     });
   });
 

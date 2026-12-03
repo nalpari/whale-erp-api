@@ -1,7 +1,8 @@
 -- 이용약관 관리(`/terms-versions`, 플랫폼) — 관리자 웹 목업 docs/mockup/system/terms.html(1팀 새 화면 제안, 2026-12-01 사용자 지정)의
--- 결정 Q1 ~ Q6 을 받는다. 이 마이그레이션은 세 가지를 한다.
--- 1. terms_versions.is_reagreement_required — 「재동의 여부」(Q6). 켠 버전은 0시 배치가 간주 동의를 남기지 않고, 시행 뒤 다음
---    로그인(앱 실행) 때 다시 동의받는다(그 흐름은 아직 없다). 기존 행은 false.
+-- 결정 Q1 · Q2 · Q3 · Q5 · Q6 을 받는다(Q4 불리한 변경 메일은 빠짐). 이 마이그레이션은 세 가지를 한다.
+-- 1. terms_versions.is_reagreement_required — 「재동의 여부」(Q6). 켠 버전은 전환 배치(매시)가 간주 동의를 남기지 않고, 시행 뒤
+--    다시 동의받는다 — 관리자는 다음 login-info 의 재동의 팝업, 직원 앱 흐름은 아직 없다(위치정보는 버전 글자로 이미 다시 묻는다).
+--    기존 행은 false.
 -- 2. CHECK 둘 — 버전 모양(v1.1)과 제목 길이(1~100). 앱이 먼저 400 으로 거르고, 손으로 넣는 SQL 의 마지막 선이다.
 -- 3. 메뉴 「이용약관 관리」 — 플랫폼 시스템관리(MN000212) 아래, url /terms-versions, 플랫폼 마스터 고정 권한(PM000001)에 조회 ·
 --    등록 · 수정 · 삭제. 메뉴 코드는 플랫폼 메뉴 관리와 같이 지금 가장 큰 코드의 다음 값이다 — 운영 중 화면에서 만든 메뉴가
@@ -9,7 +10,7 @@
 
 -- 1. 재동의 여부
 ALTER TABLE "terms_versions" ADD COLUMN "is_reagreement_required" BOOLEAN NOT NULL DEFAULT false;
-COMMENT ON COLUMN "terms_versions"."is_reagreement_required" IS '재동의 여부 — 켜면 시행 뒤 다음 로그인(앱 실행) 때 다시 동의받고, 끄면 시행일 0시에 사용 계정을 동의로 본다(간주 동의)';
+COMMENT ON COLUMN "terms_versions"."is_reagreement_required" IS '재동의 여부 — 켜면 시행 뒤 다시 동의받고(관리자 웹은 다음 login-info, 직원 앱은 아직 없음), 끄면 시행일에 전환 배치가 이전 버전에 동의해 있던 계정(관리자는 사용 계정, 직원은 탈퇴 제외)을 동의로 본다(간주 동의). 위치정보 약관은 켜야 한다';
 
 -- 2. CHECK
 ALTER TABLE "terms_versions" ADD CONSTRAINT "terms_versions_version_format" CHECK ("version" ~ '^v[0-9]{1,4}\.[0-9]{1,4}$');

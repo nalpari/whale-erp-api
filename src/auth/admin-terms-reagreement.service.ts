@@ -4,13 +4,13 @@ import {
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockType } from '../terms-versions/terms-version-management.service';
 import { ACCOUNT_UNAVAILABLE_MESSAGE } from './access-messages';
 import {
   ADMIN_TERMS_COLUMNS,
   ADMIN_TERMS_TYPES,
-  type AdminTermsType,
   currentAdminTerms,
   outdatedAdminTerms,
 } from './admin-terms';
@@ -19,6 +19,8 @@ import type { AdminTermsReagreementDto } from './dto/admin-terms-reagreement.dto
 export const ADMIN_TERMS_CHANGED =
   '그사이 약관이 바뀌었습니다. 바뀐 약관을 확인하고 다시 동의해 주세요.';
 export const ADMIN_TERMS_ALREADY_AGREED = '이미 지금 약관에 동의했습니다.';
+export const ADMIN_TERMS_AGREEMENT_REQUIRED =
+  '첫 로그인 약관 동의를 먼저 해 주세요.';
 
 const conflict = (code: string, message: string) =>
   new ConflictException({
@@ -32,8 +34,9 @@ const conflict = (code: string, message: string) =>
  * 관리자 약관 재동의(목업 docs/mockup/system/terms.html Q6). 로그인 정보(`login-info`)의 `reagreementTerms` 가 비어 있지 않으면
  * 관리자 웹이 동의 팝업을 띄우고 이 경로로 보낸다 — 재동의 버전이 시행됐거나, 미사용이던 계정이 간주 동의에서 빠졌다가 다시 쓰게 된
  * 경우. 보인 버전 id 들이 다시 동의할 약관과 정확히 같아야 한다(다르면 409 TERMS_CHANGED — 그사이 또 바뀌었다). 다시 동의할 것이
- * 없으면 409 TERMS_ALREADY_AGREED(다시 보낸 요청 — 화면은 팝업을 내린다). 유형 잠금 · 계정 행을 잠가 최초 로그인 동의 · 전환 배치와
- * 차례로 쓴다. 강제 비밀번호 변경 중에도 열려 있다(미사용이던 계정은 임시 비밀번호로 돌아오기 쉽다).
+ * 없으면 409 TERMS_ALREADY_AGREED(다시 보낸 요청 — 화면은 팝업을 내린다). 동의한 적이 없는 계정은 409 TERMS_AGREEMENT_REQUIRED —
+ * 재동의가 아니라 첫 로그인 동의(강제 비밀번호 변경)가 받는다. 유형 잠금 · 계정 행을 잠가 전환 배치 · 다른 재동의 요청과 차례로 쓴다
+ * (첫 로그인 동의는 유형 잠금을 잡지 않는다 — 자정에 겹쳐 옛 버전을 남기면 다음 login-info 가 재동의를 묻는다). 강제 비밀번호 변경 중에도 열려 있다(미사용이던 계정은 임시 비밀번호로 돌아오기 쉽다).
  */
 @Injectable()
 export class AdminTermsReagreementService {
@@ -66,6 +69,11 @@ export class AdminTermsReagreementService {
         account.accountStatusCode !== 'ACTIVE'
       )
         throw new ForbiddenException(ACCOUNT_UNAVAILABLE_MESSAGE);
+      if (account.termsAgreedAt === null)
+        throw conflict(
+          'TERMS_AGREEMENT_REQUIRED',
+          ADMIN_TERMS_AGREEMENT_REQUIRED,
+        );
 
       const due = outdatedAdminTerms(account, await currentAdminTerms(tx));
       if (due.length === 0)
@@ -76,9 +84,9 @@ export class AdminTermsReagreementService {
         throw conflict('TERMS_CHANGED', ADMIN_TERMS_CHANGED);
 
       const now = new Date();
-      const data: Record<string, number | Date> = {};
+      const data: Prisma.AdminAccountUpdateInput = {};
       for (const t of due) {
-        const columns = ADMIN_TERMS_COLUMNS[t.termsTypeCode as AdminTermsType];
+        const columns = ADMIN_TERMS_COLUMNS[t.termsTypeCode];
         data[columns.version] = t.termsVersionId;
         data[columns.agreedAt] = now;
       }

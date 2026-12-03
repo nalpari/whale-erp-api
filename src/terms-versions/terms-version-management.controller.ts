@@ -61,7 +61,7 @@ export class TermsVersionManagementController {
     private readonly history: TermsAgreementHistoryService,
   ) {}
 
-  /** 왼쪽 약관 유형 — 공통코드 `TERMS_TYPE` 순서, 유형마다 적용 중 · 시행 예정 버전. */
+  /** 왼쪽 약관 유형 — 공통코드 `TERMS_TYPE` 순서, 유형마다 적용 중 · 시행 예정 버전 · 버전 수 · 다음 번호. */
   @Get('types')
   @MenuPermission('read', { platformOnly: true })
   async types(): Promise<TermsTypeListResponseDto> {
@@ -99,7 +99,7 @@ export class TermsVersionManagementController {
     return this.history.list(idOf(rawId), query);
   }
 
-  /** 새 버전 등록 — 꺼진 채로 들어가고 시행일 0시 배치가 켠다. */
+  /** 새 버전 등록 — 꺼진 채로 들어가고 시행일에 전환 배치(매시)가 켠다. */
   @Post()
   @MenuPermission('create', { platformOnly: true })
   @ApiBadRequestResponse({

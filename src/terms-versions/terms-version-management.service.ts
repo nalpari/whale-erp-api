@@ -21,6 +21,7 @@ import type {
   TermsVersionBriefResponseDto,
 } from './dto/terms-version-management.response.dto';
 import {
+  agreementSourceOf,
   compareVersions,
   effectiveDateError,
   reagreementError,
@@ -32,6 +33,8 @@ import {
 
 export const TERMS_VERSION_NOT_FOUND = '약관 버전을 찾을 수 없습니다.';
 const TYPE_NOT_FOUND = '약관 유형을 찾을 수 없습니다.';
+const TYPE_WITHOUT_SOURCE =
+  '동의 이력을 남길 곳이 정해지지 않은 약관 유형입니다.';
 
 const ROW = {
   termsVersionId: true,
@@ -56,7 +59,7 @@ const higherFirst = (a: Row, b: Row) =>
 
 /**
  * 이용약관 관리(`/terms-versions`, 플랫폼 · 목업 docs/mockup/system/terms.html). 플랫폼 운영자가 약관 버전을 등록 · 수정 · 삭제한다.
- * - 새 버전은 꺼진 채로(is_active = false) 들어가고, 시행일 0시 배치(TermsVersionActivationService)가 켠다 — 그 전까지
+ * - 새 버전은 꺼진 채로(is_active = false) 들어가고, 전환 배치(매시, TermsVersionActivationService)가 시행일에 켠다 — 그 전까지
  *   공개 약관 API 와 동의를 남기는 곳은 지금 버전을 그대로 쓴다.
  * - 시행 예정 버전만 고치고 지운다. 적용 중 · 지난 버전은 동의 이력이 가리키므로 읽기만 하고, 문구를 바꾸려면 새 버전을 등록한다.
  * - 쓰는 경로는 유형마다 advisory lock 을 잡는다 — 두 운영자가 같은 유형에 시행일을 겹쳐 넣거나 같은 번호를 넣는 것을 막는다.
@@ -139,6 +142,9 @@ export class TermsVersionManagementService {
     dto: CreateTermsVersionDto,
   ): Promise<{ termsVersionId: number }> {
     await this.assertType(dto.termsTypeCode);
+    // 공통코드에 유형을 더해도 동의를 남길 곳(agreementSourceOf)이 없으면 전환 배치 간주 동의 · 동의 이력이 조용히 비므로 받지 않는다
+    if (!agreementSourceOf(dto.termsTypeCode))
+      throw new BadRequestException(TYPE_WITHOUT_SOURCE);
     assertReagreement(dto.termsTypeCode, dto.isReagreementRequired);
     const effectiveDate = dateOf(dto.effectiveDate);
     return this.prisma.$transaction(async (tx) => {
@@ -158,7 +164,13 @@ export class TermsVersionManagementService {
         existing.map((e) => e.version),
       );
       if (orderError) throw new BadRequestException(orderError);
-      await assertEffectiveDate(tx, dto.termsTypeCode, effectiveDate, null);
+      await assertEffectiveDate(
+        tx,
+        dto.termsTypeCode,
+        dto.version,
+        effectiveDate,
+        null,
+      );
       return tx.termsVersion.create({
         data: {
           termsTypeCode: dto.termsTypeCode,
@@ -188,7 +200,13 @@ export class TermsVersionManagementService {
         '시행 예정 버전만 고칠 수 있습니다.',
       );
       assertReagreement(row.termsTypeCode, dto.isReagreementRequired);
-      await assertEffectiveDate(tx, row.termsTypeCode, effectiveDate, id);
+      await assertEffectiveDate(
+        tx,
+        row.termsTypeCode,
+        row.version,
+        effectiveDate,
+        id,
+      );
       await tx.termsVersion.update({
         where: { termsVersionId: id },
         data: {
@@ -213,7 +231,7 @@ export class TermsVersionManagementService {
   }
 
   /**
-   * 버전을 읽고 그 유형을 잠근 뒤, 잠근 상태에서 다시 읽어 시행 예정인지 본다 — 잠그기 전에 0시 배치가 켰을 수 있다.
+   * 버전을 읽고 그 유형을 잠근 뒤, 잠근 상태에서 다시 읽어 시행 예정인지 본다 — 잠그기 전에 전환 배치가 켰을 수 있다.
    * 시행 예정 = 꺼져 있고 시행일이 오늘(한국) 뒤.
    */
   private async lockScheduled(
@@ -244,7 +262,7 @@ export class TermsVersionManagementService {
   }
 }
 
-/** 같은 유형에 쓰는 경로끼리 차례로 — 0시 배치(TermsVersionActivationService)도 같은 키를 잡는다 */
+/** 같은 유형에 쓰는 경로끼리 차례로 — 전환 배치(TermsVersionActivationService) · 관리자 재동의도 같은 키를 잡는다 */
 export async function lockType(
   tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
   termsTypeCode: string,
@@ -256,6 +274,7 @@ export async function lockType(
 async function assertEffectiveDate(
   tx: Prisma.TransactionClient,
   termsTypeCode: string,
+  version: string,
   effectiveDate: Date,
   self: number | null,
 ): Promise<void> {
@@ -267,7 +286,7 @@ async function assertEffectiveDate(
     },
     select: { version: true, effectiveDate: true },
   });
-  const error = effectiveDateError(effectiveDate, others, kstToday());
+  const error = effectiveDateError(effectiveDate, version, others, kstToday());
   if (error) throw new BadRequestException(error);
 }
 

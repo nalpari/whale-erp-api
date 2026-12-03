@@ -139,6 +139,23 @@ describe('AdminTermsReagreementService.agree — 로그인 뒤 바뀐 약관 재
     expect(tx.adminAccount.update).not.toHaveBeenCalled();
   });
 
+  it('동의한 적이 없는 계정은 409 TERMS_AGREEMENT_REQUIRED — 「이미 동의함」으로 감추지 않는다(첫 로그인 동의가 받는다)', async () => {
+    const { service, tx } = setup({
+      ...outdated,
+      termsAgreedAt: null,
+      termsOfUseVersionId: null,
+      privacyVersionId: null,
+    });
+    const err = await service
+      .agree(7, { termsVersionIds: [11] }, undefined)
+      .catch((e: unknown) => e);
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'TERMS_AGREEMENT_REQUIRED',
+      message: '첫 로그인 약관 동의를 먼저 해 주세요.',
+    });
+    expect(tx.adminAccount.update).not.toHaveBeenCalled();
+  });
+
   it('삭제 · 사용할 수 없는 계정은 403', async () => {
     await expect(
       setup({ ...outdated, isDeleted: true }).service.agree(

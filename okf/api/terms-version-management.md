@@ -4,36 +4,44 @@ title: 이용약관 관리
 description: 관리자 웹 「이용약관 관리」(/terms-versions, 플랫폼 시스템관리) — 약관 유형별 버전 목록 · 상세 · 등록 · 수정 · 삭제(시행 예정만)와 버전별 동의 이력, 그리고 매시 도는 배치(terms-version-activate)가 시행일이 온 버전을 켜고 간주 동의를 남긴다.
 tags: [admin, terms, platform, team1, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T08:00:00Z }
 sources:
   - id: terms-management-controller
     resource: ../../src/terms-versions/terms-version-management.controller.ts
     title: /terms-versions routes (path-form @MenuPermission, platformOnly)
-    last_modified: 2026-12-03T00:56:34Z
+    last_modified: 2026-12-03T08:00:00Z
   - id: terms-management-service
     resource: ../../src/terms-versions/terms-version-management.service.ts
     title: TermsVersionManagementService (types · list · detail · create · update · remove, per-type advisory lock)
-    last_modified: 2026-12-03T00:56:34Z
+    last_modified: 2026-12-03T08:00:00Z
   - id: terms-version-rules
     resource: ../../src/terms-versions/terms-version-rules.ts
-    title: 버전 상태 · 시행일 순서 · 배치가 켤 버전 · 동의 이력이 있는 곳
-    last_modified: 2026-12-03T00:56:34Z
+    title: 버전 상태 · 시행일 순서 · 배치가 켤 버전 · 동의 이력이 있는 곳 · 관리자 약관 칸 대응표
+    last_modified: 2026-12-03T08:00:00Z
   - id: terms-agreement-history
     resource: ../../src/terms-versions/terms-agreement-history.service.ts
     title: TermsAgreementHistoryService (관리자 · 직원 · 위치정보 동의 이력)
     last_modified: 2026-12-03T00:56:34Z
   - id: terms-activation
     resource: ../../src/terms-versions/terms-version-activation.service.ts
-    title: TermsVersionActivationService (0시 전환 · 간주 동의 SQL)
-    last_modified: 2026-12-03T05:00:00Z
+    title: TermsVersionActivationService (전환(매시) · 유형별 SAVEPOINT · 간주 동의 SQL · 커밋 뒤 로그)
+    last_modified: 2026-12-03T08:00:00Z
+  - id: terms-activation-scheduler
+    resource: ../../src/terms-versions/terms-version-activation.scheduler.ts
+    title: TermsVersionActivationScheduler (매시 cron · 커밋 뒤 report)
+    last_modified: 2026-12-03T08:00:00Z
   - id: admin-terms
     resource: ../../src/auth/admin-terms-reagreement.service.ts
-    title: AdminTermsReagreementService · outdatedAdminTerms (관리자 재동의)
-    last_modified: 2026-12-03T05:00:00Z
+    title: AdminTermsReagreementService (관리자 재동의)
+    last_modified: 2026-12-03T08:00:00Z
+  - id: admin-terms-rules
+    resource: ../../src/auth/admin-terms.ts
+    title: currentAdminTerms · outdatedAdminTerms (적용 중 관리자 약관 · 다시 동의할 약관)
+    last_modified: 2026-12-03T08:00:00Z
   - id: terms-management-migration
     resource: ../../prisma/migrations/20261203144259_team1_terms_version_management/migration.sql
     title: is_reagreement_required · 버전 모양 · 제목 길이 CHECK · 메뉴 /terms-versions · PM000001 권한
-    last_modified: 2026-12-03T00:56:34Z
+    last_modified: 2026-12-03T08:00:00Z
   - id: terms-mockup
     resource: ../../../whale-erp-new-front/docs/mockup/system/terms.html
     title: 관리자 웹 목업 — 이용약관 관리(머리 주석 Q1 ~ Q6 결정)
@@ -70,8 +78,13 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
 # Writing rules
 
 - **새 버전은 꺼진 채로(`is_active = false`) 들어간다.** 켜는 것은 전환 배치(매시)뿐이라 등록한 순간 공개 약관 · 가입이 바뀌지 않는다.
-- **시행일은 내일(KST) 이후, 그 유형의 다른 (지우지 않은) 버전 시행일보다 뒤**(목업 ④) — 「시행일은 v1.1 시행일(2026-12-15) 뒤로
-  선택해 주세요.」. 번호가 높은 버전이 먼저 지난 버전이 되는 일을 막는다. 7일 미만 경고는 화면만 한다.
+- **시행일은 내일(KST) 이후, 그 유형의 다른 (지우지 않은) 버전 가운데 번호가 낮은 것들보다 뒤 · 높은 것들보다 앞**(목업 ④) —
+  「시행일은 v1.1 시행일(2026-12-15) 뒤로 선택해 주세요.」 · 「시행일은 v1.3 시행일(2027-01-15) 앞으로 선택해 주세요.」. 번호가 높은
+  버전이 먼저 지난 버전이 되는 일을 막는다. 등록은 늘 가장 높은 번호라 「뒤」만 걸리고, 시행 예정이 둘 이상일 때 앞 버전을 고치면 「앞」도
+  걸린다 — 예전에는 자기를 뺀 모든 버전보다 뒤여야 해서 앞 버전은 제목만 고쳐도 400 이었고, 반대로 시행일을 뒤 버전보다 늦추는 것은
+  통과했다(리뷰 반영). 오늘은 한국 날짜다. 7일 미만 경고는 화면만 한다.
+- **동의 이력을 남길 곳이 정해지지 않은 유형은 등록하지 않는다**(400 「동의 이력을 남길 곳이 정해지지 않은 약관 유형입니다.」). 공통코드
+  `TERMS_TYPE` 에 유형을 더해도 `agreementSourceOf` 에 없으면 간주 동의 · 동의 이력이 조용히 비므로, 코드에 그 자리를 먼저 만든다.
 - **버전 번호는 `v숫자.숫자`, 유형마다 고유하고 지운 번호도 다시 쓰지 않는다** — `(terms_type_code, version)` 고유 인덱스가 삭제 행까지
   본다(409 「이미 있는 버전입니다.」). **그 유형의 (지운 것을 포함한) 가장 높은 번호보다 높아야 한다**(400 「버전은 v1.2 보다 높게
   입력해 주세요.」, 숫자로 견줘 v1.10 > v1.9) — 시행일 순서와 함께 번호 순서 = 시행 순서를 지켜, 목록(번호순)과 다음 번호 미리 채움이
@@ -109,7 +122,8 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
 
 1. **켠다** — 시행일이 온 꺼진 버전 가운데 지금 적용 중보다 시행일이 늦은 마지막 것을 켜고, 같은 유형의 다른 사용 중 버전을 끈다
    (`dueVersion`). 며칠 못 돌았어도 마지막 것 하나로 따라잡고, 다시 돌아도 바뀌는 것이 없다. 적용 중보다 앞선 꺼진 버전은 되살리지 않는다.
-2. **간주 동의**(목업 Q1) — 켠 버전이 재동의가 **아니고** 이전 적용 버전이 있으면, 이전 버전에 동의해 있던 계정을 새 버전에 동의한 것으로
+2. **간주 동의**(목업 Q1) — 켠 버전이 재동의가 **아니고**, 따라잡느라 건너뛴 버전 가운데 재동의 버전도 **없고**(하나라도 있으면 재동의로
+   본다 — 건너뛴 재동의 버전의 변경을 간주 동의로 덮지 않는다, 사용자 결정 2026-12-03), 이전 적용 버전이 있으면, 이전 버전에 동의해 있던 계정을 새 버전에 동의한 것으로
    본다. 경로 `TERMS_CHANGED`(약관변경), 접속 IP 없음, 동의 일시는 배치 시각.
    - 관리자: 동의 버전 칸(`terms_of_use_version_id` · `privacy_version_id`)이 이전 버전인 계정 — 칸 쌍(버전 · 동의 일시
      `*_agreed_at` = 배치 시각)을 옮기고 **옮긴 계정에만** 이력을 남긴다. `UPDATE … RETURNING` 을 `INSERT` 로 잇는 한 문장이라, 두 문장일 때
@@ -119,6 +133,11 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
      거부한 채로 둔다.
    - 위치정보: 간주 동의가 없다 — `location_consents` 는 버전 글자만 들고 있고, 글자가 바뀌면 직원 앱이 다시 묻는다
      (`needsLocationReconsent`). 그래서 LOCATION 새 버전은 늘 재동의이고, API 도 재동의를 끈 LOCATION 버전을 받지 않는다(위).
+
+**유형마다 SAVEPOINT** 로 묶는다(리뷰 반영). 배치 잠금이 트랜잭션 하나를 쥐고 있어, 예전에는 한 유형이 실패하면 모든 유형이 되돌려지고 매시 같은
+실패를 되풀이했다. 이제 실패한 유형만 `ROLLBACK TO SAVEPOINT` 하고 다음 유형으로 넘어간다. 결과 로그(유형마다 켠 버전과 간주 동의 건수 · 재동의 ·
+위치정보 · 이전 버전 없음, 실패는 error)는 **커밋된 뒤** 스케줄러가 남긴다 — 트랜잭션 안에서 남기면 되돌려진 전환도 성공으로 보였다. 동의 이력이
+있는 곳을 모르는 유형(`agreementSourceOf` 가 null)은 등록에서 400 으로 막고, 손으로 넣은 행이면 켜기만 하고 warn 을 남긴다.
 
 # 관리자 재동의 (다음 로그인)
 
@@ -132,7 +151,8 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
 - `POST /auth/admin/me/terms-reagreements` `{ termsVersionIds }` — 204. 전환 배치와 같은 유형 잠금(관리자 약관 둘, 유형 코드 순 —
   배치도 이 순서로 잠근다)을 먼저, 그다음 계정 행을 `FOR UPDATE` 로 잠그고, 보인 id 들이 다시 동의할
   약관과 **정확히 같아야** 칸 쌍(버전 · 동의 일시)을 옮기고 경로 `REAGREEMENT` · 접속 IP 로 이력을 남긴다. 다르면 409
-  `TERMS_CHANGED`(그사이 또 바뀜 — login-info 를 다시 받는다), 다시 동의할 것이 없으면 409 `TERMS_ALREADY_AGREED`(다시 보낸 요청),
+  `TERMS_CHANGED`(그사이 또 바뀜 — login-info 를 다시 받는다), 다시 동의할 것이 없으면 409 `TERMS_ALREADY_AGREED`(다시 보낸 요청), 동의한 적이 없는 계정은 409
+  `TERMS_AGREEMENT_REQUIRED`(첫 로그인 동의가 받는다 — 「이미 동의함」으로 감추지 않는다, 리뷰 반영),
   삭제 · 미사용 · 탈퇴 계정 403. **강제 비밀번호 변경 중에도 열려 있다**(`@AllowPasswordChangePending`) — 미사용이던 계정은 임시
   비밀번호로 돌아오기 쉬워, 강제 변경 팝업과 재동의 팝업이 어느 순서로 떠도 막히지 않게 했다(리뷰 반영).
 - **서버는 다른 경로를 막지 않는다.** 강제 비밀번호 변경처럼 가드가 403 을 내지 않으므로, 팝업을 띄우고 동의 전까지 화면을 쓰지 못하게
@@ -150,5 +170,5 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
 [^terms-management-service]: 등록 · 수정 · 삭제와 유형별 잠금
 [^terms-version-rules]: 버전 상태 · 시행일 순서 · 배치가 켤 버전
 [^terms-agreement-history]: 관리자 · 직원 · 위치정보 동의 이력
-[^terms-activation]: 0시 전환 · 간주 동의 SQL
+[^terms-activation]: 전환(매시) · 유형별 SAVEPOINT · 간주 동의 SQL
 [^terms-management-migration]: is_reagreement_required · CHECK 둘 · 메뉴 · PM000001 권한
