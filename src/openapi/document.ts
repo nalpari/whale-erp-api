@@ -21,8 +21,8 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
 
 type Schema = Record<string, unknown>;
 
-// 예시 · 기본값 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다
-const DATA_KEYS = new Set(['example', 'examples', 'default']);
+// 예시 · 기본값 · 허용 값 목록 · 링크 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다(스키마 자신의 enum 은 visit 이 본다)
+const DATA_KEYS = new Set(['example', 'examples', 'default', 'enum', 'links']);
 // 이 키의 값은 이름 → 스키마(응답) 맵이다. 그 안의 키(필드 이름 `default` · 응답 `default` 등)는 데이터 키가 아니다
 const MAP_KEYS = new Set(['properties', 'schemas', 'responses']);
 const COMPONENT_REF = /^#\/components\/schemas\/([^/]+)$/;
@@ -57,17 +57,20 @@ function walk(
  * null 만 받는 분기는 참조한 컴포넌트의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다. type 이 없는 컴포넌트는
  * object 로, 배열이면 items 를 함께 둔다. oneOf 가 아니라 anyOf 다 — 참조한 스키마가 나중에 null 을 받게 돼도 두 분기가
  * 겹쳐 깨지지 않게. 이미 바꾼 문서에 다시 적용해도 그대로다.
- * 모르는 모양(로컬 컴포넌트가 아닌 참조 · anyOf/oneOf 와 함께 쓴 경우)은 조건을 잃지 않게 건드리지 않는다 —
+ * 모르는 모양(로컬 컴포넌트가 아닌 참조 · anyOf/oneOf 와 함께 쓴 경우 · 바깥 type 이 참조 대상의 type 과 다른 경우)은
+ * 조건을 잃지 않게 건드리지 않는다 —
  * `nullableViolations` 가 찾아 테스트가 알린다. 로컬 컴포넌트를 가리키는데 대상이 없으면 문서가 깨진 것이라 던진다.
  */
 export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
   const schemas = (doc.components?.schemas ?? {}) as Record<string, Schema>;
-  const nullBranch = (ref: string): Schema | undefined => {
+  const nullBranch = (ref: string, outerType: unknown): Schema | undefined => {
     const m = COMPONENT_REF.exec(ref);
     if (!m) return undefined;
     // JSON Pointer 이스케이프(~1 = /, ~0 = ~)를 푼다
     const target = schemas[m[1].replace(/~1/g, '/').replace(/~0/g, '~')];
     if (!target) throw new Error(`OpenAPI 참조 대상이 없다: ${ref}`);
+    // 바깥 type 을 떼도 제약이 줄지 않을 때만 바꾼다 — 참조 대상이 같은 type 을 가질 때(또는 바깥에 type 이 없을 때)
+    if (outerType !== undefined && outerType !== target.type) return undefined;
     const type = target.type ?? 'object';
     return type === 'array'
       ? { type, items: {}, nullable: true, enum: [null] }
@@ -82,7 +85,7 @@ export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
       !('anyOf' in o) &&
       !('oneOf' in o)
     ) {
-      const branch = nullBranch(allOf[0].$ref);
+      const branch = nullBranch(allOf[0].$ref, o.type);
       if (!branch) return o;
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { allOf: _allOf, nullable: _nullable, type: _type, ...rest } = o;

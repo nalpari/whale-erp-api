@@ -261,4 +261,47 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
       '/components/schemas/Row/properties/external',
     ]);
   });
+
+  it('바깥 type 이 참조 대상과 다르면(대상에 type 없음 포함) 제약을 잃지 않게 그대로 둔다', () => {
+    const loose = {
+      type: 'object',
+      nullable: true,
+      allOf: [{ $ref: '#/components/schemas/Loose' }],
+    };
+    const doc = nullableToOpenApi30(docOf({ loose }));
+    expect(propsOf(doc).loose).toEqual(loose);
+    expect(nullableViolations(doc)).toEqual([
+      '/components/schemas/Row/properties/loose',
+    ]);
+  });
+
+  it('enum 원소 · 링크 값은 데이터라 바꾸지 않는다', () => {
+    const doc = docOf({
+      shape: {
+        type: 'object',
+        enum: [{ nullable: true, enum: ['A'] }],
+      },
+    });
+    doc.paths = {
+      '/x': {
+        get: {
+          responses: {
+            '200': {
+              description: 'x',
+              links: { next: { requestBody: { nullable: true, enum: ['A'] } } },
+            },
+          },
+        },
+      },
+    };
+    nullableToOpenApi30(doc);
+    expect(propsOf(doc).shape).toEqual({
+      type: 'object',
+      enum: [{ nullable: true, enum: ['A'] }],
+    });
+    expect(doc.paths['/x'].get?.responses['200']).toEqual({
+      description: 'x',
+      links: { next: { requestBody: { nullable: true, enum: ['A'] } } },
+    });
+  });
 });
