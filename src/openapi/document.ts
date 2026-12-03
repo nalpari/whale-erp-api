@@ -23,8 +23,27 @@ type Schema = Record<string, unknown>;
 
 // 예시 · 기본값 · 허용 값 목록 · 링크 · 확장 값은 스키마가 아니라 데이터다 — 들어가지 않는다(스키마 자신의 enum 은 visit 이 본다)
 const DATA_KEYS = new Set(['example', 'examples', 'default', 'enum', 'links']);
-// 이 키의 값은 이름 → 스키마(응답) 맵이다. 그 안의 키(필드 이름 `default` · 응답 `default` 등)는 데이터 키가 아니다
-const MAP_KEYS = new Set(['properties', 'schemas', 'responses']);
+// 이 키의 값은 이름 → 스키마(응답 · 헤더 · 미디어 타입) 맵이다. 그 안의 키(필드 이름 `default` · 응답 `default` · 헤더
+// `x-…` 등)는 데이터 · 확장 키가 아니다
+const MAP_KEYS = new Set([
+  'properties',
+  'schemas',
+  'responses',
+  'headers',
+  'content',
+]);
+// 참조와 함께 있어도 값의 범위를 바꾸지 않는 설명 키 — 이것만 있을 때 바꾼다. enum 같은 제약 키가 함께 있으면 null 분기와
+// 맞지 않아(바깥 enum 이 null 을 막는다) 그대로 둔다
+const NOTE_KEYS = new Set([
+  'description',
+  'title',
+  'readOnly',
+  'writeOnly',
+  'deprecated',
+  'example',
+  'examples',
+  'externalDocs',
+]);
 const COMPONENT_REF = /^#\/components\/schemas\/([^/]+)$/;
 
 /** 스키마가 올 수 있는 곳을 깊이 우선으로 따라가며 visit 이 돌려준 값으로 바꾼다(자식 먼저). */
@@ -57,7 +76,8 @@ function walk(
  * null 만 받는 분기는 참조한 컴포넌트의 type 을 적는다 — type 없는 nullable 은 3.0.3 에서 효과가 없다. type 이 없는 컴포넌트는
  * object 로, 배열이면 items 를 함께 둔다. oneOf 가 아니라 anyOf 다 — 참조한 스키마가 나중에 null 을 받게 돼도 두 분기가
  * 겹쳐 깨지지 않게. 이미 바꾼 문서에 다시 적용해도 그대로다.
- * 모르는 모양(로컬 컴포넌트가 아닌 참조 · anyOf/oneOf 와 함께 쓴 경우 · 바깥 type 이 참조 대상의 type 과 다른 경우)은
+ * 모르는 모양(로컬 컴포넌트가 아닌 참조 · 설명 키 말고 다른 키(enum · anyOf 등)와 함께 쓴 경우 · 바깥 type 이 참조 대상의
+ * type 과 다른 경우)은
  * 조건을 잃지 않게 건드리지 않는다 —
  * `nullableViolations` 가 찾아 테스트가 알린다. 로컬 컴포넌트를 가리키는데 대상이 없으면 문서가 깨진 것이라 던진다.
  */
@@ -82,8 +102,12 @@ export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
     if (
       allOf?.length === 1 &&
       typeof allOf[0].$ref === 'string' &&
-      !('anyOf' in o) &&
-      !('oneOf' in o)
+      Object.keys(o).every(
+        (k) =>
+          ['allOf', 'nullable', 'type'].includes(k) ||
+          NOTE_KEYS.has(k) ||
+          k.startsWith('x-'),
+      )
     ) {
       const branch = nullBranch(allOf[0].$ref, o.type);
       if (!branch) return o;
@@ -101,7 +125,7 @@ export function nullableToOpenApi30(doc: OpenAPIObject): OpenAPIObject {
 }
 
 /**
- * 3.0 이 null 을 받지 못하는 nullable 모양이 남은 곳(경로)을 찾는다 — type 이 없거나, allOf/oneOf/anyOf 와 함께 쓰였거나,
+ * 3.0 이 null 을 받지 못하는 nullable 모양이 남은 곳(경로)을 찾는다 — type 이 없거나, allOf 와 함께 쓰였거나,
  * enum 에 null 이 없다. 예시 · 기본값 안은 보지 않는다(nullableToOpenApi30 과 같은 순회).
  */
 export function nullableViolations(doc: OpenAPIObject): string[] {
@@ -111,8 +135,6 @@ export function nullableViolations(doc: OpenAPIObject): string[] {
       o.nullable === true &&
       (typeof o.type !== 'string' ||
         'allOf' in o ||
-        'oneOf' in o ||
-        'anyOf' in o ||
         (Array.isArray(o.enum) && !o.enum.includes(null)))
     )
       bad.push(path);

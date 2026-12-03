@@ -304,4 +304,39 @@ describe('nullableToOpenApi30 — null 을 받는 칸을 OpenAPI 3.0 규칙에 �
       links: { next: { requestBody: { nullable: true, enum: ['A'] } } },
     });
   });
+
+  it('참조 옆에 enum 같은 제약 키가 있으면 그대로 두고, 헤더 맵의 x- 이름 안은 바꾼다', () => {
+    const ref = { $ref: '#/components/schemas/Status' };
+    const narrowed = { nullable: true, allOf: [ref], enum: ['A'] };
+    const doc = docOf({ narrowed });
+    doc.paths = {
+      '/x': {
+        get: {
+          responses: {
+            '200': {
+              description: 'x',
+              headers: {
+                'x-result': { schema: { nullable: true, allOf: [ref] } },
+              },
+            },
+          },
+        },
+      },
+    };
+    nullableToOpenApi30(doc);
+    expect(propsOf(doc).narrowed).toEqual(narrowed);
+    expect(doc.paths['/x'].get?.responses['200']).toEqual({
+      description: 'x',
+      headers: {
+        'x-result': {
+          schema: {
+            anyOf: [ref, { type: 'string', nullable: true, enum: [null] }],
+          },
+        },
+      },
+    });
+    expect(nullableViolations(doc)).toEqual([
+      '/components/schemas/Row/properties/narrowed',
+    ]);
+  });
 });
