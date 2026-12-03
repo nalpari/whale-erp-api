@@ -64,6 +64,7 @@ export const DB_ENUMS: EnumSource = {
     ['RETURN_CONFIRM', '복귀 확인'],
     ['IMMEDIATE_SEND', '즉시 발송'],
   ],
+  ContractEndReason: [['REPLACED', '새 계약으로 대체']],
   ContractMethod: [
     ['ELECTRONIC', '전자계약'],
     ['PAPER', '종이 계약'],

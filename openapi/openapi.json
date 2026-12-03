@@ -27377,6 +27377,13 @@
         ],
         "description": "초대 유형 판별 결과(초안 저장 때). 임시저장이면 null"
       },
+      "ContractEndReason": {
+        "type": "string",
+        "enum": [
+          "REPLACED"
+        ],
+        "description": "종료 이유(WHALEERP-786) — 계약 종료(ENDED)일 때 마지막 종료 이력의 이유. 새 계약으로 대체되면 REPLACED(상태 칸 「계약 종료 · 새 계약으로\n대체」). 그 밖의 종료(퇴직 · 관리자 종료 · 재계약 시작 등) · 옛 종료 · 종료가 아닌 계약은 null. 한글은 `GET /enums/ContractEndReason`"
+      },
       "ContractListItemDto": {
         "type": "object",
         "properties": {
@@ -27459,6 +27466,15 @@
             "nullable": true,
             "description": "재계약이면 직전 계약 ID(WHALEERP-156) — 상태 칸에 「재계약」을 붙인다. 아니면 null"
           },
+          "endReason": {
+            "nullable": true,
+            "description": "종료 이유(WHALEERP-786) — 계약 종료(ENDED)일 때 마지막 종료 이력의 이유. 새 계약으로 대체되면 REPLACED(상태 칸 「계약 종료 · 새 계약으로\n대체」). 그 밖의 종료(퇴직 · 관리자 종료 · 재계약 시작 등) · 옛 종료 · 종료가 아닌 계약은 null. 한글은 `GET /enums/ContractEndReason`",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContractEndReason"
+              }
+            ]
+          },
           "contractId": {
             "type": "number"
           },
@@ -27499,6 +27515,7 @@
           "staffJoinState",
           "renewalDate",
           "previousContractId",
+          "endReason",
           "contractId",
           "staffMemberId",
           "staffMemberName",
@@ -27963,6 +27980,20 @@
               }
             ]
           },
+          "endReason": {
+            "nullable": true,
+            "description": "종료 이유(WHALEERP-786) — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체되면 REPLACED(「계약 종료(새 계약으로 대체)」). 그 밖의 줄 ·\n대체가 아닌 종료 · 옛 이력은 null",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContractEndReason"
+              }
+            ]
+          },
+          "replacedByContractId": {
+            "type": "number",
+            "nullable": true,
+            "description": "대체한 새 계약 ID(WHALEERP-786) — 종료 이유가 대체일 때. 그 계약이 지워졌으면(임시저장 삭제 · 파기) null — 화면은 「새 계약 보기」를 두지 않는다"
+          },
           "changedAt": {
             "type": "string",
             "description": "ISO 8601"
@@ -27972,6 +28003,8 @@
           "fromStatus",
           "toStatus",
           "actor",
+          "endReason",
+          "replacedByContractId",
           "changedAt"
         ]
       },

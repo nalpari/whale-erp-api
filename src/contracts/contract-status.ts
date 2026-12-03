@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  ContractEndReason,
   ContractStatus,
   EmploymentStatus,
   EmploymentType,
@@ -106,6 +107,7 @@ export function statusConflict(now: ContractStatus): ConflictException {
  *   요청은 줄을 서고, 뒤에 온 쪽은 바뀐 상태를 읽어 409 가 된다.
  * - `from` 을 주면 그 상태들에서만 바꾼다(예: 날인은 서명 대기에서만). 주지 않으면 전환 표가 허락하는 모든 상태.
  * - `data` 는 상태와 함께 고칠 칸(수정 요청 사유 · 발송 일시 등)이다.
+ * - `history` 는 이력 줄에 함께 남길 칸 — 종료 이유 · 대체한 새 계약(WHALEERP-786, 대체만 쓴다).
  * - UPDATE 도 읽은 상태를 조건으로 건다. 0건이면(잠금 밖에서 바뀐 경우) 409.
  */
 export async function transition(
@@ -116,6 +118,10 @@ export async function transition(
   options: {
     from?: readonly ContractStatus[];
     data?: Prisma.ContractUpdateManyMutationInput;
+    history?: {
+      endReason: ContractEndReason;
+      replacedByContractId: number | null;
+    };
   } = {},
 ): Promise<ContractStatus> {
   await lockContract(db, contractId);
@@ -145,7 +151,13 @@ export async function transition(
     throw statusConflict(now?.status ?? from);
   }
   await db.contractStatusHistory.create({
-    data: { contractId, fromStatus: from, toStatus: to, actor },
+    data: {
+      contractId,
+      fromStatus: from,
+      toStatus: to,
+      actor,
+      ...options.history,
+    },
   });
   return from;
 }

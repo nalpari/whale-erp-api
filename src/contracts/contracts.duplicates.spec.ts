@@ -53,7 +53,11 @@ describe('ContractsService 계약 중복 검사', () => {
     };
     contractWorkDay: { deleteMany: jest.Mock; createMany: jest.Mock };
     contractParty: { deleteMany: jest.Mock; upsert: jest.Mock };
-    contractStatusHistory: { deleteMany: jest.Mock; create: jest.Mock };
+    contractStatusHistory: {
+      deleteMany: jest.Mock;
+      create: jest.Mock;
+      updateMany: jest.Mock;
+    };
     invitation: { updateMany: jest.Mock };
   };
 
@@ -146,7 +150,11 @@ describe('ContractsService 계약 중복 검사', () => {
       },
       contractWorkDay: { deleteMany: jest.fn(), createMany: jest.fn() },
       contractParty: { deleteMany: jest.fn(), upsert: jest.fn() },
-      contractStatusHistory: { deleteMany: jest.fn(), create: jest.fn() },
+      contractStatusHistory: {
+        deleteMany: jest.fn(),
+        create: jest.fn(),
+        updateMany: jest.fn(),
+      },
       invitation: { updateMany: jest.fn() },
     };
     service = await build(null);
@@ -419,6 +427,54 @@ describe('ContractsService 계약 중복 검사', () => {
       expect(db.staffMember.create).not.toHaveBeenCalled();
       // 새 계약이 쓰는 레코드라 지울 후보가 없다
       expect(db.staffMember.deleteMany).not.toHaveBeenCalled();
+      // 종료 이유는 대체 — 새 계약을 만들기 전에 닫아 링크는 비워 두고, 새 계약(20)을 만든 뒤 채운다(WHALEERP-786)
+      expect(db.contractStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          contractId: 5,
+          toStatus: 'ENDED',
+          endReason: 'REPLACED',
+          replacedByContractId: null,
+        }) as unknown,
+      });
+      expect(db.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+        where: {
+          contractId: { in: [5] },
+          toStatus: 'ENDED',
+          endReason: 'REPLACED',
+          replacedByContractId: null,
+        },
+        data: { replacedByContractId: 20 },
+      });
+      expect(
+        db.contractStatusHistory.updateMany.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(db.contract.create.mock.invocationCallOrder[0]);
+    });
+
+    it('새 레코드를 만들어 대체해도(이름이 다름) 그 새 계약을 종료 이력에 채운다(WHALEERP-786)', async () => {
+      contractRows([
+        {
+          contractId: 5,
+          status: 'PENDING_SIGNATURE',
+          staffMemberId: 2,
+          startDate: null,
+          endDate: null,
+          staffMember: { name: '남도현' },
+        },
+      ]);
+      db.contract.findUnique.mockResolvedValue({
+        status: 'PENDING_SIGNATURE',
+        storeId: 11,
+        staffMember: { phone: '01090145563' },
+      });
+
+      await service.create(dto({ name: '김새봄', replaceContractIds: [5] }), 1);
+
+      expect(db.staffMember.create).toHaveBeenCalled();
+      expect(db.contractStatusHistory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { replacedByContractId: 7 },
+        }) as unknown,
+      );
     });
 
     it('진행 중 계약이 없어도 같은 번호 · 같은 이름의 가입 전 레코드가 있으면 다시 쓴다 (거부 · 만료 뒤 새 초안)', async () => {
@@ -532,6 +588,52 @@ describe('ContractsService 계약 중복 검사', () => {
         contractId: { not: 7 },
       });
       expect(db.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('이어 쓰는 계약이 대체한 계약이다 — 종료 이력에 이유와 이어 쓰는 계약을 바로 남긴다(WHALEERP-786)', async () => {
+      contractRows([
+        {
+          contractId: 5,
+          status: 'PENDING_SEND',
+          staffMemberId: 2,
+          startDate: null,
+          endDate: null,
+          staffMember: { name: '남도현' },
+        },
+      ]);
+      db.contract.findUnique.mockImplementation(
+        ({ where }: { where: { contractId: number } }) =>
+          Promise.resolve(
+            where.contractId === 5
+              ? {
+                  status: 'PENDING_SEND',
+                  storeId: 11,
+                  staffMember: { phone: '01090145563' },
+                }
+              : {
+                  status: 'DRAFT',
+                  staffMemberId: 3,
+                  storeId: 11,
+                  staffMember: { phone: '01090145563' },
+                },
+          ),
+      );
+
+      await service.update(
+        9,
+        7,
+        dto({ isTemporarySave: true, replaceContractIds: [5] }),
+      );
+
+      expect(db.contractStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          contractId: 5,
+          toStatus: 'ENDED',
+          endReason: 'REPLACED',
+          replacedByContractId: 7,
+        }) as unknown,
+      });
+      expect(db.contractStatusHistory.updateMany).not.toHaveBeenCalled();
     });
 
     it('대체를 확인하면 기존 임시저장을 지우고, 계약이 남지 않은 그 레코드도 지운다', async () => {

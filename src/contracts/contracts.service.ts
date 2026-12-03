@@ -58,6 +58,7 @@ import {
   inProgressAtStore,
   InProgressContract,
   lockStaffForReplace,
+  linkReplacement,
   replaceContracts,
   signedOverlap,
 } from './contract-duplicates';
@@ -1435,6 +1436,8 @@ export class ContractsService {
           data: { ...contract, staffMemberId },
           select: { contractId: true },
         });
+        // 대체로 닫은 계약의 종료 이력에 이 새 계약을 채운다 — 닫을 때는 아직 없었다(WHALEERP-786)
+        await linkReplacement(tx, replaced, contractId);
         await saveDocuments(contractId);
         // 종이 계약 등록은 곧바로 체결 완료라 빈 입사일을 채운다 — 다시 쓰는 레코드에 입사일이 있으면 그대로(WHALEERP-613). 이미
         // 시작한 계약이면 직무 · 고용 형태도 옮긴다
@@ -1478,6 +1481,7 @@ export class ContractsService {
           contracts: { select: { contractId: true } },
         },
       });
+      await linkReplacement(tx, replaced, created.contracts[0].contractId);
       await saveDocuments(created.contracts[0].contractId);
       if (status === 'SIGNED')
         await fillHiredDate(tx, created.staffMemberId, fields.startDate);
@@ -1601,6 +1605,8 @@ export class ContractsService {
             toStatus: true,
             actor: true,
             changedAt: true,
+            endReason: true,
+            replacedByContractId: true,
           },
         },
         staffMember: {
@@ -1726,6 +1732,8 @@ export class ContractsService {
         toStatus: h.toStatus,
         actor: h.actor,
         changedAt: h.changedAt.toISOString(),
+        endReason: h.endReason,
+        replacedByContractId: h.replacedByContractId,
       })),
       firstSentAt: iso(firstSent?.changedAt),
       lastSentAt: iso(c.sentAt),
@@ -2049,7 +2057,8 @@ export class ContractsService {
         );
         if (previousStart !== null) throw renewalStartTooEarly(previousStart);
       }
-      await replaceContracts(tx, replaced, dto);
+      // 이어 쓰는 이 계약이 대체한 계약이다 — 종료 이력에 바로 남긴다(WHALEERP-786)
+      await replaceContracts(tx, replaced, dto, contractId);
       // 바로잡기로 체결 완료를 닫은 레코드의 직무 · 고용 형태 · 입사일을 다시 맞춘다 — 이어받는 재계약은 레코드에 쓰지
       // 않아(renewing) 닫힌 계약의 값이 새 계약 시작일까지 남았다(api #157 재리뷰 4 참고)
       await resyncClosedRecords(tx, replaced, current.staffMemberId, dto, now);
@@ -2332,10 +2341,13 @@ export class ContractsService {
         );
         await requireReplaceActions(tx, adminAccountId, replaced, ASK_DELETER);
         checkReplace(replaced, dto.replaceContractIds);
-        await replaceContracts(tx, replaced, {
-          storeId: current.storeId,
-          phone: dto.phone,
-        });
+        // 번호를 고친 이 계약이 대체한 계약이다 — 종료 이력에 바로 남긴다(WHALEERP-786)
+        await replaceContracts(
+          tx,
+          replaced,
+          { storeId: current.storeId, phone: dto.phone },
+          contractId,
+        );
         replacedContracts = replaced.length > 0;
         await dropOrphanRecords(
           tx,
@@ -2610,6 +2622,16 @@ export class ContractsService {
             select: { contractId: true },
             take: 1,
           },
+          // 마지막 종료 이력의 이유(WHALEERP-786) — 상태 칸에 「계약 종료 · 새 계약으로 대체」를 보인다
+          contractStatusHistories: {
+            where: { toStatus: 'ENDED' },
+            orderBy: [
+              { changedAt: 'desc' },
+              { contractStatusHistoryId: 'desc' },
+            ],
+            take: 1,
+            select: { endReason: true },
+          },
         },
         // 등록 시각이 같은 계약끼리 페이지를 넘나들지 않게 id 를 마지막에 둔다.
         orderBy: [{ createdAt: 'desc' }, { contractId: 'desc' }],
@@ -2667,6 +2689,11 @@ export class ContractsService {
           ? null
           : dateOnly(renewalDateOf(r)),
         previousContractId: r.previousContractId,
+        // 종료된 계약만 — 종료 뒤 상태가 바뀌는 일은 없지만, 지금 종료가 아니면 지난 종료 이유를 싣지 않는다
+        endReason:
+          r.status === 'ENDED'
+            ? (r.contractStatusHistories[0]?.endReason ?? null)
+            : null,
       })),
     };
   }

@@ -270,6 +270,8 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
           toStatus: 'DRAFT',
           actor: 'ADMIN',
           changedAt: new Date('2026-10-12T01:00:00Z'),
+          endReason: null,
+          replacedByContractId: null,
         },
       ],
       staffMember: {
@@ -349,6 +351,8 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
             toStatus: 'DRAFT',
             actor: 'ADMIN',
             changedAt: '2026-10-12T01:00:00.000Z',
+            endReason: null,
+            replacedByContractId: null,
           },
         ],
         // 임시저장 — 보낸 적이 없고 전자계약이라 발송 · 등록 칸이 비어 있다(WHALEERP-328)
@@ -458,6 +462,40 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
         });
       }
       expect(prisma.adminAccount.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('새 계약으로 대체돼 종료된 계약은 그 종료 이력에 이유와 대체한 새 계약을 싣는다(WHALEERP-786)', async () => {
+      prisma.contract.findUnique.mockResolvedValue({
+        ...draftRow,
+        status: 'ENDED',
+        contractStatusHistories: [
+          {
+            fromStatus: 'PENDING_SIGNATURE',
+            toStatus: 'ENDED',
+            actor: 'ADMIN',
+            changedAt: new Date('2026-10-20T01:00:00Z'),
+            endReason: 'REPLACED',
+            replacedByContractId: 42,
+          },
+          ...draftRow.contractStatusHistories,
+        ],
+      });
+      const detail = await service.findOne(9, 7);
+      expect(detail.histories[0]).toEqual({
+        fromStatus: 'PENDING_SIGNATURE',
+        toStatus: 'ENDED',
+        actor: 'ADMIN',
+        changedAt: '2026-10-20T01:00:00.000Z',
+        endReason: 'REPLACED',
+        replacedByContractId: 42,
+      });
+      const [args] = prisma.contract.findUnique.mock.calls[0] as [
+        { select: { contractStatusHistories: { select: object } } },
+      ];
+      expect(args.select.contractStatusHistories.select).toMatchObject({
+        endReason: true,
+        replacedByContractId: true,
+      });
     });
 
     it('이력이 없는 옛 체결 완료 종이 계약은 만든 때를 등록일로 준다', async () => {

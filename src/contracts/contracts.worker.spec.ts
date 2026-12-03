@@ -410,6 +410,50 @@ describe('ContractsService.updateWorker', () => {
     expect(tx.contractParty.upsert).not.toHaveBeenCalled();
   });
 
+  it('새 번호의 같은 점포 진행 중 계약을 대체하면 종료 이력에 이유와 번호를 고친 이 계약을 남긴다(WHALEERP-786)', async () => {
+    const NEW_PHONE = '01011112222';
+    tx.contract.findMany.mockResolvedValueOnce([
+      {
+        contractId: 5,
+        status: 'PENDING_SEND',
+        staffMemberId: 8,
+        startDate: null,
+        endDate: null,
+        staffMember: { name: '다른사람' },
+      },
+    ]);
+    // 대체할 계약은 잠근 뒤 다시 읽는다 — 새 번호 · 같은 점포의 발송 대기
+    tx.contract.findUnique.mockImplementation(
+      ({ where }: { where: { contractId: number } }) =>
+        Promise.resolve(
+          where.contractId === 5
+            ? {
+                status: 'PENDING_SEND',
+                storeId: 11,
+                staffMember: { phone: NEW_PHONE },
+              }
+            : row(),
+        ),
+    );
+    const extra = tx as unknown as Record<string, unknown>;
+    extra.invitation = { updateMany: jest.fn() };
+    Object.assign(tx.staffMember, {
+      updateMany: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    });
+    await service
+      .updateWorker(9, 7, dto({ phone: NEW_PHONE, replaceContractIds: [5] }))
+      .catch(() => undefined);
+    expect(tx.contractStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        contractId: 5,
+        toStatus: 'ENDED',
+        endReason: 'REPLACED',
+        replacedByContractId: 7,
+      }) as unknown,
+    });
+  });
+
   it('새 번호의 같은 점포 임시저장을 대체하려면 삭제 권한도 있어야 한다 — 없으면 409 전에 403(api #97 리뷰)', async () => {
     tx.contract.findMany.mockResolvedValueOnce([
       {

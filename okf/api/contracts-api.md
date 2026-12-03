@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice; admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-27T03:16:05Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T01:56:27Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -17,7 +17,7 @@ sources:
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-11-20T02:01:07Z
+    last_modified: 2026-12-03T01:56:27Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -29,11 +29,11 @@ sources:
   - id: contract-duplicates
     resource: ../../src/contracts/contract-duplicates.ts
     title: 계약 중복 검사 (WHALEERP-129)
-    last_modified: 2026-11-19T08:05:22Z
+    last_modified: 2026-12-03T01:56:27Z
   - id: contract-status
     resource: ../../src/contracts/contract-status.ts
     title: 계약 상태 전환 (WHALEERP-151)
-    last_modified: 2026-11-09T07:55:00Z
+    last_modified: 2026-12-03T01:56:27Z
   - id: contract-send
     resource: ../../src/contracts/contract-send.service.ts
     title: 근로계약 재발송 (WHALEERP-136 · 611)
@@ -126,6 +126,10 @@ rejected) and `staffRetired` (재직 상태 퇴직; a 퇴직 예정 is false). T
 「소속 확인 중」 · 「퇴직」 from them. `renewalDate` is the 갱신 예정일 — for a 체결 완료 whose end date is today or later,
 30 days before it, else null (`renewalDateOf` in `contract-renewal.ts`, the same rule as the 직원 상세 요약,
 WHALEERP-156) — also null once it has a live 재계약, like the 갱신 예정 notice. `previousContractId` marks a 재계약 row.
+`endReason` (WHALEERP-786) is the reason on the contract's latest 종료 history row, only while its status is `ENDED`:
+`REPLACED` when a new contract replaced it (the cell shows 「계약 종료 · 새 계약으로 대체」), else null — other endings (퇴직 ·
+관리자 종료 · 재계약 시작 · 탈퇴 · 바로잡기) and endings from before the column carry no reason yet. Labels:
+`GET /enums/ContractEndReason`.
 
 It is the first domain module after the samples were removed, so it is the
 worked example `okf/index.md` used to lack.
@@ -415,7 +419,12 @@ What it refuses, before writing:
   대체하시겠습니까?」 and resends with `replaceContractIds` naming **all** of them (up to
   200 — 체결 완료 pile up when the same number is rehired). Then a
   임시저장 is deleted (rows, as in DELETE) and 발송 대기 · 서명 대기 are closed as
-  `ENDED` with an `ADMIN` history row; a list that changed meanwhile is asked
+  `ENDED` with an `ADMIN` history row carrying **`end_reason = REPLACED`** and **`replaced_by_contract_id`** — the
+  contract that replaced it (WHALEERP-786). `PUT` and `PATCH /:id/worker` know it already (the contract being
+  edited); `POST` closes the old ones before it creates the new contract, so it writes the reason first and fills
+  the id right after the create (`linkReplacement`). The FK is `ON DELETE SET NULL`: when the replacing contract is
+  deleted later (a 임시저장 deleted, replaced in turn, or purged with its record), the reason stays and only the link
+  goes; a list that changed meanwhile is asked
   again. The `SENT` invitations of the replaced contracts' records become `EXPIRED` — a link
   must not lead to an ended contract, and a retiring or differently named record is not
   reused, so the next send would not close them (api #65 re-review). Each contract is row-locked (`FOR UPDATE`, before its child rows —
@@ -641,7 +650,9 @@ row and sends, as `POST` does. The path id goes through `ContractIdPipe`: anythi
 `GET` also feeds the 상세 screen: `storeName` (read from `stores` separately —
 it is a 1팀 table with no Prisma relation; a deleted store still shows its
 name) with `storeIsHq` (본사 점포 → 「[본사] 상호」 on screen, WHALEERP-750), `draftAction`, and `histories` (newest first, ties broken by the later
-row id, `changedAt` as ISO 8601).
+row id, `changedAt` as ISO 8601). Each row carries `endReason` and `replacedByContractId` (WHALEERP-786) — set only on a
+종료 row closed by 대체(`REPLACED` and the new contract, which may be null if it was deleted since); the 상세 shows
+「직원 서명 대기 → 계약 종료(새 계약으로 대체)」 and a 「새 계약 보기 ›」 link from them.
 
 It also carries the 발송 · 처리 정보 the 상세 shows (WHALEERP-328, 2026-10-23), all ISO 8601 or null:
 - `firstSentAt` — the first history row into 발송 대기 or 서명 대기 (its DB time, so a few ms off the request time);
