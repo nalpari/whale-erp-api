@@ -215,7 +215,7 @@ front repo beside this one).
 `contract_end_reason` (`REPLACED` 새 계약으로 대체 — one value to start) and two nullable columns to
 `contract_status_histories`: `end_reason` and `replaced_by_contract_id` (→ `contracts`, **`ON DELETE SET NULL`** — the
 replacing contract can be deleted by a 임시저장 delete, a later 대체 or the 3-year purge, possibly on another record; the
-reason stays). A CHECK keeps the link only with `REPLACED`; an index covers the FK. Written by hand into the migration and
+reason stays). Two CHECKs keep the link only with `REPLACED` and the reason only on a row into `ENDED`; an index covers the FK. Written by hand into the migration and
 `schema.prisma` (a warning comment above the columns); `_model.py` · `docs/raw` · the front logical catalog have not caught up.
 
 **직원 계정 약관 동의 has its own log table** (WHALEERP-774, ACC-23, 2026-11-27 김민식).

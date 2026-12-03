@@ -314,6 +314,25 @@ describe('replaceContracts', () => {
     expect(d.contract.deleteMany).not.toHaveBeenCalled();
   });
 
+  it('잘못 올린 계약 바로잡기로 체결 완료를 닫아도 종료 이유는 대체다 — 새 계약이 그 계약을 갈아 끼운다(WHALEERP-786, 2026-12-03 김민식)', async () => {
+    const d = db('SIGNED');
+    await run(
+      d,
+      { contractId: 9, status: 'SIGNED', staffMemberId: 4, ...WHO },
+      42,
+    );
+    expect(d.contractStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        contractId: 9,
+        fromStatus: 'SIGNED',
+        toStatus: 'ENDED',
+        actor: 'ADMIN',
+        endReason: 'REPLACED',
+        replacedByContractId: 42,
+      },
+    });
+  });
+
   it('대체한 계약을 이미 알면(이어 쓰기 · 근로자 정보 수정) 종료 이력에 그 계약을 바로 남긴다(WHALEERP-786)', async () => {
     const d = db('PENDING_SIGNATURE');
     await run(

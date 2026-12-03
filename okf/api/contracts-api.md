@@ -128,7 +128,9 @@ rejected) and `staffRetired` (재직 상태 퇴직; a 퇴직 예정 is false). T
 WHALEERP-156) — also null once it has a live 재계약, like the 갱신 예정 notice. `previousContractId` marks a 재계약 row.
 `endReason` (WHALEERP-786) is the reason on the contract's latest 종료 history row, only while its status is `ENDED`:
 `REPLACED` when a new contract replaced it (the cell shows 「계약 종료 · 새 계약으로 대체」), else null — other endings (퇴직 ·
-관리자 종료 · 재계약 시작 · 탈퇴 · 바로잡기) and endings from before the column carry no reason yet. Labels:
+관리자 종료 · 재계약 시작 · 탈퇴) and endings from before the column carry no reason yet. 잘못 올린 계약 **바로잡기** closes a 체결
+완료 through the same 대체, so it is `REPLACED` too (2026-12-03 김민식 — the new contract takes its place); its row tells
+itself apart by `fromStatus = SIGNED`. Labels:
 `GET /enums/ContractEndReason`.
 
 It is the first domain module after the samples were removed, so it is the

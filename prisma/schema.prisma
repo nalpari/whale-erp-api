@@ -1184,7 +1184,7 @@ model ContractStatusHistory {
   /// 변경 일시
   changedAt               DateTime          @default(now()) @map("changed_at") @db.Timestamptz(6)
   // 종료 이유 · 대체한 새 계약(WHALEERP-786, 20261203104252_team3_contract_end_reason)은 3팀 논리 카탈로그 · _model.py 에 아직 없어
-  // 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 두 칸 · 관계가 빠진다. SQL 에만 있는 것: CHECK 1
+  // 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 두 칸 · 관계가 빠진다. SQL 에만 있는 것: CHECK 2
   /// 종료 이유 — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체(REPLACED). 그 밖의 종료와 옛 이력은 NULL (WHALEERP-786)
   endReason               ContractEndReason? @map("end_reason")
   /// 대체한 새 계약 — contracts FK. 종료 이유가 대체일 때만. 작성 경로는 새 계약을 만든 뒤 채운다. 새 계약이 지워지면 NULL(ON DELETE SET NULL) (WHALEERP-786)
