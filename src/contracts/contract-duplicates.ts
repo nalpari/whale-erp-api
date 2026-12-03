@@ -286,11 +286,14 @@ export function signedOverlap(
  * 계약마다 행을 잠그고 상태 · 점포 · 번호를 다시 읽는다. 읽은 뒤 다른 요청이 바꿨으면(이어 쓰기로 번호를 바꿈 ·
  * 삭제 · 상태 변경) 아무것도 지우지 않고 409 로 트랜잭션째 되돌린다. 직원 레코드는 남긴다 — 새 계약이 다시 쓴다. 그 레코드의
  * 나가 있던 초대는 무효로 한다.
+ * 종료 이력에는 이유(REPLACED)와 대체한 새 계약(`replacedBy`)을 남긴다(WHALEERP-786). 새 계약을 아직 만들기 전이면(작성) 비워 두고,
+ * 만든 뒤 linkReplacement 로 채운다.
  */
 export async function replaceContracts(
   db: Prisma.TransactionClient,
   contracts: InProgressContract[],
   at: { storeId: number; phone: string },
+  replacedBy?: number,
 ): Promise<void> {
   for (const c of contracts) {
     // 직원 행 → 계약 행 — 대체는 그 계약의 가입 전 직원 레코드를 지울 수 있다(dropOrphanRecords, api #104)
@@ -326,6 +329,10 @@ export async function replaceContracts(
     // 상태에서만 바꾸고 이력을 남긴다.
     await transition(db, c.contractId, 'ENDED', 'ADMIN', {
       from: now.status ? [now.status] : [],
+      history: {
+        endReason: 'REPLACED',
+        replacedByContractId: replacedBy ?? null,
+      },
     });
   }
   // 대체된 계약의 직원 레코드에 나가 있던 초대는 무효로 한다 — 종료된 계약으로 이어지는 링크를 남기지 않는다. 퇴직(예정) ·
@@ -336,6 +343,45 @@ export async function replaceContracts(
       where: { staffMemberId: { in: records }, status: 'SENT' },
       data: { status: 'EXPIRED' },
     });
+}
+
+/**
+ * 작성(새 계약을 만든 뒤) — replaceContracts 가 이번에 종료로 닫은 계약(임시저장은 행째 지워 빠진다)의 대체 이력에 새 계약을
+ * 채운다(WHALEERP-786). 종료된 계약은 다시 종료되지 않아 대체 이력은 계약마다 하나라 링크가 빈 그 줄만 고른다.
+ */
+export async function linkReplacement(
+  db: Prisma.TransactionClient,
+  contracts: InProgressContract[],
+  replacedBy: number,
+): Promise<void> {
+  const closed = contracts
+    .filter((c) => c.status !== 'DRAFT')
+    .map((c) => c.contractId);
+  if (closed.length === 0) return;
+  await db.contractStatusHistory.updateMany({
+    where: {
+      contractId: { in: closed },
+      toStatus: 'ENDED',
+      endReason: 'REPLACED',
+      replacedByContractId: null,
+    },
+    data: { replacedByContractId: replacedBy },
+  });
+}
+
+/**
+ * 이 계약을 대체한 새 계약으로 가리키는 링크를 비운다(WHALEERP-786) — 대체한 임시저장의 근무지 · 번호를 나중에 바꾸면, 닫힌 계약의
+ * 「새 계약 보기」가 다른 점포 · 번호의 계약을 가리킨 채 남지 않게. 이유(REPLACED)는 남는다 — 그 계약이 대체로 끝난 사실은 그대로다.
+ * 이번 저장의 새 대체(replaceContracts)보다 먼저 부른다 — 뒤에 부르면 방금 남긴 링크까지 비운다.
+ */
+export async function unlinkReplacement(
+  db: Prisma.TransactionClient,
+  contractId: number,
+): Promise<void> {
+  await db.contractStatusHistory.updateMany({
+    where: { replacedByContractId: contractId },
+    data: { replacedByContractId: null },
+  });
 }
 
 /**

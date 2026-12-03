@@ -156,9 +156,10 @@ for t in model.values():
         col = next(x for x in t.cols if x.name == c)
         opt = "" if col.notnull else "?"
         nm = f'"{n}", ' if n else ""
+        on_delete = {"RESTRICT": "Restrict", "SET NULL": "SetNull"}[M.FK_ON_DELETE.get((s, c), "RESTRICT")]
         lines.append((None, fk_field(s, c, d), MODEL[d] + opt,
                       f'@relation({nm}fields: [{camel(c)}], references: [{camel(model[d].pk[0])}], '
-                      f'onDelete: Restrict, onUpdate: NoAction, map: "{s}_{c}_fkey")'))
+                      f'onDelete: {on_delete}, onUpdate: NoAction, map: "{s}_{c}_fkey")'))
     for f, typ, n in back.get(t.name, []):
         lines.append((None, f, typ, f'@relation("{n}")' if n else ""))
     w1 = max(len(x[1]) for x in lines)

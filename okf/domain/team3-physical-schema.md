@@ -4,8 +4,12 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-27T04:14:50Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:19:40Z }
 sources:
+  - id: contract-end-reason
+    resource: ../../prisma/migrations/20261203104252_team3_contract_end_reason/migration.sql
+    title: 근로계약 종료 이유 end_reason · 대체한 새 계약 replaced_by_contract_id (WHALEERP-786)
+    last_modified: 2026-12-03T05:19:40Z
   - id: account-terms-agreements
     resource: ../../prisma/migrations/20261127105251_team3_account_terms_agreements/migration.sql
     title: 직원 계정 약관 동의 이력 account_terms_agreement_logs · accounts.terms_agreed_at (WHALEERP-774)
@@ -97,15 +101,15 @@ sources:
   - id: physical-sql
     resource: ../../docs/raw/2026-10-06-3팀-schema.sql
     title: 3팀 물리 스키마 DDL
-    last_modified: 2026-11-11T00:17:00Z
+    last_modified: 2026-12-03T05:19:40Z
   - id: physical-model
     resource: ../../docs/erd-physical/_model.py
     title: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-    last_modified: 2026-11-11T00:17:00Z
+    last_modified: 2026-12-03T05:19:40Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 48개 + 1팀 27개)
-    last_modified: 2026-11-17T06:50:00Z
+    last_modified: 2026-12-03T05:19:40Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -206,6 +210,20 @@ lets NULLs repeat, so a withdrawn e-mail can sign up again as a new account. Two
 (운영 알림, now 12) and `EMAIL_STAFF_WITHDRAW_DONE`, came in the same migration with 임시 wording — see
 [My profile](/api/my-profile.md) 「회원 탈퇴」. `_model.py` · `docs/raw` follow by hand (the physical generator needs the
 front repo beside this one).
+
+**A 종료 history row can say why** (WHALEERP-786, 2026-12-03 김민식). `20261203104252_team3_contract_end_reason` adds enum
+`contract_end_reason` (`REPLACED` 새 계약으로 대체 — one value to start) and two nullable columns to
+`contract_status_histories`: `end_reason` and `replaced_by_contract_id` (→ `contracts`, **`ON DELETE SET NULL`** — the
+replacing contract can be deleted by a 임시저장 delete, a later 대체 or the 3-year purge, possibly on another record; the
+reason stays). Three CHECKs keep the link only with `REPLACED`, never on the row's own contract, and the reason only on a row into `ENDED`; an index covers the FK. The two
+columns are in `_model.py` (`ADD` · `ENUMS` · `FK_TARGET` · `CHECKS` · `INDEXES`) and `docs/raw` was regenerated; the migration is the
+lines that regeneration added. It is the first foreign key that is not `RESTRICT`, so `_model.FK_ON_DELETE` now maps
+(table, column) → `SET NULL`, read by both generators (anything absent stays `RESTRICT`). The same run synced the drifted
+`contract_document_kind` (「서명 요청본」, `20261203093241`) and `contracts.status` · `contract_documents.kind` comments
+(`_model.NOTE` — the front catalog still has the old words), which docs/raw had missed. `schema.prisma` stays hand-edited
+to the generator's output for these models only — re-running `_build_prisma.py` reorders the whole 3팀 section.
+Checked by applying every migration to one PGlite and 1팀 + the new 3팀 `schema.sql` to another: `contract_status_histories` ·
+`contracts` · `contract_documents` columns, comments, constraints, indexes and the three enums matched.
 
 **직원 계정 약관 동의 has its own log table** (WHALEERP-774, ACC-23, 2026-11-27 김민식).
 `20261127105251_team3_account_terms_agreements` adds `accounts.terms_agreed_at` (the time the two required 약관 were agreed;

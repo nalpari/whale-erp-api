@@ -3,6 +3,7 @@ import {
   Gender,
   ContractDocumentKind,
   ContractDraftAction,
+  ContractEndReason,
   ContractMethod,
   ContractStatus,
   EmploymentType,
@@ -85,6 +86,16 @@ export class ContractListItemDto {
   /** 재계약이면 직전 계약 ID(WHALEERP-156) — 상태 칸에 「재계약」을 붙인다. 아니면 null */
   @ApiProperty({ nullable: true, type: Number })
   previousContractId: number | null;
+  /**
+   * 종료 이유(WHALEERP-786) — 계약 종료(ENDED)일 때 마지막 종료 이력의 이유. 새 계약으로 대체되면 REPLACED(상태 칸 「계약 종료 · 새 계약으로
+   * 대체」). 그 밖의 종료(퇴직 · 관리자 종료 · 재계약 시작 등) · 옛 종료 · 종료가 아닌 계약은 null. 한글은 `GET /enums/ContractEndReason`
+   */
+  @ApiProperty({
+    enum: ContractEndReason,
+    enumName: 'ContractEndReason',
+    nullable: true,
+  })
+  endReason: ContractEndReason | null;
 }
 
 /** 상태별 계약 수 */
@@ -126,6 +137,19 @@ export class ContractStatusHistoryDto {
   actor: StatusChangeActor;
   /** ISO 8601 */
   changedAt: string;
+  /**
+   * 종료 이유(WHALEERP-786) — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체되면 REPLACED(「계약 종료(새 계약으로 대체)」). 그 밖의 줄 ·
+   * 대체가 아닌 종료 · 옛 이력은 null
+   */
+  @ApiProperty({
+    enum: ContractEndReason,
+    enumName: 'ContractEndReason',
+    nullable: true,
+  })
+  endReason: ContractEndReason | null;
+  /** 대체한 새 계약 ID(WHALEERP-786) — 종료 이유가 대체일 때. 그 계약이 지워졌으면(임시저장 삭제 · 파기) null — 화면은 「새 계약 보기」를 두지 않는다 */
+  @ApiProperty({ nullable: true, type: Number })
+  replacedByContractId: number | null;
 }
 
 /** 근무 요일 한 줄. 시각은 HH:mm */

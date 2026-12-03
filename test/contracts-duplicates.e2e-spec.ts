@@ -189,6 +189,68 @@ describe('계약 중복 검사 (e2e, DB)', () => {
     expect(await recordsOf(phone)).toHaveLength(1);
   });
 
+  it('대체로 닫은 계약의 종료 이력에 이유(REPLACED)와 새 계약을 남기고, 상세 · 목록이 싣는다(WHALEERP-786)', async () => {
+    const phone = nextPhone();
+    const first = await contracts.create(dto(phone), adminId);
+    const second = await contracts.create(
+      dto(phone, { replaceContractIds: [first.contractId] }),
+      adminId,
+    );
+
+    const ended = await prisma.contractStatusHistory.findFirstOrThrow({
+      where: { contractId: first.contractId, toStatus: 'ENDED' },
+    });
+    expect(ended).toMatchObject({
+      endReason: 'REPLACED',
+      replacedByContractId: second.contractId,
+    });
+    const detail = await contracts.findOne(adminId, first.contractId);
+    expect(detail.histories[0]).toMatchObject({
+      toStatus: 'ENDED',
+      endReason: 'REPLACED',
+      replacedByContractId: second.contractId,
+    });
+    // 새 계약의 첫 이력은 종료가 아니라 이유가 없다
+    const created = await contracts.findOne(adminId, second.contractId);
+    expect(created.histories.every((h) => h.endReason === null)).toBe(true);
+    const listed = await contracts.list(adminId, {
+      page: 1,
+      pageSize: 100,
+      staffMemberName: '남도현',
+    });
+    const row = (id: number) => listed.items.find((i) => i.contractId === id);
+    expect(row(first.contractId)?.endReason).toBe('REPLACED');
+    expect(row(second.contractId)?.endReason).toBeNull();
+  });
+
+  it('임시저장으로 대체한 뒤 그 임시저장을 지워도 외래키 오류 없이 링크만 비워지고 이유는 남는다(WHALEERP-786)', async () => {
+    const phone = nextPhone();
+    const first = await contracts.create(dto(phone), adminId);
+    const draft = await contracts.create(
+      dto(phone, {
+        isTemporarySave: true,
+        replaceContractIds: [first.contractId],
+      }),
+      adminId,
+    );
+    await expect(
+      prisma.contractStatusHistory.findFirstOrThrow({
+        where: { contractId: first.contractId, toStatus: 'ENDED' },
+      }),
+    ).resolves.toMatchObject({ replacedByContractId: draft.contractId });
+
+    await contracts.remove(adminId, draft.contractId);
+
+    await expect(
+      prisma.contractStatusHistory.findFirstOrThrow({
+        where: { contractId: first.contractId, toStatus: 'ENDED' },
+      }),
+    ).resolves.toMatchObject({
+      endReason: 'REPLACED',
+      replacedByContractId: null,
+    });
+  });
+
   it('진행 중 계약이 없어도(거부 뒤) 같은 번호의 가입 전 레코드를 다시 쓴다', async () => {
     const phone = nextPhone();
     const first = await contracts.create(dto(phone), adminId);
