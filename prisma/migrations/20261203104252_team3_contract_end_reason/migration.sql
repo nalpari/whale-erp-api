@@ -30,5 +30,5 @@ ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_historie
 -- 종료 이유는 종료(ENDED)로 바꾼 줄에만 있다
 ALTER TABLE "contract_status_histories" ADD CONSTRAINT "contract_status_histories_end_reason_only_ended" CHECK ("end_reason" IS NULL OR "to_status" = 'ENDED');
 
-COMMENT ON COLUMN "contract_status_histories"."end_reason" IS '종료 이유 — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체(REPLACED). 그 밖의 종료와 옛 이력은 NULL (WHALEERP-786)';
-COMMENT ON COLUMN "contract_status_histories"."replaced_by_contract_id" IS '대체한 새 계약 — contracts FK. 종료 이유가 대체일 때만. 작성 경로는 새 계약을 만든 뒤 채운다. 새 계약이 지워지면 NULL(ON DELETE SET NULL) (WHALEERP-786)';
+COMMENT ON COLUMN "contract_status_histories"."end_reason" IS '종료 이유 — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체(REPLACED). 그 밖의 종료와 옛 이력은 NULL (WHALEERP-786) (물리에서 추가)';
+COMMENT ON COLUMN "contract_status_histories"."replaced_by_contract_id" IS '대체한 새 계약 — contracts FK. 종료 이유가 대체일 때만. 작성 경로는 새 계약을 만든 뒤 채운다. 새 계약이 지워지면 NULL(ON DELETE SET NULL) (WHALEERP-786) (물리에서 추가)';

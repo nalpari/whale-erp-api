@@ -259,13 +259,14 @@ def build_sql(model):
         o.append(f"CREATE UNIQUE INDEX {q(M.key_name(t, cols))} ON {q(t)} ({', '.join(q(c) for c in cols)}) "
                  f"NULLS NOT DISTINCT;  -- {note}")
     o.append("")
-    o.append("-- ── 외래키 (모두 ON DELETE RESTRICT — 삭제는 is_deleted 로 하는 논리 삭제다) ──")
+    o.append("-- ── 외래키 (ON DELETE RESTRICT — 삭제는 is_deleted 로 하는 논리 삭제다. _model.FK_ON_DELETE 에 적은 것만 다르다) ──")
     for t in model.values():
         for c in t.cols:
             if c.ref:
                 rt, rc = c.ref
+                on_delete = M.FK_ON_DELETE.get((t.name, c.name), "RESTRICT")
                 o.append(f"ALTER TABLE {q(t.name)} ADD CONSTRAINT {q(t.name + '_' + c.name + '_fkey')} "
-                         f"FOREIGN KEY ({q(c.name)}) REFERENCES {q(rt)} ({q(rc)}) ON DELETE RESTRICT ON UPDATE NO ACTION;")
+                         f"FOREIGN KEY ({q(c.name)}) REFERENCES {q(rt)} ({q(rc)}) ON DELETE {on_delete} ON UPDATE NO ACTION;")
     o.append("")
     o.append("-- ── 조회 인덱스 ──")
     for t, cols in M.INDEXES:
@@ -683,7 +684,8 @@ def build_md(model, dropped, checks):
          "- 1팀 테이블 `stores` · `bp_codes` · `admin_accounts` 는 만들지 않고 정수 기본키를 외래키로 참조한다. 1팀 schema.sql 을 먼저 적용한 DB 에 얹는다.", "",
          "## 물리 규칙", "",
          "- 기본키 `{참조 단수}_id integer GENERATED ALWAYS AS IDENTITY`. 1:1·복합 PK 테이블(" + ", ".join(f"`{x}`" for x in sorted(M.KEEP_PK)) + ")은 외래키를 묶은 PK.",
-         "- 외래키 `{참조 단수}_id integer`, 관리자를 가리키면 `{역할}_by`. 모두 `ON DELETE RESTRICT` — 삭제는 `is_deleted` 논리 삭제다.",
+         "- 외래키 `{참조 단수}_id integer`, 관리자를 가리키면 `{역할}_by`. `ON DELETE RESTRICT` — 삭제는 `is_deleted` 논리 삭제다. "
+         + "예외: " + ", ".join(f"`{t}.{c}` {a}" for (t, c), a in M.FK_ON_DELETE.items()) + ".",
          "- 시각 `timestamptz(6)` · 날짜 `date` · 금액 `integer`(원 단위, BigInt 를 쓰지 않는다) · JSON `jsonb` · 암호화 값 `bytea`.",
          "- 논리 타입 enum 은 PostgreSQL enum, 운영 중 바뀌는 목록은 공통코드 `*_code text`(외래키 없음).",
          "- `is_deleted` 는 삭제가 가능한 테이블에만 둔다. `*_histories` · `*_logs` 에는 두지 않는다.",
