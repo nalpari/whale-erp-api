@@ -75,15 +75,19 @@ function dayOf(at: Date): string {
 }
 
 /**
- * 기간 등록(WHALEERP-730)의 묶음 #{변경내용} — 「11월 17일(화)~11월 21일(토) 근무 3건 추가」. 직원마다 한 번, 기간과 건수만
- * 적는다(2026-11-17 재영). 기간은 그 직원에게 실제로 생긴 첫 날 ~ 마지막 날이고, 같은 날의 여러 건이면 날짜 하나다. 그 직원에게
- * 한 건만 생겼으면 쓰지 않고 한 건 등록 문구(시각까지)로 적는다(noticeScheduleChange).
+ * 기간 등록(WHALEERP-730) · 기간 수정 · 삭제(WHALEERP-791)의 묶음 #{변경내용} — 「11월 17일(화)~11월 21일(토) 근무 3건 추가」
+ * (수정이면 「… 수정」, 삭제면 「… 삭제」). 직원마다 한 번, 기간과 건수만 적는다(2026-11-17 재영). 기간은 그 직원에게 실제로
+ * 바뀐 첫 날 ~ 마지막 날이고, 같은 날의 여러 건이면 날짜 하나다. 한 번에 바뀐 것은 모두 같은 종류다. 그 직원에게 한 건만
+ * 바뀌었으면 쓰지 않고 한 건 문구(시각까지)로 적는다(noticeScheduleChange).
  */
 export function rangeText(changes: ScheduleChange[]): string {
   const starts = changes.map(startOf).sort((a, b) => a.getTime() - b.getTime());
   const first = dayOf(starts[0]);
   const last = dayOf(starts[starts.length - 1]);
-  return `${first === last ? first : `${first}~${last}`} 근무 ${changes.length}건 추가`;
+  const verb = { CREATED: '추가', UPDATED: '수정', DELETED: '삭제' }[
+    changes[0].kind
+  ];
+  return `${first === last ? first : `${first}~${last}`} 근무 ${changes.length}건 ${verb}`;
 }
 
 /** 변경의 시작 시각 — 등록 · 수정은 변경 후, 삭제는 변경 전 */
@@ -129,7 +133,7 @@ export async function noticeScheduleChange(
     workScheduleId: number;
     /** 이번 저장에서 그 직원에게 생긴 변경. 일괄 등록은 여러 건을 알림 하나로 묶는다(저장 한 번에 직원마다 한 번, #201) */
     changes: ScheduleChange[];
-    /** 기간 등록 — 여러 건을 하나하나 적지 않고 기간 · 건수로 묶는다(rangeText, WHALEERP-730) */
+    /** 기간 등록 · 수정 · 삭제 — 여러 건을 하나하나 적지 않고 기간 · 건수로 묶는다(rangeText, WHALEERP-730 · 791) */
     range?: boolean;
   },
 ): Promise<ScheduleMail | null> {

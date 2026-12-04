@@ -16153,6 +16153,256 @@
         ]
       }
     },
+    "/work-schedules/{workScheduleId}/range": {
+      "get": {
+        "operationId": "WorkSchedulesController_rangeCount",
+        "parameters": [
+          {
+            "name": "workScheduleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "weekdays",
+            "required": true,
+            "in": "query",
+            "description": "요일 — 0(일) ~ 6(토), 1~7개",
+            "schema": {
+              "minItems": 1,
+              "maxItems": 7,
+              "example": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "type": "array",
+              "items": {
+                "type": "number",
+                "maximum": 6,
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": true,
+            "in": "query",
+            "description": "시작일 YYYY-MM-DD",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": true,
+            "in": "query",
+            "description": "종료일 YYYY-MM-DD — 시작일과 같거나 뒤, 시작일부터 92일 안",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkScheduleRangeCountDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 오류 · 종료일이 시작일보다 앞섬 · 기간 92일 초과 · 요일 없음 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근무스케줄 관리 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 근무스케줄 · 지움 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "기간 수정 · 삭제의 대상 건수(WHALEERP-791) — 기준 근무스케줄의 직원에서 기간 · 요일에 드는 것. 500건을 넘어도 센다",
+        "tags": [
+          "WorkSchedules"
+        ]
+      },
+      "patch": {
+        "operationId": "WorkSchedulesController_rangeUpdate",
+        "parameters": [
+          {
+            "name": "workScheduleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RangeUpdateWorkSchedulesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RangeUpdateWorkSchedulesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 오류 · 24시간짜리 · 휴게가 근무시간 이상 · 종료일이 시작일보다 앞섬 · 기간 92일 초과 · 요일 없음 · WORK_SCHEDULE_RANGE_TOO_MANY(대상 500건 초과) — 이때는 아무것도 저장하지 않는다 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근무스케줄 관리 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 근무스케줄 · 지움 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "기간 수정(WHALEERP-791) — 대상마다 근무일은 그대로 두고 시각 · 휴게를 바꾼다. 쪼갠 근무 날 · 바꿀 수 없는 날은 건너뛰어\n`skipped` 로 돌려주고 나머지는 저장한다. 알림은 한 번(기간 · 건수)",
+        "tags": [
+          "WorkSchedules"
+        ]
+      },
+      "delete": {
+        "operationId": "WorkSchedulesController_rangeRemove",
+        "parameters": [
+          {
+            "name": "workScheduleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "weekdays",
+            "required": true,
+            "in": "query",
+            "description": "요일 — 0(일) ~ 6(토), 1~7개",
+            "schema": {
+              "minItems": 1,
+              "maxItems": 7,
+              "example": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "type": "array",
+              "items": {
+                "type": "number",
+                "maximum": 6,
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": true,
+            "in": "query",
+            "description": "시작일 YYYY-MM-DD",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": true,
+            "in": "query",
+            "description": "종료일 YYYY-MM-DD — 시작일과 같거나 뒤, 시작일부터 92일 안",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RangeDeleteWorkSchedulesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 오류 · 종료일이 시작일보다 앞섬 · 기간 92일 초과 · 요일 없음 · WORK_SCHEDULE_RANGE_TOO_MANY(대상 500건 초과) — 이때는 아무것도 지우지 않는다 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근무스케줄 관리 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 근무스케줄 · 지움 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "기간 삭제(WHALEERP-791) — 대상을 모두 지운다(쪼갠 근무 날도). 알림은 한 번(기간 · 건수)",
+        "tags": [
+          "WorkSchedules"
+        ]
+      }
+    },
     "/me/work-schedules": {
       "get": {
         "operationId": "MyWorkSchedulesController_list",
@@ -35521,6 +35771,132 @@
         },
         "required": [
           "workScheduleId"
+        ]
+      },
+      "WorkScheduleRangeCountDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "RangeUpdateWorkSchedulesDto": {
+        "type": "object",
+        "properties": {
+          "weekdays": {
+            "description": "요일 — 0(일) ~ 6(토), 1~7개",
+            "minItems": 1,
+            "maxItems": 7,
+            "example": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 6,
+              "minimum": 0
+            }
+          },
+          "fromDate": {
+            "type": "string",
+            "description": "시작일 YYYY-MM-DD"
+          },
+          "toDate": {
+            "type": "string",
+            "description": "종료일 YYYY-MM-DD — 시작일과 같거나 뒤, 시작일부터 92일 안"
+          },
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "breakMinutes": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "weekdays",
+          "fromDate",
+          "toDate",
+          "startTime",
+          "endTime",
+          "breakMinutes"
+        ]
+      },
+      "WorkScheduleRangeSkipDto": {
+        "type": "object",
+        "properties": {
+          "workDate": {
+            "type": "string",
+            "description": "건너뛴 근무일 YYYY-MM-DD"
+          },
+          "statusCode": {
+            "type": "number",
+            "description": "한 건 수정이면 받았을 HTTP 상태 — 쪼갠 근무 날은 409"
+          },
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "WORK_SCHEDULE_SPLIT_DAY · WORK_SCHEDULE_OVERLAP · WORK_SCHEDULE_NO_CONTRACT · WORK_SCHEDULE_AFTER_RETIREMENT · WORK_SCHEDULE_NOT_JOINED 등. 없으면 null"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workDate",
+          "statusCode",
+          "code",
+          "message"
+        ]
+      },
+      "RangeUpdateWorkSchedulesResponseDto": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "description": "바꾼 근무스케줄(근무일 순)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkScheduleDto"
+            }
+          },
+          "skipped": {
+            "description": "건너뛴 날(근무일 순)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkScheduleRangeSkipDto"
+            }
+          }
+        },
+        "required": [
+          "updated",
+          "skipped"
+        ]
+      },
+      "RangeDeleteWorkSchedulesResponseDto": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "description": "지운 근무스케줄 ID(근무일 순)",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "deleted"
         ]
       },
       "MyWorkScheduleListResponseDto": {
