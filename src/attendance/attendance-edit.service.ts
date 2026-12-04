@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -32,11 +34,21 @@ import {
 } from '../staff-members/kst-date';
 import { kstTimeOf } from '../work-schedules/work-schedule-rules';
 import { EDITABLE_MONTHS, editableStart } from './attendance-rules';
-import { contractCovers } from '../work-schedules/work-schedules.service';
+import {
+  codeOf,
+  contractCovers,
+  SAVE_FAILURE_LIMIT,
+} from '../work-schedules/work-schedules.service';
 import type {
   AttendanceEditResultDto,
   AttendanceHistoryEntryDto,
   AttendanceHistoryResponseDto,
+  BulkAttendanceCorrectionFailureDto,
+  BulkAttendancePairDto,
+  BulkCorrectAttendanceDto,
+  BulkCorrectAttendanceResponseDto,
+  BulkCorrectedAttendanceDto,
+  BulkUnchangedAttendanceDto,
   CorrectAttendanceDto,
   ProxyAttendanceDto,
   ProxyStaffResponseDto,
@@ -78,6 +90,16 @@ function assertNotFuture(...times: (Date | null)[]) {
       '아직 오지 않은 시각은 등록할 수 없습니다. 퇴근이 출근보다 이르면 다음 날 퇴근입니다.',
     );
 }
+/**
+ * 값이 같고 확인 필요 사유도 없는 보정 — 단건은 그대로 400 「바뀐 값이 없습니다.」, 일괄 보정은 실패가 아니라 `unchanged` 로 가른다
+ * (문장 비교로 가르지 않게 따로 둔다, WHALEERP-792)
+ */
+export class NothingChangedException extends BadRequestException {
+  constructor() {
+    super('바뀐 값이 없습니다.');
+  }
+}
+
 const rejection = (
   status: HttpStatus,
   error: string,
@@ -186,6 +208,8 @@ type RecordRow = Prisma.AttendanceRecordGetPayload<{
  */
 @Injectable()
 export class AttendanceEditService {
+  private readonly logger = new Logger(AttendanceEditService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scope: AdminScopeService,
@@ -207,180 +231,299 @@ export class AttendanceEditService {
     bp?: TargetBpContext,
   ): Promise<AttendanceEditResultDto> {
     const access = await this.access(adminAccountId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      const pair = await this.lockedPair(tx, access, recordId);
-      const day = pair.day;
-      if (pair.checkIn && !dto.checkInTime)
-        throw new BadRequestException('출근 시각을 입력해 주세요.');
-      if (pair.checkOut && !dto.checkOutTime)
-        throw new BadRequestException('퇴근 시각을 입력해 주세요.');
-      if (
-        (pair.checkIn?.recordedAt.toISOString() ?? null) !==
-          (dto.expectedCheckInAt
-            ? new Date(dto.expectedCheckInAt).toISOString()
-            : null) ||
-        (pair.checkOut?.recordedAt.toISOString() ?? null) !==
-          (dto.expectedCheckOutAt
-            ? new Date(dto.expectedCheckOutAt).toISOString()
-            : null)
-      )
-        throw new ConflictException(
-          rejection(
-            HttpStatus.CONFLICT,
-            'Conflict',
-            'ATTENDANCE_CHANGED',
-            '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
-          ),
-        );
+    return this.prisma.$transaction((tx) =>
+      this.correctPair(tx, access, adminAccountId, recordId, dto),
+    );
+  }
 
-      let { inAt, outAt } = shiftOf(day, dto.checkInTime, dto.checkOutTime);
-      // 출근 없는 퇴근에 출근을 채울 때 출근이 퇴근보다 늦으면 전날 밤 출근이다 — 그 짝의 날은 퇴근한 날이라 퇴근은 그날 그대로 둔다
-      if (
-        !pair.checkIn &&
-        dto.checkInTime &&
-        dto.checkOutTime &&
-        minutes(dto.checkOutTime) <= minutes(dto.checkInTime)
-      ) {
-        inAt = at(addDays(day, -1), dto.checkInTime);
-        outAt = at(day, dto.checkOutTime);
-      }
-      // 화면이 퇴근 날(출근한 날 · 다음 날)을 보내면 그대로 따른다 — 짐작하지 않는다(PR #159 리뷰)
-      if (
-        pair.checkIn &&
-        inAt &&
-        dto.checkOutTime &&
-        dto.checkOutNextDay !== undefined
-      ) {
-        outAt = at(
-          dto.checkOutNextDay ? addDays(day, 1) : day,
-          dto.checkOutTime,
+  /**
+   * 출퇴근 기록 일괄 보정(WHALEERP-792) — 줄 하나가 단건 보정 한 건이다. 요청 순서대로 한 줄씩 따로 트랜잭션으로 `correctPair` 를
+   * 타므로 3개월 · 미래 시각 · 날짜 넘김 · 겹침 · 동시 수정 · 대신 등록 유지 · 이력 · 확인 필요 해제가 단건과 같고, 같은 직원의 줄끼리도
+   * 앞 줄이 커밋된 뒤 뒷 줄의 겹침을 본다. 되는 줄만 저장한다 — 「바뀐 값이 없습니다.」는 실패가 아니라 `unchanged`, 그 밖의 거절은
+   * 단건 상태 · code · 문장으로 `failed`. 예상 못 한 오류도 그 줄의 500 `ATTENDANCE_SAVE_FAILED` 로 남기고 다음 줄로 가며, 연달아
+   * `SAVE_FAILURE_LIMIT` 번이면 남은 줄은 시도하지 않고 같은 실패로 채운다(근무스케줄 일괄 등록과 같다).
+   */
+  async bulkCorrect(
+    adminAccountId: number,
+    dto: BulkCorrectAttendanceDto,
+    bp?: TargetBpContext,
+  ): Promise<BulkCorrectAttendanceResponseDto> {
+    const access = await this.access(adminAccountId, bp);
+    const corrected: BulkCorrectedAttendanceDto[] = [];
+    const unchanged: BulkUnchangedAttendanceDto[] = [];
+    const failed: BulkAttendanceCorrectionFailureDto[] = [];
+    const saveFailed = (index: number, recordId: number) => ({
+      index,
+      recordId,
+      statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+      code: 'ATTENDANCE_SAVE_FAILED' as const,
+      message: '저장하지 못했습니다. 이 줄만 다시 시도해 주세요.',
+    });
+    /** 실패 줄의 지금 짝 — 트랜잭션 밖에서 다시 읽는다. 찾지 못하거나(404) 읽지 못하면 null(404 가 아니면 warn 을 남긴다) */
+    const currentPair = (recordId: number) =>
+      this.pairOf(this.prisma, access, recordId)
+        .then(punchesOf)
+        .catch((e) => {
+          if (!(e instanceof NotFoundException))
+            this.logger.warn(
+              `attendance bulk correction re-read FAILED recordId ${recordId}: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          return null;
+        });
+    let unexpectedInRow = 0;
+    for (const [index, item] of dto.items.entries()) {
+      const { recordId } = item;
+      if (unexpectedInRow >= SAVE_FAILURE_LIMIT) {
+        // 남은 줄은 시도하지 않는다 — 같은 실패로 채운다(짝도 읽지 않는다)
+        this.logger.error(
+          `attendance bulk correction STOPPED after ${SAVE_FAILURE_LIMIT} unexpected failures in a row: ${dto.items.length - index} rows not tried`,
         );
-        if (outAt <= inAt)
-          throw new BadRequestException(
-            '퇴근이 출근보다 이르거나 같습니다. 다음 날 퇴근이면 「다음 날 퇴근」을 골라 주세요.',
+        failed.push(
+          ...dto.items.slice(index).map((rest, k) => ({
+            ...saveFailed(index + k, rest.recordId),
+            pair: null,
+          })),
+        );
+        break;
+      }
+      try {
+        const done = await this.prisma.$transaction(async (tx) => {
+          const result = await this.correctPair(
+            tx,
+            access,
+            adminAccountId,
+            recordId,
+            { ...item, reason: dto.reason },
+            { requireNextDay: true },
           );
+          return {
+            ...result,
+            pair: punchesOf(await this.pairOf(tx, access, recordId)),
+          };
+        });
+        corrected.push({ index, recordId, ...done });
+        unexpectedInRow = 0;
+      } catch (error) {
+        if (error instanceof NothingChangedException) {
+          unchanged.push({ index, recordId });
+          unexpectedInRow = 0;
+          continue;
+        }
+        // 업무 규칙(400 · 404 · 409)이 아닌 오류(트랜잭션 시간 초과 · 연결 등)도 그 줄의 실패로 남기고 다음으로 간다
+        if (!(error instanceof HttpException)) {
+          this.logger.error(
+            `attendance bulk correction row ${index} recordId ${recordId} adminAccountId ${adminAccountId} FAILED: ${error instanceof Error ? error.message : String(error)}`,
+            error instanceof Error ? error.stack : undefined,
+          );
+          failed.push({
+            ...saveFailed(index, recordId),
+            pair: await currentPair(recordId),
+          });
+          unexpectedInRow += 1;
+          continue;
+        }
+        unexpectedInRow = 0;
+        failed.push({
+          index,
+          recordId,
+          statusCode: error.getStatus(),
+          code: codeOf(error) as BulkAttendanceCorrectionFailureDto['code'],
+          message: error.message,
+          pair: await currentPair(recordId),
+        });
       }
-      // 24시간 넘는 짝(09:00 → 다음 날 10:00 — 퇴근을 출근 다음 날까지 받아 생긴다)은 시각만으로 나타낼 수 없다. 퇴근 시각을 그대로
-      // 두면 원래 퇴근 순간을 지킨다 — 다시 만들면 같은 날로 당겨져 근무가 사라진다(PR #159 리뷰). 퇴근 시각을 바꾸거나 24시간 안의
-      // 짝(보통 밤샘 22:00 → 06:00)이면 늘 하던 대로 시각으로 다시 만든다 — 그 짝은 시각만으로 나타낼 수 있어 짐작할 일이 없다
-      else if (
-        pair.checkIn &&
-        pair.checkOut &&
-        inAt &&
-        pair.checkOut.recordedAt.getTime() - pair.checkIn.recordedAt.getTime() >
-          24 * 60 * 60_000 &&
-        dto.checkOutTime === kstTimeOf(pair.checkOut.recordedAt) &&
-        pair.checkOut.recordedAt > inAt
-      )
-        outAt = pair.checkOut.recordedAt;
-      assertNotFuture(inAt, outAt);
-      // 짝은 출근한 날의 것이다(급여 · 목록 모두) — 출근을 전날로 옮겼으면 그날로 기간 · 명세서 확정을 본다
-      const pairDay = inAt ? kstToday(inAt) : day;
-      assertEditable(pairDay);
-      const before = summaryOf(
-        pair.checkIn?.recordedAt ?? null,
-        pair.checkOut?.recordedAt ?? null,
-      );
-      const after = summaryOf(inAt, outAt);
-      if (before === after && !pair.hasReason)
-        throw new BadRequestException('바뀐 값이 없습니다.');
+    }
+    return {
+      corrected,
+      unchanged,
+      failed,
+      isPayslipConfirmed: corrected.some((c) => c.isPayslipConfirmed),
+    };
+  }
 
-      const now = new Date();
-      // 고친 짝이 그 직원의 다른 기록과 겹치면 막는다 — 겹친 시간이 급여에 두 번 들어가지 않게(자기 짝은 빼고 본다)
-      if (inAt)
-        await assertNoOverlap(
-          tx,
-          pair.staffMemberId,
-          inAt,
-          outAt,
-          now,
-          pair.ids,
-        );
-      const reviewed = {
-        reviewReason: null,
-        reviewedBy: adminAccountId,
-        reviewedAt: now,
-      };
-      // 대신 등록한 짝의 빈 쪽을 채우면 새 기록도 그 대신 등록의 것으로 만든다 — 한 짝 안에서 등록 방식이 섞이지 않게(운영 정책
-      // ATT-20 v283, WHALEERP-687). 등록자 · 사유 · 받은 시각을 그 대신 등록에서 가져와 이력에는 대신 등록 한 건과 이 보정 한 건만
-      // 남는다(대신 등록 이력은 받은 시각으로 묶는다). 그 밖의 짝은 직원 등록으로 만든다(2026-10-26 재영)
-      const origin = [pair.checkIn, pair.checkOut].find(
-        (r) => r?.entryMethod === 'PROXY',
+  /**
+   * 짝 하나의 보정 — 단건 `correct()` 와 일괄 보정이 함께 쓰는 트랜잭션 안 본문. 값이 같고 확인 필요 사유도 없으면
+   * `NothingChangedException`(단건은 그대로 400 「바뀐 값이 없습니다.」, 일괄은 `unchanged`). `requireNextDay`(일괄만) 면 출근이 있는
+   * 짝에 퇴근 시각을 보낼 때 checkOutNextDay 가 필수다 — 단건의 퇴근 날 짐작을 일괄에서는 쓰지 않는다(설계 원칙 2, PR #341 리뷰)
+   */
+  private async correctPair(
+    tx: Tx,
+    access: Awaited<ReturnType<AttendanceEditService['access']>>,
+    adminAccountId: number,
+    recordId: number,
+    dto: CorrectAttendanceDto,
+    { requireNextDay = false }: { requireNextDay?: boolean } = {},
+  ): Promise<AttendanceEditResultDto> {
+    const pair = await this.lockedPair(tx, access, recordId);
+    const day = pair.day;
+    if (pair.checkIn && !dto.checkInTime)
+      throw new BadRequestException('출근 시각을 입력해 주세요.');
+    if (pair.checkOut && !dto.checkOutTime)
+      throw new BadRequestException('퇴근 시각을 입력해 주세요.');
+    if (
+      (pair.checkIn?.recordedAt.toISOString() ?? null) !==
+        (dto.expectedCheckInAt
+          ? new Date(dto.expectedCheckInAt).toISOString()
+          : null) ||
+      (pair.checkOut?.recordedAt.toISOString() ?? null) !==
+        (dto.expectedCheckOutAt
+          ? new Date(dto.expectedCheckOutAt).toISOString()
+          : null)
+    )
+      throw new ConflictException(
+        rejection(
+          HttpStatus.CONFLICT,
+          'Conflict',
+          'ATTENDANCE_CHANGED',
+          '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
+        ),
       );
-      const filled = origin
-        ? {
-            entryMethod: 'PROXY' as const,
-            proxyBy: origin.proxyBy,
-            proxyReason: origin.proxyReason,
-            receivedAt: origin.receivedAt,
-          }
-        : { receivedAt: now };
-      let checkInId = pair.checkIn?.attendanceRecordId ?? null;
-      if (pair.checkIn && inAt)
-        await tx.attendanceRecord.update({
-          where: { attendanceRecordId: pair.checkIn.attendanceRecordId },
-          data: { recordedAt: inAt, ...reviewed },
-        });
-      else if (inAt) {
-        const created = await tx.attendanceRecord.create({
-          data: {
-            staffMemberId: pair.staffMemberId,
-            storeId: pair.storeId,
-            kind: 'CHECK_IN',
-            recordedAt: inAt,
-            ...filled,
-            reviewedBy: adminAccountId,
-            reviewedAt: now,
-          },
-          select: { attendanceRecordId: true },
-        });
-        checkInId = created.attendanceRecordId;
-      }
-      if (pair.checkOut && outAt)
-        await tx.attendanceRecord.update({
-          where: { attendanceRecordId: pair.checkOut.attendanceRecordId },
-          data: {
-            recordedAt: outAt,
-            checkInAttendanceRecordId: checkInId,
-            ...reviewed,
-          },
-        });
-      else if (outAt && checkInId)
-        await tx.attendanceRecord.create({
-          data: {
-            staffMemberId: pair.staffMemberId,
-            storeId: pair.storeId,
-            kind: 'CHECK_OUT',
-            recordedAt: outAt,
-            ...filled,
-            checkInAttendanceRecordId: checkInId,
-            reviewedBy: adminAccountId,
-            reviewedAt: now,
-          },
-        });
-      // 이력은 짝의 원래 기록(출근, 없으면 퇴근)에 남긴다 — 기록 하나가 이력을 여럿 가진다
-      await tx.attendanceCorrection.create({
+    if (
+      requireNextDay &&
+      pair.checkIn &&
+      dto.checkOutTime &&
+      dto.checkOutNextDay === undefined
+    )
+      throw new BadRequestException(
+        '퇴근이 출근한 날인지 다음 날인지 함께 보내 주세요.',
+      );
+
+    let { inAt, outAt } = shiftOf(day, dto.checkInTime, dto.checkOutTime);
+    // 출근 없는 퇴근에 출근을 채울 때 출근이 퇴근보다 늦으면 전날 밤 출근이다 — 그 짝의 날은 퇴근한 날이라 퇴근은 그날 그대로 둔다
+    if (
+      !pair.checkIn &&
+      dto.checkInTime &&
+      dto.checkOutTime &&
+      minutes(dto.checkOutTime) <= minutes(dto.checkInTime)
+    ) {
+      inAt = at(addDays(day, -1), dto.checkInTime);
+      outAt = at(day, dto.checkOutTime);
+    }
+    // 화면이 퇴근 날(출근한 날 · 다음 날)을 보내면 그대로 따른다 — 짐작하지 않는다(PR #159 리뷰)
+    if (
+      pair.checkIn &&
+      inAt &&
+      dto.checkOutTime &&
+      dto.checkOutNextDay !== undefined
+    ) {
+      outAt = at(dto.checkOutNextDay ? addDays(day, 1) : day, dto.checkOutTime);
+      if (outAt <= inAt)
+        throw new BadRequestException(
+          '퇴근이 출근보다 이르거나 같습니다. 다음 날 퇴근이면 「다음 날 퇴근」을 골라 주세요.',
+        );
+    }
+    // 24시간 넘는 짝(09:00 → 다음 날 10:00 — 퇴근을 출근 다음 날까지 받아 생긴다)은 시각만으로 나타낼 수 없다. 퇴근 시각을 그대로
+    // 두면 원래 퇴근 순간을 지킨다 — 다시 만들면 같은 날로 당겨져 근무가 사라진다(PR #159 리뷰). 퇴근 시각을 바꾸거나 24시간 안의
+    // 짝(보통 밤샘 22:00 → 06:00)이면 늘 하던 대로 시각으로 다시 만든다 — 그 짝은 시각만으로 나타낼 수 있어 짐작할 일이 없다
+    else if (
+      pair.checkIn &&
+      pair.checkOut &&
+      inAt &&
+      pair.checkOut.recordedAt.getTime() - pair.checkIn.recordedAt.getTime() >
+        24 * 60 * 60_000 &&
+      dto.checkOutTime === kstTimeOf(pair.checkOut.recordedAt) &&
+      pair.checkOut.recordedAt > inAt
+    )
+      outAt = pair.checkOut.recordedAt;
+    assertNotFuture(inAt, outAt);
+    // 짝은 출근한 날의 것이다(급여 · 목록 모두) — 출근을 전날로 옮겼으면 그날로 기간 · 명세서 확정을 본다
+    const pairDay = inAt ? kstToday(inAt) : day;
+    assertEditable(pairDay);
+    const before = summaryOf(
+      pair.checkIn?.recordedAt ?? null,
+      pair.checkOut?.recordedAt ?? null,
+    );
+    const after = summaryOf(inAt, outAt);
+    if (before === after && !pair.hasReason)
+      throw new NothingChangedException();
+
+    const now = new Date();
+    // 고친 짝이 그 직원의 다른 기록과 겹치면 막는다 — 겹친 시간이 급여에 두 번 들어가지 않게(자기 짝은 빼고 본다)
+    if (inAt)
+      await assertNoOverlap(tx, pair.staffMemberId, inAt, outAt, now, pair.ids);
+    const reviewed = {
+      reviewReason: null,
+      reviewedBy: adminAccountId,
+      reviewedAt: now,
+    };
+    // 대신 등록한 짝의 빈 쪽을 채우면 새 기록도 그 대신 등록의 것으로 만든다 — 한 짝 안에서 등록 방식이 섞이지 않게(운영 정책
+    // ATT-20 v283, WHALEERP-687). 등록자 · 사유 · 받은 시각을 그 대신 등록에서 가져와 이력에는 대신 등록 한 건과 이 보정 한 건만
+    // 남는다(대신 등록 이력은 받은 시각으로 묶는다). 그 밖의 짝은 직원 등록으로 만든다(2026-10-26 재영)
+    const origin = [pair.checkIn, pair.checkOut].find(
+      (r) => r?.entryMethod === 'PROXY',
+    );
+    const filled = origin
+      ? {
+          entryMethod: 'PROXY' as const,
+          proxyBy: origin.proxyBy,
+          proxyReason: origin.proxyReason,
+          receivedAt: origin.receivedAt,
+        }
+      : { receivedAt: now };
+    let checkInId = pair.checkIn?.attendanceRecordId ?? null;
+    if (pair.checkIn && inAt)
+      await tx.attendanceRecord.update({
+        where: { attendanceRecordId: pair.checkIn.attendanceRecordId },
+        data: { recordedAt: inAt, ...reviewed },
+      });
+    else if (inAt) {
+      const created = await tx.attendanceRecord.create({
         data: {
-          attendanceRecordId:
-            pair.checkIn?.attendanceRecordId ??
-            pair.checkOut!.attendanceRecordId,
-          beforeValue: valueOf(
-            pair.checkIn?.recordedAt ?? null,
-            pair.checkOut?.recordedAt ?? null,
-          ),
-          afterValue: valueOf(inAt, outAt),
-          reason: dto.reason,
-          correctedBy: adminAccountId,
-          correctedAt: now,
+          staffMemberId: pair.staffMemberId,
+          storeId: pair.storeId,
+          kind: 'CHECK_IN',
+          recordedAt: inAt,
+          ...filled,
+          reviewedBy: adminAccountId,
+          reviewedAt: now,
+        },
+        select: { attendanceRecordId: true },
+      });
+      checkInId = created.attendanceRecordId;
+    }
+    if (pair.checkOut && outAt)
+      await tx.attendanceRecord.update({
+        where: { attendanceRecordId: pair.checkOut.attendanceRecordId },
+        data: {
+          recordedAt: outAt,
+          checkInAttendanceRecordId: checkInId,
+          ...reviewed,
         },
       });
-      return {
-        isPayslipConfirmed:
-          (await payslipConfirmed(tx, pair.staffMemberId, pairDay)) ||
-          (pairDay.getTime() !== day.getTime() &&
-            (await payslipConfirmed(tx, pair.staffMemberId, day))),
-      };
+    else if (outAt && checkInId)
+      await tx.attendanceRecord.create({
+        data: {
+          staffMemberId: pair.staffMemberId,
+          storeId: pair.storeId,
+          kind: 'CHECK_OUT',
+          recordedAt: outAt,
+          ...filled,
+          checkInAttendanceRecordId: checkInId,
+          reviewedBy: adminAccountId,
+          reviewedAt: now,
+        },
+      });
+    // 이력은 짝의 원래 기록(출근, 없으면 퇴근)에 남긴다 — 기록 하나가 이력을 여럿 가진다
+    await tx.attendanceCorrection.create({
+      data: {
+        attendanceRecordId:
+          pair.checkIn?.attendanceRecordId ?? pair.checkOut!.attendanceRecordId,
+        beforeValue: valueOf(
+          pair.checkIn?.recordedAt ?? null,
+          pair.checkOut?.recordedAt ?? null,
+        ),
+        afterValue: valueOf(inAt, outAt),
+        reason: dto.reason,
+        correctedBy: adminAccountId,
+        correctedAt: now,
+      },
     });
+    return {
+      isPayslipConfirmed:
+        (await payslipConfirmed(tx, pair.staffMemberId, pairDay)) ||
+        (pairDay.getTime() !== day.getTime() &&
+          (await payslipConfirmed(tx, pair.staffMemberId, day))),
+    };
   }
 
   /** 「이상 없음」(ATT-19) — 기록 값은 그대로 두고 짝의 확인 필요 사유만 지운다. 보정 이력은 남기지 않고 검토자 · 검토 시각만 */
@@ -957,6 +1100,20 @@ async function payslipConfirmed(
   });
   return found !== null;
 }
+
+/** 일괄 보정 결과의 짝 — 기록 ID · 시각(ISO) · HH:mm(한국) */
+const punchesOf = (pair: {
+  checkIn: RecordRow | null;
+  checkOut: RecordRow | null;
+}): BulkAttendancePairDto => {
+  const punch = (r: RecordRow | null) =>
+    r && {
+      attendanceRecordId: r.attendanceRecordId,
+      recordedAt: r.recordedAt.toISOString(),
+      time: kstTimeOf(r.recordedAt),
+    };
+  return { checkIn: punch(pair.checkIn), checkOut: punch(pair.checkOut) };
+};
 
 /** 보정 이력의 값 — 출근 · 퇴근 시각(ISO, 없으면 null) */
 const valueOf = (checkIn: Date | null, checkOut: Date | null) => ({

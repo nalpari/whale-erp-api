@@ -17107,6 +17107,62 @@
         ]
       }
     },
+    "/attendance-records/corrections": {
+      "post": {
+        "operationId": "AttendanceRecordsController_bulkCorrect",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCorrectAttendanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkCorrectAttendanceResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "본문 형식 오류 · 0줄 · 100줄 넘음 · recordId 중복 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "출·퇴근 현황 조회 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "출퇴근 기록 일괄 보정(WHALEERP-792) — 여러 짝을 공통 사유 하나로 보정한다. 줄 하나는 단건 보정(`:recordId/correction`) 한 건과\n같은 검사 · 저장이고 줄마다 따로 저장한다(되는 줄만 저장). 줄의 거절(3개월 · 미래 시각 · 겹침 · 그사이 고침 · 없는 기록 등)은\n요청 전체 오류가 아니라 200 안의 `failed` 로, 바뀐 값이 없는 줄은 `unchanged` 로 돌려준다 — 줄이 전부 실패해도 200 이다",
+        "tags": [
+          "AttendanceRecords"
+        ]
+      }
+    },
     "/attendance-records/{recordId}/correction": {
       "post": {
         "operationId": "AttendanceRecordsController_correct",
@@ -37023,9 +37079,259 @@
           "isPayslipConfirmed"
         ]
       },
+      "BulkCorrectAttendanceItemDto": {
+        "type": "object",
+        "properties": {
+          "expectedCheckInAt": {
+            "type": "string",
+            "description": "화면이 본 출근 기록 시각. 출근이 없던 짝이면 생략. 다르면 그 줄만 409 ATTENDANCE_CHANGED.\n날짜 · 시각 · 시간대(Z 또는 ±HH:mm)가 모두 있는 ISO 8601 — 서버가 내려 준 recordedAt 그대로(예 2026-10-22T00:05:00.000Z ·\n2026-10-22T09:05:00+09:00). 주차 · 연중일 · 날짜만 · 시간대 없음 · 없는 날짜는 400.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "expectedCheckOutAt": {
+            "type": "string",
+            "description": "화면이 본 퇴근 기록 시각. 퇴근이 없던 짝이면 생략. 형식은 expectedCheckInAt 과 같다(시간대까지 있는 ISO 8601, 그 밖은 400)",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "recordId": {
+            "type": "number",
+            "description": "짝의 기준 기록 — 출근 기록 ID, 출근이 없으면 퇴근 기록 ID",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "checkInTime": {
+            "type": "string",
+            "description": "출근 HH:mm. 짝에 출근이 있으면 필수(지우지 않는다) — 바꾸지 않을 때도 원래 시각을 보낸다"
+          },
+          "checkOutTime": {
+            "type": "string",
+            "description": "퇴근 HH:mm. 짝에 퇴근이 있으면 필수 — 바꾸지 않을 때도 원래 시각을 보낸다. 없던 퇴근을 비워 두면 계속 없다"
+          },
+          "checkOutNextDay": {
+            "type": "boolean",
+            "description": "퇴근이 출근한 다음 날인가(출근이 있는 짝에서만 쓰고, null 은 생략으로 본다). 일괄에서는 짝에 출근이 있고 checkOutTime 을 보내면\n필수 — 빠지면 그 줄만 400(단건처럼 서버가 날짜를 짐작하지 않는다). 출근이 없던 짝에서는 보내지 않아도 된다"
+          }
+        },
+        "required": [
+          "recordId"
+        ]
+      },
+      "BulkCorrectAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "보정할 짝. 1~100줄. 같은 recordId 가 두 번 오면 400",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkCorrectAttendanceItemDto"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "description": "보정 사유 — 모든 짝의 이력에 같은 글로 남는다. 앞뒤 공백 제거, 1~500자",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "items",
+          "reason"
+        ]
+      },
+      "BulkAttendancePunchDto": {
+        "type": "object",
+        "properties": {
+          "attendanceRecordId": {
+            "type": "number"
+          },
+          "recordedAt": {
+            "type": "string",
+            "description": "기록 시각(ISO)"
+          },
+          "time": {
+            "type": "string",
+            "description": "기록 시각 HH:mm(한국)"
+          }
+        },
+        "required": [
+          "attendanceRecordId",
+          "recordedAt",
+          "time"
+        ]
+      },
+      "BulkAttendancePairDto": {
+        "type": "object",
+        "properties": {
+          "checkIn": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BulkAttendancePunchDto"
+              }
+            ]
+          },
+          "checkOut": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BulkAttendancePunchDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "checkIn",
+          "checkOut"
+        ]
+      },
+      "BulkCorrectedAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "number",
+            "description": "요청 items 의 순번(0부터)"
+          },
+          "recordId": {
+            "type": "number",
+            "description": "요청의 recordId 그대로"
+          },
+          "isPayslipConfirmed": {
+            "type": "boolean",
+            "description": "단건 보정 결과와 같은 계산 — 짝의 날(출근을 전날로 옮겼으면 두 날 모두)이 확정 · 발송된 급여명세서 기간 안"
+          },
+          "pair": {
+            "description": "저장 뒤 짝",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BulkAttendancePairDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "recordId",
+          "isPayslipConfirmed",
+          "pair"
+        ]
+      },
+      "BulkUnchangedAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "number",
+            "description": "요청 items 의 순번(0부터)"
+          },
+          "recordId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "recordId"
+        ]
+      },
+      "BulkAttendanceCorrectionFailureDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "nullable": true,
+            "description": "단건 응답 본문의 code. 없는 거절(400 · 404)은 null",
+            "enum": [
+              "ATTENDANCE_OVERLAP",
+              "ATTENDANCE_CHANGED",
+              "ATTENDANCE_SAVE_FAILED"
+            ],
+            "type": "string"
+          },
+          "index": {
+            "type": "number",
+            "description": "요청 items 의 순번(0부터)"
+          },
+          "recordId": {
+            "type": "number"
+          },
+          "statusCode": {
+            "type": "number",
+            "description": "단건 보정이었으면 받았을 HTTP 상태 — 400 · 404 · 409, 예상 못 한 저장 오류는 500"
+          },
+          "message": {
+            "type": "string",
+            "description": "단건과 같은 한국어 문장"
+          },
+          "pair": {
+            "nullable": true,
+            "description": "지금 짝(실패해서 바뀌지 않은 값) — 다시 저장할 때 보정 전 · expected 값으로 쓴다. ATTENDANCE_CHANGED 면 다른 관리자가 고친 최신\n값이다. 짝을 찾지 못했거나(404), 다시 읽기에 실패했거나, 연속 저장 실패로 시도하지 않은 줄이면 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BulkAttendancePairDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "index",
+          "recordId",
+          "statusCode",
+          "message",
+          "pair"
+        ]
+      },
+      "BulkCorrectAttendanceResponseDto": {
+        "type": "object",
+        "properties": {
+          "corrected": {
+            "description": "저장한 줄(요청 순서)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkCorrectedAttendanceDto"
+            }
+          },
+          "unchanged": {
+            "description": "바뀐 값이 없어 건너뛴 줄(요청 순서) — 실패가 아니다. 이력 · 연필 · 확인 필요 해제 없음",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkUnchangedAttendanceDto"
+            }
+          },
+          "failed": {
+            "description": "저장하지 못한 줄(요청 순서)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkAttendanceCorrectionFailureDto"
+            }
+          },
+          "isPayslipConfirmed": {
+            "type": "boolean",
+            "description": "corrected 중 하나라도 isPayslipConfirmed — 단건 AttendanceEditResultDto.isPayslipConfirmed 와 같은 뜻"
+          }
+        },
+        "required": [
+          "corrected",
+          "unchanged",
+          "failed",
+          "isPayslipConfirmed"
+        ]
+      },
       "CorrectAttendanceDto": {
         "type": "object",
         "properties": {
+          "expectedCheckInAt": {
+            "type": "string",
+            "description": "화면이 본 출근 기록 시각 — 그사이 다른 관리자가 고쳤으면 409 ATTENDANCE_CHANGED. 출근이 없던 짝이면 생략.\n날짜 · 시각 · 시간대(Z 또는 ±HH:mm)가 모두 있는 ISO 8601 — 서버가 내려 준 recordedAt 그대로(예 2026-10-22T00:05:00.000Z ·\n2026-10-22T09:05:00+09:00). 주차 · 연중일 · 날짜만 · 시간대 없음 · 없는 날짜는 400.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "expectedCheckOutAt": {
+            "type": "string",
+            "description": "화면이 본 퇴근 기록 시각. 퇴근이 없던 짝이면 생략 — 그사이 퇴근이 생겼어도 409. 형식은 expectedCheckInAt 과 같다(시간대까지 있는\nISO 8601, 그 밖은 400)",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
           "checkInTime": {
             "type": "string",
             "description": "출근 HH:mm. 출근이 있으면 필수 — 지우지는 않는다"
@@ -37043,14 +37349,6 @@
             "description": "수정 사유 — 필수, 500자까지",
             "minLength": 1,
             "maxLength": 500
-          },
-          "expectedCheckInAt": {
-            "type": "string",
-            "description": "화면이 본 출근 기록 시각(ISO) — 그사이 다른 관리자가 고쳤으면 409 ATTENDANCE_CHANGED. 출근이 없던 짝이면 생략"
-          },
-          "expectedCheckOutAt": {
-            "type": "string",
-            "description": "화면이 본 퇴근 기록 시각(ISO). 퇴근이 없던 짝이면 생략 — 그사이 퇴근이 생겼어도 409"
           }
         },
         "required": [
