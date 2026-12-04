@@ -109,7 +109,6 @@ import { StoreOptionListResponseDto } from './dto/store-option.response.dto';
 import {
   CONTRACT_TERMS_SELECT,
   contractTermsOf,
-  hhmm,
   weeklyMinutesOf,
 } from './contract-terms';
 import { UpdateWorkerDto } from './dto/update-worker.dto';
@@ -2281,9 +2280,6 @@ export class ContractsService {
               retiredDate: true,
             },
           },
-          contractWorkDays: {
-            select: { weekday: true, startTime: true, endTime: true },
-          },
         },
       });
       if (!current) throw new NotFoundException(CONTRACT_NOT_FOUND);
@@ -2295,17 +2291,11 @@ export class ContractsService {
       if (!current.status || !WORKER_EDITABLE.includes(current.status))
         throw statusConflict(current.status ?? 'PENDING_SEND');
 
-      // 검사들이 받는 모양(계약서 본문)으로 — 근무지 · 기간 · 근무 요일은 지금 계약 값
+      // 검사들이 받는 모양(계약서 본문)으로 — 근무지 · 시작일은 지금 계약 값
       const input = {
         ...dto,
         storeId: current.storeId,
         startDate: current.startDate ? isoDate(current.startDate) : undefined,
-        endDate: current.endDate ? isoDate(current.endDate) : undefined,
-        workDays: current.contractWorkDays.map((d) => ({
-          weekday: d.weekday,
-          startTime: hhmm(d.startTime),
-          endTime: hhmm(d.endTime),
-        })),
       } as CreateContractDto;
       // 운영 정책 ACC-22 — 계약 시작일 기준 만 19세 미만이면 받지 않는다(초안 저장과 같은 문장)
       if (
