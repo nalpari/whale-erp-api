@@ -21,7 +21,7 @@ sources:
   - id: hq-store
     resource: ../../src/stores/hq-store.ts
     title: 본사 점포 — createHqStore · saveHqProfile · syncHqStatus · hqStatusOf(운영 조건 = missingForHqOperation, 주소 · 연락처 제외)
-    last_modified: 2026-12-02T01:32:00Z
+    last_modified: 2026-12-04T00:45:00Z
   - id: next-store-code
     resource: ../../src/stores/next-store-code.ts
     title: claimStoreCode — 점포코드 잠금 · 채번(점포 등록 · 본사 생성 공용)
