@@ -79,7 +79,8 @@ describe('ContractsService 계약 중복 검사', () => {
     ...over,
   });
 
-  // 진행 중 계약 조회와 다른 점포 계약 조회가 같은 contract.findMany 라 where 로 가른다.
+  // 같은 점포 진행 중 계약 조회는 첫 인자로 받는다. 다른 점포 계약 조회(WHALEERP-797 에서 뺀 근무 시간 겹침 검사)가 되살아나면
+  // 겹치는 행(overlapping)을 받아 테스트가 실패하도록 두 번째 인자로 남긴다.
   const contractRows = (inProgress: unknown[], otherStores: unknown[] = []) =>
     db.contract.findMany.mockImplementation((args) =>
       Promise.resolve(
@@ -90,7 +91,12 @@ describe('ContractsService 계약 중복 검사', () => {
   const otherStoreQueries = () =>
     (db.contract.findMany.mock.calls as [{ where?: { storeId?: unknown } }][])
       .map(([args]) => args)
-      .filter((args) => typeof args.where?.storeId === 'object');
+      .filter((args) => {
+        const storeId = args.where?.storeId;
+        return (
+          typeof storeId === 'object' && storeId !== null && 'not' in storeId
+        );
+      });
   const t = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
   const overlapping = {
     startDate: new Date('2026-09-01T00:00:00.000Z'),
