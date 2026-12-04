@@ -141,6 +141,28 @@ describe('hq-store', () => {
         }),
       );
     });
+
+    // 좌표 없이 만든 본사가 DB 기본값(true)으로 위치 적용 사용이 되지 않게 — 점포처럼 미사용으로 시작한다(WHALEERP-749)
+    it.each([
+      ['좌표를 받지 않으면(가입)', undefined],
+      [
+        '좌표가 비어 있으면',
+        { latitude: null, longitude: null, isLocationApplied: true },
+      ],
+      ['좌표만 주고 위치 적용을 생략하면', { latitude: 37.5, longitude: 127 }],
+    ])('%s 위치 적용은 미사용으로 넣는다', async (_, location) => {
+      const t = tx();
+      t.store.findFirst.mockResolvedValue(null);
+      await createHqStore(t as never, {
+        bpCodeId: 3,
+        bpAccountStatusCode: 'ACTIVE',
+        tradeName: '고래상사',
+        biz: {},
+        location,
+        by: null,
+      });
+      expect(dataOf(t.store.create).isLocationApplied).toBe(false);
+    });
   });
 
   describe('syncHqStatus', () => {

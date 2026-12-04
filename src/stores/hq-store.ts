@@ -48,7 +48,7 @@ export type HqBizInput = Partial<{
 export type HqLocationInput = {
   latitude?: number | null;
   longitude?: number | null;
-  /** 생략하면 그대로 둔다(만들 때는 사용) — 좌표를 다시 보내며 이 칸을 빼먹어도 「사용 안 함」이 켜지지 않게 */
+  /** 생략하면 그대로 둔다(만들 때는 미사용) — 좌표를 다시 보내며 이 칸을 빼먹어도 「사용 안 함」이 켜지지 않게 */
   isLocationApplied?: boolean;
 };
 
@@ -195,7 +195,7 @@ const STORE_NAME_MAX = 50;
 
 /**
  * 본사 점포를 만든다 — 가입 · 플랫폼 BP 등록의 트랜잭션 안에서 부른다. 사업장 주소는 본사 점포 주소에도 넣고, 좌표를
- * 받으면 함께 넣는다. 상태는 hqStatusOf 로 정한다(가입은 좌표가 없어 늘 미운영).
+ * 받으면 함께 넣는다. 위치 적용은 좌표가 있을 때만 받은 값(생략하면 미사용)이다. 상태는 hqStatusOf 로 정한다(가입은 좌표가 없어 늘 미운영).
  */
 export async function createHqStore(
   tx: Tx,
@@ -220,13 +220,13 @@ export async function createHqStore(
       zipCode: biz.bizZipCode ?? null,
       address: biz.bizAddress ?? null,
       addressDetail: biz.bizAddressDetail ?? null,
-      ...(location
-        ? {
-            latitude: location.latitude ?? null,
-            longitude: location.longitude ?? null,
-            isLocationApplied: location.isLocationApplied ?? true,
-          }
-        : {}),
+      latitude: location?.latitude ?? null,
+      longitude: location?.longitude ?? null,
+      // 점포처럼 미사용으로 시작하고 좌표가 있을 때만 사용 — DB 기본값(true)에 기대면 좌표 없는 본사가 사용으로 남았다(WHALEERP-749)
+      isLocationApplied:
+        location?.latitude != null && location.longitude != null
+          ? (location.isLocationApplied ?? false)
+          : false,
       isHq: true,
       storeStatusCode: hqStatusOf({
         bizRegistrationNumber: biz.bizRegistrationNumber ?? null,
