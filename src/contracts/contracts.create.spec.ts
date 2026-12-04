@@ -825,7 +825,7 @@ describe('ContractsService.create', () => {
     });
   });
 
-  it('같은 번호로 잠근 뒤 한 트랜잭션에서 재직 확인 · 판별 · 생성을 한다 — 다른 점포 겹침도 보므로 점포는 키에 없다', async () => {
+  it('같은 번호로 잠근 뒤 한 트랜잭션에서 재직 확인 · 판별 · 생성을 한다 — 초대 유형 판별이 그 번호의 계정을 보므로 점포는 키에 없다', async () => {
     await service.create(dto(), 1);
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);

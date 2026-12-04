@@ -1,6 +1,5 @@
 import { ConflictException, HttpStatus } from '@nestjs/common';
-import { ContractStatus, Prisma, Weekday } from '@prisma/client';
-import { DB_ENUMS } from '../enums/db-enums.generated';
+import { ContractStatus, Prisma } from '@prisma/client';
 import { lockContract, lockStaffMember, transition } from './contract-status';
 import { IN_PROGRESS, SIGNED_ONCE } from './signed-contract';
 
@@ -8,24 +7,16 @@ import { IN_PROGRESS, SIGNED_ONCE } from './signed-contract';
 export const SIGNED_NOW = {
   status: 'SIGNED',
 } as const satisfies Prisma.ContractWhereInput;
-import { CreateContractDto } from './dto/create-contract.dto';
 
 /**
  * 계약 중복 검사 (WHALEERP-129, 2026-10-13 김민식 결정).
  *   같은 점포 · 같은 번호에 진행 중 계약이 있으면 409 로 묻고, 관리자가 대체를 확인하면 기존 계약을 닫는다.
- *   다른 점포 · 같은 번호의 계약과 요일별 근무 시간이 겹치면 초안 저장(발송 전)을 409 로 막는다.
+ *   다른 점포의 계약과 근무 시간이 겹치는지는 보지 않는다(WHALEERP-797, 2026-12-04 — 예전 운영 정책 CTR-26 을 뺐다).
  * 같은 사람은 휴대전화번호로 본다 — 가입 전 직원 레코드에는 계정이 없다.
  */
 
 /** 진행 중 — 체결 전이고 끝나지 않은 계약. 같은 점포에 둘이 되지 않게 대체를 묻는다. 값은 순환 없는 signed-contract 에 둔다 */
 export { IN_PROGRESS };
-/** 근무 시간을 차지하는 다른 점포 계약 — 발송 대기부터 체결 완료까지. 임시저장은 아직 계약이 아니라 뺀다. */
-const OCCUPYING: ContractStatus[] = [
-  'PENDING_SEND',
-  'PENDING_SIGNATURE',
-  'CORRECTION_REQUESTED',
-  'SIGNED',
-];
 
 export type InProgressContract = {
   contractId: number;
@@ -410,145 +401,13 @@ export async function dropOrphanRecords(
 }
 
 type Period = { start: string | null; end: string | null };
-type Shift = { weekday: Weekday; start: number; end: number };
 
-const minutes = (hm: string) =>
-  Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 export const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 const utcDate = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
-export const timeOf = (d: Date) => d.toISOString().slice(11, 16);
 
 /** 두 계약 기간이 하루라도 겹치는가. 시작일이 없으면 처음부터, 종료일이 없으면 끝없이로 본다. */
 export function periodsOverlap(a: Period, b: Period): boolean {
   const startsBeforeEnd = (x: Period, y: Period) =>
     x.start === null || y.end === null || x.start <= y.end;
   return startsBeforeEnd(a, b) && startsBeforeEnd(b, a);
-}
-
-const WEEKDAY_ORDER: Weekday[] = [
-  'MON',
-  'TUE',
-  'WED',
-  'THU',
-  'FRI',
-  'SAT',
-  'SUN',
-];
-
-/**
- * 요일이 같고 시업~종업이 겹치는 구간. 끝과 시작이 맞닿는 것(10:00 종업 · 10:00 시업)은 겹침이 아니다. 휴게는
- * 보지 않는다 — 휴게도 그 점포에 매인 시간이다. 같은 요일의 구간은 이어 붙여 하나로 준다.
- */
-export function shiftOverlaps(mine: Shift[], others: Shift[]): Shift[] {
-  const found: Shift[] = [];
-  for (const m of mine)
-    for (const o of others)
-      if (m.weekday === o.weekday && m.start < o.end && o.start < m.end)
-        found.push({
-          weekday: m.weekday,
-          start: Math.max(m.start, o.start),
-          end: Math.min(m.end, o.end),
-        });
-  found.sort(
-    (a, b) =>
-      WEEKDAY_ORDER.indexOf(a.weekday) - WEEKDAY_ORDER.indexOf(b.weekday) ||
-      a.start - b.start,
-  );
-  const merged: Shift[] = [];
-  for (const s of found) {
-    const last = merged.at(-1);
-    if (last && last.weekday === s.weekday && s.start <= last.end)
-      last.end = Math.max(last.end, s.end);
-    else merged.push({ ...s });
-  }
-  return merged;
-}
-
-const WEEKDAY_LABEL = new Map<string, string>(DB_ENUMS.Weekday);
-const minutesToHhmm = (m: number) =>
-  `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-
-/** 「토 10:00~14:00 · 일 09:00~12:00」 — 겹친 구간(내 입력과 겹친 부분만) */
-const overlapText = (overlaps: Shift[]) =>
-  overlaps
-    .map(
-      (o) =>
-        `${WEEKDAY_LABEL.get(o.weekday) ?? o.weekday} ${minutesToHhmm(o.start)}~${minutesToHhmm(o.end)}`,
-    )
-    .join(' · ');
-
-/** 둘 중 이른 날짜(YYYY-MM-DD). 없는 쪽은 끝없음이다. */
-const earlier = (a: string | null, b: string | null) =>
-  a === null ? b : b === null ? a : a < b ? a : b;
-
-/**
- * 다른 점포에서 같은 번호로 근무 시간을 차지하는 계약과 기간 · 요일 · 시간이 겹치면 409. 관리자가 바로 고칠 수 있게
- * 겹친 요일 · 시간(내가 넣은 근무와 겹친 부분만)을 문장과 `overlaps` 로 알린다 — 점포 · BP 는 드러내지 않는다
- * (WHALEERP-744, 2026-11-19 사용자 결정 — 예전엔 운영 정책 CTR-26(2026-10-13 재영)대로 겹쳤다는 것만 알렸다).
- * 퇴직한 직원 레코드의 계약은 퇴직일까지만 본다 — 퇴직 처리는 체결 완료 계약을 닫지 않아, 그대로 두면 다른 점포의
- * 새 계약을 영영 막는다.
- */
-export async function checkWorkTimeOverlap(
-  db: Prisma.TransactionClient,
-  dto: Pick<
-    CreateContractDto,
-    'storeId' | 'phone' | 'startDate' | 'endDate' | 'workDays'
-  >,
-): Promise<void> {
-  const mine: Shift[] = (dto.workDays ?? []).map((d) => ({
-    weekday: d.weekday,
-    start: minutes(d.startTime),
-    end: minutes(d.endTime),
-  }));
-  if (mine.length === 0) return;
-  const others = await db.contract.findMany({
-    where: {
-      storeId: { not: dto.storeId },
-      status: { in: OCCUPYING },
-      staffMember: { phone: dto.phone },
-    },
-    select: {
-      startDate: true,
-      endDate: true,
-      staffMember: { select: { retiredDate: true } },
-      contractWorkDays: {
-        select: { weekday: true, startTime: true, endTime: true },
-      },
-    },
-  });
-  const period = { start: dto.startDate ?? null, end: dto.endDate ?? null };
-  const overlaps = shiftOverlaps(
-    mine,
-    others
-      .filter((o) =>
-        periodsOverlap(period, {
-          start: o.startDate ? isoDate(o.startDate) : null,
-          end: earlier(
-            o.endDate ? isoDate(o.endDate) : null,
-            o.staffMember.retiredDate
-              ? isoDate(o.staffMember.retiredDate)
-              : null,
-          ),
-        }),
-      )
-      .flatMap((o) =>
-        o.contractWorkDays.map((d) => ({
-          weekday: d.weekday,
-          start: minutes(timeOf(d.startTime)),
-          end: minutes(timeOf(d.endTime)),
-        })),
-      ),
-  );
-  if (overlaps.length === 0) return;
-  throw new ConflictException({
-    statusCode: HttpStatus.CONFLICT,
-    error: 'Conflict',
-    code: 'WORK_TIME_OVERLAP',
-    message: `${overlapText(overlaps)} 근무가 다른 점포 근로계약과 겹칩니다.`,
-    overlaps: overlaps.map((o) => ({
-      weekday: o.weekday,
-      startTime: minutesToHhmm(o.start),
-      endTime: minutesToHhmm(o.end),
-    })),
-  });
 }

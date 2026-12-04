@@ -79,13 +79,29 @@ describe('ContractsService 계약 중복 검사', () => {
     ...over,
   });
 
-  // 진행 중 계약 조회와 다른 점포 계약 조회가 같은 contract.findMany 라 where 로 가른다.
+  // 같은 점포 진행 중 계약 조회는 첫 인자로 받는다. 다른 점포 계약 조회(WHALEERP-797 에서 뺀 근무 시간 겹침 검사)가 되살아나면
+  // 겹치는 행(overlapping)을 받아 테스트가 실패하도록 두 번째 인자로 남긴다.
   const contractRows = (inProgress: unknown[], otherStores: unknown[] = []) =>
     db.contract.findMany.mockImplementation((args) =>
       Promise.resolve(
         typeof args.where?.storeId === 'number' ? inProgress : otherStores,
       ),
     );
+  // 다른 점포 계약 조회(예전 근무 시간 겹침 검사, WHALEERP-797 에서 뺌) — 점포를 숫자 하나로 좁히지 않은 contract.findMany.
+  // { not: … } · { notIn: … } · NOT 어느 모양으로 되살아나도 잡는다
+  const otherStoreQueries = () =>
+    (
+      db.contract.findMany.mock.calls as [
+        { where?: { storeId?: unknown; NOT?: unknown } },
+      ][]
+    )
+      .map(([args]) => args)
+      .filter(
+        (args) =>
+          args.where?.NOT !== undefined ||
+          (args.where?.storeId !== undefined &&
+            typeof args.where.storeId !== 'number'),
+      );
   const t = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
   const overlapping = {
     startDate: new Date('2026-09-01T00:00:00.000Z'),
@@ -543,13 +559,13 @@ describe('ContractsService 계약 중복 검사', () => {
       });
     });
 
-    it('초안 저장은 다른 점포 근무 시간과 겹치면 409 로 막는다', async () => {
+    it('초안 저장은 다른 점포 근무 시간을 보지 않는다 — 겹쳐도 막지 않는다(WHALEERP-797)', async () => {
       contractRows([], [overlapping]);
 
-      await expect(service.create(dto(), 1)).rejects.toMatchObject({
-        response: { code: 'WORK_TIME_OVERLAP' },
-      });
-      expect(db.staffMember.create).not.toHaveBeenCalled();
+      await service.create(dto(), 1);
+
+      expect(db.staffMember.create).toHaveBeenCalled();
+      expect(otherStoreQueries()).toEqual([]);
     });
 
     it('임시저장은 다른 점포 근무 시간을 보지 않는다', async () => {
@@ -775,13 +791,13 @@ describe('ContractsService 계약 중복 검사', () => {
       expect(db.contract.updateMany).not.toHaveBeenCalled();
     });
 
-    it('초안 저장으로 넘길 때 다른 점포 근무 시간과 겹치면 409', async () => {
+    it('초안 저장으로 넘길 때도 다른 점포 근무 시간을 보지 않는다(WHALEERP-797)', async () => {
       contractRows([], [overlapping]);
 
-      await expect(
-        service.update(9, 7, dto({ isTemporarySave: false })),
-      ).rejects.toMatchObject({ response: { code: 'WORK_TIME_OVERLAP' } });
-      expect(db.contract.updateMany).not.toHaveBeenCalled();
+      await service.update(9, 7, dto({ isTemporarySave: false }));
+
+      expect(db.contract.updateMany).toHaveBeenCalled();
+      expect(otherStoreQueries()).toEqual([]);
     });
   });
 });
