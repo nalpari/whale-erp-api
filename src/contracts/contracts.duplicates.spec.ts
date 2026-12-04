@@ -87,16 +87,21 @@ describe('ContractsService 계약 중복 검사', () => {
         typeof args.where?.storeId === 'number' ? inProgress : otherStores,
       ),
     );
-  // 다른 점포 계약 조회(예전 근무 시간 겹침 검사, WHALEERP-797 에서 뺌) — 점포 조건이 { not: … } 인 contract.findMany
+  // 다른 점포 계약 조회(예전 근무 시간 겹침 검사, WHALEERP-797 에서 뺌) — 점포를 숫자 하나로 좁히지 않은 contract.findMany.
+  // { not: … } · { notIn: … } · NOT 어느 모양으로 되살아나도 잡는다
   const otherStoreQueries = () =>
-    (db.contract.findMany.mock.calls as [{ where?: { storeId?: unknown } }][])
+    (
+      db.contract.findMany.mock.calls as [
+        { where?: { storeId?: unknown; NOT?: unknown } },
+      ][]
+    )
       .map(([args]) => args)
-      .filter((args) => {
-        const storeId = args.where?.storeId;
-        return (
-          typeof storeId === 'object' && storeId !== null && 'not' in storeId
-        );
-      });
+      .filter(
+        (args) =>
+          args.where?.NOT !== undefined ||
+          (args.where?.storeId !== undefined &&
+            typeof args.where.storeId !== 'number'),
+      );
   const t = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
   const overlapping = {
     startDate: new Date('2026-09-01T00:00:00.000Z'),
