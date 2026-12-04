@@ -5,6 +5,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MyContractViewsService } from './my-contract-views.service';
+import { SIGNED_ONCE } from './signed-contract';
 
 const NOW = new Date('2026-10-21T05:00:00.000Z');
 const day = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
@@ -43,6 +44,7 @@ describe('MyContractViewsService', () => {
       retiredDate: null,
       employmentType: 'FULL_TIME',
     },
+    contractsAsPrevious: [],
     ...o,
   });
 
@@ -106,8 +108,92 @@ describe('MyContractViewsService', () => {
           signDeadlineAt: '2026-11-19T01:00:00.000Z',
           processedAt: '2026-10-20T01:00:00.000Z',
           awaitingSignature: true,
+          workEndDate: null,
         },
       ]);
+    });
+
+    it('재계약 시작일을 함께 읽는다 — 날인한 적 있는 다음 계약 중 가장 먼저 시작하는 것', async () => {
+      tx.contract.findMany.mockResolvedValue([]);
+      await service().list(77, NOW);
+      const [args] = tx.contract.findMany.mock.calls[0] as [
+        Prisma.ContractFindManyArgs,
+      ];
+      expect(
+        (args.select as Record<string, unknown>).contractsAsPrevious,
+      ).toEqual({
+        where: SIGNED_ONCE,
+        orderBy: [{ startDate: 'asc' }, { contractId: 'asc' }],
+        take: 1,
+        select: { startDate: true },
+      });
+    });
+
+    describe('근무 종료일(workEndDate) — 종료된 계약만, 비지 않는다', () => {
+      const ended = (o: Record<string, unknown>) =>
+        row({ status: 'ENDED', startDate: day('2026-01-01'), ...o });
+      const endedAt = (iso: string) => [
+        { toStatus: 'ENDED', changedAt: new Date(iso) },
+      ];
+      it.each<[string, Record<string, unknown>, string]>([
+        [
+          '계약 종료일이 지나 끝났으면 계약 종료일',
+          {
+            endDate: day('2026-09-30'),
+            contractStatusHistories: endedAt('2026-09-30T15:05:00.000Z'),
+          },
+          '2026-09-30',
+        ],
+        [
+          '기간 정함 없는 계약이 재계약으로 끝났으면 재계약 시작 전날',
+          {
+            endDate: null,
+            contractStatusHistories: endedAt('2026-09-30T15:05:00.000Z'),
+            contractsAsPrevious: [{ startDate: day('2026-10-01') }],
+          },
+          '2026-09-30',
+        ],
+        [
+          '계약 종료일 전에 재계약이 시작했으면 재계약 시작 전날',
+          {
+            endDate: day('2026-12-31'),
+            contractStatusHistories: endedAt('2026-09-30T15:05:00.000Z'),
+            contractsAsPrevious: [{ startDate: day('2026-10-01') }],
+          },
+          '2026-09-30',
+        ],
+        [
+          '계약 종료일 전에 관리자가 종료했으면 종료한 날(한국 날짜)',
+          {
+            endDate: day('2026-12-31'),
+            contractStatusHistories: endedAt('2026-10-05T16:00:00.000Z'),
+          },
+          '2026-10-06',
+        ],
+        [
+          '날짜가 하나도 없으면(이력 없이 되돌린 계약) 발송 일자',
+          { endDate: null, contractStatusHistories: [] },
+          '2026-10-20',
+        ],
+        [
+          '발송 일자도 없으면(종이 계약) 시작일',
+          { endDate: null, contractStatusHistories: [], sentAt: null },
+          '2026-01-01',
+        ],
+      ])('%s', async (_, o, expected) => {
+        tx.contract.findMany.mockResolvedValue([ended(o)]);
+        const { items } = await service().list(77, NOW);
+        expect(items[0].workEndDate).toBe(expected);
+      });
+
+      it('종료가 아니면 null', async () => {
+        tx.contract.findMany.mockResolvedValue([
+          row({ status: 'SIGNED', endDate: day('2026-12-31') }),
+          row({ status: 'REJECTED', endDate: day('2026-12-31') }),
+        ]);
+        const { items } = await service().list(77, NOW);
+        expect(items.map((i) => i.workEndDate)).toEqual([null, null]);
+      });
     });
 
     it.each<[string, Record<string, unknown>]>([
@@ -223,7 +309,48 @@ describe('MyContractViewsService', () => {
       expect(items[2].storeName).toBe('웨일 카페 합정점');
     });
 
-    it('서명 대기 · 수정 요청 → 서명 완료 → 끝난 계약(근무 종료일이 늦은 것부터, 없으면 맨 뒤) 순서', async () => {
+    it('묶음 안 — 서명 완료는 최근 처리 순, 퇴직해 날인할 수 없는 서명 대기는 끝난 쪽, 근무 종료일이 같으면 최근 처리 순', async () => {
+      const at = (status: string, iso: string) => [
+        { toStatus: status, changedAt: new Date(iso) },
+      ];
+      tx.contract.findMany.mockResolvedValue([
+        row({
+          contractId: 1,
+          status: 'SIGNED',
+          contractStatusHistories: at('SIGNED', '2026-09-01T00:00:00.000Z'),
+        }),
+        row({
+          contractId: 2,
+          status: 'SIGNED',
+          contractStatusHistories: at('SIGNED', '2026-10-01T00:00:00.000Z'),
+        }),
+        row({
+          contractId: 3,
+          status: 'ENDED',
+          endDate: day('2026-09-30'),
+          contractStatusHistories: at('ENDED', '2026-09-30T16:00:00.000Z'),
+        }),
+        row({
+          contractId: 4,
+          status: 'ENDED',
+          endDate: day('2026-09-30'),
+          contractStatusHistories: at('ENDED', '2026-10-02T16:00:00.000Z'),
+        }),
+        // 기한은 남았지만 퇴직했다 — 계약 종료일 2026-10-31
+        row({
+          contractId: 5,
+          endDate: day('2026-10-31'),
+          staffMember: {
+            employmentStatus: 'RETIRED',
+            retiredDate: day('2026-10-01'),
+          },
+        }),
+      ]);
+      const { items } = await service().list(77, NOW);
+      expect(items.map((i) => i.contractId)).toEqual([2, 1, 5, 4, 3]);
+    });
+
+    it('서명 대기 · 수정 요청 → 서명 완료 → 끝난 계약(근무 종료일 · 계약 종료일, 없으면 처리 일자가 늦은 것부터) 순서', async () => {
       tx.contract.findMany.mockResolvedValue([
         row({ contractId: 1, status: 'ENDED', endDate: day('2026-09-30') }),
         row({ contractId: 2, status: 'SIGNED' }),
@@ -231,7 +358,15 @@ describe('MyContractViewsService', () => {
         row({ contractId: 4 }),
         row({ contractId: 5, status: 'REJECTED', endDate: day('2026-12-31') }),
         row({ contractId: 6, status: 'CORRECTION_REQUESTED' }),
+        // 계약 종료일이 없으면 처리 일자(이력이 없으면 발송 일자 2026-10-20)
         row({ contractId: 7, status: 'EXPIRED', endDate: null }),
+        // 기간 정함 없는 계약이 재계약으로 끝났다 — 근무 종료일 2026-10-11
+        row({
+          contractId: 9,
+          status: 'ENDED',
+          endDate: null,
+          contractsAsPrevious: [{ startDate: day('2026-10-12') }],
+        }),
         // 기한이 지난 서명 대기 — 날인할 수 없어 끝난 쪽이다
         row({
           contractId: 8,
@@ -240,7 +375,9 @@ describe('MyContractViewsService', () => {
         }),
       ]);
       const { items } = await service().list(77, NOW);
-      expect(items.map((i) => i.contractId)).toEqual([4, 6, 2, 5, 3, 8, 1, 7]);
+      expect(items.map((i) => i.contractId)).toEqual([
+        4, 6, 2, 5, 7, 3, 9, 8, 1,
+      ]);
     });
   });
 

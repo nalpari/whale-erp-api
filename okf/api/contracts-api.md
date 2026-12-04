@@ -1209,14 +1209,21 @@ apply to reading.
   `contractId` · `status` · `staffMemberId` (the 직원 레코드 — the same id as `GET /me/memberships`, where a 퇴직 record appears only with
   `includeRetired=true`; a 퇴직 뒤 재입사 makes a new record, so two rows of one 근무지 can differ, WHALEERP-775) · `storeId` · `storeName` (근무지 — the app groups by it) · `employmentType`
   (the contract's copy; the 직원 레코드's when empty, as in the 관리자 detail) · `contractMethod` · `startDate` · `endDate` · `sentAt` · `signDeadlineAt` ·
-  `processedAt` · `awaitingSignature`. `processedAt` is the last status-history row's `changed_at` when it
+  `processedAt` · `awaitingSignature` · `workEndDate`. `processedAt` is the last status-history row's `changed_at` when it
   is the current status (날인 일자, a 종이 계약's 등록일, 거부 · 만료 · 종료 일자), else null; for 서명 대기
   it is `sentAt` (re-sending while still 서명 대기 adds no history row, only a new `sent_at`).
   `awaitingSignature` = 서명 대기 · before `sign_deadline_at` · 재직 중 (the same checks 날인 makes, not the
   본인 대조) — the 날인 요청 팝업 (WHALEERP-148) picks these. Order (user decision 2026-12-04), in four groups:
   awaiting by nearest deadline; 수정 요청; 서명 완료 (근무 중); then every finished row — 거부 · 만료 · 종료 and a
-  서명 대기 that can no longer be signed (deadline passed or 퇴직) — by `endDate` (근무 종료일) latest first, rows
-  without one last. Ties, and the 수정 요청 · 서명 완료 groups, go by `processedAt` newest, then `contractId` desc.
+  서명 대기 that can no longer be signed (deadline passed or 퇴직) — latest first by `workEndDate` for 종료, else
+  `endDate`, else the KST day of `processedAt` (`sentAt`). Ties, and the 수정 요청 · 서명 완료 groups, go by
+  `processedAt` newest, then `contractId` desc.
+  `workEndDate` (근무 종료일, WHALEERP-798) is set for 종료 only and is never null there, so the app never shows
+  「기간 정함 없음」 for a finished contract: the earliest of `endDate`, the day before the start of the
+  contract that renewed it (`contractsAsPrevious`, signed once — `SIGNED_ONCE`) and the KST day it was ended; with
+  none of those, the `sentAt` day, then `startDate`. It is computed for the list, not stored: `endDate` is the
+  signed agreement and stays as it was — the same reason 퇴직 never rewrites it ([staff retirement](/api/staff-retirement.md)).
+  A 기간 정함 없는 contract ended by its renewal therefore ends the day before the renewal starts.
   A 날인 대기 with no deadline goes after the dated ones; a row with no `processedAt` (state restored without
   history) sorts by `sentAt`. 직원 앱 still splits 진행 중 (서명 대기 · 수정 요청) from the rest and keeps this order
   inside each part.

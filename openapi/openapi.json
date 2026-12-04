@@ -28918,6 +28918,12 @@
             "nullable": true,
             "description": "지금 상태가 된 시각 (ISO 8601). 서명 완료면 서명 일자(종이 계약이면 관리자 등록일), 서명 거절 · 계약 기간 만료 · 종료 · 수정\n요청이면 그 일자(상태 이력의 처리 시각). 서명 대기면 마지막 발송 시각(sentAt) — 서명 대기 그대로 다시 보내면\n이력이 쌓이지 않아 발송 일시를 쓴다"
           },
+          "workEndDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "근무 종료일 YYYY-MM-DD — 종료(ENDED)된 계약만 싣고 비지 않는다(WHALEERP-798). 계약 종료일 · 이은 재계약 시작 전날 · 종료한 날\n중 가장 이른 날(셋 다 없으면 발송 일자, 그다음 시작일). 계약 종료일(endDate)은 날인한 합의라 그대로 둔다. 그 밖의 상태는 null",
+            "example": null
+          },
           "contractId": {
             "type": "number"
           },
@@ -28946,6 +28952,7 @@
           "sentAt",
           "signDeadlineAt",
           "processedAt",
+          "workEndDate",
           "contractId",
           "staffMemberId",
           "storeId",

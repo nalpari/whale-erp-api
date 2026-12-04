@@ -12,6 +12,8 @@ import { isOperatingStore } from './contract-store-open';
 import { contractArticles } from './contract-template';
 import { CONTRACT_TERMS_SELECT, contractTermsOf } from './contract-terms';
 import { employedOn, signDeadlinePassed } from './contract-status';
+import { SIGNED_ONCE } from './signed-contract';
+import { addDays, kstToday } from '../staff-members/kst-date';
 import type {
   MyContractDetailDto,
   MyContractListItemDto,
@@ -53,6 +55,19 @@ const ITEM_SELECT = {
 
 type ItemRow = Prisma.ContractGetPayload<{ select: typeof ITEM_SELECT }>;
 
+/** 목록만 더 읽는 칸 — 이 계약을 이은 재계약(날인한 적 있는 것) 중 가장 먼저 시작하는 것. 근무 종료일을 정한다 */
+const LIST_SELECT = {
+  ...ITEM_SELECT,
+  contractsAsPrevious: {
+    where: SIGNED_ONCE,
+    orderBy: [{ startDate: 'asc' }, { contractId: 'asc' }],
+    take: 1,
+    select: { startDate: true },
+  },
+} satisfies Prisma.ContractSelect;
+
+type ListRow = Prisma.ContractGetPayload<{ select: typeof LIST_SELECT }>;
+
 /**
  * 직원 앱의 근로계약 목록 · 상세(WHALEERP-610). 직원 토큰만 — 컨트롤러가 막는다. 날인 · 거부 · 수정 요청은
  * MyContractsService(145)이고, 날인할 수 있는지 · 본인 대조는 그쪽과 같은 함수로 미리 보인다.
@@ -74,7 +89,7 @@ export class MyContractViewsService {
     const { rows, storeName } = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.contract.findMany({
         where: myContractWhere(accountId),
-        select: ITEM_SELECT,
+        select: LIST_SELECT,
       });
       return {
         rows,
@@ -84,12 +99,17 @@ export class MyContractViewsService {
         ),
       };
     });
-    const items = rows.map((r) => itemOf(r, storeName(r.storeId), now));
-    // 기한이 없으면 뒤로(날인 대기). 근무 종료일이 없으면 뒤로(끝난 계약). 처리 시각이 없으면(이력 없이 되돌린 계약) 발송 일시로 줄 세운다
+    const items = rows.map((r) => {
+      const item = itemOf(r, storeName(r.storeId), now);
+      return { ...item, workEndDate: workEndDateOf(r, item) };
+    });
+    // 기한이 없으면 뒤로(날인 대기). 처리 시각이 없으면(이력 없이 되돌린 계약) 발송 일시로 줄 세운다
     const deadline = (i: MyContractListItemDto) => i.signDeadlineAt ?? '9999';
-    const ended = (i: MyContractListItemDto) => i.endDate ?? '';
     const recent = (i: MyContractListItemDto) =>
       i.processedAt ?? i.sentAt ?? '';
+    // 끝난 계약 — 종료는 근무 종료일, 나머지(거부 · 만료 · 날인할 수 없는 서명 대기)는 계약 종료일, 없으면 처리 일자
+    const ended = (i: MyContractListItemDto) =>
+      i.workEndDate ?? i.endDate ?? kstDateOf(recent(i)) ?? '';
     items.sort(
       (a, b) =>
         groupOf(a) - groupOf(b) ||
@@ -296,11 +316,36 @@ function groupOf(i: MyContractListItemDto): number {
   return ENDED_GROUP;
 }
 
+/** ISO 시각의 한국 날짜 YYYY-MM-DD. 빈 값이면 null */
+function kstDateOf(iso: string | null): string | null {
+  return iso ? dateOnly(kstToday(new Date(iso))) : null;
+}
+
+/**
+ * 근무 종료일 — 종료(ENDED)된 계약만. 계약 종료일 · 이은 재계약 시작 전날 · 종료한 날(한국 날짜) 중 가장 이른 날이다. 저장된
+ * 계약 종료일은 날인한 합의라 고치지 않고(재계약 · 퇴직도 그대로 둔다) 목록에서만 계산한다. 셋 다 없으면 발송 일자, 그것도 없으면
+ * 시작일 — 종료된 계약은 근무 종료일이 비지 않는다. 그 밖의 상태는 null
+ */
+function workEndDateOf(
+  r: ListRow,
+  item: Omit<MyContractListItemDto, 'workEndDate'>,
+): string | null {
+  if (item.status !== 'ENDED') return null;
+  const next = r.contractsAsPrevious[0];
+  const candidates = [
+    item.endDate,
+    next?.startDate ? dateOnly(addDays(next.startDate, -1)) : null,
+    kstDateOf(item.processedAt),
+  ].filter((d): d is string => d !== null);
+  if (candidates.length > 0) return candidates.sort()[0];
+  return kstDateOf(item.sentAt) ?? item.startDate;
+}
+
 function itemOf(
   r: ItemRow,
   storeName: string,
   now: Date,
-): MyContractListItemDto {
+): Omit<MyContractListItemDto, 'workEndDate'> {
   // where 가 VISIBLE 로 거른다 — status 가 비어 있는 행은 오지 않는다
   const status = r.status!;
   const last = r.contractStatusHistories[0];
