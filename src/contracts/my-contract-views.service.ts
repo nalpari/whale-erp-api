@@ -62,7 +62,10 @@ type ItemRow = Prisma.ContractGetPayload<{ select: typeof ITEM_SELECT }>;
 export class MyContractViewsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** 내 계약 전부(몇 건뿐이라 나누지 않는다). 날인을 기다리는 계약을 기한이 급한 순으로 먼저, 그다음 최근 것부터 */
+  /**
+   * 내 계약 전부(몇 건뿐이라 나누지 않는다). 서명 대기(기한이 급한 순) · 수정 요청 → 서명 완료(최근 것부터) → 끝난 계약
+   * (근무 종료일이 늦은 것부터)
+   */
   async list(
     accountId: number,
     now = new Date(),
@@ -82,16 +85,20 @@ export class MyContractViewsService {
       };
     });
     const items = rows.map((r) => itemOf(r, storeName(r.storeId), now));
-    // 기한이 없으면 뒤로(날인 대기). 처리 시각이 없으면(이력 없이 되돌린 계약) 발송 일시로 줄 세운다
+    // 기한이 없으면 뒤로(날인 대기). 근무 종료일이 없으면 뒤로(끝난 계약). 처리 시각이 없으면(이력 없이 되돌린 계약) 발송 일시로 줄 세운다
     const deadline = (i: MyContractListItemDto) => i.signDeadlineAt ?? '9999';
+    const ended = (i: MyContractListItemDto) => i.endDate ?? '';
     const recent = (i: MyContractListItemDto) =>
       i.processedAt ?? i.sentAt ?? '';
     items.sort(
       (a, b) =>
-        Number(b.awaitingSignature) - Number(a.awaitingSignature) ||
+        groupOf(a) - groupOf(b) ||
         (a.awaitingSignature
           ? deadline(a).localeCompare(deadline(b))
-          : recent(b).localeCompare(recent(a))) ||
+          : groupOf(a) === ENDED_GROUP
+            ? ended(b).localeCompare(ended(a))
+            : 0) ||
+        recent(b).localeCompare(recent(a)) ||
         b.contractId - a.contractId,
     );
     return { items, total: items.length };
@@ -275,6 +282,18 @@ export class MyContractViewsService {
       documents,
     };
   }
+}
+
+/**
+ * 목록 묶음 — 서명 대기(날인할 수 있는 것) · 수정 요청, 서명 완료(근무 중), 끝난 계약 순. 거절 · 만료 · 종료와 기한이 지났거나
+ * 퇴직해 날인할 수 없는 서명 대기는 끝난 쪽이다
+ */
+const ENDED_GROUP = 3;
+function groupOf(i: MyContractListItemDto): number {
+  if (i.awaitingSignature) return 0;
+  if (i.status === 'CORRECTION_REQUESTED') return 1;
+  if (i.status === 'SIGNED') return 2;
+  return ENDED_GROUP;
 }
 
 function itemOf(

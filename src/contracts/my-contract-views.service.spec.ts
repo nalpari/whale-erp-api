@@ -222,6 +222,26 @@ describe('MyContractViewsService', () => {
       expect(total).toBe(4);
       expect(items[2].storeName).toBe('웨일 카페 합정점');
     });
+
+    it('서명 대기 · 수정 요청 → 서명 완료 → 끝난 계약(근무 종료일이 늦은 것부터, 없으면 맨 뒤) 순서', async () => {
+      tx.contract.findMany.mockResolvedValue([
+        row({ contractId: 1, status: 'ENDED', endDate: day('2026-09-30') }),
+        row({ contractId: 2, status: 'SIGNED' }),
+        row({ contractId: 3, status: 'ENDED', endDate: day('2026-10-15') }),
+        row({ contractId: 4 }),
+        row({ contractId: 5, status: 'REJECTED', endDate: day('2026-12-31') }),
+        row({ contractId: 6, status: 'CORRECTION_REQUESTED' }),
+        row({ contractId: 7, status: 'EXPIRED', endDate: null }),
+        // 기한이 지난 서명 대기 — 날인할 수 없어 끝난 쪽이다
+        row({
+          contractId: 8,
+          endDate: day('2026-10-10'),
+          signDeadlineAt: new Date('2026-10-01T00:00:00.000Z'),
+        }),
+      ]);
+      const { items } = await service().list(77, NOW);
+      expect(items.map((i) => i.contractId)).toEqual([4, 6, 2, 5, 3, 8, 1, 7]);
+    });
   });
 
   describe('상세', () => {
