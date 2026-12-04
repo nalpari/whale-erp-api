@@ -307,7 +307,14 @@ describe('계약 중복 검사 (e2e, DB)', () => {
     );
     await expect(
       sender.send(adminId, draft.contractId, new Date()),
-    ).resolves.toBeDefined();
+    ).resolves.toMatchObject({ status: 'PENDING_SEND' });
+    // 가입 초대로 다시 보내 발송 대기로 되살아났다
+    await expect(
+      prisma.contract.findUniqueOrThrow({
+        where: { contractId: draft.contractId },
+        select: { status: true },
+      }),
+    ).resolves.toEqual({ status: 'PENDING_SEND' });
   });
 
   it('같은 번호라도 이름이 다르면 가입 전 레코드를 다시 쓰지 않고 새로 만든다', async () => {
