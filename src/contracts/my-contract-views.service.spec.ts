@@ -45,6 +45,8 @@ describe('MyContractViewsService', () => {
       employmentType: 'FULL_TIME',
     },
     contractsAsPrevious: [],
+    // 날인한 적이 있는가 — 서명 완료로 간 이력 수
+    _count: { contractStatusHistories: 0 },
     ...o,
   });
 
@@ -127,11 +129,19 @@ describe('MyContractViewsService', () => {
         take: 1,
         select: { startDate: true },
       });
+      expect((args.select as Record<string, unknown>)._count).toEqual({
+        select: { contractStatusHistories: { where: { toStatus: 'SIGNED' } } },
+      });
     });
 
-    describe('근무 종료일(workEndDate) — 종료된 계약만, 비지 않는다', () => {
+    describe('근무 종료일(workEndDate) — 근무가 끝난 계약만, 비지 않는다', () => {
       const ended = (o: Record<string, unknown>) =>
-        row({ status: 'ENDED', startDate: day('2026-01-01'), ...o });
+        row({
+          status: 'ENDED',
+          startDate: day('2026-01-01'),
+          _count: { contractStatusHistories: 1 },
+          ...o,
+        });
       const endedAt = (iso: string) => [
         { toStatus: 'ENDED', changedAt: new Date(iso) },
       ];
@@ -171,6 +181,46 @@ describe('MyContractViewsService', () => {
           '2026-10-06',
         ],
         [
+          '계약 종료일 전에 퇴직했으면 퇴직일',
+          {
+            endDate: day('2026-12-31'),
+            contractStatusHistories: endedAt('2027-01-01T15:05:00.000Z'),
+            staffMember: {
+              employmentStatus: 'RETIRED',
+              retiredDate: day('2026-10-05'),
+              employmentType: 'FULL_TIME',
+            },
+          },
+          '2026-10-05',
+        ],
+        [
+          '퇴직한 레코드의 기간 정함 없는 계약이 재입사 재계약으로 끝났으면 퇴직일',
+          {
+            endDate: null,
+            contractStatusHistories: endedAt('2026-08-31T15:05:00.000Z'),
+            contractsAsPrevious: [{ startDate: day('2026-09-01') }],
+            staffMember: {
+              employmentStatus: 'RETIRED',
+              retiredDate: day('2026-03-31'),
+              employmentType: 'FULL_TIME',
+            },
+          },
+          '2026-03-31',
+        ],
+        [
+          '퇴직일이 계약 시작 전이면 퇴직일은 보지 않는다(다른 계약 이야기)',
+          {
+            endDate: day('2026-09-30'),
+            contractStatusHistories: endedAt('2026-09-30T15:05:00.000Z'),
+            staffMember: {
+              employmentStatus: 'RETIRED',
+              retiredDate: day('2025-12-31'),
+              employmentType: 'FULL_TIME',
+            },
+          },
+          '2026-09-30',
+        ],
+        [
           '날짜가 하나도 없으면(이력 없이 되돌린 계약) 발송 일자',
           { endDate: null, contractStatusHistories: [] },
           '2026-10-20',
@@ -186,13 +236,42 @@ describe('MyContractViewsService', () => {
         expect(items[0].workEndDate).toBe(expected);
       });
 
-      it('종료가 아니면 null', async () => {
+      it('퇴직한 레코드의 서명 완료는 근무가 끝났다 — 퇴직일', async () => {
+        tx.contract.findMany.mockResolvedValue([
+          row({
+            status: 'SIGNED',
+            startDate: day('2026-01-01'),
+            endDate: null,
+            _count: { contractStatusHistories: 1 },
+            staffMember: {
+              employmentStatus: 'RETIRED',
+              retiredDate: day('2026-10-05'),
+              employmentType: 'FULL_TIME',
+            },
+          }),
+        ]);
+        const { items } = await service().list(77, NOW);
+        expect(items[0].workEndDate).toBe('2026-10-05');
+      });
+
+      it('근무하지 않은 계약은 null — 재직 중 서명 완료 · 거부 · 날인 전에 닫힌 종료(퇴직 · 대체)', async () => {
         tx.contract.findMany.mockResolvedValue([
           row({ status: 'SIGNED', endDate: day('2026-12-31') }),
           row({ status: 'REJECTED', endDate: day('2026-12-31') }),
+          row({
+            status: 'ENDED',
+            startDate: day('2026-11-01'),
+            endDate: null,
+            contractStatusHistories: [
+              {
+                toStatus: 'ENDED',
+                changedAt: new Date('2026-10-05T01:00:00.000Z'),
+              },
+            ],
+          }),
         ]);
         const { items } = await service().list(77, NOW);
-        expect(items.map((i) => i.workEndDate)).toEqual([null, null]);
+        expect(items.map((i) => i.workEndDate)).toEqual([null, null, null]);
       });
     });
 
@@ -352,9 +431,19 @@ describe('MyContractViewsService', () => {
 
     it('서명 대기 · 수정 요청 → 서명 완료 → 끝난 계약(근무 종료일 · 계약 종료일, 없으면 처리 일자가 늦은 것부터) 순서', async () => {
       tx.contract.findMany.mockResolvedValue([
-        row({ contractId: 1, status: 'ENDED', endDate: day('2026-09-30') }),
+        row({
+          contractId: 1,
+          status: 'ENDED',
+          endDate: day('2026-09-30'),
+          _count: { contractStatusHistories: 1 },
+        }),
         row({ contractId: 2, status: 'SIGNED' }),
-        row({ contractId: 3, status: 'ENDED', endDate: day('2026-10-15') }),
+        row({
+          contractId: 3,
+          status: 'ENDED',
+          endDate: day('2026-10-15'),
+          _count: { contractStatusHistories: 1 },
+        }),
         row({ contractId: 4 }),
         row({ contractId: 5, status: 'REJECTED', endDate: day('2026-12-31') }),
         row({ contractId: 6, status: 'CORRECTION_REQUESTED' }),
@@ -366,6 +455,20 @@ describe('MyContractViewsService', () => {
           status: 'ENDED',
           endDate: null,
           contractsAsPrevious: [{ startDate: day('2026-10-12') }],
+          _count: { contractStatusHistories: 1 },
+        }),
+        // 퇴직한 레코드의 서명 완료 — 근무가 끝나 끝난 쪽, 퇴직일 2026-10-13
+        row({
+          contractId: 10,
+          status: 'SIGNED',
+          endDate: null,
+          startDate: day('2026-01-01'),
+          _count: { contractStatusHistories: 1 },
+          staffMember: {
+            employmentStatus: 'RETIRED',
+            retiredDate: day('2026-10-13'),
+            employmentType: 'FULL_TIME',
+          },
         }),
         // 기한이 지난 서명 대기 — 날인할 수 없어 끝난 쪽이다
         row({
@@ -376,7 +479,7 @@ describe('MyContractViewsService', () => {
       ]);
       const { items } = await service().list(77, NOW);
       expect(items.map((i) => i.contractId)).toEqual([
-        4, 6, 2, 5, 7, 3, 9, 8, 1,
+        4, 6, 2, 5, 7, 3, 10, 9, 8, 1,
       ]);
     });
   });

@@ -1214,14 +1214,20 @@ apply to reading.
   it is `sentAt` (re-sending while still 서명 대기 adds no history row, only a new `sent_at`).
   `awaitingSignature` = 서명 대기 · before `sign_deadline_at` · 재직 중 (the same checks 날인 makes, not the
   본인 대조) — the 날인 요청 팝업 (WHALEERP-148) picks these. Order (user decision 2026-12-04), in four groups:
-  awaiting by nearest deadline; 수정 요청; 서명 완료 (근무 중); then every finished row — 거부 · 만료 · 종료 and a
-  서명 대기 that can no longer be signed (deadline passed or 퇴직) — latest first by `workEndDate` for 종료, else
+  awaiting by nearest deadline; 수정 요청; 서명 완료 (근무 중); then every finished row — 거부 · 만료 · 종료, a
+  서명 대기 that can no longer be signed (deadline passed or 퇴직) and a 퇴직 record's 서명 완료 (it has a
+  `workEndDate`; 퇴직 never closes a signed contract) — latest first by `workEndDate` when set, else
   `endDate`, else the KST day of `processedAt` (`sentAt`). Ties, and the 수정 요청 · 서명 완료 groups, go by
   `processedAt` newest, then `contractId` desc.
-  `workEndDate` (근무 종료일, WHALEERP-798) is set for 종료 only and is never null there, so the app never shows
-  「기간 정함 없음」 for a finished contract: the earliest of `endDate`, the day before the start of the
-  contract that renewed it (`contractsAsPrevious`, signed once — `SIGNED_ONCE`) and the KST day it was ended; with
-  none of those, the `sentAt` day, then `startDate`. It is computed for the list, not stored: `endDate` is the
+  `workEndDate` (근무 종료일, WHALEERP-798) is set for contracts whose work ended — 종료 after being signed
+  (`_count` of history rows to 서명 완료 > 0) and a 퇴직 record's 서명 완료 — and is never null there, so the app
+  never shows 「기간 정함 없음」 for them: the earliest of `endDate`, the day before the start of the contract that
+  renewed it (`contractsAsPrevious`, signed once — `SIGNED_ONCE`), the record's `retiredDate` when it is not before
+  `startDate` (a 재입사 renewal on a new record links the old record's contract), and the KST day it was ended;
+  with none of those, the `sentAt` day, then `startDate`. A 종료 closed before it was ever signed (퇴직 · 폐점 ·
+  탈퇴 closing pending contracts, 대체) never ran, so it gets null and sorts by `endDate` or its closing day — its
+  closing day can be before `startDate`. A renewal that was itself replaced after signing no longer matches
+  `SIGNED_ONCE`, so its predecessor falls back to the day it was ended (the renewal's start day, one day late). It is computed for the list, not stored: `endDate` is the
   signed agreement and stays as it was — the same reason 퇴직 never rewrites it ([staff retirement](/api/staff-retirement.md)).
   A 기간 정함 없는 contract ended by its renewal therefore ends the day before the renewal starts.
   A 날인 대기 with no deadline goes after the dated ones; a row with no `processedAt` (state restored without
