@@ -1446,8 +1446,9 @@ export class WorkSchedulesService {
         // 다 바꾼 뒤의 모습으로 겹침을 본다. 더 바뀌지 않으면 남은 날만 겹침으로 건너뛴다.
         const blocked = new Map<string, HttpException>();
         const done: { before: ScheduleRow; after: ScheduleRow }[] = [];
-        // 근무일 내림차순 — 밤샘으로 바꾸면 다음 날이 먼저 바뀌어 있어 한 바퀴에 끝난다(92일 매일이면 오름차순은 하루씩 풀려
-        // checkOverlap 이 제곱으로 는다, api #337 리뷰)
+        // 바퀴마다 방향을 번갈아 돈다(내림차순 → 남은 것은 오름차순 → …). 밤샘으로 바꾸면 다음 날이 먼저 바뀌어야 하고(내림차순),
+        // 밤샘을 이른 아침으로 바꾸면 앞날이 먼저 바뀌어야 한다(오름차순). 한 방향만 쓰면 다른 쪽이 한 바퀴에 하루씩 풀려
+        // checkOverlap 이 제곱으로 늘어 92일이면 30초 제한에 닿는다 — 번갈아 돌면 두 경우 모두 두 바퀴 안에 끝난다(api #337 · #338 리뷰)
         pending.sort((a, b) => b.workDate.localeCompare(a.workDate));
         for (let progressed = true; progressed && pending.length;) {
           progressed = false;
@@ -1483,7 +1484,7 @@ export class WorkSchedulesService {
             done.push({ before: p.before, after: row });
             progressed = true;
           }
-          pending = left;
+          pending = left.reverse();
         }
         for (const p of pending) skip(p.workDate, blocked.get(p.workDate)!);
         skipped.sort((a, b) => a.workDate.localeCompare(b.workDate));

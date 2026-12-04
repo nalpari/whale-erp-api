@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-04
-* **Update**: [Work schedules](/api/work-schedules.md) — 기간 수정 후속(WHALEERP-791, api #337 리뷰): 겹침 재시도를 근무일 내림차순으로(92일 매일 → 밤샘이 한 바퀴), 알림은 실제로 바뀐 첫 건을 가리킴, 요일은 0~6 숫자만(null · true · 공백 · 글자 400). 마이그레이션 없음.
+* **Update**: [Work schedules](/api/work-schedules.md) — 기간 수정 후속(WHALEERP-791, api #337 리뷰): 겹침 재시도를 바퀴마다 방향을 번갈아(92일 매일 → 밤샘 · 밤샘 → 이른 아침 모두 두 바퀴 안), 알림은 실제로 바뀐 첫 건을 가리킴, 요일은 0~6 숫자만(null · true · 공백 · 글자 400). 마이그레이션 없음.
 
 ## 2026-12-03
 * **Update**: [Work schedules](/api/work-schedules.md) — 기간 수정 · 삭제(WHALEERP-791, 2026-12-03 재영): `GET · PATCH · DELETE /work-schedules/:id/range`. 고른 근무스케줄의 직원에서 기간(92일) · 요일에 드는 근무스케줄을 한 트랜잭션에서 바꾸거나 지운다. 수정은 쪼갠 근무 날(`WORK_SCHEDULE_SPLIT_DAY`) · 겹침 · 계약 기간 밖 · 퇴직일 뒤인 날만 건너뛰어 `skipped` 로 돌려주고, 없는 날은 만들지 않는다. 대상 500건 초과는 400 `WORK_SCHEDULE_RANGE_TOO_MANY`. 이력은 건마다, 알림은 한 번 「… 근무 n건 수정 · 삭제」(`rangeText` 가 변경 종류로 동사를 고른다). 마이그레이션 없음.

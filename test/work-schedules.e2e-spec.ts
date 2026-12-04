@@ -13,6 +13,7 @@ import { MailService } from '../src/mail/mail.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, addMonths, kstToday } from '../src/staff-members/kst-date';
 import { purgeExpiredWorkSchedules } from '../src/work-schedules/work-schedule-purge';
+import { WorkSchedulesService } from '../src/work-schedules/work-schedules.service';
 import { HQ_SHARING_CONSENT_VERSION } from '../src/admin-scope/hq-sharing';
 import { createBp, deleteBps } from './hq-bp';
 
@@ -1114,35 +1115,54 @@ describe('근무스케줄 (e2e, DB)', () => {
       expect(body.skipped).toEqual([]);
     });
 
-    it('92일 매일 근무를 밤샘으로 바꿔도 모두 바뀌고, 알림은 실제로 바뀐 첫 건을 가리킨다', async () => {
-      const nightId = await staff(directStoreId, '기간밤샘');
+    /** b 부터 92일 매일 근무 — 한국 startHour 시부터 hours 시간(today 는 한국 09:00 인 순간) */
+    const everyDay = async (name: string, startHour: number, hours: number) => {
+      const id = await staff(directStoreId, name);
       await prisma.contract.updateMany({
-        where: { staffMemberId: nightId },
+        where: { staffMemberId: id },
         data: { startDate: addDays(today, b), endDate: null },
       });
       const { storeId } = await prisma.staffMember.findUniqueOrThrow({
-        where: { staffMemberId: nightId },
+        where: { staffMemberId: id },
       });
-      // 한국 05:00 ~ 10:00 (today 는 한국 09:00 인 순간)
       await prisma.workSchedule.createMany({
         data: Array.from({ length: 92 }, (_, d) => {
           const startAt = new Date(
-            addDays(today, b + d).getTime() - 4 * 3600_000,
+            addDays(today, b + d).getTime() + (startHour - 9) * 3600_000,
           );
           return {
-            staffMemberId: nightId,
+            staffMemberId: id,
             storeId,
             startAt,
-            endAt: new Date(startAt.getTime() + 5 * 3600_000),
+            endAt: new Date(startAt.getTime() + hours * 3600_000),
             breakMinutes: 0,
             createdBy: bmId,
           };
         }),
       });
-      const rows = await prisma.workSchedule.findMany({
-        where: { staffMemberId: nightId },
+      return prisma.workSchedule.findMany({
+        where: { staffMemberId: id },
         orderBy: { startAt: 'asc' },
       });
+    };
+    /** 기간 수정 한 번의 겹침 확인 횟수 — 바퀴가 두 번을 넘으면 92일에서 제곱으로 는다 */
+    const overlapChecks = async (run: () => Promise<unknown>) => {
+      const spy = jest.spyOn(
+        WorkSchedulesService.prototype as unknown as {
+          checkOverlap: (...args: unknown[]) => Promise<void>;
+        },
+        'checkOverlap',
+      );
+      try {
+        await run();
+        return spy.mock.calls.length;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    it('92일 매일 근무를 밤샘으로 바꿔도 모두 바뀌고(두 바퀴 안), 알림은 실제로 바뀐 첫 건을 가리킨다', async () => {
+      const rows = await everyDay('기간밤샘', 5, 5);
       const all = [0, 1, 2, 3, 4, 5, 6];
       const night = {
         weekdays: all,
@@ -1150,15 +1170,19 @@ describe('근무스케줄 (e2e, DB)', () => {
         endTime: '06:00',
         breakMinutes: 0,
       };
-      const res = await asAdmin(
-        'patch',
-        `/work-schedules/${rows[0].workScheduleId}/range`,
-        { fromDate: day(b), toDate: day(b + 91), ...night },
-      );
+      let res!: Awaited<ReturnType<typeof asAdmin>>;
+      const checks = await overlapChecks(async () => {
+        res = await asAdmin(
+          'patch',
+          `/work-schedules/${rows[0].workScheduleId}/range`,
+          { fromDate: day(b), toDate: day(b + 91), ...night },
+        );
+      });
       expect(res.status).toBe(200);
       const body = res.body as { updated: unknown[]; skipped: unknown[] };
       expect(body.updated).toHaveLength(92);
       expect(body.skipped).toEqual([]);
+      expect(checks).toBeLessThanOrEqual(2 * 92);
 
       // 첫날은 이미 같은 값, 둘째 날만 바뀐다 — 알림은 둘째 날을 가리킨다
       const second = await prisma.workSchedule.findUniqueOrThrow({
@@ -1183,6 +1207,30 @@ describe('근무스케줄 (e2e, DB)', () => {
         take: 1,
       });
       expect(notices[0].relatedId).toBe(rows[1].workScheduleId);
+    });
+
+    it('92일 매일 밤샘을 이른 아침(05~10)으로 바꿔도 모두 바뀐다(두 바퀴 안)', async () => {
+      const rows = await everyDay('기간새벽', 22, 8);
+      let res!: Awaited<ReturnType<typeof asAdmin>>;
+      const checks = await overlapChecks(async () => {
+        res = await asAdmin(
+          'patch',
+          `/work-schedules/${rows[0].workScheduleId}/range`,
+          {
+            fromDate: day(b),
+            toDate: day(b + 91),
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            startTime: '05:00',
+            endTime: '10:00',
+            breakMinutes: 0,
+          },
+        );
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as { updated: unknown[]; skipped: unknown[] };
+      expect(body.updated).toHaveLength(92);
+      expect(body.skipped).toEqual([]);
+      expect(checks).toBeLessThanOrEqual(2 * 92);
     });
 
     it('요일이 0~6 숫자가 아니면(null · true · 공백 · 글자) 400', async () => {
