@@ -95,7 +95,7 @@ const startOf = (c: ScheduleChange) =>
   c.kind === 'DELETED' ? c.before.startAt : c.after.startAt;
 
 /** 수정인데 시작 · 종료 · 휴게가 모두 같다 */
-function isUnchanged(change: ScheduleChange): boolean {
+export function isUnchanged(change: ScheduleChange): boolean {
   return (
     change.kind === 'UPDATED' &&
     change.before.startAt.getTime() === change.after.startAt.getTime() &&

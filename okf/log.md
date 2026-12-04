@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-04
+* **Update**: [Work schedules](/api/work-schedules.md) — 기간 수정 후속(WHALEERP-791, api #337 리뷰): 겹침 재시도를 바퀴마다 방향을 번갈아(92일 매일 → 밤샘 · 밤샘 → 이른 아침 모두 두 바퀴 안), 알림은 실제로 바뀐 첫 건을 가리킴, 요일은 0~6 숫자만(null · true · 공백 · 글자 400). 마이그레이션 없음.
+
 ## 2026-12-03
 * **Update**: [Work schedules](/api/work-schedules.md) — 기간 수정 · 삭제(WHALEERP-791, 2026-12-03 재영): `GET · PATCH · DELETE /work-schedules/:id/range`. 고른 근무스케줄의 직원에서 기간(92일) · 요일에 드는 근무스케줄을 한 트랜잭션에서 바꾸거나 지운다. 수정은 쪼갠 근무 날(`WORK_SCHEDULE_SPLIT_DAY`) · 겹침 · 계약 기간 밖 · 퇴직일 뒤인 날만 건너뛰어 `skipped` 로 돌려주고, 없는 날은 만들지 않는다. 대상 500건 초과는 400 `WORK_SCHEDULE_RANGE_TOO_MANY`. 이력은 건마다, 알림은 한 번 「… 근무 n건 수정 · 삭제」(`rangeText` 가 변경 종류로 동사를 고른다). 마이그레이션 없음.
 * **Update**: [Contracts API](/api/contracts-api.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) — 근로계약 종료 이유(WHALEERP-786): 새 계약으로 대체해 종료한 계약의 종료 이력에 `end_reason = REPLACED` 와 대체한 새 계약 `replaced_by_contract_id` 를 남긴다(작성 `POST` 는 새 계약을 만든 뒤 `linkReplacement` 로 채우고, 이어 쓰기 `PUT` · 근로자 정보 수정 `PATCH /:id/worker` 는 고치는 계약을 바로). 상세 `histories[]` 에 `endReason` · `replacedByContractId`, 목록 줄에 `endReason`(종료일 때 마지막 종료 이력 기준). 다른 종료 · 옛 이력은 null. 마이그레이션 `20261203104252_team3_contract_end_reason`(enum `contract_end_reason`, FK `ON DELETE SET NULL`, CHECK) — 머지 뒤 `db:deploy` 가 필요하다. 화면 표시는 관리자웹이 따로 한다. 물리 생성기 원본(`_model.py`)에도 두 칸 · enum · 외래키 · CHECK · 인덱스를 넣고 외래키 삭제 동작 표 `FK_ON_DELETE`(없으면 RESTRICT)를 더해 `docs/raw` 를 다시 만들었다 — 어긋나 있던 계약 상태 · 파일 구분 한글도 맞췄다(PR-Agent).
