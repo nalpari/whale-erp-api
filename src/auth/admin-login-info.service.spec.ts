@@ -15,6 +15,7 @@ describe('AdminLoginInfoService', () => {
     temporaryPassword: { findFirst: jest.Mock };
     menu: { findMany: jest.Mock };
     roleGroupMenu: { findMany: jest.Mock };
+    termsVersion: { findMany: jest.Mock };
   };
   let scope: { listStores: jest.Mock };
   let codes: { forBp: jest.Mock };
@@ -42,6 +43,8 @@ describe('AdminLoginInfoService', () => {
     isPasswordChangeRequired: false,
     joinPathCode: 'SIGNUP',
     termsAgreedAt: new Date('2026-10-01T00:00:00Z'),
+    termsOfUseVersionId: 11,
+    privacyVersionId: 20,
     accountStatusCode: 'ACTIVE',
     bpCode: bpRow,
     ...over,
@@ -62,6 +65,22 @@ describe('AdminLoginInfoService', () => {
       },
       roleGroup: { findUnique: jest.fn() },
       bpCode: { findUnique: jest.fn() },
+      termsVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            termsVersionId: 11,
+            termsTypeCode: 'TERMS_SERVICE',
+            version: 'v1.1',
+            title: '이용약관',
+          },
+          {
+            termsVersionId: 20,
+            termsTypeCode: 'PRIVACY_COLLECT',
+            version: 'v1.0',
+            title: '개인정보',
+          },
+        ]),
+      },
       temporaryPassword: { findFirst: jest.fn().mockResolvedValue(null) },
       menu: {
         findMany: jest.fn().mockResolvedValue([
@@ -117,6 +136,7 @@ describe('AdminLoginInfoService', () => {
         isPasswordChangeRequired: false,
         temporaryPasswordExpiresAt: null,
         isTermsAgreementRequired: false,
+        reagreementTerms: [],
       },
       menus: [
         {
@@ -193,6 +213,33 @@ describe('AdminLoginInfoService', () => {
     );
     const info = await service.get(7);
     expect(info.account.isTermsAgreementRequired).toBe(true);
+  });
+
+  it('동의한 버전이 적용 중 버전과 다르면 다시 동의할 약관으로 준다 — 재동의 버전 시행 · 미사용이던 계정', async () => {
+    prisma.adminAccount.findUnique.mockResolvedValue(
+      account({ termsOfUseVersionId: 10 }),
+    );
+    const info = await service.get(7);
+    expect(info.account.reagreementTerms).toEqual([
+      {
+        termsVersionId: 11,
+        termsTypeCode: 'TERMS_SERVICE',
+        version: 'v1.1',
+        title: '이용약관',
+      },
+    ]);
+  });
+
+  it('첫 로그인 동의 대상(동의한 적 없음)은 다시 동의할 약관이 없다', async () => {
+    prisma.adminAccount.findUnique.mockResolvedValue(
+      account({
+        joinPathCode: 'PLATFORM_REGISTERED',
+        termsAgreedAt: null,
+        termsOfUseVersionId: null,
+        privacyVersionId: null,
+      }),
+    );
+    expect((await service.get(7)).account.reagreementTerms).toEqual([]);
   });
 
   it('임시 비밀번호로 들어온 강제 변경 대상은 그 만료 시각을 준다', async () => {

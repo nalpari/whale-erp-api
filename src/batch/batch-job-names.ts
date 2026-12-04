@@ -15,5 +15,6 @@ export const BATCH_JOB = {
   CONTRACT_PURGE: 'contract-purge',
   TAX_PROFILE_PURGE: 'tax-profile-purge',
   ACCOUNT_CHANGE_PURGE: 'account-change-purge',
+  TERMS_VERSION_ACTIVATE: 'terms-version-activate',
 } as const;
 export type BatchJobName = (typeof BATCH_JOB)[keyof typeof BATCH_JOB];

@@ -9,6 +9,7 @@ import { HQ_TRADE_NAME_SELECT, tradeNameOf } from '../bp-codes/hq-profile';
 import { CodesService } from '../codes/codes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACCOUNT_UNAVAILABLE_MESSAGE } from './access-messages';
+import { currentAdminTerms, outdatedAdminTerms } from './admin-terms';
 import { AdminLoginInfoResponseDto } from './dto/admin-login-info.response.dto';
 import { buildMenuTree } from './menu-tree';
 
@@ -104,6 +105,8 @@ export class AdminLoginInfoService {
         isPasswordChangeRequired: true,
         joinPathCode: true,
         termsAgreedAt: true,
+        termsOfUseVersionId: true,
+        privacyVersionId: true,
         accountStatusCode: true,
         isDeleted: true,
         bpCode: {
@@ -194,6 +197,12 @@ export class AdminLoginInfoService {
         isTermsAgreementRequired:
           account.joinPathCode === 'PLATFORM_REGISTERED' &&
           account.termsAgreedAt === null,
+        // 동의한 버전이 적용 중 버전과 다른 약관 — 재동의 버전이 시행됐거나 미사용이던 계정이 간주 동의에서 빠졌다. 비어 있지 않으면
+        // 관리자 웹이 재동의 팝업을 띄우고 POST /auth/admin/me/terms-reagreements 로 보낸다(서버는 다른 경로를 막지 않는다).
+        reagreementTerms: outdatedAdminTerms(
+          account,
+          await currentAdminTerms(this.prisma),
+        ),
       },
       menus: buildMenuTree(menus, permissions),
       // 플랫폼 사용자는 점포 매핑 없이 BP 를 골라 일한다(front system.md). 고객 BP 점포 범위는 WHALEERP-301.
