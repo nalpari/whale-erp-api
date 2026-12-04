@@ -36,6 +36,8 @@ import { AttendanceRecordsService } from './attendance-records.service';
 import {
   AttendanceEditResultDto,
   AttendanceHistoryResponseDto,
+  BulkCorrectAttendanceDto,
+  BulkCorrectAttendanceResponseDto,
   CorrectAttendanceDto,
   ProxyAttendanceDto,
   ProxyStaffQueryDto,
@@ -173,6 +175,26 @@ export class AttendanceRecordsController {
     @TargetBp() bp: TargetBpContext,
   ): Promise<AttendanceEditResultDto> {
     return this.edit.proxy(user.id, dto, bp);
+  }
+
+  /**
+   * 출퇴근 기록 일괄 보정(WHALEERP-792) — 여러 짝을 공통 사유 하나로 보정한다. 줄 하나는 단건 보정(`:recordId/correction`) 한 건과
+   * 같은 검사 · 저장이고 줄마다 따로 저장한다(되는 줄만 저장). 줄의 거절(3개월 · 미래 시각 · 겹침 · 그사이 고침 · 없는 기록 등)은
+   * 요청 전체 오류가 아니라 200 안의 `failed` 로, 바뀐 값이 없는 줄은 `unchanged` 로 돌려준다 — 줄이 전부 실패해도 200 이다
+   */
+  @Post('corrections')
+  @MenuPermission('update')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: BulkCorrectAttendanceResponseDto })
+  @ApiBadRequestResponse({
+    description: `본문 형식 오류 · 0줄 · 100줄 넘음 · recordId 중복 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  bulkCorrect(
+    @Body() dto: BulkCorrectAttendanceDto,
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+  ): Promise<BulkCorrectAttendanceResponseDto> {
+    return this.edit.bulkCorrect(user.id, dto, bp);
   }
 
   /** 기록 보정 — 짝의 출근 · 퇴근 시각, 비었던 쪽은 새로. 보정 이력을 남기고 확인 필요 사유를 지운다(218 · ATT-19) */
