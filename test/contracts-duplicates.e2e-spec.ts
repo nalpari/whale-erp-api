@@ -276,7 +276,7 @@ describe('계약 중복 검사 (e2e, DB)', () => {
 
     // 초안 저장
     const saved = await contracts.create(elsewhere(), adminId);
-    expect(saved.status).not.toBe('DRAFT');
+    expect(saved.status).toBe('PENDING_SEND');
 
     // 임시저장을 이어 써서 초안 저장으로 넘길 때
     const draft = await contracts.create(
@@ -289,6 +289,13 @@ describe('계약 중복 검사 (e2e, DB)', () => {
     await expect(
       contracts.update(adminId, draft.contractId, elsewhere()),
     ).resolves.toMatchObject({ contractId: draft.contractId });
+    // 임시저장에서 초안 저장으로 넘어갔다 — 계정 없는 번호라 가입 초대(발송 대기)
+    await expect(
+      prisma.contract.findUniqueOrThrow({
+        where: { contractId: draft.contractId },
+        select: { status: true },
+      }),
+    ).resolves.toEqual({ status: 'PENDING_SEND' });
 
     // 서명 거절을 다시 보낼 때 — 상세도 재발송 버튼을 보인다
     await prisma.contract.update({
