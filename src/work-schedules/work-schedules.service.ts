@@ -67,6 +67,7 @@ import {
   WorkScheduleStaffResponseDto,
 } from './dto/work-schedule.dto';
 import {
+  isUnchanged,
   noticeScheduleChange,
   type ScheduleChange,
   type ScheduleMail,
@@ -1445,6 +1446,9 @@ export class WorkSchedulesService {
         // 다 바꾼 뒤의 모습으로 겹침을 본다. 더 바뀌지 않으면 남은 날만 겹침으로 건너뛴다.
         const blocked = new Map<string, HttpException>();
         const done: { before: ScheduleRow; after: ScheduleRow }[] = [];
+        // 근무일 내림차순 — 밤샘으로 바꾸면 다음 날이 먼저 바뀌어 있어 한 바퀴에 끝난다(92일 매일이면 오름차순은 하루씩 풀려
+        // checkOverlap 이 제곱으로 는다, api #337 리뷰)
+        pending.sort((a, b) => b.workDate.localeCompare(a.workDate));
         for (let progressed = true; progressed && pending.length;) {
           progressed = false;
           const left: Pending[] = [];
@@ -1490,10 +1494,12 @@ export class WorkSchedulesService {
           updated.push(d.after);
           changes.push({ kind: 'UPDATED', ...d });
         }
-        const mail = updated.length
+        // 알림이 가리킬 근무스케줄은 실제로 바뀐 첫 건 — 바뀐 것이 없으면 알리지 않는다(api #337 리뷰)
+        const first = done.find((d) => !isUnchanged({ kind: 'UPDATED', ...d }));
+        const mail = first
           ? await noticeScheduleChange(tx, this.logger, {
-              staffMemberId: updated[0].staffMemberId,
-              workScheduleId: updated[0].workScheduleId,
+              staffMemberId: first.after.staffMemberId,
+              workScheduleId: first.after.workScheduleId,
               changes,
               range: true,
             })

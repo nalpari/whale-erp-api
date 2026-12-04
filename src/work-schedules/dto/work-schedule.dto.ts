@@ -382,7 +382,8 @@ export class WorkScheduleRangeQueryDto {
   toDate: string;
 
   /** 요일 — 0(일) ~ 6(토), 1~7개 */
-  // 쿼리는 「1,3」 · 「weekdays=1&weekdays=3」 둘 다, 본문은 숫자 배열
+  // 쿼리는 「1,3」 · 「weekdays=1&weekdays=3」 둘 다, 본문은 숫자 배열. 숫자로 바꾸는 것은 한 자리 숫자 글자뿐이고 나머지(null ·
+  // true · 공백 · 「a」)는 그대로 두어 IsInt 가 400 으로 막는다 — Number() 는 이들을 0 · 1 로 바꿔 통과시켰다(api #337 리뷰)
   @Transform(({ value }: { value: unknown }) =>
     value === undefined
       ? value
@@ -390,7 +391,9 @@ export class WorkScheduleRangeQueryDto {
           .flat()
           .flatMap((v) => (typeof v === 'string' ? v.split(',') : [v]))
           .filter((v) => v !== '')
-          .map(Number),
+          .map((v) =>
+            typeof v === 'string' && /^\d$/.test(v) ? Number(v) : v,
+          ),
   )
   @IsArray({ message: '요일은 0(일) ~ 6(토) 숫자 목록입니다.' })
   @ArrayMinSize(1, { message: '요일이 하나도 없습니다.' })
