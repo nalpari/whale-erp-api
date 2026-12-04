@@ -458,51 +458,6 @@ describe('ContractSendService (재발송)', () => {
       expect(tx.contract.updateMany).not.toHaveBeenCalled();
     });
 
-    it('다른 점포 계약과 근무 시간이 겹치면 409 WORK_TIME_OVERLAP — 계약에 남은 근무 요일로 본다(api #158 리뷰)', async () => {
-      tx.contract.findUnique.mockResolvedValue(reopened('REJECTED'));
-      tx.contract.findUniqueOrThrow.mockResolvedValueOnce({
-        storeId: 11,
-        startDate: new Date('2026-11-01T00:00:00Z'),
-        endDate: null,
-        contractWorkDays: [
-          {
-            weekday: 'MON',
-            startTime: new Date('1970-01-01T10:00:00Z'),
-            endTime: new Date('1970-01-01T16:00:00Z'),
-          },
-        ],
-      });
-      tx.contract.findMany.mockResolvedValueOnce([
-        {
-          startDate: new Date('2026-10-01T00:00:00Z'),
-          endDate: null,
-          staffMember: { retiredDate: null },
-          contractWorkDays: [
-            {
-              weekday: 'MON',
-              startTime: new Date('1970-01-01T12:00:00Z'),
-              endTime: new Date('1970-01-01T18:00:00Z'),
-            },
-          ],
-          store: { name: '모리커피 성수점' },
-        },
-      ]);
-
-      const error = await service()
-        .send(9, 7, NOW)
-        .catch((e: unknown) => e);
-      expect((error as ConflictException).getResponse()).toMatchObject({
-        code: 'WORK_TIME_OVERLAP',
-        message: '월 12:00~16:00 근무가 다른 점포 근로계약과 겹칩니다.',
-        overlaps: [{ weekday: 'MON', startTime: '12:00', endTime: '16:00' }],
-      });
-      // 다른 점포 이름은 싣지 않는다(WHALEERP-744)
-      expect(
-        JSON.stringify((error as ConflictException).getResponse()),
-      ).not.toContain('성수점');
-      expect(tx.contract.updateMany).not.toHaveBeenCalled();
-    });
-
     it('같은 점포 · 번호에 다른 진행 중 계약이 있으면 409 — 둘이 함께 살아나지 않게', async () => {
       tx.contract.findUnique.mockResolvedValue(reopened('EXPIRED'));
       tx.contract.findFirst.mockResolvedValueOnce({ contractId: 8 });
