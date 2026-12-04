@@ -48,7 +48,6 @@ import {
 import { StorageService } from '../storage/storage.service';
 import {
   checkReplace,
-  checkWorkTimeOverlap,
   dropOrphanRecords,
   correctionTargets,
   hasOverlappingSigned,
@@ -64,7 +63,7 @@ import {
   signedOverlap,
 } from './contract-duplicates';
 import { renewalDateOf } from './contract-renewal';
-import { reopenBlockOf, reopenWorkTimeFree } from './contract-reopen';
+import { reopenBlockOf } from './contract-reopen';
 import { LIVE_RENEWAL, SIGNED_ONCE } from './signed-contract';
 import {
   ContractDeliveryService,
@@ -979,7 +978,7 @@ async function checkNotEmployed(
 
 /**
  * 같은 번호의 근로계약 쓰기를 줄 세운다 — 재직 확인 · 중복 검사 · 초대 유형 판별과 쓰기 사이에 다른 요청이 끼지
- * 않게(저장 두 번 누름 · 요청 겹침). 다른 점포 근무 시간 겹침도 보므로 점포가 아니라 사람(번호) 단위다.
+ * 않게(저장 두 번 누름 · 요청 겹침). 초대 유형 판별이 그 번호의 계정(점포를 가리지 않음)을 보므로 점포가 아니라 사람(번호) 단위다.
  * 번호가 둘이면(이어 쓰기로 번호를 바꿈) 정한 순서(오름차순)로 잡는다 — 엇갈리면 교착이 된다.
  * 트랜잭션이 끝나면 풀린다. 계약 행 잠금보다 먼저 잡는다.
  */
@@ -1202,7 +1201,7 @@ export class ContractsService {
   /**
    * 근로계약서 초안 저장. 발송 대기(임시저장이면 임시저장) 계약을 만들고, 이 점포에 같은 번호의 가입 전 직원
    * 레코드가 있으면 그것에, 없으면 새 미가입 레코드에 잇는다. 같은 점포의 진행 중 계약은 대체를 확인받고 닫으며,
-   * 초안 저장이면 다른 점포 근무 시간 겹침을 막는다(WHALEERP-129). 한 트랜잭션이라 중간에 실패하면 아무것도
+   * 다른 점포 근무 시간 겹침은 보지 않는다(WHALEERP-797). 한 트랜잭션이라 중간에 실패하면 아무것도
    * 남지 않는다. 초안 저장(전자계약)이면 곧바로 보낸다(2026-10-19 재영) — 가입 초대면 발송 대기와 커밋 뒤 알림톡, 앱으로
    * 받는 직원이면 서명 대기(앱 알림은 아직 없어 보내지 않는다). ContractDeliveryService 참고.
    */
@@ -1315,8 +1314,6 @@ export class ContractsService {
       await requireReplaceActions(tx, adminAccountId, replaced, CONTINUE_DRAFT);
       checkReplace(replaced, dto.replaceContractIds);
       await replaceContracts(tx, replaced, dto);
-      // 다른 점포 근무 시간 겹침은 발송 전(초안 저장)에 본다. 임시저장은 근무 시간이 다 정해지지 않았을 수 있다.
-      if (fields.status !== 'DRAFT') await checkWorkTimeOverlap(tx, dto);
       // 임시저장은 판별하지 않는다 — 초안 저장(발송 대기)으로 넘어갈 때 한다. 가입한 직원의 재계약은 판별하지 않는다 — 자기
       // 레코드가 재직이라 판별이 늘 「이미 재직 중」이 된다. 앱으로 받는다(이어 쓰기의 가입한 직원과 같다).
       const invite: Invitation =
@@ -1685,12 +1682,12 @@ export class ContractsService {
     // 재발송할 수 있는가 — 재발송(ContractSendService.send)과 같은 판정: 발송 대기 · 서명 대기 · 거부 · 만료. 가입한 직원은 앱 알림,
     // 가입 전 직원은 가입 초대이거나 그 번호에 계정이 있으면 소속 추가 확인 요청이다(WHALEERP-130, 2026-10-26 재영). 그 계정이 이
     // 점포에 재직 중이면 보낼 때 409 다. 거부 · 만료는 되살릴 수 없는 까닭(퇴직 · 다른 진행 중 · 기간 끝남 · 체결 완료 계약 · 다른
-    // 재계약 · 근무 시간 겹침)이 있으면 숨긴다(reopenBlockOf, WHALEERP-153)
+    // 재계약)이 있으면 숨긴다(reopenBlockOf, WHALEERP-153)
     const canResend =
       !!c.status &&
       RESENDABLE_STATUSES.includes(c.status) &&
       (!REOPENED_STATUSES.includes(c.status) ||
-        ((await reopenBlockOf(
+        (await reopenBlockOf(
           this.prisma,
           {
             contractId: c.contractId,
@@ -1701,12 +1698,7 @@ export class ContractsService {
             staffMember: c.staffMember,
           },
           false,
-        )) === null &&
-          (await reopenWorkTimeFree(
-            this.prisma,
-            c.contractId,
-            c.staffMember.phone,
-          ))));
+        )) === null);
     return {
       contractId: c.contractId,
       staffMemberId: c.staffMemberId,
@@ -2074,7 +2066,6 @@ export class ContractsService {
         replaced.map((r) => r.staffMemberId),
         current.staffMemberId,
       );
-      if (fields.status !== 'DRAFT') await checkWorkTimeOverlap(tx, dto);
 
       // 가입한 직원의 번호는 계정의 신원 기준이라 바꾸지 않는다(WHALEERP-125, 2026-10-16)
       if (joined && dto.phone !== current.staffMember.phone)
@@ -2220,7 +2211,7 @@ export class ContractsService {
    * 번호를 바로잡거나, 직원이 대조에 실패해 수정을 요청했을 때 쓴다.
    * - 저장하면 곧바로 다시 보낸다(2026-10-19 재영) — 새 서명 기한(30일), 앞서 나간 링크는 무효. 가입 초대면 발송 대기,
    *   앱으로 받는 직원이면 서명 대기다(수정 요청도 서명 대기로).
-   * - 번호가 바뀌면 새 번호로 재직 확인 · 같은 점포 진행 중 계약(대체 확인) · 다른 점포 근무 시간 겹침 · 초대 유형 판별을
+   * - 번호가 바뀌면 새 번호로 재직 확인 · 같은 점포 진행 중 계약(대체 확인) · 초대 유형 판별을
    *   다시 한다. 번호를 바꾸려면 점포 단위 범위가 있어야 한다(이어 쓰기와 같은 규칙). 번호가 같아도 가입 전 직원이면 초대
    *   유형만 다시 판별한다(재발송과 같다 — 그사이 생기거나 바뀐 계정으로 소속 추가 확인 요청을 건다).
    * - 가입한 직원 레코드(가입 완료)는 계정 값이라 레코드는 두고 계약 당사자 값만 고친다.
@@ -2363,7 +2354,6 @@ export class ContractsService {
           replaced.map((r) => r.staffMemberId),
           current.staffMemberId,
         );
-        await checkWorkTimeOverlap(tx, input);
         const invite = await decideInvitation(tx, current.storeId, dto.phone);
         draftAction = invite.draftAction;
         candidateAccountId = invite.candidateAccountId;

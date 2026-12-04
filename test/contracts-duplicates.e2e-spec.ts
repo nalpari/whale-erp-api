@@ -17,8 +17,8 @@ import { RetirementService } from '../src/staff-members/retirement.service';
 import { StaffSignupService } from '../src/staff-signup/staff-signup.service';
 import { createBp } from './hq-bp';
 
-// 계약 중복 검사(WHALEERP-129)를 실제 DB 로 확인한다. 대체(지우기 · 종료) · 가입 전 레코드 재사용 · 다른 점포
-// 근무 시간 겹침이 여러 표와 관계 조건(staffMember.phone, contracts none)에 걸쳐 있어 목으로는 증명되지 않는다.
+// 계약 중복 검사(WHALEERP-129)를 실제 DB 로 확인한다. 대체(지우기 · 종료) · 가입 전 레코드 재사용이 여러 표와
+// 관계 조건(staffMember.phone, contracts none)에 걸쳐 있어 목으로는 증명되지 않는다. 다른 점포 근무 시간 겹침은 보지 않는다(WHALEERP-797).
 describe('계약 중복 검사 (e2e, DB)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -264,87 +264,43 @@ describe('계약 중복 검사 (e2e, DB)', () => {
     expect(await recordsOf(phone)).toHaveLength(1);
   });
 
-  it('다른 점포 계약과 근무 시간이 겹치면 초안 저장을 막고, 임시저장 · 겹치지 않는 시간은 받는다', async () => {
+  it('다른 점포 계약과 근무 시간이 겹쳐도 초안 저장 · 이어 쓰기 · 재발송을 막지 않는다(WHALEERP-797)', async () => {
     const phone = nextPhone();
     await contracts.create(dto(phone), adminId); // 월 10:00-16:00
+    const elsewhere = (over: Partial<CreateContractDto> = {}) =>
+      dto(phone, {
+        storeId: otherStoreId,
+        workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
+        ...over,
+      });
 
-    const elsewhere = (over: Partial<CreateContractDto>) =>
-      dto(phone, { storeId: otherStoreId, ...over });
-    const body = await conflictOf(
-      contracts.create(
-        elsewhere({
-          workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
-        }),
-        adminId,
-      ),
-    );
-    // 내 근무와 겹친 요일 · 시각만 — 점포는 드러내지 않는다(WHALEERP-744). 월 10-16 × 월 14-20 → 월 14-16
-    expect(body).toEqual({
-      statusCode: 409,
-      error: 'Conflict',
-      code: 'WORK_TIME_OVERLAP',
-      message: '월 14:00~16:00 근무가 다른 점포 근로계약과 겹칩니다.',
-      overlaps: [{ weekday: 'MON', startTime: '14:00', endTime: '16:00' }],
-    });
-    expect(await recordsOf(phone, otherStoreId)).toHaveLength(0);
+    // 초안 저장
+    const saved = await contracts.create(elsewhere(), adminId);
+    expect(saved.status).not.toBe('DRAFT');
 
-    // 임시저장은 보지 않는다
+    // 임시저장을 이어 써서 초안 저장으로 넘길 때
     const draft = await contracts.create(
       elsewhere({
         isTemporarySave: true,
-        workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
+        replaceContractIds: [saved.contractId],
       }),
       adminId,
     );
-    // 이어 쓰기로 초안 저장에 넘길 때 다시 본다
-    await conflictOf(
-      contracts.update(
-        adminId,
-        draft.contractId,
-        elsewhere({
-          workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
-        }),
-      ),
-    );
-    // 맞닿는 시간(16:00 시업)이면 받는다
     await expect(
-      contracts.update(
-        adminId,
-        draft.contractId,
-        elsewhere({
-          workDays: [{ weekday: 'MON', startTime: '16:00', endTime: '20:00' }],
-        }),
-      ),
+      contracts.update(adminId, draft.contractId, elsewhere()),
     ).resolves.toMatchObject({ contractId: draft.contractId });
-  });
 
-  it('퇴직한 레코드의 계약은 퇴직일까지만 겹침을 본다', async () => {
-    const phone = nextPhone();
-    const { contractId, staffMemberId } = await contracts.create(
-      dto(phone),
-      adminId,
-    ); // 월 10:00-16:00, 11-01 부터 종료일 없음
+    // 서명 거절을 다시 보낼 때 — 상세도 재발송 버튼을 보인다
     await prisma.contract.update({
-      where: { contractId },
-      data: { status: 'SIGNED' },
+      where: { contractId: draft.contractId },
+      data: { status: 'REJECTED' },
     });
-    // 퇴직 처리는 체결 완료 계약을 닫지 않는다
-    await prisma.staffMember.update({
-      where: { staffMemberId },
-      data: {
-        employmentStatus: 'RETIRED',
-        retiredDate: new Date('2026-12-31T00:00:00.000Z'),
-      },
-    });
-    const elsewhere = (startDate: string) =>
-      dto(phone, { storeId: otherStoreId, startDate });
-
-    // 퇴직일 전부터면 겹친다
-    await conflictOf(contracts.create(elsewhere('2026-12-01'), adminId));
-    // 퇴직일 뒤부터면 받는다
+    expect((await contracts.findOne(adminId, draft.contractId)).canResend).toBe(
+      true,
+    );
     await expect(
-      contracts.create(elsewhere('2027-01-01'), adminId),
-    ).resolves.toMatchObject({ contractId: expect.any(Number) as number });
+      sender.send(adminId, draft.contractId, new Date()),
+    ).resolves.toBeDefined();
   });
 
   it('같은 번호라도 이름이 다르면 가입 전 레코드를 다시 쓰지 않고 새로 만든다', async () => {
