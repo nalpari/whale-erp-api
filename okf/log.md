@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-04
+* **Update**: [Attendance](/api/attendance.md) — 출퇴근 기록 일괄 보정(WHALEERP-792): `POST /attendance-records/corrections`(출·퇴근 현황 수정 권한). 공통 사유 하나 · 1~100줄, 줄 하나가 단건 보정 한 건이고 줄마다 따로 트랜잭션으로 되는 줄만 저장한다 — 응답 `corrected` · `unchanged`(바뀐 값 없음) · `failed`(단건 상태 · code · 문장 · 지금 짝). 단건 `correct()` 의 트랜잭션 안 본문을 `correctPair` 로 떼어 함께 쓴다(단건 동작 · 응답 그대로). 근무스케줄 `codeOf` · `SAVE_FAILURE_LIMIT` 를 export. 마이그레이션 없음.
 * **Update**: [Work schedules](/api/work-schedules.md) — 기간 수정 후속(WHALEERP-791, api #337 리뷰): 겹침 재시도를 바퀴마다 방향을 번갈아(92일 매일 → 밤샘 · 밤샘 → 이른 아침 모두 두 바퀴 안), 알림은 실제로 바뀐 첫 건을 가리킴, 요일은 0~6 숫자만(null · true · 공백 · 글자 400). 마이그레이션 없음.
 
 ## 2026-12-03
