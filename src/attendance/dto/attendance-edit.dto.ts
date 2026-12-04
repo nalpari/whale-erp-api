@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -7,7 +8,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
-  IsISO8601,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -15,6 +16,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
 import { IsDateOnly } from '../../common/is-date-only';
@@ -30,6 +32,45 @@ const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const TIME_MESSAGE = '시각은 HH:mm 형식입니다.';
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
+
+const ZONED_DATE_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** 입력에 적힌 날짜 · 시각(분까지)이 달력에 있는가 — Date.parse 는 2월 30일을 3월 2일로 넘겨 읽기도 해서, 입력의 시간대로 되돌린 값과 견준다 */
+const isZonedDateTime = (value: unknown): boolean => {
+  if (typeof value !== 'string' || !ZONED_DATE_TIME.test(value)) return false;
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return false;
+  const zone = /(Z|([+-])(\d{2}):(\d{2}))$/.exec(value)!;
+  const offsetMs =
+    zone[1] === 'Z'
+      ? 0
+      : (zone[2] === '-' ? -1 : 1) *
+        (Number(zone[3]) * 60 + Number(zone[4])) *
+        60_000;
+  return (
+    new Date(ms + offsetMs).toISOString().slice(0, 16) === value.slice(0, 16)
+  );
+};
+
+/**
+ * 화면이 본 기록 시각(expectedCheckInAt · expectedCheckOutAt) — 날짜 · 시각 · 시간대가 모두 있는 ISO 만 받는다. @IsISO8601 은 주차 ·
+ * 연중일(2026-W49-4 · 2026-338) · 시간대 없는 값도 통과시켜, 서버 시간대로 읽히거나 Date 로 못 읽혀 500 이 되었다(PR #341 리뷰)
+ */
+function IsZonedDateTime(): PropertyDecorator {
+  return applyDecorators(
+    // Swagger 플러그인은 여기 감춘 검증을 못 본다 — pattern 은 직접 적는다(설명은 칸의 주석)
+    ApiProperty({ required: false, pattern: ZONED_DATE_TIME.source }),
+    ValidateBy({
+      name: 'isZonedDateTime',
+      validator: {
+        validate: isZonedDateTime,
+        defaultMessage: () =>
+          '기록 시각은 날짜 · 시각 · 시간대가 모두 있는 ISO 8601 형식입니다.',
+      },
+    }),
+  );
+}
 
 /**
  * 기록 보정(WHALEERP-218) — 한 직원의 그날 출근 · 퇴근 짝을 고친다. 시각은 그 짝의 날(출근한 날, 한국)의 HH:mm 이고, 퇴근이 출근
@@ -65,15 +106,20 @@ export class CorrectAttendanceDto {
   reason: string;
 
   /**
-   * 화면이 본 출근 기록 시각(ISO) — 그사이 다른 관리자가 고쳤으면 409 ATTENDANCE_CHANGED. 출근이 없던 짝이면 생략
+   * 화면이 본 출근 기록 시각 — 그사이 다른 관리자가 고쳤으면 409 ATTENDANCE_CHANGED. 출근이 없던 짝이면 생략.
+   * 날짜 · 시각 · 시간대(Z 또는 ±HH:mm)가 모두 있는 ISO 8601 — 서버가 내려 준 recordedAt 그대로(예 2026-10-22T00:05:00.000Z ·
+   * 2026-10-22T09:05:00+09:00). 주차 · 연중일 · 날짜만 · 시간대 없음 · 없는 날짜는 400.
    */
   @IsOptional()
-  @IsISO8601()
+  @IsZonedDateTime()
   expectedCheckInAt?: string;
 
-  /** 화면이 본 퇴근 기록 시각(ISO). 퇴근이 없던 짝이면 생략 — 그사이 퇴근이 생겼어도 409 */
+  /**
+   * 화면이 본 퇴근 기록 시각. 퇴근이 없던 짝이면 생략 — 그사이 퇴근이 생겼어도 409. 형식은 expectedCheckInAt 과 같다(시간대까지 있는
+   * ISO 8601, 그 밖은 400)
+   */
   @IsOptional()
-  @IsISO8601()
+  @IsZonedDateTime()
   expectedCheckOutAt?: string;
 }
 
@@ -102,20 +148,27 @@ export class BulkCorrectAttendanceItemDto {
   @Matches(TIME, { message: TIME_MESSAGE })
   checkOutTime?: string;
 
-  /** 퇴근이 출근한 다음 날인가 — 단건과 같다(출근이 있는 짝에서만 쓰고, null 은 생략으로 본다) */
+  /**
+   * 퇴근이 출근한 다음 날인가(출근이 있는 짝에서만 쓰고, null 은 생략으로 본다). 일괄에서는 짝에 출근이 있고 checkOutTime 을 보내면
+   * 필수 — 빠지면 그 줄만 400(단건처럼 서버가 날짜를 짐작하지 않는다). 출근이 없던 짝에서는 보내지 않아도 된다
+   */
   @Transform(({ value }: { value: unknown }) => value ?? undefined)
   @IsOptional()
   @IsBoolean()
   checkOutNextDay?: boolean;
 
-  /** 화면이 본 출근 기록 시각(ISO). 출근이 없던 짝이면 생략. 다르면 그 줄만 409 ATTENDANCE_CHANGED */
+  /**
+   * 화면이 본 출근 기록 시각. 출근이 없던 짝이면 생략. 다르면 그 줄만 409 ATTENDANCE_CHANGED.
+   * 날짜 · 시각 · 시간대(Z 또는 ±HH:mm)가 모두 있는 ISO 8601 — 서버가 내려 준 recordedAt 그대로(예 2026-10-22T00:05:00.000Z ·
+   * 2026-10-22T09:05:00+09:00). 주차 · 연중일 · 날짜만 · 시간대 없음 · 없는 날짜는 400.
+   */
   @IsOptional()
-  @IsISO8601()
+  @IsZonedDateTime()
   expectedCheckInAt?: string;
 
-  /** 화면이 본 퇴근 기록 시각(ISO). 퇴근이 없던 짝이면 생략 */
+  /** 화면이 본 퇴근 기록 시각. 퇴근이 없던 짝이면 생략. 형식은 expectedCheckInAt 과 같다(시간대까지 있는 ISO 8601, 그 밖은 400) */
   @IsOptional()
-  @IsISO8601()
+  @IsZonedDateTime()
   expectedCheckOutAt?: string;
 }
 
@@ -137,7 +190,7 @@ export class BulkCorrectAttendanceDto {
   @ArrayMaxSize(BULK_CORRECTION_MAX, {
     message: `한 번에 ${BULK_CORRECTION_MAX}건까지 보정할 수 있습니다.`,
   })
-  // 객체가 아닌 줄(null · 숫자)에서 던지지 않게 — 그런 줄은 아래 ValidateNested 가 400 으로 막는다
+  // 객체가 아닌 줄(null · 숫자)에서 던지지 않게 — 그런 줄은 아래 IsObject 가 400 으로 막는다
   @ArrayUnique(
     (i: unknown) =>
       typeof i === 'object' && i !== null
@@ -145,6 +198,8 @@ export class BulkCorrectAttendanceDto {
         : i,
     { message: '같은 기록을 두 번 보낼 수 없습니다.' },
   )
+  // 줄이 객체가 아니면(중첩 배열 [[]] · null · 숫자) 400 — ValidateNested 는 배열 줄의 안쪽을 그대로 넘겨 서비스까지 갔다(PR #341 리뷰)
+  @IsObject({ each: true, message: '보정할 짝은 객체여야 합니다.' })
   @ValidateNested({ each: true })
   @Type(() => BulkCorrectAttendanceItemDto)
   items: BulkCorrectAttendanceItemDto[];

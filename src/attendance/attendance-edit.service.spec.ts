@@ -179,12 +179,21 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
 
     expect(access).toHaveBeenCalledTimes(1);
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-    expect(correctPair).toHaveBeenNthCalledWith(1, tx, accessValue, 9, 101, {
-      recordId: 101,
-      checkInTime: '09:00',
-      checkOutTime: '18:00',
-      reason: '09-18 맞추기',
-    });
+    // 일괄만 requireNextDay — 퇴근 날을 짐작하지 않는다
+    expect(correctPair).toHaveBeenNthCalledWith(
+      1,
+      tx,
+      accessValue,
+      9,
+      101,
+      {
+        recordId: 101,
+        checkInTime: '09:00',
+        checkOutTime: '18:00',
+        reason: '09-18 맞추기',
+      },
+      { requireNextDay: true },
+    );
     expect(correctPair).toHaveBeenNthCalledWith(
       2,
       tx,
@@ -192,6 +201,7 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
       9,
       102,
       expect.objectContaining({ recordId: 102, reason: '09-18 맞추기' }),
+      { requireNextDay: true },
     );
     // 저장 뒤 짝은 같은 트랜잭션에서 읽는다
     expect(readPair).toHaveBeenCalledWith(tx, accessValue, 101);
@@ -454,6 +464,152 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
       });
       expect(tx.attendanceCorrection.create).not.toHaveBeenCalled();
       expect(tx.attendanceRecord.update).not.toHaveBeenCalled();
+    });
+
+    describe('출근이 있는 짝에 퇴근 시각을 보내면 checkOutNextDay 필수(일괄만, PR #341 리뷰)', () => {
+      // 미래 시각에 걸리지 않게 그저께 09:00 → 어제 09:00(24시간 짝)
+      const day = addDays(kstToday(), -2);
+      const longPair = () =>
+        pairOf(punch(201, at(day, 9)), punch(202, at(addDays(day, 1), 9)));
+      const longRow = {
+        recordId: 201,
+        checkInTime: '08:55',
+        checkOutTime: '09:00',
+        expectedCheckInAt: at(day, 9).toISOString(),
+        expectedCheckOutAt: at(addDays(day, 1), 9).toISOString(),
+      };
+      let lockedPair: jest.SpyInstance;
+      beforeEach(() => {
+        lockedPair = jest
+          .spyOn(
+            service as unknown as Record<string, (...args: any[]) => any>,
+            'lockedPair',
+          )
+          .mockImplementation((_tx, _access, recordId: number) =>
+            Promise.resolve(
+              recordId === 201
+                ? longPair()
+                : pairOf(
+                    punch(101, at(yesterday, 9)),
+                    punch(102, at(yesterday, 18)),
+                  ),
+            ),
+          );
+        readPair.mockImplementation((_db, _access, recordId: number) =>
+          Promise.resolve(recordId === 201 ? longPair() : savedPair(101)),
+        );
+      });
+
+      it('빠지면 그 줄만 400(code null) · 기록 그대로, 다른 줄은 저장한다', async () => {
+        const result = await service.bulkCorrect(9, {
+          items: [
+            longRow,
+            {
+              recordId: 101,
+              checkInTime: '09:00',
+              checkOutTime: '18:30',
+              checkOutNextDay: false,
+              expectedCheckInAt: at(yesterday, 9).toISOString(),
+              expectedCheckOutAt: at(yesterday, 18).toISOString(),
+            },
+          ],
+          reason: '맞추기',
+        });
+
+        expect(result.failed).toEqual([
+          {
+            index: 0,
+            recordId: 201,
+            statusCode: 400,
+            code: null,
+            message: '퇴근이 출근한 날인지 다음 날인지 함께 보내 주세요.',
+            // 바뀌지 않은 지금 짝
+            pair: {
+              checkIn: {
+                attendanceRecordId: 201,
+                recordedAt: at(day, 9).toISOString(),
+                time: '09:00',
+              },
+              checkOut: {
+                attendanceRecordId: 202,
+                recordedAt: at(addDays(day, 1), 9).toISOString(),
+                time: '09:00',
+              },
+            },
+          },
+        ]);
+        expect(result.corrected).toEqual([
+          expect.objectContaining({ index: 1, recordId: 101 }),
+        ]);
+        // 201 짝에는 쓰지 않았다 — 기록 · 이력은 101 짝의 것뿐
+        const updated = (
+          tx.attendanceRecord.update.mock.calls as {
+            where: { attendanceRecordId: number };
+          }[][]
+        ).map(([arg]) => arg.where.attendanceRecordId);
+        expect(updated).toEqual([101, 102]);
+        expect(tx.attendanceRecord.create).not.toHaveBeenCalled();
+        expect(tx.attendanceCorrection.create).toHaveBeenCalledTimes(1);
+        expect(firstArg(tx.attendanceCorrection.create, 0)).toMatchObject({
+          data: { attendanceRecordId: 101 },
+        });
+      });
+
+      it('checkOutNextDay true 면 다음 날 09:00 으로 저장한다', async () => {
+        const result = await service.bulkCorrect(9, {
+          items: [{ ...longRow, checkOutNextDay: true }],
+          reason: '맞추기',
+        });
+
+        expect(result.corrected).toEqual([
+          expect.objectContaining({ index: 0, recordId: 201 }),
+        ]);
+        expect(firstArg(tx.attendanceRecord.update, 0)).toMatchObject({
+          where: { attendanceRecordId: 201 },
+          data: { recordedAt: at(day, 8, 55) },
+        });
+        expect(firstArg(tx.attendanceRecord.update, 1)).toMatchObject({
+          where: { attendanceRecordId: 202 },
+          data: { recordedAt: at(addDays(day, 1), 9) },
+        });
+      });
+
+      it('출근 미등록 짝은 checkOutNextDay 없이도 저장한다', async () => {
+        lockedPair.mockResolvedValue(
+          pairOf(null, punch(302, at(yesterday, 18))),
+        );
+        readPair.mockResolvedValue(savedPair(301));
+
+        const result = await service.bulkCorrect(9, {
+          items: [
+            {
+              recordId: 302,
+              checkInTime: '09:00',
+              checkOutTime: '18:00',
+              expectedCheckOutAt: at(yesterday, 18).toISOString(),
+            },
+          ],
+          reason: '출근 채우기',
+        });
+
+        expect(result.failed).toEqual([]);
+        expect(result.corrected).toEqual([
+          expect.objectContaining({ index: 0, recordId: 302 }),
+        ]);
+        expect(firstArg(tx.attendanceRecord.create, 0)).toMatchObject({
+          data: { kind: 'CHECK_IN', recordedAt: at(yesterday, 9) },
+        });
+      });
+
+      it('단건 correct() 는 그대로 — 빠져도 400 이 아니라 예전처럼 짐작한다(퇴근 09:00 이 출근 08:55 보다 늦어 같은 날)', async () => {
+        await expect(
+          service.correct(9, 201, { ...longRow, reason: '맞추기' }),
+        ).resolves.toEqual({ isPayslipConfirmed: false });
+        expect(firstArg(tx.attendanceRecord.update, 1)).toMatchObject({
+          where: { attendanceRecordId: 202 },
+          data: { recordedAt: at(day, 9) },
+        });
+      });
     });
 
     it('단건 correct() 의 「바뀐 값이 없습니다.」 400 은 그대로다', async () => {

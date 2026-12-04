@@ -4,6 +4,7 @@ import { validateSync, type ValidationError } from 'class-validator';
 import {
   BULK_CORRECTION_MAX,
   BulkCorrectAttendanceDto,
+  CorrectAttendanceDto,
 } from './attendance-edit.dto';
 
 // ValidationPipe 처럼 바꾸고 검사한다. 걸린 칸이 곧 요청 전체 400 이다.
@@ -62,6 +63,14 @@ describe('BulkCorrectAttendanceDto (출퇴근 기록 일괄 보정, WHALEERP-792
       'items',
     ]));
 
+  it('줄이 객체가 아니면(중첩 배열 · null · 숫자) 요청 전체 400 — 서비스로 가지 않는다(PR #341 리뷰)', () => {
+    for (const items of [[[]], [[{ recordId: 1 }]], [null], [1]]) {
+      const result = check({ items, reason: '맞추기' });
+      expect([items, result.failed]).toEqual([items, ['items']]);
+      expect(result.messages).toContain('보정할 짝은 객체여야 합니다.');
+    }
+  });
+
   it('사유가 비었거나(공백만) 500자를 넘으면 400 — 비면 「보정 사유를 입력해 주세요.」', () => {
     const blank = check({ items: [item(1)], reason: '   ' });
     expect(blank.failed).toEqual(['reason']);
@@ -109,5 +118,74 @@ describe('BulkCorrectAttendanceDto (출퇴근 기록 일괄 보정, WHALEERP-792
     });
     expect(result.failed).toEqual([]);
     expect(result.dto.items[1].checkOutNextDay).toBeUndefined();
+  });
+});
+
+/** 화면이 본 기록 시각 — 시간대까지 있는 ISO 만(PR #341 리뷰). 단건 · 일괄 같은 검증 */
+describe('expectedCheckInAt · expectedCheckOutAt 형식', () => {
+  const BAD = [
+    '2026-W49-4',
+    '2026-338',
+    '2026-12-04',
+    '2026-12-04T09:00',
+    '2026-12-04T09:00:00',
+    '2026-02-30T00:00:00Z',
+    '2026-12-04T24:00:00Z',
+    '2026-12-04T09:00:00.0000Z',
+    '어제',
+  ];
+  const GOOD = [
+    '2026-12-04T00:05:00.000Z',
+    '2026-12-04T00:05Z',
+    '2026-12-04T09:05:00+09:00',
+    '2026-12-31T23:30:00-05:00',
+    '2028-02-29T00:00:00Z',
+  ];
+  const single = (extra: object) =>
+    validateSync(
+      plainToInstance(CorrectAttendanceDto, {
+        checkInTime: '09:00',
+        checkOutTime: '18:00',
+        reason: '맞추기',
+        ...extra,
+      }),
+    ).map((e) => e.property);
+
+  it('단건 — 주차 · 연중일 · 날짜만 · 시간대 없음 · 없는 날짜는 400, Z · ±HH:mm 은 통과', () => {
+    for (const v of BAD) {
+      expect([v, single({ expectedCheckInAt: v })]).toEqual([
+        v,
+        ['expectedCheckInAt'],
+      ]);
+      expect([v, single({ expectedCheckOutAt: v })]).toEqual([
+        v,
+        ['expectedCheckOutAt'],
+      ]);
+    }
+    for (const v of GOOD)
+      expect([
+        v,
+        single({ expectedCheckInAt: v, expectedCheckOutAt: v }),
+      ]).toEqual([v, []]);
+  });
+
+  it('일괄 — 같은 값이 요청 전체 400, Z · ±HH:mm 은 통과', () => {
+    for (const v of BAD) {
+      for (const key of ['expectedCheckInAt', 'expectedCheckOutAt']) {
+        const result = check({
+          items: [item(1, { [key]: v })],
+          reason: '맞추기',
+        });
+        expect([v, key, result.failed]).toEqual([v, key, ['items']]);
+      }
+    }
+    for (const v of GOOD)
+      expect([
+        v,
+        check({
+          items: [item(1, { expectedCheckInAt: v, expectedCheckOutAt: v })],
+          reason: '맞추기',
+        }).failed,
+      ]).toEqual([v, []]);
   });
 });

@@ -294,6 +294,7 @@ export class AttendanceEditService {
             adminAccountId,
             recordId,
             { ...item, reason: dto.reason },
+            { requireNextDay: true },
           );
           return {
             ...result,
@@ -342,7 +343,8 @@ export class AttendanceEditService {
 
   /**
    * 짝 하나의 보정 — 단건 `correct()` 와 일괄 보정이 함께 쓰는 트랜잭션 안 본문. 값이 같고 확인 필요 사유도 없으면
-   * `NothingChangedException`(단건은 그대로 400 「바뀐 값이 없습니다.」, 일괄은 `unchanged`)
+   * `NothingChangedException`(단건은 그대로 400 「바뀐 값이 없습니다.」, 일괄은 `unchanged`). `requireNextDay`(일괄만) 면 출근이 있는
+   * 짝에 퇴근 시각을 보낼 때 checkOutNextDay 가 필수다 — 단건의 퇴근 날 짐작을 일괄에서는 쓰지 않는다(설계 원칙 2, PR #341 리뷰)
    */
   private async correctPair(
     tx: Tx,
@@ -350,6 +352,7 @@ export class AttendanceEditService {
     adminAccountId: number,
     recordId: number,
     dto: CorrectAttendanceDto,
+    { requireNextDay = false }: { requireNextDay?: boolean } = {},
   ): Promise<AttendanceEditResultDto> {
     const pair = await this.lockedPair(tx, access, recordId);
     const day = pair.day;
@@ -374,6 +377,15 @@ export class AttendanceEditService {
           'ATTENDANCE_CHANGED',
           '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
         ),
+      );
+    if (
+      requireNextDay &&
+      pair.checkIn &&
+      dto.checkOutTime &&
+      dto.checkOutNextDay === undefined
+    )
+      throw new BadRequestException(
+        '퇴근이 출근한 날인지 다음 날인지 함께 보내 주세요.',
       );
 
     let { inAt, outAt } = shiftOf(day, dto.checkInTime, dto.checkOutTime);
