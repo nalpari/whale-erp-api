@@ -28819,6 +28819,7 @@
         "type": "object",
         "properties": {
           "expectedStatus": {
+            "nullable": true,
             "description": "화면이 본 계약 상태",
             "allOf": [
               {
@@ -28828,6 +28829,7 @@
           },
           "expectedSentAt": {
             "type": "string",
+            "nullable": true,
             "description": "화면이 본 마지막 발송 시각(상세 lastSentAt, ISO 8601). 다시 보내면 바뀐다 — 상태가 그대로인 서명 대기를 그사이 다시 보냈으면\n상태만으로는 잡히지 않는다. 아직 보낸 적 없으면(lastSentAt null) 비운다",
             "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
             "format": "date-time"

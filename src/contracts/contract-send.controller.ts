@@ -112,13 +112,14 @@ export class ContractSendController {
   })
   end(
     @Param('contractId', ContractIdPipe) contractId: number,
-    @Body() dto: EndContractDto,
+    // 본문은 선택이다 — 없이 불러도(옛 화면) 500 이 아니라 대조 없이 닫는다
+    @Body() dto: EndContractDto | undefined,
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
   ): Promise<EndResult> {
     return this.sender.end(user.id, contractId, new Date(), bp, {
-      status: dto.expectedStatus,
-      sentAt: dto.expectedSentAt,
+      status: dto?.expectedStatus,
+      sentAt: dto?.expectedSentAt,
     });
   }
 }
