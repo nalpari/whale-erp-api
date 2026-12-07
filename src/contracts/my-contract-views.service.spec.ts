@@ -64,7 +64,7 @@ describe('MyContractViewsService', () => {
   });
 
   describe('목록', () => {
-    it('내 계정에 이어진 직원 레코드의 서명 대기 이후 계약만 읽는다 — 임시저장 · 발송 대기 · 후보 계정 계약은 없다', async () => {
+    it('내 계정에 이어진 직원 레코드의 서명 대기 이후 계약만 읽는다 — 임시저장 · 발송 대기 · 후보 계정 계약과 체결 없이 닫힌 종료는 없다(WHALEERP-800)', async () => {
       tx.contract.findMany.mockResolvedValue([]);
       await expect(service().list(77, NOW)).resolves.toEqual({
         items: [],
@@ -85,6 +85,10 @@ describe('MyContractViewsService', () => {
           ],
         },
         staffMember: { accountId: 77 },
+        NOT: {
+          status: 'ENDED',
+          contractStatusHistories: { none: { fromStatus: 'SIGNED' } },
+        },
       });
     });
 

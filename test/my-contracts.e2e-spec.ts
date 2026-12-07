@@ -875,6 +875,83 @@ describe('직원 근로계약 날인 (e2e, DB)', () => {
     await get('/me/contracts', await admin()).expect(403);
   });
 
+  it('서명 대기 · 수정 요청에서 체결 없이 종료된 계약은 직원 앱 목록 · 상세에서 빠지고, 열어 둔 화면의 날인 · 거부 · 수정 요청은 409 다. 체결을 거친 종료는 남는다(WHALEERP-800)', async () => {
+    const a = await account();
+    const auth = await token(a.accountId);
+    const waiting = await pending(a);
+    const asked = await pending(a);
+    await prisma.contract.update({
+      where: { contractId: asked.contractId },
+      data: { status: 'CORRECTION_REQUESTED' },
+    });
+    // 체결을 거친 계약이 대체로 닫힌 것처럼 — 종료 줄이 체결 완료에서 온다. 날인 API 는 부르지 않는다(응답 뒤 처리 완료본을
+    // 만드는 일이 PGlite 한 연결에서 이 테스트의 쿼리와 섞인다)
+    const signed = await pending(a);
+    await prisma.contract.update({
+      where: { contractId: signed.contractId },
+      data: { status: 'ENDED' },
+    });
+    await prisma.contractStatusHistory.create({
+      data: {
+        contractId: signed.contractId,
+        fromStatus: 'SIGNED',
+        toStatus: 'ENDED',
+        actor: 'ADMIN',
+      },
+    });
+
+    // 관리자 [종료](ContractSendService.end, 범위 · 전환은 contracts-duplicates e2e)가 남기는 것과 같게 — 종료 · 관리자 이력
+    for (const { contractId } of [waiting, asked]) {
+      const { status } = await prisma.contract.findUniqueOrThrow({
+        where: { contractId },
+        select: { status: true },
+      });
+      await prisma.contract.update({
+        where: { contractId },
+        data: { status: 'ENDED' },
+      });
+      await prisma.contractStatusHistory.create({
+        data: {
+          contractId,
+          fromStatus: status,
+          toStatus: 'ENDED',
+          actor: 'ADMIN',
+        },
+      });
+    }
+
+    const list = await get('/me/contracts', auth).expect(200);
+    expect(
+      (list.body as { items: { contractId: number }[] }).items.map(
+        (i) => i.contractId,
+      ),
+    ).toEqual([signed.contractId]);
+    await get(`/me/contracts/${waiting.contractId}`, auth).expect(404);
+    await get(`/me/contracts/${asked.contractId}`, auth).expect(404);
+    await get(`/me/contracts/${signed.contractId}`, auth).expect(200);
+
+    // 열어 둔 서명 화면에서 보내도 막는다 — 없는 계약(404)이 아니라 지금 상태(종료)를 싣는 409
+    const signLate = await sign(
+      waiting.contractId,
+      auth,
+      waiting.sentAt,
+    ).expect(409);
+    expect(signLate.body).toMatchObject({
+      code: 'CONTRACT_STATUS_CONFLICT',
+      status: 'ENDED',
+    });
+    await post(`/me/contracts/${waiting.contractId}/reject`, auth).expect(409);
+    await post(`/me/contracts/${asked.contractId}/correction-request`, auth, {
+      reason: '시급이 다릅니다',
+    }).expect(409);
+    await expect(
+      prisma.contract.findMany({
+        where: { contractId: { in: [waiting.contractId, asked.contractId] } },
+        select: { status: true },
+      }),
+    ).resolves.toEqual([{ status: 'ENDED' }, { status: 'ENDED' }]);
+  });
+
   it('상세 — 근무 조건 · 근로자 칸 · 사용자 칸 · 본인 대조 미리보기, 받은 sentAt 그대로 날인된다', async () => {
     const a = await account();
     const auth = await token(a.accountId);

@@ -981,14 +981,41 @@ describe('계약 중복 검사 (e2e, DB)', () => {
       );
     });
 
-    it('날인 대기(서명 대기)는 종료하지 못한다 — 409', async () => {
+    it.each(['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] as const)(
+      '직원 서명 대기 · 직원 수정 요청(%s)도 종료로 닫는다 — 이력(관리자)을 남긴다(WHALEERP-800)',
+      async (status) => {
+        const { contractId } = await contracts.create(
+          dto(nextPhone()),
+          adminId,
+        );
+        await prisma.contract.update({
+          where: { contractId },
+          data: { status },
+        });
+        await expect(sender.end(adminId, contractId)).resolves.toEqual({
+          contractId,
+          status: 'ENDED',
+        });
+        await expect(
+          prisma.contractStatusHistory.findFirstOrThrow({
+            where: { contractId, toStatus: 'ENDED' },
+            select: { fromStatus: true, actor: true },
+          }),
+        ).resolves.toEqual({ fromStatus: status, actor: 'ADMIN' });
+      },
+    );
+
+    it('체결 완료는 종료하지 못한다 — 409(대체 · 퇴직으로 닫는다)', async () => {
       const { contractId } = await contracts.create(dto(nextPhone()), adminId);
       await prisma.contract.update({
         where: { contractId },
-        data: { status: 'PENDING_SIGNATURE' },
+        data: { status: 'SIGNED' },
       });
       const body = await conflictOf(sender.end(adminId, contractId));
-      expect(body).toMatchObject({ code: 'CONTRACT_STATUS_CONFLICT' });
+      expect(body).toMatchObject({
+        code: 'CONTRACT_STATUS_CONFLICT',
+        status: 'SIGNED',
+      });
     });
 
     it('가입한 직원 · 탈퇴 계정만 있는 번호는 재발송할 수 있다', async () => {
@@ -1022,7 +1049,7 @@ describe('계약 중복 검사 (e2e, DB)', () => {
       );
     });
 
-    it('발송 대기가 아니면 종료하지 못한다 — 409 에 지금 상태를 싣는다', async () => {
+    it('임시저장은 종료하지 못한다 — 409 에 지금 상태를 싣는다(지운다)', async () => {
       const draft = await contracts.create(
         dto(nextPhone(), { isTemporarySave: true }),
         adminId,

@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice; admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T07:28:30Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T01:35:11Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -33,11 +33,11 @@ sources:
   - id: contract-status
     resource: ../../src/contracts/contract-status.ts
     title: 계약 상태 전환 (WHALEERP-151)
-    last_modified: 2026-12-03T01:56:27Z
+    last_modified: 2026-12-07T01:35:11Z
   - id: contract-send
     resource: ../../src/contracts/contract-send.service.ts
     title: 근로계약 재발송 (WHALEERP-136 · 611)
-    last_modified: 2026-12-04T07:46:37Z
+    last_modified: 2026-12-07T01:35:11Z
   - id: contract-delivery
     resource: ../../src/contracts/contract-delivery.service.ts
     title: 근로계약 보내기 (WHALEERP-136)
@@ -73,7 +73,7 @@ sources:
   - id: my-contract-views
     resource: ../../src/contracts/my-contract-views.service.ts
     title: 직원 앱 근로계약 목록 · 상세 (WHALEERP-610)
-    last_modified: 2026-11-27T03:16:05Z
+    last_modified: 2026-12-07T01:35:11Z
   - id: contracts-menu
     resource: ../../src/contracts/contracts-menu.ts
     title: 근로계약 관리 메뉴 상수(CONTRACTS_MENU) — 서비스의 권한 재확인과 직원 목록 · 상세의 workDays 판정이 같이 쓴다
@@ -85,11 +85,11 @@ sources:
   - id: my-contract-scope
     resource: ../../src/contracts/my-contract-scope.ts
     title: 직원 앱 「내 계약」 기준 (145 · 610 공용)
-    last_modified: 2026-10-29T05:17:36Z
+    last_modified: 2026-12-07T01:35:11Z
   - id: my-contract-documents
     resource: ../../src/contracts/my-contract-documents.service.ts
     title: 직원 앱 근로계약 파일 내려받기 주소 (WHALEERP-146 · 149)
-    last_modified: 2026-12-03T00:36:39Z
+    last_modified: 2026-12-07T01:35:11Z
   - id: contract-purge
     resource: ../../src/contracts/contract-purge.ts
     title: 퇴직자 근로계약 파기 contract-purge (WHALEERP-645)
@@ -1009,14 +1009,22 @@ either (400, as in `PUT`).
   is 가입 완료 (`JOINED`) — then the record carries account values and is left alone.
 - 만 19세 미만 on the contract's start date is 400.
 
-# Ending a 발송 대기: POST /contracts/:contractId/end
+# Ending a sent contract: POST /contracts/:contractId/end
 
-WHALEERP-327 · 155, 2026-10-21 재영 A안 (운영 정책 CTR-19). When hiring is called off the admin closes a 발송 대기
-contract as 종료: an `ADMIN` history row, and every `SENT` invitation of that 직원 레코드 becomes `EXPIRED` so the code
+WHALEERP-327 · 155, 2026-10-21 재영 A안 (운영 정책 CTR-19); WHALEERP-800 (2026-12-04 · 07). When hiring is called off or a
+contract went out by mistake the admin closes it as 종료 — 발송 대기, and since WHALEERP-800 also 서명 대기 and 수정 요청
+(`ENDABLE_STATUSES`: an already-joined 직원 — 재계약, 알바 → 정직원 — gets a contract straight into 서명 대기, which could not
+be taken back before). It writes an `ADMIN` history row, and every `SENT` invitation of that 직원 레코드 becomes `EXPIRED` so the code
 and link stop working — otherwise a later 가입 would move the contract on to 서명 대기. The row stays (it was sent, so
 there is a record to keep; a 임시저장 is deleted instead). The leftover 가입 전 직원 레코드 is cleaned up with 퇴직
-처리 (CTR-25). Any other status is 409 `CONTRACT_STATUS_CONFLICT` with the current status. 수정 permission
-(`@MenuPermission('update')`), same scope and locks as 재발송 (`ContractSendService.end`).
+처리 (CTR-25). Any other status is 409 `CONTRACT_STATUS_CONFLICT` with the current status — 임시저장 is deleted
+instead, 체결 완료 is closed by 대체 or 퇴직. 수정 permission (`@MenuPermission('update')`), same scope and locks as 재발송
+(`ContractSendService.end`).
+
+After a 서명 대기 · 수정 요청 종료 the 직원 cannot act on it: 날인 · 거부 · 수정 요청 check the status first, so a signing
+screen left open gets 409 `CONTRACT_STATUS_CONFLICT` (`status: ENDED`, 「이미 종료된 근로계약입니다」), not 404. The 홈
+cards and popup list only 서명 대기 · 수정 요청, so it drops out there, and the expiry batch only looks at 서명 대기. In
+the 직원 앱's 내 계약 it disappears too — see 「Staff app: 내 계약 목록 · 상세」.
 
 # Deleting a 임시저장: DELETE /contracts/:contractId
 
@@ -1050,8 +1058,8 @@ and the 직원 앱 overrides three names on its own screens (서명 대기 · �
 |---|---|
 | 임시저장 `DRAFT` | 발송 대기 (초안 저장 — 가입 초대 · 소속 추가 확인 요청, WHALEERP-130) · 서명 대기 (초안 저장 — 가입한 직원) · 체결 완료 (종이 계약 등록) · 종료 (대체 · 퇴직) |
 | 발송 대기 `PENDING_SEND` | 서명 대기 (가입 · 소속 추가 확인 요청 수락 · 당사자 정보 수정으로 앱 직원이 됨) · 거부 (직원이 소속 추가 확인 요청을 거절, WHALEERP-130) · 종료 (대체 · 퇴직 · 관리자 종료 `POST …/end`) — never 만료: only the 초대 · 요청 expires, so it can be resent |
-| 서명 대기 `PENDING_SIGNATURE` | 체결 완료 (날인) · 거부 · 수정 요청 (직원) · 발송 대기 (계정 없는 번호로 고침, 또는 #164 전 요청 없이 서명 대기가 된 옛 소속 확인 계약을 재발송) · 만료 · 종료 |
-| 수정 요청 `CORRECTION_REQUESTED` | 서명 대기 (관리자가 고침) · 발송 대기 (계정 없는 번호로 고침) · 종료 (대체 · 퇴직) — never 만료: the deadline does not run |
+| 서명 대기 `PENDING_SIGNATURE` | 체결 완료 (날인) · 거부 · 수정 요청 (직원) · 발송 대기 (계정 없는 번호로 고침, 또는 #164 전 요청 없이 서명 대기가 된 옛 소속 확인 계약을 재발송) · 만료 · 종료 (대체 · 퇴직 · 관리자 종료 `POST …/end`, WHALEERP-800) |
+| 수정 요청 `CORRECTION_REQUESTED` | 서명 대기 (관리자가 고침) · 발송 대기 (계정 없는 번호로 고침) · 종료 (대체 · 퇴직 · 관리자 종료 `POST …/end`, WHALEERP-800) — never 만료: the deadline does not run |
 | 체결 완료 `SIGNED` | 종료 (계약 기간 끝 · 재계약으로 이어지는 계약의 시작일 — 하루 배치, 대체 · 퇴직) |
 | 거부 `REJECTED` · 만료 `EXPIRED` | 서명 대기 · 발송 대기 (재발송 `POST …/send`, WHALEERP-153 — 같은 조건, 새 기한) |
 | 종료 `ENDED` | — (다시 보내지 않는다 — 새 계약) |
@@ -1197,6 +1205,12 @@ apply to reading.
   임시저장 and 발송 대기 are not the 직원's yet (mockup: 발송 대기 is not in the list); someone else's
   contract and one waiting for 소속 추가 확인 (only `candidate_account_id`) are absent too — the detail
   is the same 404 「근로계약을 찾을 수 없습니다.」 for all of them. A 퇴직 직원 still sees their contracts.
+- **Not shown: a 종료 that was never signed** (WHALEERP-800, 2026-12-07 김민식 결정). List, detail, files and the 알림함's
+  contract links use `myVisibleContractWhere` — `myContractWhere` minus `ENDED` contracts whose history has no row coming
+  from `SIGNED`: closed by the admin's [종료], 대체 or 퇴직 before the 직원 signed. To the 직원 it is as if it never came
+  (shown, it read 「계약 기간이 종료된 근로계약서입니다.」 for a contract that never ran). A 체결 완료 later closed — by the
+  batch, 대체 or 퇴직 — has a `SIGNED → ENDED` row and stays. 날인 · 거부 · 수정 요청 keep `myContractWhere`, so acting on
+  such a contract is 409 (status 종료), not 404.
 - **`GET /me/contracts`** — all of them, not paged (a 직원 has a handful): `{ items, total }`. A row is
   `contractId` · `status` · `staffMemberId` (the 직원 레코드 — the same id as `GET /me/memberships`, where a 퇴직 record appears only with
   `includeRetired=true`; a 퇴직 뒤 재입사 makes a new record, so two rows of one 근무지 can differ, WHALEERP-775) · `storeId` · `storeName` (근무지 — the app groups by it) · `employmentType`

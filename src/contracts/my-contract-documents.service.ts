@@ -15,7 +15,7 @@ import {
 } from '../storage/storage.module';
 import {
   MY_CONTRACT_NOT_FOUND,
-  myContractWhere,
+  myVisibleContractWhere,
   myDocumentWhere,
 } from './my-contract-scope';
 
@@ -42,7 +42,7 @@ export class MyContractDocumentsService {
     contractDocumentId: number,
   ): Promise<DownloadUrlResponseDto> {
     const contract = await this.prisma.contract.findFirst({
-      where: { contractId, ...myContractWhere(accountId) },
+      where: { contractId, ...myVisibleContractWhere(accountId) },
       select: { status: true },
     });
     // where 가 「내 계약」 상태로 거른다 — 상태가 빈 행은 오지 않지만, 오면 내 계약이 아닌 것과 같다

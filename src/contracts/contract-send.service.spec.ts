@@ -184,7 +184,7 @@ describe('ContractSendService (재발송)', () => {
     expect(tx.contract.update).not.toHaveBeenCalled();
   });
 
-  describe('발송 대기 종료 (end)', () => {
+  describe('보낸 계약 종료 (end)', () => {
     it('종료로 바꾸는 전환에 최종수정(때 · 관리자)을 싣는다(WHALEERP-699)', async () => {
       await expect(service().end(9, 7, NOW)).resolves.toEqual({
         contractId: 7,
@@ -196,10 +196,23 @@ describe('ContractSendService (재발송)', () => {
       });
     });
 
-    it('발송 대기가 아니면 409 — 최종수정도 바꾸지 않는다', async () => {
-      tx.contract.findUnique.mockResolvedValue(
-        row({ status: 'PENDING_SIGNATURE' }),
-      );
+    it.each(['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] as const)(
+      '직원 서명 대기 · 직원 수정 요청(%s)도 종료로 닫는다(WHALEERP-800)',
+      async (status) => {
+        tx.contract.findUnique.mockResolvedValue(row({ status }));
+        await expect(service().end(9, 7, NOW)).resolves.toEqual({
+          contractId: 7,
+          status: 'ENDED',
+        });
+        expect(tx.contract.updateMany).toHaveBeenCalledWith({
+          where: { contractId: 7, status },
+          data: { modifiedAt: NOW, modifiedBy: 9, status: 'ENDED' },
+        });
+      },
+    );
+
+    it('보낸 뒤 체결 전이 아니면(체결 완료) 409 — 최종수정도 바꾸지 않는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(row({ status: 'SIGNED' }));
       await expect(service().end(9, 7, NOW)).rejects.toThrow(ConflictException);
       expect(tx.contract.updateMany).not.toHaveBeenCalled();
       expect(tx.contract.update).not.toHaveBeenCalled();

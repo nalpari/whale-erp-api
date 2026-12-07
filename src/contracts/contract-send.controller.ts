@@ -93,8 +93,9 @@ export class ContractSendController {
   }
 
   /**
-   * 서명 요청 전 계약 종료(WHALEERP-327). 채용을 접을 때 계약을 종료로 닫고 나간 초대(코드 · 링크)를 무효로 한다. 행은 남고 상태
-   * 이력에 남는다. 기존 계약을 바꾸므로 수정 권한이다.
+   * 보낸 계약 종료(WHALEERP-327 · 800). 서명 요청 전 · 직원 서명 대기 · 직원 수정 요청 계약을 채용을 접거나 잘못 보냈을 때 종료로
+   * 닫고 나간 초대(코드 · 링크)를 무효로 한다. 직원이 열어 둔 서명 화면의 날인 · 거부 · 수정 요청은 409 로 막히고, 체결 없이 닫힌
+   * 계약은 직원 앱에서 빠진다. 행은 남고 상태 이력에 남는다. 기존 계약을 바꾸므로 수정 권한이다.
    */
   @Post(':contractId/end')
   @MenuPermission('update')
@@ -105,7 +106,7 @@ export class ContractSendController {
   })
   @ApiConflictResponse({
     description:
-      'CONTRACT_STATUS_CONFLICT(서명 요청 전이 아님 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
+      'CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
   })
   end(
     @Param('contractId', ContractIdPipe) contractId: number,

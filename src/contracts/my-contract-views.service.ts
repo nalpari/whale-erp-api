@@ -24,7 +24,7 @@ import {
 } from './identity-match';
 import {
   MY_CONTRACT_NOT_FOUND,
-  myContractWhere,
+  myVisibleContractWhere,
   myDocumentWhere,
 } from './my-contract-scope';
 
@@ -70,7 +70,7 @@ export class MyContractViewsService {
     // 관계를 한 트랜잭션에서 차례로 읽는다 — 밖에서 읽으면 Prisma 가 동시에 보내 연결이 하나인 PGlite(e2e)가 끊는다
     const { rows, storeName } = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.contract.findMany({
-        where: myContractWhere(accountId),
+        where: myVisibleContractWhere(accountId),
         select: ITEM_SELECT,
       });
       return {
@@ -105,7 +105,7 @@ export class MyContractViewsService {
   ): Promise<MyContractDetailDto> {
     const read = await this.prisma.$transaction(async (tx) => {
       const c = await tx.contract.findFirst({
-        where: { contractId, ...myContractWhere(accountId) },
+        where: { contractId, ...myVisibleContractWhere(accountId) },
         select: {
           ...ITEM_SELECT,
           ...CONTRACT_TERMS_SELECT,
