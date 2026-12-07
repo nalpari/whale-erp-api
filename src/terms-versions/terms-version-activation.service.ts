@@ -168,10 +168,20 @@ export class TermsVersionActivationService {
       // 칸 이동과 이력을 한 문장으로 — 두 문장이면 스냅샷이 달라, 자정에 최초 로그인 동의가 겹칠 때 칸만 옮기고 이력은 빠질 수 있다.
       // updated_at 은 건드리지 않는다 — 계정 정보를 고친 것이 아니다(그래서 로그인 정보 버전도 움직이지 않는다). 약관 최근 동의 일시
       // (terms_agreed_at)도 그대로 둔다 — 본인이 직접 동의한 시각만 담는다(사용자 결정, 2026-12-07).
+      // 대상 행을 id 순으로 먼저 잠근다 — UPDATE 는 스캔 순서로 잠가, 정각에 BP 마스터 탈퇴(본인 행 → 하위 관리자)와 겹치면 서로
+      // 기다리다 멈춘다(적대적 리뷰 2026-12-07). 잠금을 기다린 행은 새 값으로 조건을 다시 본다.
       return tx.$executeRaw(Prisma.sql`
-        WITH moved AS (
+        WITH locked AS (
+          SELECT "admin_account_id" FROM "admin_accounts"
+           WHERE ${col} = ${previous}
+             AND NOT "is_deleted" AND "account_status_code" = 'ACTIVE'
+           ORDER BY "admin_account_id"
+             FOR UPDATE),
+        moved AS (
           UPDATE "admin_accounts" a SET ${col} = ${next}, ${at} = now()
-           WHERE a.${col} = ${previous}
+            FROM locked
+           WHERE a."admin_account_id" = locked."admin_account_id"
+             AND a.${col} = ${previous}
              AND NOT a."is_deleted" AND a."account_status_code" = 'ACTIVE'
           RETURNING a."admin_account_id")
         INSERT INTO "terms_agreement_logs" ("admin_account_id", "terms_version_id", "is_agreed", "channel")
@@ -179,7 +189,8 @@ export class TermsVersionActivationService {
     }
     // 대상 계정 행을 FOR SHARE 로 잠가, 정각에 겹친 직원 회원 탈퇴(계정 행 FOR UPDATE → 동의 이력 파기)가 끝나기를 기다리고 잠근 행의
     // 새 상태로 탈퇴를 다시 거른다 — 상태를 문장 시작 때 한 번만 보면 탈퇴로 지운 계정에 「약관변경」 한 줄이 다시 남는다(적대적 리뷰
-    // 2026-12-07). DISTINCT ON 은 잠금과 함께 쓸 수 없어 마지막 이력은 IN 의 하위 조회로 뺐다.
+    // 2026-12-07). DISTINCT ON 은 잠금과 함께 쓸 수 없어 마지막 이력은 IN 의 하위 조회로 뺐다. 잠금은 account_id 순 — 점포 폐점 퇴직
+    // 처리(RetirementService)가 같은 순서로 FOR UPDATE 해, 정각에 겹쳐도 서로 기다리다 멈추지 않는다.
     return tx.$executeRaw(Prisma.sql`
       WITH targets AS (
         SELECT a."account_id"
@@ -192,7 +203,8 @@ export class TermsVersionActivationService {
                       WHERE "terms_version_id" = ${previous}
                       ORDER BY "account_id", "agreed_at" DESC, "account_terms_agreement_log_id" DESC) l
               WHERE l."is_agreed")
-         FOR SHARE OF a)
+         ORDER BY a."account_id"
+           FOR SHARE OF a)
       INSERT INTO "account_terms_agreement_logs" ("account_id", "terms_version_id", "is_agreed", "channel")
       SELECT t."account_id", ${next}, true, 'TERMS_CHANGED'
         FROM targets t

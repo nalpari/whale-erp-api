@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-07
+* **Update**: [이용약관 관리](/api/terms-version-management.md) — 적대적 리뷰 반영: 전환 배치의 간주 동의가 계정 행을 id 순으로 잠근다 — 직원은 `ORDER BY account_id … FOR SHARE`(점포 폐점 퇴직 처리와 같은 순서), 관리자는 대상 행을 `admin_account_id` 순 `FOR UPDATE` 로 먼저 잠근 뒤 옮긴다(BP 마스터 탈퇴). 정각에 겹치면 서로 기다리다 멈춰 한쪽이 500 이 될 수 있었다.
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 적대적 리뷰 반영: 전환 배치의 직원 간주 동의는 대상 계정 행을 `FOR SHARE` 로 잠그고 잠근 행에서 탈퇴를 다시 거른다. 정각에 겹친 직원 회원 탈퇴가 이력을 지운 뒤 그 계정에 「약관변경」 한 줄이 다시 남던 틈(탈퇴 즉시 파기).
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 관리자 재동의는 약관 최근 동의 일시(`admin_accounts.terms_agreed_at`, BP 마스터 조회의 「약관 동의 일시」)도 그 시각으로 옮긴다. 본인이 직접 동의한 마지막 시각이라 간주 동의(배치)는 이 칸을 두고 이력 · 유형별 칸에만 남긴다(사용자 결정). 칼럼 설명 「약관 최근 동의 일시」와 맞았다.
 * **Update**: [Admin auth](/api/admin-auth.md) · [이용약관 관리](/api/terms-version-management.md) — 로그인 정보 버전(`me/login-info-version`)에 다시 동의할 약관 id 목록(login-info 의 `reagreementTerms` 와 같은 계산)을 담는다. 전환 배치는 계정 · 메뉴를 건드리지 않아, 로그인한 채로는 재동의 버전이 시행돼도 다시 로그인할 때까지 팝업이 뜨지 않았다(관리자 세션은 쓰는 동안 계속 늘어난다 — front 리뷰). 간주 동의 시행은 목록이 그대로라 값을 바꾸지 않는다. front 는 할 일이 없다.

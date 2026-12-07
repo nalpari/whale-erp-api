@@ -130,7 +130,7 @@ describe('TermsVersionActivationService.run — 시행일이 온 버전으로 �
     ]);
     const boom = new Error('간주 동의 실패');
     tx.$executeRaw.mockImplementation((q: unknown) =>
-      /WITH moved AS/.test(sqlOf([q]))
+      /moved AS \(/.test(sqlOf([q]))
         ? Promise.reject(boom)
         : Promise.resolve(3),
     );
@@ -169,7 +169,7 @@ describe('TermsVersionActivationService.run — 시행일이 온 버전으로 �
     const calls = workCalls(tx.$executeRaw).slice(1);
     expect(calls).toHaveLength(1);
     const sql = sqlOf(calls[0]);
-    expect(sql).toContain('WITH moved AS');
+    expect(sql).toContain('moved AS (');
     expect(sql).toContain('UPDATE "admin_accounts"');
     expect(sql).toContain('"privacy_version_id"');
     expect(sql).toContain('"privacy_agreed_at" = now()');
@@ -181,7 +181,26 @@ describe('TermsVersionActivationService.run — 시행일이 온 버전으로 �
     expect(sql).toContain(`a."account_status_code" = 'ACTIVE'`);
     expect(sql).not.toContain('WITHDRAWN');
     expect(sql).toContain('NOT a."is_deleted"');
-    expect(valuesOf(calls[0])).toEqual([2, 1, 2]);
+    // 잠금 조회(이전) → 옮기기(새 · 이전) → 이력(새)
+    expect(valuesOf(calls[0])).toEqual([1, 2, 1, 2]);
+  });
+
+  // UPDATE 는 행을 스캔 순서로 잠근다 — 정각에 BP 마스터 탈퇴(본인 행 → 하위 관리자)와 겹치면 서로 기다리다 멈춘다(적대적 리뷰 2026-12-07).
+  // id 순으로 먼저 잠그고(잠근 행의 새 값으로 조건을 다시 본다) 그 행만 옮긴다.
+  it('간주 동의 · 관리자 약관 — 대상 행을 admin_account_id 순으로 FOR UPDATE 로 먼저 잠그고 그 행만 옮긴다', async () => {
+    const { service, tx } = setup([
+      row(1, 'PRIVACY_COLLECT', '2026-10-01', true),
+      row(2, 'PRIVACY_COLLECT', '2026-12-10', false),
+    ]);
+    await service.run(tx as never);
+    const sql = sqlOf(workCalls(tx.$executeRaw)[1]);
+    const locked = sql.slice(0, sql.indexOf('UPDATE "admin_accounts"'));
+    expect(locked).toMatch(
+      /FROM "admin_accounts"[\s\S]*ORDER BY "admin_account_id"\s+FOR UPDATE/,
+    );
+    // 잠그는 조회에도 조건이 있어야 잠금을 기다린 뒤 새 값으로 다시 판정된다
+    expect(locked).toContain(`"account_status_code" = 'ACTIVE'`);
+    expect(sql).toMatch(/FROM locked/);
   });
 
   it('간주 동의 · 직원 약관 — 이전 버전의 마지막 이력이 동의인 계정만(거부한 마케팅은 그대로)', async () => {
@@ -214,6 +233,8 @@ describe('TermsVersionActivationService.run — 시행일이 온 버전으로 �
     // 잠그는 조회 안에 탈퇴 조건이 있어야 잠금을 기다린 뒤 다시 판정된다
     expect(locked).toContain(`a."status" <> 'WITHDRAWN'`);
     expect(locked).toContain('FROM "accounts" a');
+    // 점포 폐점 퇴직 처리가 account_id 오름차순으로 FOR UPDATE 한다 — 같은 순서로 잠가야 정각에 겹쳐도 서로 기다리다 멈추지 않는다
+    expect(sql).toMatch(/ORDER BY a\."account_id"\s+FOR SHARE OF a/);
   });
 
   it('위치정보와 처음 켜는 유형(이전 버전 없음)은 간주 동의가 없다', async () => {

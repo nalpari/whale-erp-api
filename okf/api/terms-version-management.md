@@ -4,7 +4,7 @@ title: 이용약관 관리
 description: 관리자 웹 「이용약관 관리」(/terms-versions, 플랫폼 시스템관리) — 약관 유형별 버전 목록 · 상세 · 등록 · 수정 · 삭제(시행 예정만)와 버전별 동의 이력, 그리고 매시 도는 배치(terms-version-activate)가 시행일이 온 버전을 켜고 간주 동의를 남긴다.
 tags: [admin, terms, platform, team1, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T08:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T09:00:00Z }
 sources:
   - id: terms-management-controller
     resource: ../../src/terms-versions/terms-version-management.controller.ts
@@ -139,7 +139,10 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
      재동의 흐름이 없어 바로잡히지 않는다. 3팀에 넘긴다(사용자 결정, 2026-12-03).
    - 직원: 이전 버전의 **마지막 이력이 동의**인 계정, 탈퇴(`WITHDRAWN`) 제외, 새 버전 이력이 이미 있으면 건너뛴다. 대상 계정 행을
      `FOR SHARE` 로 잠가 정각에 겹친 직원 회원 탈퇴(계정 행 `FOR UPDATE` → 동의 이력 파기)를 기다리고, 잠근 행의 새 상태로 탈퇴를 다시
-     거른다 — 상태를 문장 시작 때 한 번만 보던 때는 탈퇴로 지운 계정에 「약관변경」 한 줄이 다시 남을 수 있었다(적대적 리뷰, 2026-12-07). 마케팅을 거부한 계정은
+     거른다 — 상태를 문장 시작 때 한 번만 보던 때는 탈퇴로 지운 계정에 「약관변경」 한 줄이 다시 남을 수 있었다(적대적 리뷰, 2026-12-07).
+     잠금은 `account_id` 순이다 — 점포 폐점 퇴직 처리가 같은 순서로 `FOR UPDATE` 해, 정각에 겹쳐도 서로 기다리다 멈추지 않는다.
+   - 잠금 순서: 관리자 간주 동의도 대상 행을 `admin_account_id` 순으로 `FOR UPDATE` 로 먼저 잠근 뒤 그 행만 옮긴다. `UPDATE` 만으로는 스캔
+     순서로 잠가, 정각에 BP 마스터 탈퇴(본인 행 → 하위 관리자)와 겹치면 서로 기다리다 멈출 수 있었다(적대적 리뷰, 2026-12-07). 마케팅을 거부한 계정은
      거부한 채로 둔다.
    - 위치정보: 간주 동의가 없다 — `location_consents` 는 버전 글자만 들고 있고, 글자가 바뀌면 직원 앱이 다시 묻는다
      (`needsLocationReconsent`). 그래서 LOCATION 새 버전은 늘 재동의이고, API 도 재동의를 끈 LOCATION 버전을 받지 않는다(위).
