@@ -27,6 +27,7 @@ import { SendContractDto } from './dto/send-contract.dto';
 import { EndContractDto } from './dto/end-contract.dto';
 import { ContractSendService, type EndResult } from './contract-send.service';
 import { SendContractResponseDto } from './dto/send-contract.response.dto';
+import { ResendInvitationResponseDto } from './dto/resend-invitation.response.dto';
 
 // 근로계약 재발송(WHALEERP-136). 보내기는 저장할 때 곧바로 한다(2026-10-19 재영) — 따로 부르는 것은 재발송뿐이다.
 // 근로계약 관리(ContractsController)와 같은 경로 · 권한이다 — 재발송은 기존 계약을 바꾸므로 수정 권한(WHALEERP-592).
@@ -91,6 +92,38 @@ export class ContractSendController {
       { status: dto.expectedStatus, sentAt: dto.expectedSentAt },
       bp,
     );
+  }
+
+  /**
+   * 가입 초대 재발송(WHALEERP-803, CTR-23) — 가입 전 재직 직원의 서명 완료 종이 계약에서 직원 근무 앱 가입 초대를 다시 보낸다. 그
+   * 번호에 계정이 없으면 새 초대 코드로 가입 초대 알림톡, 계정이 있으면 소속 추가 확인 요청(알림톡 · 메일)이다. 앞서 나간 초대는 무효다.
+   * 계약은 서명 완료 그대로다. 기존 직원에게 보내므로 수정 권한이다(재발송과 같다).
+   */
+  @Post(':contractId/invitation')
+  @MenuPermission('update')
+  @HttpCode(200)
+  @ApiOkResponse({ type: ResendInvitationResponseDto })
+  @ApiNotFoundResponse({
+    description: `없는 계약 · 업무 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
+  })
+  @ApiConflictResponse({
+    description:
+      'INVITATION_NOT_RESENDABLE(종이 계약 · 서명 완료 · 가입 전 · 재직 중이 아님 — 그사이 가입했거나 퇴직 처리됨, canResendInvitation) · SEND_PHONE_NOT_MOBILE(휴대폰 번호가 아님) · 코드 없음 「이 점포에 이미 재직 중인 직원입니다.」(그 번호의 계정이 이 점포에 재직 중) · 다른 요청이 먼저 고침 · STORE_NOT_OPERATING(근무지 점포가 운영 중이 아님)',
+  })
+  @ApiBadGatewayResponse({
+    description:
+      '본문 contractId · delivery INVITE | AFFILIATION — SEND_FAILED(나가지 않음, 되돌렸고 다시 보낼 수 있음 — 본문 status 는 SIGNED 그대로) · SEND_UNCONFIRMED(접수 여부 모름 또는 되돌리기 실패 — 상세를 다시 읽을 것)',
+  })
+  @ApiServiceUnavailableResponse({
+    description:
+      '직원 앱 주소(STAFF_APP_URL)가 없거나 https 가 아님 · 대체 문자 발신번호(BIZPPURIO_SMS_FROM)가 없음 · 그 알림톡 템플릿이 없거나 꺼졌거나 버튼 설정이 맞지 않음',
+  })
+  resendInvitation(
+    @Param('contractId', ContractIdPipe) contractId: number,
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+  ): Promise<ResendInvitationResponseDto> {
+    return this.sender.resendInvitation(user.id, contractId, new Date(), bp);
   }
 
   /**

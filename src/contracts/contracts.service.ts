@@ -159,7 +159,7 @@ const storeFieldsOf = (
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
- * 저장 응답의 draftAction — 시스템이 실제로 한 처리(WHALEERP-132). 보내지 않은 저장(임시저장 · 종이 계약 등록)은 null. 보냈으면 받는
+ * 저장 응답의 draftAction — 시스템이 실제로 한 처리(WHALEERP-132). 보내지 않은 저장(임시저장 · 가입한 직원의 종이 계약 등록)은 null — 가입 전 직원의 종이 계약 등록은 초대를 보낸다(WHALEERP-803). 보냈으면 받는
  * 길을 보내기와 같은 channelOf 로 가른다 — 가입 초대 알림톡이면 가입 초대, 앱으로 받는 길이면 가입한 직원은 즉시 발송, 그 밖은
  * 판별한 소속 추가 확인 · 복귀 확인(판별값이 없는 옛 계약이면 나간 것이 없어 null). 계약에 저장하는 draftAction(종이 계약도 판별값을 남기고, 가입한 직원은 처음
  * 값을 그대로 둔다)과 다를 수 있다.
@@ -197,6 +197,26 @@ const LIST_STAFF_SELECT = {
     },
   },
 } satisfies Prisma.StaffMemberSelect;
+/**
+ * 서명 완료 종이 계약 직원에게 가입 초대를 다시 보낼 수 있는가(WHALEERP-803, CTR-23) — 종이 계약 · 서명 완료이고 직원이 아직
+ * 가입하지 않았고 재직 중(퇴직일 없음)이다. 살아 있는 초대가 있어도 참이다 — 언제든 다시 보낼 수 있고 앞 초대는 무효가 된다(만료 ·
+ * 실패 · 직원이 못 받음). 상세의 canResendInvitation 과 재발송이 이 하나를 쓴다
+ */
+export const invitationResendable = (c: {
+  status: ContractStatus | null;
+  contractMethod: string | null;
+  staffMember: {
+    joinStatus: string;
+    employmentStatus: string;
+    retiredDate: Date | null;
+  };
+}): boolean =>
+  c.status === 'SIGNED' &&
+  c.contractMethod === 'PAPER' &&
+  c.staffMember.joinStatus !== 'JOINED' &&
+  c.staffMember.employmentStatus === 'EMPLOYED' &&
+  c.staffMember.retiredDate === null;
+
 /** 근로자 정보를 고칠 수 있는 상태 — 발송한 뒤 날인 전(WHALEERP-125 · 126). 임시저장은 이어 쓰기로 고친다 */
 const WORKER_EDITABLE: readonly ContractStatus[] = [
   'PENDING_SEND',
@@ -1411,6 +1431,12 @@ export class ContractsService {
             : await decideInvitation(tx, dto.storeId, dto.phone);
       // 초안 저장(전자계약)은 보낸 뒤의 상태로 만든다 — 가입 초대 · 소속 추가 확인 요청이면 발송 대기, 가입한 직원이면 서명 대기
       const sends = fields.status === 'PENDING_SEND';
+      // 종이 계약 등록도 가입 전 직원이면 가입 초대 · 소속 추가 확인 요청을 보낸다(WHALEERP-803, CTR-23) — 계약은 서명 완료 그대로,
+      // 서명 기한 없이. 가입한 직원은 보낼 것이 없다
+      const invites =
+        fields.status === 'SIGNED' &&
+        !joined &&
+        channelOf(false, invite.draftAction) !== 'APP';
       const status = sends
         ? deliveredStatusOf(joined, invite.draftAction)
         : fields.status;
@@ -1435,7 +1461,7 @@ export class ContractsService {
         staffMemberId: number,
         staffMember: { joinStatus: string; candidateAccountId: number | null },
       ) =>
-        sends
+        sends || invites
           ? this.delivery.prepare(
               tx,
               {
@@ -1445,16 +1471,18 @@ export class ContractsService {
                 joined,
                 draftAction: invite.draftAction,
                 before: {
+                  // 새 계약이다 — 종이 계약 등록도 null(되돌리기가 계약을 쓰지 않고, 실패 문구가 「등록했습니다」를 고른다)
                   status: null,
                   sentAt: null,
                   signDeadlineAt: null,
-                  draftAction: null,
+                  draftAction: sends ? null : invite.draftAction,
                   staffMemberId,
                   staffMember,
                 },
-                statusChanged: true,
+                statusChanged: sends,
                 phoneChanged: false,
                 replacedContracts: replaced.length > 0,
+                ...(!sends && { paper: true }),
               },
               now,
             )
@@ -1543,7 +1571,11 @@ export class ContractsService {
             contractId,
             staffMemberId,
             status,
-            draftAction: sentActionOf(sends, joined, invite.draftAction),
+            draftAction: sentActionOf(
+              sends || invites,
+              joined,
+              invite.draftAction,
+            ),
           },
           pending,
         };
@@ -1585,7 +1617,11 @@ export class ContractsService {
           contractId,
           staffMemberId: created.staffMemberId,
           status,
-          draftAction: sentActionOf(sends, false, invite.draftAction),
+          draftAction: sentActionOf(
+            sends || invites,
+            false,
+            invite.draftAction,
+          ),
         },
         pending,
       };
@@ -1823,6 +1859,16 @@ export class ContractsService {
       previousContractId: c.previousContractId,
       renewedBy: c.contractsAsPrevious[0]?.contractId ?? null,
       staffJoined: c.staffMember.joinStatus === 'JOINED',
+      // 가입 초대를 다시 보낼 수 있는가(WHALEERP-803) — 재발송(ContractSendService.resendInvitation)과 같은 판정
+      // 같은 직원에게 보낸 전자계약(발송 대기 · 서명 대기)이 있으면 재발송이 409 라 버튼을 보이지 않는다 — 그 계약에서 [재발송](PR-Agent)
+      canResendInvitation:
+        invitationResendable(c) &&
+        (await this.prisma.contract.count({
+          where: {
+            staffMemberId: c.staffMemberId,
+            status: { in: ['PENDING_SEND', 'PENDING_SIGNATURE'] },
+          },
+        })) === 0,
       registeredAt: iso(registered),
       registeredBy: registrar ? (registrar.name ?? registrar.loginId) : null,
       modifiedAt: iso(c.modifiedAt),
@@ -2185,6 +2231,13 @@ export class ContractsService {
       };
       // 초안 저장(전자계약)은 곧바로 보낸다 — 보낸 뒤의 상태로 넘긴다(가입 초대 발송 대기 · 앱으로 받으면 서명 대기)
       const sends = saved === 'PENDING_SEND';
+      // 종이 계약 등록도 가입 전 직원이면 초대를 보낸다(WHALEERP-803, CTR-23 — 새 작성과 같다)
+      // 퇴직일을 정한 직원에게는 보내지 않는다 — 재발송(invitationResendable)과 같은 기준(리뷰)
+      const invites =
+        saved === 'SIGNED' &&
+        !joined &&
+        !current.staffMember.retiredDate &&
+        channelOf(false, invite.draftAction) !== 'APP';
       const status = sends
         ? deliveredStatusOf(joined, invite.draftAction)
         : saved;
@@ -2254,36 +2307,49 @@ export class ContractsService {
         await tx.contractWorkDay.createMany({
           data: rows.map((r) => ({ contractId, ...r })),
         });
-      const pending = sends
-        ? await this.delivery.prepare(
-            tx,
-            {
-              contractId,
-              storeId: dto.storeId,
-              phone: dto.phone,
-              joined,
-              draftAction: invite.draftAction,
-              before: {
-                status: current.status,
-                sentAt: current.sentAt,
-                signDeadlineAt: current.signDeadlineAt,
-                draftAction: current.draftAction,
-                staffMemberId: current.staffMemberId,
-                staffMember: current.staffMember,
+      const pending =
+        sends || invites
+          ? await this.delivery.prepare(
+              tx,
+              {
+                contractId,
+                storeId: dto.storeId,
+                phone: dto.phone,
+                joined,
+                draftAction: invite.draftAction,
+                before: {
+                  status: current.status,
+                  sentAt: current.sentAt,
+                  signDeadlineAt: current.signDeadlineAt,
+                  draftAction: current.draftAction,
+                  staffMemberId: current.staffMemberId,
+                  // 종이 계약 초대가 되돌릴 후보 계정은 이번에 판별한 값이다(위에서 레코드에 썼다) — 임시저장 때 값을 되살리지 않게(PR-Agent,
+                  // 재발송과 같다). 보내기(sends)는 지금처럼 보내기 전 값이다
+                  staffMember: sends
+                    ? current.staffMember
+                    : {
+                        ...current.staffMember,
+                        candidateAccountId: invite.candidateAccountId,
+                      },
+                },
+                statusChanged: sends,
+                phoneChanged: dto.phone !== current.staffMember.phone,
+                replacedContracts: replaced.length > 0,
+                ...(!sends && { paper: true }),
               },
-              statusChanged: true,
-              phoneChanged: dto.phone !== current.staffMember.phone,
-              replacedContracts: replaced.length > 0,
-            },
-            now,
-          )
-        : null;
+              now,
+            )
+          : null;
       return {
         result: {
           contractId,
           staffMemberId: current.staffMemberId,
           status,
-          draftAction: sentActionOf(sends, joined, invite.draftAction),
+          draftAction: sentActionOf(
+            sends || invites,
+            joined,
+            invite.draftAction,
+          ),
         },
         pending,
       };

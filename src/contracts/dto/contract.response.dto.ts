@@ -394,6 +394,12 @@ export class ContractDetailDto extends ContractTermsDto {
   renewedBy: number | null;
   /** 직원이 가입을 마쳤는가 — 서명 거절 · 계약 기간 만료 재발송이 앱(서명 대기)으로 가는지 가입 초대(서명 요청 전)로 가는지 확인창 문구를 가른다 */
   staffJoined: boolean;
+  /**
+   * 가입 초대를 다시 보낼 수 있는가(POST …/invitation, WHALEERP-803) — 종이 계약 · 서명 완료이고 직원이 아직 가입하지 않았고 재직
+   * 중(퇴직일 없음)이다. 상세 화면이 [가입 초대 재발송] 버튼을 이 값으로 보인다. 정책만 본다 — 유선번호 · 발송 설정 없음 · 그 계정이
+   * 이 점포에 재직 중은 true 여도 보낼 때 막힌다(재발송과 같다)
+   */
+  canResendInvitation: boolean;
   /** 직원의 신고 정보(주민등록번호 · 급여 계좌) — 읽기만. 풀 수 없어도 상세는 열리고 이 칸만 UNAVAILABLE 이다 */
   taxProfile: ContractTaxProfileDto;
 }
