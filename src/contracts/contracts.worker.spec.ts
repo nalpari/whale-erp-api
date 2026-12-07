@@ -333,6 +333,20 @@ describe('ContractsService.updateWorker', () => {
     },
   );
 
+  it('바꾼 번호가 이 점포 재직 직원 번호면 409 — 그 직원 이름과 「다른 직원 번호로 바꿀 수 없다」(WHALEERP-801)', async () => {
+    tx.staffMember.findFirst.mockResolvedValue({
+      staffMemberId: 9,
+      name: '김알바',
+      contracts: [],
+      account: null,
+    });
+    await expect(
+      service.updateWorker(9, 7, dto({ phone: '01011112222' })),
+    ).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+    );
+  });
+
   it('번호를 바꾸면 새 번호로 재직 확인 · 진행 중 계약 · 초대 유형 판별을 다시 한다 — 다른 점포 근무 시간은 보지 않는다(WHALEERP-797)', async () => {
     await service.updateWorker(9, 7, dto({ phone: '01011112222' }));
     expect(tx.staffMember.findFirst).toHaveBeenCalledWith(

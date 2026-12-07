@@ -801,10 +801,23 @@ describe('ContractsService.create', () => {
   });
 
   // 「계정 있음 · 이 점포 재직 중 → 차단」(목업 contracts-new 초대 유형 판별). 계정 조회 없이도 레코드로 막는다.
-  it('같은 점포에 같은 번호로 가입한 재직 직원이 있으면 409', async () => {
-    prisma.staffMember.findFirst.mockResolvedValue({ staffMemberId: 9 });
+  it('같은 점포에 같은 번호로 가입한 재직 직원이 있으면 409 — 그 직원 이름과 할 일(진행 중 계약을 이어 쓰거나 종료)을 알린다(WHALEERP-801)', async () => {
+    // 진행 중 계약이 있는 재직 직원이다(계약이 없으면 그 레코드에 잇는다 — 아래)
+    prisma.staffMember.findFirst.mockResolvedValue({
+      staffMemberId: 9,
+      name: '김알바',
+      joinStatus: 'JOINED',
+      candidateAccountId: null,
+      retiredDate: null,
+      account: null,
+      contracts: [{ status: 'PENDING_SIGNATURE' }],
+    });
 
-    await expect(service.create(dto(), 1)).rejects.toThrow(ConflictException);
+    const run = service.create(dto(), 1);
+    await expect(run).rejects.toThrow(ConflictException);
+    await expect(run).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
+    );
     expect(prisma.staffMember.findFirst).toHaveBeenCalledWith({
       where: {
         storeId: 11,
@@ -812,9 +825,92 @@ describe('ContractsService.create', () => {
         joinStatus: 'JOINED',
         employmentStatus: 'EMPLOYED',
       },
-      select: { staffMemberId: true },
+      select: {
+        staffMemberId: true,
+        name: true,
+        joinStatus: true,
+        candidateAccountId: true,
+        retiredDate: true,
+        account: {
+          select: { isHqSharingConsented: true, hqSharingConsentVersion: true },
+        },
+        contracts: {
+          where: {
+            status: {
+              in: [
+                'DRAFT',
+                'PENDING_SEND',
+                'PENDING_SIGNATURE',
+                'CORRECTION_REQUESTED',
+                'SIGNED',
+              ],
+            },
+          },
+          select: { status: true },
+        },
+      },
+      orderBy: { staffMemberId: 'asc' },
     });
     expect(prisma.staffMember.create).not.toHaveBeenCalled();
+  });
+
+  it('계약 없이 남은 가입 재직 직원(서명 전에 종료 · 거부 · 만료)이면 막지 않고 그 레코드에 새 계약을 잇는다(WHALEERP-801)', async () => {
+    prisma.staffMember.findFirst.mockResolvedValueOnce({
+      staffMemberId: 9,
+      name: '김알바',
+      joinStatus: 'JOINED',
+      candidateAccountId: null,
+      retiredDate: null,
+      account: null,
+      contracts: [],
+    });
+    // 같은 번호의 다른 가입 재직 레코드는 없다
+    prisma.staffMember.findFirst.mockResolvedValueOnce(null);
+
+    await service.create(dto(), 1);
+
+    expect(prisma.contract.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ staffMemberId: 9 }) as object,
+      }),
+    );
+    expect(prisma.staffMember.create).not.toHaveBeenCalled();
+  });
+
+  it('계약 없는 가입 재직 레코드가 같은 번호로 하나 더 있으면 어디에 이을지 정할 수 없어 잇지 않고 409(code-review #344)', async () => {
+    prisma.staffMember.findFirst
+      .mockResolvedValueOnce({
+        staffMemberId: 9,
+        name: '김알바',
+        joinStatus: 'JOINED',
+        candidateAccountId: null,
+        retiredDate: null,
+        account: null,
+        contracts: [],
+      })
+      .mockResolvedValueOnce({ staffMemberId: 12 });
+
+    await expect(service.create(dto(), 1)).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세를 확인해 주세요.',
+    );
+    expect(prisma.contract.create).not.toHaveBeenCalled();
+  });
+
+  it('계약 없이 남았어도 퇴직일을 정한 레코드에는 잇지 않는다 — 계약을 확인하라고 409', async () => {
+    prisma.staffMember.findFirst.mockResolvedValue({
+      staffMemberId: 9,
+      name: '김알바',
+      joinStatus: 'JOINED',
+      candidateAccountId: null,
+      retiredDate: new Date('2026-12-31T00:00:00Z'),
+      account: null,
+      contracts: [],
+    });
+
+    await expect(service.create(dto(), 1)).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세를 확인해 주세요.',
+    );
+    expect(prisma.contract.create).not.toHaveBeenCalled();
   });
 
   // 가입 전 레코드는 재직 상태가 기본값(EMPLOYED)이다. 앞 계약이 거부 · 만료로 끝나 남아도 새 초안을 막지 않는다.

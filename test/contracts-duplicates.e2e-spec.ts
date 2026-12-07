@@ -1018,6 +1018,41 @@ describe('계약 중복 검사 (e2e, DB)', () => {
       });
     });
 
+    it('가입한 직원의 서명 대기를 종료하면 같은 번호로 새로 작성할 수 있다 — 계약 없이 남은 그 레코드에 잇는다(WHALEERP-801)', async () => {
+      const phone = nextPhone();
+      const first = await contracts.create(dto(phone), adminId);
+      await prisma.contract.update({
+        where: { contractId: first.contractId },
+        data: { status: 'PENDING_SIGNATURE' },
+      });
+      await prisma.staffMember.update({
+        where: { staffMemberId: first.staffMemberId },
+        data: { joinStatus: 'JOINED' },
+      });
+      // 진행 중 계약이 있으면 막고 그 계약을 이어 쓰거나 종료하라고 알린다
+      const blocked = await conflictOf(contracts.create(dto(phone), adminId));
+      expect(blocked).toMatchObject({
+        message: expect.stringContaining(
+          '그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
+        ) as string,
+      });
+
+      await sender.end(adminId, first.contractId);
+      const second = await contracts.create(dto(phone), adminId);
+      expect(second.staffMemberId).toBe(first.staffMemberId);
+      expect(await recordsOf(phone)).toHaveLength(1);
+      // 가입한 직원이라 앱으로 받는다(서명 대기), 재계약이 아니다
+      await expect(
+        prisma.contract.findUniqueOrThrow({
+          where: { contractId: second.contractId },
+          select: { status: true, previousContractId: true },
+        }),
+      ).resolves.toEqual({
+        status: 'PENDING_SIGNATURE',
+        previousContractId: null,
+      });
+    });
+
     it('가입한 직원 · 탈퇴 계정만 있는 번호는 재발송할 수 있다', async () => {
       const joined = await contracts.create(dto(nextPhone()), adminId);
       await prisma.contract.update({

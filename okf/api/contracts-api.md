@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice; admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T01:35:11Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T04:47:35Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -17,7 +17,7 @@ sources:
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-12-04T07:46:37Z
+    last_modified: 2026-12-07T04:47:35Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -279,7 +279,7 @@ duplicate check like any other in-progress contract, `CONTRACT_IN_PROGRESS` with
 (else 400). It is stored in `contracts.previous_contract_id`. The previous contract's 직원 row is locked before its
 재직 is read, so a 퇴직 확정 cannot slip in between.
 - **연장** — the 직원 is 재직 (not 퇴직, no 퇴직일 set): the new contract goes on **that same record**, even a 가입 완료
-  재직 직원 (the 409 「이 점포에 같은 번호로 재직 중인 직원이 있습니다.」 skips that record). A 가입 완료 record is not
+  재직 직원 (the 재직 직원 409 below skips that record). A 가입 완료 record is not
   run through 초대 유형 판별 (it would always be 「이미 재직 중」) and its name and phone are not overwritten — only
   직무 · 고용 형태 follow the contract, like 이어 쓰기; 초안 저장 sends it to the app (서명 대기). Continuing such a 임시저장
   (`PUT`) skips 판별 the same way.
@@ -291,8 +291,24 @@ duplicate check like any other in-progress contract, `CONTRACT_IN_PROGRESS` with
   (WHALEERP-130, 2026-10-26 재영): the save picks the latest contract that went through 체결 (`SIGNED_ONCE`, latest
   시작일 · id, an empty 시작일 last — `employedRenewalOf`) of the 재직 record at that store and phone — a 가입 완료 one,
   or a 가입 전 one with the same name (a 종이 계약 signed before 가입; the name rule of reusing a 가입 전 record) — and
-  continues as above. A record with a 퇴직일 set is not linked this way (api #157 review). A 가입 완료 record with no such contract (only an in-progress one) stays 409 「이 점포에 같은
-  번호로 재직 중인 직원이 있습니다.」.
+  continues as above. A record with a 퇴직일 set is not linked this way (api #157 review). A 가입 완료 record with no such contract but an in-progress one stays 409 — the 재직 직원 409. A 가입 완료 재직
+  record with **no contract left at all** (and the only 가입 재직 record on that number) — every one ended before signing (the admin's [종료], WHALEERP-800, 거부, 만료,
+  대체) — takes the new contract on that record instead (WHALEERP-801, 2026-12-07 김민식 결정): not a 재계약
+  (`previousContractId` null), sent to the app (서명 대기) like any 가입 완료 직원. Without this there was no way to write
+  a new contract for them — no 체결 to renew, nothing to continue. A record with a 퇴직일 set is not used. `checkNotEmployed`
+  decides it from the same lookup (`attachIdle`, create only — not 바로잡기 or 다시 올리기).
+- **The 재직 직원 409 says whose number it is and what to do** (WHALEERP-801, 2026-12-04 협의, `checkNotEmployed`).
+  Before it was one sentence for every path, 「이 점포에 같은 번호로 재직 중인 직원이 있습니다.」, and the admin could not
+  tell which 직원 or what next. Now 「이 번호는 이 점포 재직 직원 {이름}의 번호입니다.」 plus what to do, chosen by the path
+  **and that 직원's contracts** so following it never ends in the same 409 (2026-12-07, code-review #344):
+  수정 요청 고쳐 쓰기 and 근로자 정보 수정 (`PUT` on 수정 요청, `PATCH …/worker`) 「다른 직원의 번호로 바꿀 수 없으니 번호를
+  확인해 주세요.」; otherwise, if that 직원 has an in-progress contract, 「그 직원에게 진행 중인 근로계약이 있으니 그 계약
+  상세에서 이어 쓰거나 종료해 주세요.」 (the item's 「상세에서 [새 계약]으로 작성」 for 새로 작성 was dropped — [새 계약] needs a
+  체결 contract; 2026-12-07 김민식); otherwise 임시저장 이어 쓰기 (`PUT` on 임시저장) of a 직원 with no 퇴직일 「이 임시저장을
+  삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.」 (a new save then renews or takes the empty record); anything else
+  (a 직원 with a 퇴직일, 바로잡기, 다시 올리기, two 가입 재직 records on the number) 「그 직원의 근로계약 상세를 확인해 주세요.」.
+  The name is shown only when the admin can see that 직원 — 점포 단위 범위, or the 직원 agreed to 본사 제공; otherwise 「이 번호는 이 점포 재직 직원의 번호입니다.」
+  (ATT-30). Still 409, no code.
 - **재입사** — the 직원 is 퇴직 (or a 가입 전 직원 with a 퇴직일 set): a new record as below, linked to the old one, and
   the contract still stores `previousContractId`. A 가입 완료 직원 who is only 퇴직 예정 is still 재직 on that record, so
   it stays 409 until the 퇴직 is final.
