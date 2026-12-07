@@ -328,8 +328,22 @@ describe('AdminLoginInfoService', () => {
       depth: 1,
       ...position,
     });
+    const terms = (termsVersionId: number, termsTypeCode: string) => ({
+      termsVersionId,
+      termsTypeCode,
+      version: `v1.${termsVersionId}`,
+      title: termsTypeCode,
+    });
     const state = () => ({
-      account: { updatedAt: at(0), roleGroupId: 3, bpCodeId: 2 },
+      account: {
+        updatedAt: at(0),
+        roleGroupId: 3,
+        bpCodeId: 2,
+        termsAgreedAt: at(0) as Date | null,
+        termsOfUseVersionId: 11,
+        privacyVersionId: 20,
+      },
+      terms: [terms(11, 'TERMS_SERVICE'), terms(20, 'PRIVACY_COLLECT')],
       group: { updatedAt: at(0), isDeleted: false },
       groupMenus: [row(1), row(2)],
       menus: [menu(1), menu(2), menu(3)],
@@ -341,6 +355,7 @@ describe('AdminLoginInfoService', () => {
       prisma.roleGroupMenu.findMany.mockResolvedValue(s.groupMenus);
       prisma.menu.findMany.mockResolvedValue(s.menus);
       prisma.bpCode.findUnique.mockResolvedValue(s.bp);
+      prisma.termsVersion.findMany.mockResolvedValue(s.terms);
       return (await service.version(7)).version;
     };
 
@@ -415,6 +430,56 @@ describe('AdminLoginInfoService', () => {
       const s = state();
       change(s);
       expect(await versionOf(s)).not.toBe(before);
+    });
+
+    // 전환 배치는 계정 · 메뉴를 건드리지 않고 약관만 켠다 — 버전에 다시 동의할 약관이 없으면 로그인한 채로는 재동의 팝업이 뜨지 않는다
+    // (관리자 세션은 쓰는 동안 계속 늘어난다, front 리뷰 2026-12-07).
+    it('재동의 버전이 시행돼 다시 동의할 약관이 생기면 값이 바뀐다 — 계정 · 메뉴는 그대로', async () => {
+      const before = await versionOf(state());
+      const s = state();
+      s.terms[0] = terms(12, 'TERMS_SERVICE');
+      expect(await versionOf(s)).not.toBe(before);
+    });
+
+    it('재동의하면(동의 버전 칸이 적용 중 버전으로) 다시 바뀐다 — 다시 동의할 약관이 비었다', async () => {
+      const due = state();
+      due.terms[0] = terms(12, 'TERMS_SERVICE');
+      const pending = await versionOf(due);
+      const agreed = state();
+      agreed.terms[0] = terms(12, 'TERMS_SERVICE');
+      agreed.account.termsOfUseVersionId = 12;
+      expect(await versionOf(agreed)).not.toBe(pending);
+      expect(await versionOf(agreed)).toBe(await versionOf(state()));
+    });
+
+    it('간주 동의로 시행된 버전(칸도 함께 옮김)은 값을 바꾸지 않는다 — 다시 받을 것이 없다', async () => {
+      const before = await versionOf(state());
+      const s = state();
+      s.terms[0] = terms(12, 'TERMS_SERVICE');
+      s.account.termsOfUseVersionId = 12;
+      expect(await versionOf(s)).toBe(before);
+    });
+
+    it('약관은 login-info 와 같은 계산을 쓴다 — 계정의 동의 칸을 읽고, 적용 중 관리자 약관을 KST 오늘 기준으로 고른다', async () => {
+      await versionOf(state());
+      expect(prisma.adminAccount.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            termsAgreedAt: true,
+            termsOfUseVersionId: true,
+            privacyVersionId: true,
+          }) as unknown,
+        }),
+      );
+      expect(prisma.termsVersion.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            termsTypeCode: { in: ['TERMS_SERVICE', 'PRIVACY_COLLECT'] },
+            isActive: true,
+            isDeleted: false,
+          }) as unknown,
+        }),
+      );
     });
 
     // 최근 시각 · 개수만 보면 놓친다 — 늦게 커밋된 수정은 더 이른 updatedAt 을 가질 수 있다(점포 버전과 같은 이유).

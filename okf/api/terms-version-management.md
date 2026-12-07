@@ -4,7 +4,7 @@ title: 이용약관 관리
 description: 관리자 웹 「이용약관 관리」(/terms-versions, 플랫폼 시스템관리) — 약관 유형별 버전 목록 · 상세 · 등록 · 수정 · 삭제(시행 예정만)와 버전별 동의 이력, 그리고 매시 도는 배치(terms-version-activate)가 시행일이 온 버전을 켜고 간주 동의를 남긴다.
 tags: [admin, terms, platform, team1, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T03:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T05:00:00Z }
 sources:
   - id: terms-management-controller
     resource: ../../src/terms-versions/terms-version-management.controller.ts
@@ -164,8 +164,10 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
   삭제 · 미사용 · 탈퇴 계정 403. **강제 비밀번호 변경 중에도 열려 있다**(`@AllowPasswordChangePending`) — 미사용이던 계정은 임시
   비밀번호로 돌아오기 쉬워, 강제 변경 팝업과 재동의 팝업이 어느 순서로 떠도 막히지 않게 했다(리뷰 반영).
 - **서버는 다른 경로를 막지 않는다.** 강제 비밀번호 변경처럼 가드가 403 을 내지 않으므로, 팝업을 띄우고 동의 전까지 화면을 쓰지 못하게
-  하는 것은 관리자 웹의 몫이다. 로그인 정보 버전(`me/login-info-version`)은 약관 전환으로 바뀌지 않으므로, 로그인한 채 시행일이 지나면
-  다음 login-info(다음 로그인 · 버전 변경) 때 묻는다.
+  하는 것은 관리자 웹의 몫이다. 로그인 정보 버전(`me/login-info-version`)은 다시 동의할 약관 id 목록도 담아, 로그인한 채 재동의 버전이
+  시행되면 그다음 버전 확인(새로고침 · 메뉴 이동 · 창 포커스) 때 바뀌고 관리자 웹이 login-info 를 다시 받아 팝업을 띄운다. 처음에는 버전에 약관을
+  넣지 않아 다시 로그인할 때까지 묻지 않았는데, 관리자 세션은 쓰는 동안 계속 늘어나 그때가 오지 않을 수 있었다(front 리뷰, 2026-12-07).
+  간주 동의로 시행된 버전은 계정 칸도 함께 옮겨 목록이 그대로라 버전을 바꾸지 않는다.
 
 # Not built yet
 
