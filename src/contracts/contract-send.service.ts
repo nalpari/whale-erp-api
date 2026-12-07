@@ -244,7 +244,8 @@ export class ContractSendService {
   }
 
   /**
-   * 서명 완료 종이 계약 직원에게 가입 초대를 다시 보낸다(WHALEERP-803, CTR-23). 등록 때 나간 초대가 만료됐거나 나가지 못했을 때다.
+   * 서명 완료 종이 계약 직원에게 가입 초대를 다시 보낸다(WHALEERP-803, CTR-23). 등록 때 나간 초대가 만료됐거나 나가지 못했거나 직원이
+   * 받지 못했을 때다 — 살아 있는 초대가 있어도 보낼 수 있다(앞 초대는 무효).
    * 그 번호를 다시 판별해 계정이 없으면 새 초대 코드로 가입 초대 알림톡, 계정이 있으면 소속 추가 확인 요청(알림톡 · 메일)이다 —
    * 앞서 나간 초대는 무효다. 계약은 서명 완료 그대로이고 발송 일시 · 서명 기한 · 재발송 횟수도 쓰지 않는다. 종이 계약 · 서명 완료 ·
    * 가입 전 · 재직(퇴직일 없음)이 아니면 409(invitationResendable). 잠금 순서는 재발송과 같다.
@@ -308,10 +309,6 @@ export class ContractSendService {
           c.storeId,
           c.staffMember.phone,
         );
-        if (channelOf(false, invite.draftAction) === 'APP')
-          throw new ConflictException(
-            '이 번호로 보낼 가입 초대가 없습니다. 화면을 새로 고쳐 주세요.',
-          );
         if (invite.candidateAccountId !== c.staffMember.candidateAccountId)
           await tx.staffMember.update({
             where: { staffMemberId: c.staffMemberId },

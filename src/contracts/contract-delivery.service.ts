@@ -774,7 +774,7 @@ export class ContractDeliveryService {
             failure.kind === 'REJECTED'
               ? `${what} 알림톡을 보내지 못했습니다(비즈뿌리오 ${failure.code}). 번호를 확인하고`
               : `${what} 알림톡을 보내지 못했습니다. 잠시 뒤`
-          } 다시 보내 주세요${pending.paper ? ' — 종이 계약은 등록했습니다' : status === 'DRAFT' && pending.before.status !== 'DRAFT' ? ' — 근로계약서는 작성 중 상태로 두었습니다' : ''}.`,
+          } 다시 보내 주세요${pending.paper ? (pending.before.status === 'SIGNED' ? ' — 근로계약서는 서명 완료 그대로입니다' : ' — 종이 계약은 등록했습니다') : status === 'DRAFT' && pending.before.status !== 'DRAFT' ? ' — 근로계약서는 작성 중 상태로 두었습니다' : ''}.`,
         });
       }
       this.logger.error(
@@ -923,8 +923,12 @@ export class ContractDeliveryService {
               where: { invitationId: { in: p.expired }, status: 'EXPIRED' },
               data: { status: 'SENT' },
             });
-          // 보내기 전 가입 상태로 — 가입 전(초안)이었으면 가입 초대가 비운 후보 계정도 되살린다. 초대됨이었으면 손대지 않았다
-          if (before.staffMember.joinStatus === 'DRAFT')
+          // 보내기 전 가입 상태로 — 비종이 경로와 같은 규칙: 가입 전(초안)이었거나 살아 있는 초대가 남지 않았으면 초안으로 돌린다.
+          // 가입 초대는 보낼 때 비운 후보 계정을 되살린다 — 판별이 바뀌었으면(재발송이 새 판별로 바꿨다) 되살리지 않는다(리뷰)
+          if (
+            before.staffMember.joinStatus === 'DRAFT' ||
+            !(await this.hasLiveInvitation(tx, before.staffMemberId))
+          )
             await tx.staffMember.updateMany({
               where: {
                 staffMemberId: before.staffMemberId,
@@ -932,9 +936,11 @@ export class ContractDeliveryService {
               },
               data: {
                 joinStatus: 'DRAFT',
-                ...(p.kind === 'INVITE' && {
-                  candidateAccountId: before.staffMember.candidateAccountId,
-                }),
+                ...(p.kind === 'INVITE' &&
+                  !p.phoneChanged &&
+                  sameJudgement && {
+                    candidateAccountId: before.staffMember.candidateAccountId,
+                  }),
               },
             });
         }

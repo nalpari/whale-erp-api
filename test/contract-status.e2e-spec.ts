@@ -2147,6 +2147,87 @@ describe('계약 상태 전환 (e2e, DB)', () => {
       });
     });
 
+    it('그사이 그 번호로 계정이 생겨 재발송이 소속 추가 확인으로 바뀌었는데 실패하면 옛 가입 초대를 되살리지 않는다', async () => {
+      const phone = nextPhone();
+      const res = await registerPaper(phone);
+      await prisma.account.create({
+        data: {
+          email: `rejudge${phone}@example.com`,
+          passwordHash: '!',
+          realName: '남도현',
+          phone,
+          birthDate: new Date('1998-07-12T00:00:00Z'),
+          status: 'JOINED',
+        },
+      });
+      client().sendMessage.mockRejectedValueOnce(
+        new BizppurioError('거절', 4100, 400),
+      );
+      await expect(
+        app.get(ContractSendService).resendInvitation(adminId, res.contractId),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: {
+          delivery: 'AFFILIATION',
+          message: expect.stringContaining(
+            '근로계약서는 서명 완료 그대로입니다',
+          ) as string,
+        },
+      });
+      // 옛 가입 초대는 무효로 남고, 살아 있는 초대가 없어 가입 상태는 초안으로
+      await expect(invitationsOf(res.staffMemberId)).resolves.toEqual([
+        expect.objectContaining({
+          status: 'EXPIRED',
+          invitationType: 'SIGNUP',
+        }),
+      ]);
+      await expect(contractOf(res.contractId)).resolves.toMatchObject({
+        status: 'SIGNED',
+        staffMember: { joinStatus: 'DRAFT' },
+      });
+    });
+
+    it('유선번호면 초대를 보낼 수 없어 종이 계약 등록도 409 — 계약 · 직원을 남기지 않는다(2026-12-07 김민식 결정)', async () => {
+      const landline = `02${String(n).slice(0, 4)}${String(seq++).padStart(4, '0')}`;
+      await expect(registerPaper(landline)).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'SEND_PHONE_NOT_MOBILE' },
+      });
+      await expect(
+        prisma.staffMember.count({ where: { storeId, phone: landline } }),
+      ).resolves.toBe(0);
+    });
+
+    it('가입한 직원(재계약)의 종이 계약은 아무것도 보내지 않는다', async () => {
+      const res = await registerPaper(nextPhone());
+      await prisma.staffMember.update({
+        where: { staffMemberId: res.staffMemberId },
+        data: { joinStatus: 'JOINED' },
+      });
+      const sentBefore = client().sendMessage.mock.calls.length;
+      const before = await invitationsOf(res.staffMemberId);
+      const renewed = await contracts.create(
+        {
+          ...dto(''),
+          phone: (
+            await prisma.staffMember.findUniqueOrThrow({
+              where: { staffMemberId: res.staffMemberId },
+              select: { phone: true },
+            })
+          ).phone,
+          contractMethod: 'PAPER',
+          startDate: '2026-12-01',
+          previousContractId: res.contractId,
+        },
+        adminId,
+        paperDocs,
+      );
+      expect(renewed).toMatchObject({ status: 'SIGNED', draftAction: null });
+      expect(client().sendMessage.mock.calls.length).toBe(sentBefore);
+      // 앞 초대도 무효로 하지 않았다
+      await expect(invitationsOf(res.staffMemberId)).resolves.toEqual(before);
+    });
+
     it('가입한 직원이면 다시 보낼 수 없다 — 409', async () => {
       const res = await registerPaper(nextPhone());
       await prisma.staffMember.update({

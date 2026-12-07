@@ -525,12 +525,14 @@ mode** (`DeliveryInput.paper`): it creates the invitation exactly as a send woul
 registering a new Kakao template), 계정 있는 번호 the 소속 추가 확인 · 복귀 확인 요청 — but writes **nothing on the
 contract** (`sentAt`, `signDeadlineAt`, `resendCount` stay empty, the status stays `SIGNED`). If the 알림톡 is not sent,
 the undo removes the invitation, brings back the expired earlier one and the 직원's 가입 상태, and leaves the contract
-체결 완료; the save answers 502 `SEND_FAILED` with `status: SIGNED` and 「… — 종이 계약은 등록했습니다」 (the contract is saved —
+체결 완료; the save answers 502 `SEND_FAILED` with `status: SIGNED` and 「… — 종이 계약은 등록했습니다」 (a failed resend says
+「… — 근로계약서는 서명 완료 그대로입니다」; the contract is saved —
 the 관리자웹 opens the 상세 and sends again from there). When the invite cannot be sent at all — a 유선번호 (409
 `SEND_PHONE_NOT_MOBILE`), no `STAFF_APP_URL` · `BIZPPURIO_SMS_FROM`, the template off (503) — **the 등록 itself is refused and
 rolls back** (2026-12-07 김민식 결정: fix the number or the settings first, so no 가입 전 종이 계약 직원 is left without an
 invite; before this a 유선번호 종이 계약 could be registered). On a failed resend the earlier invitation comes back only if the
-number and its 판별 (가입 초대 / 소속 추가 확인 · 복귀 확인) are unchanged. A
+number and its 판별 (가입 초대 / 소속 추가 확인 · 복귀 확인) are unchanged; with no live invitation left the 직원 goes back
+to 초안 (as the non-paper undo). A 직원 with a 퇴직일 gets no invite on 등록 either (same rule as the resend). A
 가입 완료 직원 (재계약) gets nothing, as before. Joining or accepting moves only 발송 대기 contracts, so the 체결 완료 stays
 as it is and the 직원 goes to 신고 정보 입력 without 날인 (staff side WHALEERP-775).
 `POST /contracts/:contractId/invitation` (수정 권한, WHALEERP-803 2026-12-07 김민식) sends that invitation again — when it

@@ -199,8 +199,8 @@ const LIST_STAFF_SELECT = {
 } satisfies Prisma.StaffMemberSelect;
 /**
  * 서명 완료 종이 계약 직원에게 가입 초대를 다시 보낼 수 있는가(WHALEERP-803, CTR-23) — 종이 계약 · 서명 완료이고 직원이 아직
- * 가입하지 않았고 재직 중(퇴직일 없음)이다. 등록 때 나간 초대가 만료됐거나 나가지 못했을 때 쓴다. 상세의 canResendInvitation 과
- * 재발송이 이 하나를 쓴다
+ * 가입하지 않았고 재직 중(퇴직일 없음)이다. 살아 있는 초대가 있어도 참이다 — 언제든 다시 보낼 수 있고 앞 초대는 무효가 된다(만료 ·
+ * 실패 · 직원이 못 받음). 상세의 canResendInvitation 과 재발송이 이 하나를 쓴다
  */
 export const invitationResendable = (c: {
   status: ContractStatus | null;
@@ -1471,7 +1471,8 @@ export class ContractsService {
                 joined,
                 draftAction: invite.draftAction,
                 before: {
-                  status: sends ? null : 'SIGNED',
+                  // 새 계약이다 — 종이 계약 등록도 null(되돌리기가 계약을 쓰지 않고, 실패 문구가 「등록했습니다」를 고른다)
+                  status: null,
                   sentAt: null,
                   signDeadlineAt: null,
                   draftAction: sends ? null : invite.draftAction,
@@ -2223,9 +2224,11 @@ export class ContractsService {
       // 초안 저장(전자계약)은 곧바로 보낸다 — 보낸 뒤의 상태로 넘긴다(가입 초대 발송 대기 · 앱으로 받으면 서명 대기)
       const sends = saved === 'PENDING_SEND';
       // 종이 계약 등록도 가입 전 직원이면 초대를 보낸다(WHALEERP-803, CTR-23 — 새 작성과 같다)
+      // 퇴직일을 정한 직원에게는 보내지 않는다 — 재발송(invitationResendable)과 같은 기준(리뷰)
       const invites =
         saved === 'SIGNED' &&
         !joined &&
+        !current.staffMember.retiredDate &&
         channelOf(false, invite.draftAction) !== 'APP';
       const status = sends
         ? deliveredStatusOf(joined, invite.draftAction)
