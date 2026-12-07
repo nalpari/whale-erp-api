@@ -12,7 +12,6 @@ import { isOperatingStore } from './contract-store-open';
 import { contractArticles } from './contract-template';
 import { CONTRACT_TERMS_SELECT, contractTermsOf } from './contract-terms';
 import { employedOn, signDeadlinePassed } from './contract-status';
-import { SIGNED_ONCE } from './signed-contract';
 import { addDays, kstToday } from '../staff-members/kst-date';
 import type {
   MyContractDetailDto,
@@ -61,8 +60,17 @@ type ItemRow = Prisma.ContractGetPayload<{ select: typeof ITEM_SELECT }>;
  */
 const LIST_SELECT = {
   ...ITEM_SELECT,
+  // 날인한 적 있는 재계약 — 날인 뒤 관리자가 대체 · 종료한 것도 그 시작일까지 이 계약이 이어졌다(SIGNED_ONCE 는 배치 종료만 센다)
   contractsAsPrevious: {
-    where: SIGNED_ONCE,
+    where: {
+      OR: [
+        { status: 'SIGNED' },
+        {
+          status: 'ENDED',
+          contractStatusHistories: { some: { fromStatus: 'SIGNED' } },
+        },
+      ],
+    },
     orderBy: [{ startDate: 'asc' }, { contractId: 'asc' }],
     take: 1,
     select: { startDate: true },

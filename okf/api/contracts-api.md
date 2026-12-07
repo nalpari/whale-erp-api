@@ -1215,12 +1215,12 @@ apply to reading.
   last history row's `fromStatus`; with no 종료 row, any history row into or out of 서명 완료, as `SIGNED_ONCE`
   reads a legacy contract) and the 서명 완료 of a record that retired after the contract started — and is not
   null there unless even `startDate` is missing, so the app never shows 「기간 정함 없음」 for them: the earliest of `endDate`, the day before the start of the contract that
-  renewed it (`contractsAsPrevious`, signed once — `SIGNED_ONCE`), the record's `retiredDate` when it is not before
+  renewed it (`contractsAsPrevious` that reached 서명 완료 — still signed, or 종료 from 서명 완료 by any actor:
+  unlike `SIGNED_ONCE`, a renewal replaced after signing still counts, since the old contract ran up to its start), the record's `retiredDate` when it is not before
   `startDate` (a 재입사 renewal on a new record links the old record's contract), and the KST day it was ended;
   with none of those, the `sentAt` day, then `startDate`. A 종료 closed before it was ever signed (퇴직 · 폐점 ·
   탈퇴 closing pending contracts, 대체) never ran, so it gets null and sorts by `endDate` or its closing day — its
-  closing day can be before `startDate`. A renewal that was itself replaced after signing no longer matches
-  `SIGNED_ONCE`, so its predecessor falls back to the day it was ended (the renewal's start day, one day late).
+  closing day can be before `startDate`.
   A record that retired before its 서명 완료 started never worked it: null, still in the finished group.
   `workEndDate` is on the list only — the detail keeps showing the agreed period (`endDate`). It is computed for the list, not stored: `endDate` is the
   signed agreement and stays as it was — the same reason 퇴직 never rewrites it ([staff retirement](/api/staff-retirement.md)).

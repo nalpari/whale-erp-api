@@ -5,7 +5,6 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MyContractViewsService } from './my-contract-views.service';
-import { SIGNED_ONCE } from './signed-contract';
 
 const NOW = new Date('2026-10-21T05:00:00.000Z');
 const day = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
@@ -115,7 +114,7 @@ describe('MyContractViewsService', () => {
       ]);
     });
 
-    it('재계약 시작일을 함께 읽는다 — 날인한 적 있는 다음 계약 중 가장 먼저 시작하는 것', async () => {
+    it('재계약 시작일을 함께 읽는다 — 날인한 적 있는 다음 계약(날인 뒤 대체 · 종료된 것 포함) 중 가장 먼저 시작하는 것', async () => {
       tx.contract.findMany.mockResolvedValue([]);
       await service().list(77, NOW);
       const [args] = tx.contract.findMany.mock.calls[0] as [
@@ -124,7 +123,15 @@ describe('MyContractViewsService', () => {
       expect(
         (args.select as Record<string, unknown>).contractsAsPrevious,
       ).toEqual({
-        where: SIGNED_ONCE,
+        where: {
+          OR: [
+            { status: 'SIGNED' },
+            {
+              status: 'ENDED',
+              contractStatusHistories: { some: { fromStatus: 'SIGNED' } },
+            },
+          ],
+        },
         orderBy: [{ startDate: 'asc' }, { contractId: 'asc' }],
         take: 1,
         select: { startDate: true },
