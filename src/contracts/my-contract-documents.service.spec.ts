@@ -81,7 +81,10 @@ describe('MyContractDocumentsService', () => {
           NOT: {
             status: 'ENDED',
             contractStatusHistories: {
-              some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+              some: {
+                toStatus: 'ENDED',
+                OR: [{ fromStatus: null }, { fromStatus: { not: 'SIGNED' } }],
+              },
             },
           },
         },

@@ -1021,8 +1021,10 @@ there is a record to keep; a 임시저장 is deleted instead). The leftover 가�
 instead, 체결 완료 is closed by 대체 or 퇴직. 수정 permission (`@MenuPermission('update')`), same scope and locks as 재발송
 (`ContractSendService.end`). The body may carry `expectedStatus` (`EndContractDto`, the status the screen saw — optional, an
 older screen closes any endable status): with three endable statuses a screen left open could otherwise close a contract
-that moved on meanwhile — joined and became 서명 대기, or re-sent by another admin — under a dialog that described
-something else, so a different status is 409 like 재발송's `expectedStatus` (WHALEERP-800 review).
+that moved on meanwhile — joined and became 서명 대기, or a 수정 요청 fixed and sent back to 서명 대기 — under a dialog that
+described something else, so a different status is 409 like 재발송's `expectedStatus` (WHALEERP-800 review). A resend that
+keeps the status (서명 대기 → 서명 대기) is not caught; what closes is still the same contract in the status the dialog
+described.
 
 After a 서명 대기 · 수정 요청 종료 the 직원 cannot act on it: 날인 · 거부 · 수정 요청 check the status first, so a signing
 screen left open gets 409 `CONTRACT_STATUS_CONFLICT` (`status: ENDED`, 「이미 종료된 근로계약입니다」), not 404. The 홈
@@ -1215,7 +1217,7 @@ apply to reading.
   is the same 404 「근로계약을 찾을 수 없습니다.」 for all of them. A 퇴직 직원 still sees their contracts.
 - **Not shown: a 종료 that was never signed** (WHALEERP-800, 2026-12-07 김민식 결정). List, detail, files and the 알림함's
   contract links use `myVisibleContractWhere` — `myContractWhere` minus `ENDED` contracts whose 종료 row did not come from
-  `SIGNED` (`some: { toStatus: ENDED, fromStatus: { not: SIGNED } }` — 종료 is final, so a contract has one such row):
+  `SIGNED` (`some: { toStatus: ENDED, fromStatus: null or not SIGNED }` — 종료 is final, so a contract has one such row):
   closed by the admin's [종료], 대체 or 퇴직 before the 직원 signed. To the 직원 it is as if it never came (shown, it read
   「계약 기간이 종료된 근로계약서입니다.」 for a contract that never ran). A 체결 완료 later closed — by the batch, 대체 or 퇴직
   — has a `SIGNED → ENDED` row and stays, and so does an old 종료 with no history at all (taken as executed, like the

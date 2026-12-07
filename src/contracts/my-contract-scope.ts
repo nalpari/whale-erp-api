@@ -36,7 +36,11 @@ export const myVisibleContractWhere = (accountId: number) =>
         NOT: {
           status: 'ENDED',
           contractStatusHistories: {
-            some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+            some: {
+              toStatus: 'ENDED',
+              // 종료 줄의 전 상태가 비었으면(옛 데이터 · 수동 보정) 체결을 거치지 않은 것으로 본다 — executed() 와 같다
+              OR: [{ fromStatus: null }, { fromStatus: { not: 'SIGNED' } }],
+            },
           },
         },
       },

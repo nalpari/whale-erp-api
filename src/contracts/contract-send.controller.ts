@@ -101,6 +101,7 @@ export class ContractSendController {
   @Post(':contractId/end')
   @MenuPermission('update')
   @HttpCode(200)
+  @ApiBody({ type: EndContractDto, required: false })
   @ApiOkResponse({ description: '{ contractId, status: ENDED }' })
   @ApiNotFoundResponse({
     description: `없는 계약 · 업무 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
