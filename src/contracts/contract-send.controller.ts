@@ -112,8 +112,9 @@ export class ContractSendController {
   })
   end(
     @Param('contractId', ContractIdPipe) contractId: number,
-    // 본문은 선택이다 — 없이 불러도(옛 화면) 500 이 아니라 대조 없이 닫는다
-    @Body() dto: EndContractDto | undefined,
+    // 본문은 선택이다 — 타입은 EndContractDto 그대로 둬야 ValidationPipe 가 검증한다(유니언은 메타데이터가 Object 라 건너뛴다).
+    // 없이 불러도(옛 화면) 500 이 아니게 아래에서 dto?. 로 읽는다
+    @Body() dto: EndContractDto,
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
   ): Promise<EndResult> {
