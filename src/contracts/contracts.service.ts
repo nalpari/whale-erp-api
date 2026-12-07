@@ -1860,7 +1860,15 @@ export class ContractsService {
       renewedBy: c.contractsAsPrevious[0]?.contractId ?? null,
       staffJoined: c.staffMember.joinStatus === 'JOINED',
       // 가입 초대를 다시 보낼 수 있는가(WHALEERP-803) — 재발송(ContractSendService.resendInvitation)과 같은 판정
-      canResendInvitation: invitationResendable(c),
+      // 같은 직원에게 보낸 전자계약(발송 대기 · 서명 대기)이 있으면 재발송이 409 라 버튼을 보이지 않는다 — 그 계약에서 [재발송](PR-Agent)
+      canResendInvitation:
+        invitationResendable(c) &&
+        (await this.prisma.contract.count({
+          where: {
+            staffMemberId: c.staffMemberId,
+            status: { in: ['PENDING_SEND', 'PENDING_SIGNATURE'] },
+          },
+        })) === 0,
       registeredAt: iso(registered),
       registeredBy: registrar ? (registrar.name ?? registrar.loginId) : null,
       modifiedAt: iso(c.modifiedAt),

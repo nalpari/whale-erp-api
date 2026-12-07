@@ -352,7 +352,11 @@ export class ContractSendService {
               signDeadlineAt: null,
               draftAction: c.draftAction,
               staffMemberId: c.staffMemberId,
-              staffMember: c.staffMember,
+              // 되돌릴 기준 후보 계정은 방금 다시 판별해 둔 값이다 — 옛 후보를 되살리면 그사이 번호를 바꾼 계정을 다시 가리킨다(PR-Agent)
+              staffMember: {
+                ...c.staffMember,
+                candidateAccountId: invite.candidateAccountId,
+              },
             },
             statusChanged: false,
             phoneChanged: false,

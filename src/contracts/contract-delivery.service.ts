@@ -918,7 +918,13 @@ export class ContractDeliveryService {
               ? e.invitationType === 'SIGNUP' || e.invitationType === 'REINVITE'
               : e.invitationType === p.draftAction,
           );
-          if (!p.phoneChanged && sameJudgement && p.expired.length)
+          // 다른 계약을 대체한 등록이면 되살리지 않는다 — 대체(종료)는 되돌리지 않아 그 계약 때 나간 초대가 섞여 있다(PR-Agent, 비종이와 같다)
+          if (
+            !p.phoneChanged &&
+            !p.replacedContracts &&
+            sameJudgement &&
+            p.expired.length
+          )
             await tx.invitation.updateMany({
               where: { invitationId: { in: p.expired }, status: 'EXPIRED' },
               data: { status: 'SENT' },

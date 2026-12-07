@@ -2237,6 +2237,10 @@ describe('계약 상태 전환 (e2e, DB)', () => {
         data: { staffMemberId: paper.staffMemberId, status: 'PENDING_SEND' },
       });
       const live = await invitationsOf(paper.staffMemberId);
+      // 상세도 버튼을 보이지 않는다
+      await expect(
+        contracts.findOne(adminId, paper.contractId),
+      ).resolves.toMatchObject({ canResendInvitation: false });
       await expect(
         app
           .get(ContractSendService)
