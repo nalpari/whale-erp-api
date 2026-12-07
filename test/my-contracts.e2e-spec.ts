@@ -929,6 +929,11 @@ describe('직원 근로계약 날인 (e2e, DB)', () => {
     await get(`/me/contracts/${waiting.contractId}`, auth).expect(404);
     await get(`/me/contracts/${asked.contractId}`, auth).expect(404);
     await get(`/me/contracts/${signed.contractId}`, auth).expect(200);
+    // 파일 내려받기도 상세와 같은 기준 — 숨긴 계약은 파일을 보기 전에 404
+    await get(
+      `/me/contracts/${waiting.contractId}/documents/1/download-url`,
+      auth,
+    ).expect(404);
 
     // 열어 둔 서명 화면에서 보내도 막는다 — 없는 계약(404)이 아니라 지금 상태(종료)를 싣는 409
     const signLate = await sign(

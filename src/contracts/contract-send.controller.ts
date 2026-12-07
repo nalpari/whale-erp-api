@@ -24,6 +24,7 @@ import {
   BP_NOT_FOUND_DESCRIPTION,
 } from './contracts-swagger';
 import { SendContractDto } from './dto/send-contract.dto';
+import { EndContractDto } from './dto/end-contract.dto';
 import { ContractSendService, type EndResult } from './contract-send.service';
 import { SendContractResponseDto } from './dto/send-contract.response.dto';
 
@@ -106,13 +107,20 @@ export class ContractSendController {
   })
   @ApiConflictResponse({
     description:
-      'CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
+      'CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus 가 지금 상태와 다름 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
   })
   end(
     @Param('contractId', ContractIdPipe) contractId: number,
+    @Body() dto: EndContractDto,
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
   ): Promise<EndResult> {
-    return this.sender.end(user.id, contractId, new Date(), bp);
+    return this.sender.end(
+      user.id,
+      contractId,
+      new Date(),
+      bp,
+      dto.expectedStatus,
+    );
   }
 }

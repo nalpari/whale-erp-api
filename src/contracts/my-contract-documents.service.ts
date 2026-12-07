@@ -76,8 +76,9 @@ export class MyContractDocumentsService {
   }
 
   /**
-   * 체결된 계약인가 — 체결 완료이거나, 체결 완료에서 종료로 닫혔다. 이력이 아예 없는 옛 종료 계약은 체결된 것으로 본다(관리자 상세의
-   * 종이 계약 등록일과 같은 기준, ContractsService). 저장소의 다른 「체결」 판정(SIGNED_ONCE · contractCovers)과 기준이 조금 다르다 —
+   * 체결된 계약인가 — 체결 완료이거나, 체결 완료에서 종료로 닫혔다. 종료 줄이 없는 옛 종료 계약(이력이 아예 없거나 종료 줄만
+   * 빠진)은 체결된 것으로 본다 — 직원 앱이 보여 주는 기준(my-contract-scope myVisibleContractWhere: 종료 줄이 체결 완료가 아닌
+   * 데서 왔으면 숨김)과 같다(WHALEERP-800 리뷰). 저장소의 다른 「체결」 판정(SIGNED_ONCE · contractCovers)과 기준이 조금 다르다 —
    * 묶는 것은 열린 계약 PR 들과 겹쳐 후속으로 둔다.
    */
   private async executed(
@@ -90,9 +91,7 @@ export class MyContractDocumentsService {
       where: { contractId },
       select: { fromStatus: true, toStatus: true },
     });
-    return (
-      history.length === 0 ||
-      history.some((h) => h.fromStatus === 'SIGNED' && h.toStatus === 'ENDED')
-    );
+    const ended = history.filter((h) => h.toStatus === 'ENDED');
+    return ended.length === 0 || ended.some((h) => h.fromStatus === 'SIGNED');
   }
 }

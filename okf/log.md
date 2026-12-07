@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-07
-* **Update**: [Contracts API](/api/contracts-api.md) — 보낸 계약 종료(WHALEERP-800): `POST /contracts/:id/end` 가 서명 요청 전에 더해 직원 서명 대기 · 직원 수정 요청도 닫는다(`ENDABLE_STATUSES`). 직원이 열어 둔 서명 화면의 날인 · 거부 · 수정 요청은 409(종료). 체결을 거치지 않고 닫힌 종료(관리자 종료 · 대체 · 퇴직)는 직원 앱 내 계약 목록 · 상세 · 파일 · 알림 링크에서 뺀다(`myVisibleContractWhere`, 2026-12-07 결정). 마이그레이션 없음.
+* **Update**: [Contracts API](/api/contracts-api.md) — 보낸 계약 종료(WHALEERP-800): `POST /contracts/:id/end` 가 서명 요청 전에 더해 직원 서명 대기 · 직원 수정 요청도 닫는다(`ENDABLE_STATUSES`). 직원이 열어 둔 서명 화면의 날인 · 거부 · 수정 요청은 409(종료). 체결을 거치지 않고 닫힌 종료(관리자 종료 · 대체 · 퇴직)는 직원 앱 내 계약 목록 · 상세 · 파일 · 알림 링크에서 뺀다(`myVisibleContractWhere`, 2026-12-07 결정 — 종료 줄이 체결 완료가 아닌 데서 온 것만, 이력 없는 옛 종료는 남김). 종료 본문 `expectedStatus`(화면이 본 상태, 다르면 409). 마이그레이션 없음.
 
 ## 2026-12-04
 * **Update**: [Contracts API](/api/contracts-api.md) — 다른 점포 근무 시간 겹침 검사(409 `WORK_TIME_OVERLAP`, 운영 정책 CTR-26 · WHALEERP-744)를 뺐다(WHALEERP-797, 2026-12-04 김민식 결정, 같은 사업자 점포도 예외 없음): 저장 · 이어 쓰기 · 근로자 정보 수정 · 거부 · 만료 재발송 · 상세 `canResend` 모두. 근무스케줄 · 출퇴근 겹침은 직원 레코드(점포) 단위, 직원 앱 열린 출근은 계정 단위라 영향 없다. 409 가 다른 점포 근무를 드러내던 노출도 사라진다. 마이그레이션 없음. Manyfast 반영 요청은 하지 않음.

@@ -241,14 +241,20 @@ export class ContractSendService {
    * 가입 전 직원 레코드는 퇴직 처리로 정리한다(CTR-25). 서명 요청 전에 더해 직원 서명 대기 · 직원 수정 요청도 닫는다(WHALEERP-800,
    * 2026-12-04) — 직원 앱의 날인 · 거부 · 수정 요청은 서명 대기가 아니면 409 라 종료한 뒤 열어 둔 서명 화면에서 보내도 막히고,
    * 체결 없이 닫힌 계약은 직원 앱 목록 · 상세에서 빠진다(my-contract-scope). 그 밖의 상태는 409(지금 상태를 싣는다). 잠금 순서는
-   * 재발송과 같다.
+   * 재발송과 같다. 화면이 본 상태(expectedStatus)를 받으면 그 상태일 때만 닫는다 — 다르면 409(EndContractDto).
    */
   async end(
     adminAccountId: number,
     contractId: number,
     now = new Date(),
     bp?: TargetBpContext,
+    expectedStatus?: ContractStatus,
   ): Promise<EndResult> {
+    // 본 상태가 있으면 그 하나만(종료할 수 없는 상태를 보냈으면 빈 목록이라 transition 이 지금 상태로 409)
+    const from =
+      expectedStatus === undefined
+        ? ENDABLE_STATUSES
+        : ENDABLE_STATUSES.filter((s) => s === expectedStatus);
     await this.contracts.checkTargetBp(bp);
     const scoped = await this.contracts.scopedContractOf(
       adminAccountId,
@@ -273,7 +279,7 @@ export class ContractSendService {
         );
       // 보낸 뒤 체결 전이 아니면 transition 이 지금 상태를 실어 409 다
       await transition(tx, contractId, 'ENDED', 'ADMIN', {
-        from: ENDABLE_STATUSES,
+        from,
         // 상세의 최종수정 — 관리자가 닫은 때 · 관리자(WHALEERP-699)
         data: { modifiedAt: now, modifiedBy: adminAccountId },
       });

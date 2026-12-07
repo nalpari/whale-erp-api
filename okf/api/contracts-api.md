@@ -1019,7 +1019,10 @@ and link stop working — otherwise a later 가입 would move the contract on to
 there is a record to keep; a 임시저장 is deleted instead). The leftover 가입 전 직원 레코드 is cleaned up with 퇴직
 처리 (CTR-25). Any other status is 409 `CONTRACT_STATUS_CONFLICT` with the current status — 임시저장 is deleted
 instead, 체결 완료 is closed by 대체 or 퇴직. 수정 permission (`@MenuPermission('update')`), same scope and locks as 재발송
-(`ContractSendService.end`).
+(`ContractSendService.end`). The body may carry `expectedStatus` (`EndContractDto`, the status the screen saw — optional, an
+older screen closes any endable status): with three endable statuses a screen left open could otherwise close a contract
+that moved on meanwhile — joined and became 서명 대기, or re-sent by another admin — under a dialog that described
+something else, so a different status is 409 like 재발송's `expectedStatus` (WHALEERP-800 review).
 
 After a 서명 대기 · 수정 요청 종료 the 직원 cannot act on it: 날인 · 거부 · 수정 요청 check the status first, so a signing
 screen left open gets 409 `CONTRACT_STATUS_CONFLICT` (`status: ENDED`, 「이미 종료된 근로계약입니다」), not 404. The 홈

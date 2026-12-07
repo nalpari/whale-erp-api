@@ -211,6 +211,25 @@ describe('ContractSendService (재발송)', () => {
       },
     );
 
+    it('화면이 본 상태(expectedStatus)가 지금과 다르면 409 — 그사이 가입해 서명 대기가 된 계약을 서명 요청 전 확인창으로 닫지 않는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({ status: 'PENDING_SIGNATURE' }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, 'PENDING_SEND'),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('화면이 본 상태가 지금과 같으면 닫는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({ status: 'CORRECTION_REQUESTED' }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, 'CORRECTION_REQUESTED'),
+      ).resolves.toEqual({ contractId: 7, status: 'ENDED' });
+    });
+
     it('보낸 뒤 체결 전이 아니면(체결 완료) 409 — 최종수정도 바꾸지 않는다', async () => {
       tx.contract.findUnique.mockResolvedValue(row({ status: 'SIGNED' }));
       await expect(service().end(9, 7, NOW)).rejects.toThrow(ConflictException);

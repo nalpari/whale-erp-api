@@ -76,12 +76,16 @@ describe('MyContractDocumentsService', () => {
         ],
       },
       staffMember: { accountId: 77 },
-      NOT: {
-        status: 'ENDED',
-        contractStatusHistories: {
-          some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+      AND: [
+        {
+          NOT: {
+            status: 'ENDED',
+            contractStatusHistories: {
+              some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+            },
+          },
         },
-      },
+      ],
     });
   });
 

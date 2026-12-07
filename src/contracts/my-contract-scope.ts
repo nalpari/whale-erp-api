@@ -30,12 +30,17 @@ export const myContractWhere = (accountId: number) =>
 export const myVisibleContractWhere = (accountId: number) =>
   ({
     ...myContractWhere(accountId),
-    NOT: {
-      status: 'ENDED',
-      contractStatusHistories: {
-        some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+    // AND 로 감싼다 — 부르는 쪽이 펼친 뒤 자기 NOT 을 더해도 덮이지 않게
+    AND: [
+      {
+        NOT: {
+          status: 'ENDED',
+          contractStatusHistories: {
+            some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+          },
+        },
       },
-    },
+    ],
   }) satisfies Prisma.ContractWhereInput;
 
 /** 직원 앱이 쓰는 파일 종류 — 처리 완료본 · 종이 계약 날인본 · 임금계약서(whale-erp-staff contract-rules signedCopyOf · paperDocuments) */

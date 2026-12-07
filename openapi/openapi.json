@@ -9219,6 +9219,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndContractDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "{ contractId, status: ENDED }"
@@ -9233,7 +9243,7 @@
             "description": "없는 계약 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
           },
           "409": {
-            "description": "CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침"
+            "description": "CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus 가 지금 상태와 다름 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침"
           }
         },
         "security": [
@@ -28804,6 +28814,18 @@
           "contractId",
           "sentAt"
         ]
+      },
+      "EndContractDto": {
+        "type": "object",
+        "properties": {
+          "expectedStatus": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContractStatus"
+              }
+            ]
+          }
+        }
       },
       "SignedMyContractResponseDto": {
         "type": "object",
