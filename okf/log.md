@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-07
+* **Update**: [Work schedules](/api/work-schedules.md) — `codeOf` · `SAVE_FAILURE_LIMIT` 를 출퇴근 일괄 보정에서 쓰려고 export (WHALEERP-792).
 * **Update**: [Attendance](/api/attendance.md) — 일괄 보정 리뷰 판단 3 ⓐ(WHALEERP-792, PR #341): 일괄 줄은 `ATTENDANCE_CHANGED` 비교를 「출근 · 퇴근 시각을 입력해 주세요.」 400 보다 먼저 본다(미등록으로 본 쪽이 그사이 생기면 409). 단건 순서 · 응답 그대로, `correctPair` 옵션 `requireNextDay` → `bulk`. 스키마 · 마이그레이션 없음.
 
 ## 2026-12-04
