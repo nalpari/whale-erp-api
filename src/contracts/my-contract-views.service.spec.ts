@@ -130,7 +130,11 @@ describe('MyContractViewsService', () => {
         select: { startDate: true },
       });
       expect((args.select as Record<string, unknown>)._count).toEqual({
-        select: { contractStatusHistories: { where: { toStatus: 'SIGNED' } } },
+        select: {
+          contractStatusHistories: {
+            where: { OR: [{ toStatus: 'SIGNED' }, { fromStatus: 'SIGNED' }] },
+          },
+        },
       });
     });
 
@@ -143,7 +147,7 @@ describe('MyContractViewsService', () => {
           ...o,
         });
       const endedAt = (iso: string) => [
-        { toStatus: 'ENDED', changedAt: new Date(iso) },
+        { fromStatus: 'SIGNED', toStatus: 'ENDED', changedAt: new Date(iso) },
       ];
       it.each<[string, Record<string, unknown>, string]>([
         [
@@ -236,6 +240,59 @@ describe('MyContractViewsService', () => {
         expect(items[0].workEndDate).toBe(expected);
       });
 
+      it('서명 완료 이력이 없는 옛 계약도 서명 완료에서 종료됐으면 근무가 끝났다', async () => {
+        tx.contract.findMany.mockResolvedValue([
+          ended({
+            endDate: null,
+            _count: { contractStatusHistories: 0 },
+            contractStatusHistories: endedAt('2026-09-30T15:05:00.000Z'),
+            contractsAsPrevious: [{ startDate: day('2026-10-01') }],
+          }),
+        ]);
+        const { items } = await service().list(77, NOW);
+        expect(items[0].workEndDate).toBe('2026-09-30');
+      });
+
+      it('한 번 날인됐어도 날인 전 상태에서 닫힌 종료는 근무하지 않았다 — null', async () => {
+        tx.contract.findMany.mockResolvedValue([
+          ended({
+            endDate: null,
+            contractStatusHistories: [
+              {
+                fromStatus: 'PENDING_SIGNATURE',
+                toStatus: 'ENDED',
+                changedAt: new Date('2026-10-05T01:00:00.000Z'),
+              },
+            ],
+          }),
+        ]);
+        const { items } = await service().list(77, NOW);
+        expect(items[0].workEndDate).toBeNull();
+      });
+
+      it('계약 시작 전에 퇴직한 레코드의 서명 완료는 근무하지 않았다 — null, 그래도 끝난 쪽', async () => {
+        tx.contract.findMany.mockResolvedValue([
+          row({
+            contractId: 1,
+            status: 'SIGNED',
+            startDate: day('2026-11-01'),
+            endDate: day('2027-10-31'),
+            _count: { contractStatusHistories: 1 },
+            staffMember: {
+              employmentStatus: 'RETIRED',
+              retiredDate: day('2026-10-15'),
+              employmentType: 'FULL_TIME',
+            },
+          }),
+          row({ contractId: 2, status: 'SIGNED' }),
+        ]);
+        const { items } = await service().list(77, NOW);
+        expect(items.map((i) => [i.contractId, i.workEndDate])).toEqual([
+          [2, null],
+          [1, null],
+        ]);
+      });
+
       it('퇴직한 레코드의 서명 완료는 근무가 끝났다 — 퇴직일', async () => {
         tx.contract.findMany.mockResolvedValue([
           row({
@@ -264,6 +321,7 @@ describe('MyContractViewsService', () => {
             endDate: null,
             contractStatusHistories: [
               {
+                fromStatus: 'PENDING_SIGNATURE',
                 toStatus: 'ENDED',
                 changedAt: new Date('2026-10-05T01:00:00.000Z'),
               },

@@ -46,7 +46,7 @@ const ITEM_SELECT = {
   contractStatusHistories: {
     orderBy: [{ changedAt: 'desc' }, { contractStatusHistoryId: 'desc' }],
     take: 1,
-    select: { toStatus: true, changedAt: true },
+    select: { fromStatus: true, toStatus: true, changedAt: true },
   },
   staffMember: {
     select: { employmentStatus: true, retiredDate: true, employmentType: true },
@@ -57,7 +57,7 @@ type ItemRow = Prisma.ContractGetPayload<{ select: typeof ITEM_SELECT }>;
 
 /**
  * 목록만 더 읽는 칸 — 근무 종료일을 정한다. 이 계약을 이은 재계약(날인한 적 있는 것) 중 가장 먼저 시작하는 것과, 이 계약이
- * 날인된 적이 있는지(서명 완료로 간 이력 수 — 날인 전에 닫힌 종료는 근무하지 않았다)
+ * 날인된 적이 있는지(종료 이력이 없는 옛 종료를 가린다)
  */
 const LIST_SELECT = {
   ...ITEM_SELECT,
@@ -67,8 +67,13 @@ const LIST_SELECT = {
     take: 1,
     select: { startDate: true },
   },
+  // 서명 완료를 거친 이력 수 — 서명 완료로 넣은 옛 계약은 서명 완료로 간 줄이 없어 서명 완료에서 나간 줄도 센다(SIGNED_ONCE 와 같은 뜻)
   _count: {
-    select: { contractStatusHistories: { where: { toStatus: 'SIGNED' } } },
+    select: {
+      contractStatusHistories: {
+        where: { OR: [{ toStatus: 'SIGNED' }, { fromStatus: 'SIGNED' }] },
+      },
+    },
   },
 } satisfies Prisma.ContractSelect;
 
@@ -105,9 +110,10 @@ export class MyContractViewsService {
         ),
       };
     });
-    const items = rows.map((r) => {
-      const item = itemOf(r, storeName(r.storeId), now);
-      return { ...item, workEndDate: workEndDateOf(r, item, now) };
+    const ranked = rows.map((r) => {
+      const base = itemOf(r, storeName(r.storeId), now);
+      const item = { ...base, workEndDate: workEndDateOf(r, base, now) };
+      return { item, group: groupOf(item, r, now) };
     });
     // 기한이 없으면 뒤로(날인 대기). 처리 시각이 없으면(이력 없이 되돌린 계약) 발송 일시로 줄 세운다
     const deadline = (i: MyContractListItemDto) => i.signDeadlineAt ?? '9999';
@@ -117,17 +123,18 @@ export class MyContractViewsService {
     // 계약 종료일, 없으면 처리 일자
     const ended = (i: MyContractListItemDto) =>
       i.workEndDate ?? i.endDate ?? kstDateOf(recent(i)) ?? '';
-    items.sort(
-      (a, b) =>
-        groupOf(a) - groupOf(b) ||
+    ranked.sort(
+      ({ item: a, group }, { item: b, group: other }) =>
+        group - other ||
         (a.awaitingSignature
           ? deadline(a).localeCompare(deadline(b))
-          : groupOf(a) === ENDED_GROUP
+          : group === ENDED_GROUP
             ? ended(b).localeCompare(ended(a))
             : 0) ||
         recent(b).localeCompare(recent(a)) ||
         b.contractId - a.contractId,
     );
+    const items = ranked.map(({ item }) => item);
     return { items, total: items.length };
   }
 
@@ -313,13 +320,13 @@ export class MyContractViewsService {
 
 /**
  * 목록 묶음 — 서명 대기(날인할 수 있는 것) · 수정 요청, 서명 완료(근무 중), 끝난 계약 순. 거절 · 만료 · 종료와 기한이 지났거나
- * 퇴직해 날인할 수 없는 서명 대기, 퇴직한 레코드의 서명 완료(근무 종료일이 있다)는 끝난 쪽이다
+ * 퇴직해 날인할 수 없는 서명 대기, 퇴직한 레코드의 서명 완료(퇴직은 서명 완료를 닫지 않는다)는 끝난 쪽이다
  */
 const ENDED_GROUP = 3;
-function groupOf(i: MyContractListItemDto): number {
+function groupOf(i: MyContractListItemDto, r: ListRow, now: Date): number {
   if (i.awaitingSignature) return 0;
   if (i.status === 'CORRECTION_REQUESTED') return 1;
-  if (i.status === 'SIGNED' && i.workEndDate === null) return 2;
+  if (i.status === 'SIGNED' && employedOn(r.staffMember, now)) return 2;
   return ENDED_GROUP;
 }
 
@@ -329,23 +336,33 @@ function kstDateOf(iso: string | null): string | null {
 }
 
 /**
- * 근무 종료일 — 근무가 끝난 계약만: 날인한 뒤 종료(ENDED)된 계약과 퇴직한 레코드의 서명 완료. 계약 종료일 · 이은 재계약 시작
+ * 근무 종료일 — 근무가 끝난 계약만: 서명 완료에서 종료(ENDED)된 계약과 계약 시작 뒤에 퇴직한 레코드의 서명 완료. 계약 종료일 · 이은 재계약 시작
  * 전날 · 퇴직일(계약 시작 뒤일 때) · 종료한 날(한국 날짜) 중 가장 이른 날이다. 저장된 계약 종료일은 날인한 합의라 고치지 않고
- * (재계약 · 퇴직도 그대로 둔다) 목록에서만 계산한다. 넷 다 없으면 발송 일자, 그것도 없으면 시작일 — 근무가 끝난 계약은 근무
- * 종료일이 비지 않는다. 그 밖(재직 중 서명 완료 · 거부 · 만료 · 날인 전에 닫힌 종료 등)은 null
+ * (재계약 · 퇴직도 그대로 둔다) 목록에서만 계산한다. 넷 다 없으면 발송 일자, 그것도 없으면 시작일 — 근무가 끝난 계약은 시작일까지
+ * 없는 옛 계약이 아니면 근무 종료일이 비지 않는다. 그 밖(재직 중 서명 완료 · 거부 · 만료 · 날인 전 상태에서 닫힌 종료 · 시작 전
+ * 퇴직)은 null
  */
 function workEndDateOf(
   r: ListRow,
   item: Omit<MyContractListItemDto, 'workEndDate'>,
   now: Date,
 ): string | null {
-  const signed = r._count.contractStatusHistories > 0;
+  const retired = dateOnly(r.staffMember.retiredDate);
+  const last = r.contractStatusHistories[0];
+  // 종료는 서명 완료에서 닫혔어야 근무한 것이다. 종료 이력이 없는 옛 종료는 서명 완료를 거친 적이 있는지로 본다
+  const endedFromSigned =
+    last?.toStatus === 'ENDED'
+      ? last.fromStatus === 'SIGNED'
+      : r._count.contractStatusHistories > 0;
+  // 퇴직한 레코드의 서명 완료는 퇴직일까지 근무했다 — 계약 시작 전에 퇴직했으면 근무하지 않았다
+  const retiredAfterStart =
+    !employedOn(r.staffMember, now) &&
+    !(retired && item.startDate && retired < item.startDate);
   const worked =
-    (item.status === 'ENDED' && signed) ||
-    (item.status === 'SIGNED' && !employedOn(r.staffMember, now));
+    (item.status === 'ENDED' && endedFromSigned) ||
+    (item.status === 'SIGNED' && retiredAfterStart);
   if (!worked) return null;
   const next = r.contractsAsPrevious[0];
-  const retired = dateOnly(r.staffMember.retiredDate);
   const candidates = [
     item.endDate,
     next?.startDate ? dateOnly(addDays(next.startDate, -1)) : null,
