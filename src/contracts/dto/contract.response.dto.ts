@@ -191,10 +191,10 @@ export class ContractTermsDto {
   /** 월 기본시간 — 시간(0.5 단위) */
   @ApiProperty({ nullable: true, type: Number })
   baseHours: number | null;
-  /** 월간 연장근무 — 시간 */
+  /** 월 고정 연장근로 — 시간. 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄 */
   @ApiProperty({ nullable: true, type: Number })
   monthlyOvertimeHours: number | null;
-  /** 기본시간 중 야간근무 — 시간 */
+  /** 기본시간 중 야간근로 — 시간 */
   @ApiProperty({ nullable: true, type: Number })
   baseNightHours: number | null;
   /** 기본시간 중 휴일근무 — 시간. 화면(front #15)에서는 받지 않는다. 칸은 남아 있다 */

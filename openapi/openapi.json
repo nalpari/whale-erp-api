@@ -28201,11 +28201,11 @@
           },
           "monthlyOvertimeHours": {
             "type": "number",
-            "description": "월간 연장근무 — 시간, 30분 단위"
+            "description": "월 고정 연장근로 — 시간, 30분 단위. 월급에 미리 넣는 연장근로(고정 연장수당), 비우면 비포괄"
           },
           "baseNightHours": {
             "type": "number",
-            "description": "기본시간 중 야간근무 — 시간, 30분 단위"
+            "description": "기본시간 중 야간근로 — 시간, 30분 단위"
           },
           "baseHolidayHours": {
             "type": "number",
@@ -28525,12 +28525,12 @@
           "monthlyOvertimeHours": {
             "type": "number",
             "nullable": true,
-            "description": "월간 연장근무 — 시간"
+            "description": "월 고정 연장근로 — 시간. 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄"
           },
           "baseNightHours": {
             "type": "number",
             "nullable": true,
-            "description": "기본시간 중 야간근무 — 시간"
+            "description": "기본시간 중 야간근로 — 시간"
           },
           "baseHolidayHours": {
             "type": "number",
@@ -29505,12 +29505,12 @@
           "monthlyOvertimeHours": {
             "type": "number",
             "nullable": true,
-            "description": "월간 연장근무 — 시간"
+            "description": "월 고정 연장근로 — 시간. 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄"
           },
           "baseNightHours": {
             "type": "number",
             "nullable": true,
-            "description": "기본시간 중 야간근무 — 시간"
+            "description": "기본시간 중 야간근로 — 시간"
           },
           "baseHolidayHours": {
             "type": "number",

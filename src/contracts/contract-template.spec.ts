@@ -134,8 +134,8 @@ describe('contractArticles (근로계약서 조항 템플릿, WHALEERP-131)', ()
       type: 'VALUES',
       values: [
         { label: '주 소정근로시간', value: '8.8시간' },
-        { label: '월 기본 근로', value: '87시간' },
-        { label: '기본 근로 중 야간', value: '4.5시간' },
+        { label: '월 기본시간', value: '87시간' },
+        { label: '기본시간 중 야간근로', value: '4.5시간' },
       ],
     });
     expect(tail).toEqual({
