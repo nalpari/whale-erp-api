@@ -57,10 +57,18 @@ export class MyContractListItemDto {
   processedAt: string | null;
   /** 지금 서명할 수 있는가 — 서명 대기 · 서명 기한 안 · 재직 중. 서명 요청 팝업(WHALEERP-148)이 쓴다. 본인 대조는 상세에서 */
   awaitingSignature: boolean;
+  /**
+   * 근무 종료일 YYYY-MM-DD — 근무가 끝난 계약(서명 완료에서 종료된 계약 · 계약 시작 뒤에 퇴직한 레코드의 서명 완료)만 싣는다
+   * (WHALEERP-798). 계약 종료일 · 이은 재계약 시작 전날 · 퇴직일 · 종료한 날 중 가장 이른 날(모두 없으면 발송 일자, 그다음 시작일).
+   * 계약 종료일(endDate)은 날인한 합의라 그대로 둔다. 그 밖(재직 중 서명 완료 · 거부 · 만료 · 날인 전 상태에서 닫힌 종료 · 시작 전
+   * 퇴직 · 시작 전에 끝난 계약)은 null. 목록에만 있다 — 상세는 계약 기간(endDate)을 그대로 보인다
+   */
+  @ApiProperty({ nullable: true, type: String, example: null })
+  workEndDate: string | null;
 }
 
 export class MyContractListResponseDto {
-  /** 서명을 기다리는 계약(기한이 급한 순) 먼저, 그다음 최근 것부터 */
+  /** 서명 대기(기한이 급한 순) · 수정 요청 → 서명 완료(최근 것부터) → 끝난 계약(거절 · 만료 · 종료 · 날인할 수 없는 서명 대기 · 퇴직한 레코드의 서명 완료, 근무 종료일이 늦은 것부터) */
   @ApiProperty({ type: [MyContractListItemDto] })
   items: MyContractListItemDto[];
   total: number;
