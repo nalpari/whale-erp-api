@@ -166,7 +166,8 @@ export class TermsVersionActivationService {
       const col = Prisma.raw(`"${versionSql}"`);
       const at = Prisma.raw(`"${agreedAtSql}"`);
       // 칸 이동과 이력을 한 문장으로 — 두 문장이면 스냅샷이 달라, 자정에 최초 로그인 동의가 겹칠 때 칸만 옮기고 이력은 빠질 수 있다.
-      // updated_at 은 건드리지 않는다 — 계정 정보를 고친 것이 아니다(그래서 로그인 정보 버전도 움직이지 않는다).
+      // updated_at 은 건드리지 않는다 — 계정 정보를 고친 것이 아니다(그래서 로그인 정보 버전도 움직이지 않는다). 약관 최근 동의 일시
+      // (terms_agreed_at)도 그대로 둔다 — 본인이 직접 동의한 시각만 담는다(사용자 결정, 2026-12-07).
       return tx.$executeRaw(Prisma.sql`
         WITH moved AS (
           UPDATE "admin_accounts" a SET ${col} = ${next}, ${at} = now()

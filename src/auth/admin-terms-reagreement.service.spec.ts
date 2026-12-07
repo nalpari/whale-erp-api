@@ -63,7 +63,7 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('AdminTermsReagreementService.agree — 로그인 뒤 바뀐 약관 재동의', () => {
-  it('계정 행을 잠그고, 바뀐 약관의 동의 버전 · 일시를 옮기고 「재동의」 이력을 남긴다', async () => {
+  it('계정 행을 잠그고, 바뀐 약관의 동의 버전 · 일시와 약관 최근 동의 일시를 옮기고 「재동의」 이력을 남긴다', async () => {
     const { service, tx, order } = setup(outdated);
     await service.agree(7, { termsVersionIds: [11] }, '1.2.3.4');
     // 전환 배치와 같은 유형 잠금을 같은 순서(유형 코드 순)로 먼저 — 배치가 그사이 버전을 바꿔 방금 동의한 것을 또 묻지 않게
@@ -74,7 +74,12 @@ describe('AdminTermsReagreementService.agree — 로그인 뒤 바뀐 약관 재
     ]);
     expect(tx.adminAccount.update).toHaveBeenCalledWith({
       where: { adminAccountId: 7 },
-      data: { termsOfUseVersionId: 11, termsOfUseAgreedAt: NOW },
+      // 약관 최근 동의 일시(BP 마스터 조회의 「약관 동의 일시」)도 — 본인이 직접 동의한 마지막 시각(사용자 결정, 2026-12-07)
+      data: {
+        termsOfUseVersionId: 11,
+        termsOfUseAgreedAt: NOW,
+        termsAgreedAt: NOW,
+      },
     });
     expect(tx.termsAgreementLog.createMany).toHaveBeenCalledWith({
       data: [
@@ -100,6 +105,7 @@ describe('AdminTermsReagreementService.agree — 로그인 뒤 바뀐 약관 재
         termsOfUseAgreedAt: NOW,
         privacyVersionId: 20,
         privacyAgreedAt: NOW,
+        termsAgreedAt: NOW,
       },
     });
     const [[{ data: rows }]] = tx.termsAgreementLog.createMany.mock.calls as [

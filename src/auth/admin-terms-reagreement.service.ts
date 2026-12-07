@@ -84,7 +84,9 @@ export class AdminTermsReagreementService {
         throw conflict('TERMS_CHANGED', ADMIN_TERMS_CHANGED);
 
       const now = new Date();
-      const data: Prisma.AdminAccountUpdateInput = {};
+      // 약관 최근 동의 일시(BP 마스터 조회의 「약관 동의 일시」)도 옮긴다 — 본인이 직접 동의한 마지막 시각이다. 간주 동의(전환 배치)는
+      // 이 칸을 두고 이력 · 유형별 칸에만 남긴다(사용자 결정, 2026-12-07).
+      const data: Prisma.AdminAccountUpdateInput = { termsAgreedAt: now };
       for (const t of due) {
         const columns = ADMIN_TERMS_COLUMNS[t.termsTypeCode];
         data[columns.version] = t.termsVersionId;

@@ -4,7 +4,7 @@ title: 이용약관 관리
 description: 관리자 웹 「이용약관 관리」(/terms-versions, 플랫폼 시스템관리) — 약관 유형별 버전 목록 · 상세 · 등록 · 수정 · 삭제(시행 예정만)와 버전별 동의 이력, 그리고 매시 도는 배치(terms-version-activate)가 시행일이 온 버전을 켜고 간주 동의를 남긴다.
 tags: [admin, terms, platform, team1, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T05:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T07:00:00Z }
 sources:
   - id: terms-management-controller
     resource: ../../src/terms-versions/terms-version-management.controller.ts
@@ -127,7 +127,7 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
    본다. 경로 `TERMS_CHANGED`(약관변경), 접속 IP 없음, 동의 일시는 배치 시각.
    - 관리자: 동의 버전 칸(`terms_of_use_version_id` · `privacy_version_id`)이 이전 버전인 계정 — 칸 쌍(버전 · 동의 일시
      `*_agreed_at` = 배치 시각)을 옮기고 **옮긴 계정에만** 이력을 남긴다. `UPDATE … RETURNING` 을 `INSERT` 로 잇는 한 문장이라, 두 문장일 때
-     자정의 최초 로그인 동의와 겹쳐 칸만 옮기고 이력이 빠지던 틈이 없다(리뷰 반영). `updated_at` 은 건드리지 않는다. **사용(`ACTIVE`) 계정만** 넣는다 — 미사용 · 탈퇴 · 삭제는 뺀다(사용자 결정, 2026-12-03). 간주 동의는 공지를 볼 수 있었던
+     자정의 최초 로그인 동의와 겹쳐 칸만 옮기고 이력이 빠지던 틈이 없다(리뷰 반영). `updated_at` · 약관 최근 동의 일시(`terms_agreed_at`)는 건드리지 않는다. **사용(`ACTIVE`) 계정만** 넣는다 — 미사용 · 탈퇴 · 삭제는 뺀다(사용자 결정, 2026-12-03). 간주 동의는 공지를 볼 수 있었던
      계정에만 성립하고, 미사용 계정은 로그인할 수 없어 공지를 못 본다. 그런 계정은 다시 사용으로 바뀌어 로그인할 때 아래 재동의로 받는다.
    - 관리자 동의를 처음 남기는 두 경로 — 회원가입(`AdminSignupService`)과 최초 로그인 동의(강제 비밀번호 변경,
      `AdminPasswordChangeService`) — 도 같은 유형 잠금(관리자 약관 둘, 유형 코드 순)을 **계정 행보다 먼저** 잡고 그 뒤에 적용 중 버전을
@@ -158,7 +158,9 @@ url `/terms-versions`, 메뉴 코드는 그때 가장 큰 코드의 다음 값(�
   (`isTermsAgreementRequired`, 강제 비밀번호 변경)가 받는다. 적용 중 버전이 없는 유형은 묻지 않는다.
 - `POST /auth/admin/me/terms-reagreements` `{ termsVersionIds }` — 204. 전환 배치와 같은 유형 잠금(관리자 약관 둘, 유형 코드 순 —
   배치도 이 순서로 잠근다)을 먼저, 그다음 계정 행을 `FOR UPDATE` 로 잠그고, 보인 id 들이 다시 동의할
-  약관과 **정확히 같아야** 칸 쌍(버전 · 동의 일시)을 옮기고 경로 `REAGREEMENT` · 접속 IP 로 이력을 남긴다. 다르면 409
+  약관과 **정확히 같아야** 칸 쌍(버전 · 동의 일시)과 약관 최근 동의 일시(`terms_agreed_at`, BP 마스터 조회의 「약관 동의 일시」)를 옮기고
+  경로 `REAGREEMENT` · 접속 IP 로 이력을 남긴다. `terms_agreed_at` 은 본인이 직접 동의한 마지막 시각이라 회원가입 · 최초 로그인 동의 ·
+  재동의만 쓰고, 간주 동의(배치)는 두고 이력 · 유형별 칸에만 남긴다(사용자 결정, 2026-12-07). 다르면 409
   `TERMS_CHANGED`(그사이 또 바뀜 — login-info 를 다시 받는다), 다시 동의할 것이 없으면 409 `TERMS_ALREADY_AGREED`(다시 보낸 요청), 동의한 적이 없는 계정은 409
   `TERMS_AGREEMENT_REQUIRED`(첫 로그인 동의가 받는다 — 「이미 동의함」으로 감추지 않는다, 리뷰 반영),
   삭제 · 미사용 · 탈퇴 계정 403. **강제 비밀번호 변경 중에도 열려 있다**(`@AllowPasswordChangePending`) — 미사용이던 계정은 임시
