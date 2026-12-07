@@ -81,6 +81,16 @@ export const RESENDABLE_STATUSES: readonly ContractStatus[] = [
   'EXPIRED',
 ];
 
+/**
+ * 관리자가 [종료]로 닫을 수 있는 상태 — 보냈고 아직 체결 전(WHALEERP-327 서명 요청 전, WHALEERP-800 직원 서명 대기 · 직원 수정
+ * 요청). 임시저장은 지우고, 체결 완료는 대체 · 퇴직으로 닫는다.
+ */
+export const ENDABLE_STATUSES: readonly ContractStatus[] = [
+  'PENDING_SEND',
+  'PENDING_SIGNATURE',
+  'CORRECTION_REQUESTED',
+];
+
 /** 끝난 뒤 다시 보내는 상태 — 거부 · 만료(WHALEERP-153). 다시 살아나므로 같은 사람의 다른 진행 중 계약 · 퇴직을 먼저 본다 */
 export const REOPENED_STATUSES: readonly ContractStatus[] = [
   'REJECTED',

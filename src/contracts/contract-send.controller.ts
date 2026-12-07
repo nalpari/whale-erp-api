@@ -24,6 +24,7 @@ import {
   BP_NOT_FOUND_DESCRIPTION,
 } from './contracts-swagger';
 import { SendContractDto } from './dto/send-contract.dto';
+import { EndContractDto } from './dto/end-contract.dto';
 import { ContractSendService, type EndResult } from './contract-send.service';
 import { SendContractResponseDto } from './dto/send-contract.response.dto';
 
@@ -93,25 +94,33 @@ export class ContractSendController {
   }
 
   /**
-   * 서명 요청 전 계약 종료(WHALEERP-327). 채용을 접을 때 계약을 종료로 닫고 나간 초대(코드 · 링크)를 무효로 한다. 행은 남고 상태
-   * 이력에 남는다. 기존 계약을 바꾸므로 수정 권한이다.
+   * 보낸 계약 종료(WHALEERP-327 · 800). 서명 요청 전 · 직원 서명 대기 · 직원 수정 요청 계약을 채용을 접거나 잘못 보냈을 때 종료로
+   * 닫고 나간 초대(코드 · 링크)를 무효로 한다. 직원이 열어 둔 서명 화면의 날인 · 거부 · 수정 요청은 409 로 막히고, 체결 없이 닫힌
+   * 계약은 직원 앱에서 빠진다. 행은 남고 상태 이력에 남는다. 기존 계약을 바꾸므로 수정 권한이다.
    */
   @Post(':contractId/end')
   @MenuPermission('update')
   @HttpCode(200)
+  @ApiBody({ type: EndContractDto, required: false })
   @ApiOkResponse({ description: '{ contractId, status: ENDED }' })
   @ApiNotFoundResponse({
     description: `없는 계약 · 업무 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
   })
   @ApiConflictResponse({
     description:
-      'CONTRACT_STATUS_CONFLICT(서명 요청 전이 아님 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
+      'CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus · expectedSentAt 이 지금 계약과 다름 — 그사이 상태가 바뀌었거나 다른 탭에서 다시 보냄. 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
   })
   end(
     @Param('contractId', ContractIdPipe) contractId: number,
+    // 본문은 선택이다 — 타입은 EndContractDto 그대로 둬야 ValidationPipe 가 검증한다(유니언은 메타데이터가 Object 라 건너뛴다).
+    // 없이 불러도(옛 화면) 500 이 아니게 아래에서 dto?. 로 읽는다
+    @Body() dto: EndContractDto,
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
   ): Promise<EndResult> {
-    return this.sender.end(user.id, contractId, new Date(), bp);
+    return this.sender.end(user.id, contractId, new Date(), bp, {
+      status: dto?.expectedStatus,
+      sentAt: dto?.expectedSentAt,
+    });
   }
 }

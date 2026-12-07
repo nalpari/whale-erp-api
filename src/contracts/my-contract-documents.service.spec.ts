@@ -58,7 +58,7 @@ describe('MyContractDocumentsService', () => {
     );
   });
 
-  it('계약은 상세와 같은 「내 계약」 기준으로 찾는다 — 서명 대기 이후 · 내 계정에 이어진 직원 레코드', async () => {
+  it('계약은 상세와 같은 「내 계약」 기준으로 찾는다 — 서명 대기 이후 · 내 계정에 이어진 직원 레코드 · 체결 없이 닫힌 종료 빼고', async () => {
     await service().downloadUrl(77, 41, 5);
     const [args] = prisma.contract.findFirst.mock.calls[0] as [
       Prisma.ContractFindFirstArgs,
@@ -76,6 +76,19 @@ describe('MyContractDocumentsService', () => {
         ],
       },
       staffMember: { accountId: 77 },
+      AND: [
+        {
+          NOT: {
+            status: 'ENDED',
+            contractStatusHistories: {
+              some: {
+                toStatus: 'ENDED',
+                OR: [{ fromStatus: null }, { fromStatus: { not: 'SIGNED' } }],
+              },
+            },
+          },
+        },
+      ],
     });
   });
 

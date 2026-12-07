@@ -26,7 +26,7 @@ import { MyContractViewsService } from './my-contract-views.service';
 export class MyContractViewsController {
   constructor(private readonly contracts: MyContractViewsService) {}
 
-  /** 내 근로계약 목록 — 서명 대기 이후(작성 중 · 서명 요청 전 제외). 소속 확인 대기 계약은 없다 */
+  /** 내 근로계약 목록 — 서명 대기 이후(작성 중 · 서명 요청 전 제외). 소속 확인 대기 계약과 체결 없이 종료된 계약(WHALEERP-800)은 없다 */
   @Get()
   @ApiOkResponse({ type: MyContractListResponseDto })
   list(@CurrentUser() user: AuthUser): Promise<MyContractListResponseDto> {
@@ -38,7 +38,7 @@ export class MyContractViewsController {
   @ApiOkResponse({ type: MyContractDetailDto })
   @ApiNotFoundResponse({
     description:
-      '내 계약이 아님 — 없는 id · 남의 계약 · 작성 중 · 서명 요청 전 · 소속 확인 대기 계약(후보 계정만). 모두 같은 본문',
+      '내 계약이 아님 — 없는 id · 남의 계약 · 작성 중 · 서명 요청 전 · 소속 확인 대기 계약(후보 계정만) · 체결 없이 종료된 계약(WHALEERP-800). 모두 같은 본문',
   })
   findOne(
     @Param('contractId', ContractIdPipe) contractId: number,

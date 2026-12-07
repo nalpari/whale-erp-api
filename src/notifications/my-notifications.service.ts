@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PreferenceCategory, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { myContractWhere } from '../contracts/my-contract-scope';
+import { myVisibleContractWhere } from '../contracts/my-contract-scope';
 import { myPayslipWhere } from '../payslips/my-payslips.service';
 import { ACTIVE_STAFF } from '../todos/todo-rules';
 import type {
@@ -186,7 +186,7 @@ export class MyNotificationsService {
         this.prisma.contract.findMany({
           where: {
             contractId: { in: contractIds },
-            ...myContractWhere(accountId),
+            ...myVisibleContractWhere(accountId),
           },
           select: { contractId: true, staffMemberId: true },
         }),

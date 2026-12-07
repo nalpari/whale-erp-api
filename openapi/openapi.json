@@ -9219,6 +9219,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndContractDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "{ contractId, status: ENDED }"
@@ -9233,7 +9243,7 @@
             "description": "없는 계약 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
           },
           "409": {
-            "description": "CONTRACT_STATUS_CONFLICT(서명 요청 전이 아님 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침"
+            "description": "CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus · expectedSentAt 이 지금 계약과 다름 — 그사이 상태가 바뀌었거나 다른 탭에서 다시 보냄. 지금 상태를 싣는다) · 다른 요청이 먼저 고침"
           }
         },
         "security": [
@@ -9241,7 +9251,7 @@
             "bearer": []
           }
         ],
-        "summary": "서명 요청 전 계약 종료(WHALEERP-327). 채용을 접을 때 계약을 종료로 닫고 나간 초대(코드 · 링크)를 무효로 한다. 행은 남고 상태\n이력에 남는다. 기존 계약을 바꾸므로 수정 권한이다.",
+        "summary": "보낸 계약 종료(WHALEERP-327 · 800). 서명 요청 전 · 직원 서명 대기 · 직원 수정 요청 계약을 채용을 접거나 잘못 보냈을 때 종료로\n닫고 나간 초대(코드 · 링크)를 무효로 한다. 직원이 열어 둔 서명 화면의 날인 · 거부 · 수정 요청은 409 로 막히고, 체결 없이 닫힌\n계약은 직원 앱에서 빠진다. 행은 남고 상태 이력에 남는다. 기존 계약을 바꾸므로 수정 권한이다.",
         "tags": [
           "ContractSend"
         ]
@@ -9472,7 +9482,7 @@
             "bearer": []
           }
         ],
-        "summary": "내 근로계약 목록 — 서명 대기 이후(작성 중 · 서명 요청 전 제외). 소속 확인 대기 계약은 없다",
+        "summary": "내 근로계약 목록 — 서명 대기 이후(작성 중 · 서명 요청 전 제외). 소속 확인 대기 계약과 체결 없이 종료된 계약(WHALEERP-800)은 없다",
         "tags": [
           "MyContractViews"
         ]
@@ -9509,7 +9519,7 @@
             "description": "관리자 토큰"
           },
           "404": {
-            "description": "내 계약이 아님 — 없는 id · 남의 계약 · 작성 중 · 서명 요청 전 · 소속 확인 대기 계약(후보 계정만). 모두 같은 본문"
+            "description": "내 계약이 아님 — 없는 id · 남의 계약 · 작성 중 · 서명 요청 전 · 소속 확인 대기 계약(후보 계정만) · 체결 없이 종료된 계약(WHALEERP-800). 모두 같은 본문"
           }
         },
         "security": [
@@ -9562,10 +9572,10 @@
             "description": "관리자 토큰"
           },
           "404": {
-            "description": "내 계약이 아님(상세와 같은 본문) · 그 계약의 파일이 아님 · 상세 documents 에 없는 파일(직원 필기 서명)"
+            "description": "내 계약이 아님(상세와 같은 본문 — 체결 없이 종료된 계약 포함) · 그 계약의 파일이 아님 · 상세 documents 에 없는 파일(직원 필기 서명)"
           },
           "409": {
-            "description": "CONTRACT_STATUS_CONFLICT — 서명 완료본(SIGNED_COPY)인데 서명 완료된 계약이 아님(직원 서명 대기 · 직원 수정 요청 · 서명 거절 · 계약 기간 만료, 서명 완료를 거치지 않은 종료). 본문 status 에 지금 상태"
+            "description": "CONTRACT_STATUS_CONFLICT — 서명 완료본(SIGNED_COPY)인데 서명 완료된 계약이 아님(직원 서명 대기 · 직원 수정 요청 · 서명 거절 · 계약 기간 만료). 본문 status 에 지금 상태"
           },
           "503": {
             "description": "첨부파일 저장소가 설정되지 않음"
@@ -28860,6 +28870,27 @@
           "contractId",
           "sentAt"
         ]
+      },
+      "EndContractDto": {
+        "type": "object",
+        "properties": {
+          "expectedStatus": {
+            "nullable": true,
+            "description": "화면이 본 계약 상태",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContractStatus"
+              }
+            ]
+          },
+          "expectedSentAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "화면이 본 마지막 발송 시각(상세 lastSentAt, ISO 8601). 다시 보내면 바뀐다 — 상태가 그대로인 서명 대기를 그사이 다시 보냈으면\n상태만으로는 잡히지 않는다. 아직 보낸 적 없으면(lastSentAt null) 비운다",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
+            "format": "date-time"
+          }
+        }
       },
       "SignedMyContractResponseDto": {
         "type": "object",
