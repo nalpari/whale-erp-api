@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-07
+* **Update**: [Attendance](/api/attendance.md) — 일괄 보정 리뷰 판단 3 ⓐ(WHALEERP-792, PR #341): 일괄 줄은 `ATTENDANCE_CHANGED` 비교를 「출근 · 퇴근 시각을 입력해 주세요.」 400 보다 먼저 본다(미등록으로 본 쪽이 그사이 생기면 409). 단건 순서 · 응답 그대로, `correctPair` 옵션 `requireNextDay` → `bulk`. 스키마 · 마이그레이션 없음.
+
 ## 2026-12-04
 * **Update**: [Attendance](/api/attendance.md) — 일괄 보정 리뷰 반영(WHALEERP-792, PR #341): 일괄 줄에서 출근이 있는 짝에 퇴근 시각을 보내면 `checkOutNextDay` 필수(빠지면 그 줄만 400, 단건 동작 그대로), `items` 요소가 객체가 아니면 요청 전체 400, `expectedCheckInAt` · `expectedCheckOutAt` 는 단건 · 일괄 모두 시간대까지 있는 ISO 만(주차 · 연중일 · 시간대 없음 · 없는 날짜 400, 전엔 500). openapi 는 설명 · pattern 만. 마이그레이션 없음.
 * **Update**: [Contracts API](/api/contracts-api.md) — 다른 점포 근무 시간 겹침 검사(409 `WORK_TIME_OVERLAP`, 운영 정책 CTR-26 · WHALEERP-744)를 뺐다(WHALEERP-797, 2026-12-04 김민식 결정, 같은 사업자 점포도 예외 없음): 저장 · 이어 쓰기 · 근로자 정보 수정 · 거부 · 만료 재발송 · 상세 `canResend` 모두. 근무스케줄 · 출퇴근 겹침은 직원 레코드(점포) 단위, 직원 앱 열린 출근은 계정 단위라 영향 없다. 409 가 다른 점포 근무를 드러내던 노출도 사라진다. 마이그레이션 없음. Manyfast 반영 요청은 하지 않음.
