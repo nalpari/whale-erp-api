@@ -801,10 +801,18 @@ describe('ContractsService.create', () => {
   });
 
   // 「계정 있음 · 이 점포 재직 중 → 차단」(목업 contracts-new 초대 유형 판별). 계정 조회 없이도 레코드로 막는다.
-  it('같은 점포에 같은 번호로 가입한 재직 직원이 있으면 409', async () => {
-    prisma.staffMember.findFirst.mockResolvedValue({ staffMemberId: 9 });
+  it('같은 점포에 같은 번호로 가입한 재직 직원이 있으면 409 — 그 직원 이름과 할 일([새 계약])을 알린다(WHALEERP-801)', async () => {
+    prisma.staffMember.findFirst.mockResolvedValue({
+      staffMemberId: 9,
+      name: '김알바',
+      account: null,
+    });
 
-    await expect(service.create(dto(), 1)).rejects.toThrow(ConflictException);
+    const run = service.create(dto(), 1);
+    await expect(run).rejects.toThrow(ConflictException);
+    await expect(run).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세에서 [새 계약]으로 작성해 주세요.',
+    );
     expect(prisma.staffMember.findFirst).toHaveBeenCalledWith({
       where: {
         storeId: 11,
@@ -812,7 +820,13 @@ describe('ContractsService.create', () => {
         joinStatus: 'JOINED',
         employmentStatus: 'EMPLOYED',
       },
-      select: { staffMemberId: true },
+      select: {
+        staffMemberId: true,
+        name: true,
+        account: {
+          select: { isHqSharingConsented: true, hqSharingConsentVersion: true },
+        },
+      },
     });
     expect(prisma.staffMember.create).not.toHaveBeenCalled();
   });

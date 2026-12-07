@@ -948,14 +948,30 @@ const renewalStartTooEarly = (previousStart: string) =>
   );
 
 /**
+ * 재직 직원 번호로 막혔을 때 할 일 — 경로마다 다르다(WHALEERP-801, 2026-12-04 협의).
+ * - create: 그 직원의 계약 상세 [새 계약]으로 쓰면 직전 계약에 재계약으로 이어진다(CTR-11)
+ * - draft: 임시저장 이어 쓰기 — 지우고 [근로계약서 작성]에서 새로 쓴다
+ * - fixed: 수정 요청 고쳐 쓰기 · 근로자 정보 수정 — 이미 보낸 계약이라 다른 직원 번호로 바꿀 수 없다
+ */
+const EMPLOYED_NEXT = {
+  create: '그 직원의 근로계약 상세에서 [새 계약]으로 작성해 주세요.',
+  draft: '이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+  fixed: '다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+} as const;
+
+/**
  * 이 점포에 같은 번호로 가입한 재직 직원이 있으면 409. 가입 전 레코드(초안 · 초대)는 보지 않는다 — 재직 상태가
  * 기본값이라, 계약이 거부 · 만료로 끝나 레코드가 남으면 그 사람의 새 초안을 영영 막는다. 같은 사람의 진행 중인
  * 계약을 대체할지 묻는 것은 계약 중복 검사(WHALEERP-129)의 일이다.
+ * 문구는 어느 직원 번호인지와 할 일을 알린다(WHALEERP-801). 이름은 부르는 관리자가 그 직원을 볼 수 있을 때만 싣는다 — 점포
+ * 단위 범위(storeLevel)가 있거나 직원이 본사 제공에 동의했을 때. 본사 역할에게 가려진 미동의 가맹 직원은 이름 없이(ATT-30).
+ * 점포 단위 범위는 부르는 쪽이 트랜잭션 밖에서 미리 구한다 — AdminScopeService 는 자기 연결로 묻는다.
  */
 async function checkNotEmployed(
   db: Prisma.TransactionClient,
-  dto: CreateContractDto,
-  exceptStaffMemberId?: number,
+  dto: Pick<CreateContractDto, 'storeId' | 'phone'>,
+  exceptStaffMemberId: number | undefined,
+  how: { next: keyof typeof EMPLOYED_NEXT; storeLevel: boolean },
 ): Promise<void> {
   const employed = await db.staffMember.findFirst({
     where: {
@@ -967,12 +983,16 @@ async function checkNotEmployed(
         staffMemberId: { not: exceptStaffMemberId },
       }),
     },
-    select: { staffMemberId: true },
+    select: { staffMemberId: true, name: true, ...HQ_SHARING_SELECT },
   });
-  if (employed)
-    throw new ConflictException(
-      '이 점포에 같은 번호로 재직 중인 직원이 있습니다.',
-    );
+  if (!employed) return;
+  const named =
+    (how.storeLevel || hqSharingConsentedOf(employed)) && employed.name
+      ? ` ${employed.name}의`
+      : '의';
+  throw new ConflictException(
+    `이 번호는 이 점포 재직 직원${named} 번호입니다. ${EMPLOYED_NEXT[how.next]}`,
+  );
 }
 
 /**
@@ -1299,7 +1319,11 @@ export class ContractsService {
           previousContractId !== undefined,
         );
       // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다.
-      await checkNotEmployed(tx, dto, sameRecord?.staffMemberId);
+      // 새 작성은 checkStore 가 점포 단위 범위를 요구했다 — 재직 직원 이름을 실어도 된다
+      await checkNotEmployed(tx, dto, sameRecord?.staffMemberId, {
+        next: 'create',
+        storeLevel: true,
+      });
       // 바로잡기는 새 계약 기간과 겹치는 체결 완료만 대체하고, 대체되는 재계약의 직전 계약은 이어받으니 뺀다(api #157 리뷰).
       // 직전 계약은 대체 대상을 정한 뒤에 뺀다 — 먼저 빼면 그 직전 계약이 잇는 앞 계약(C1 → C2 → C3 의 C1)이 남길 계약에서
       // 빠져 함께 닫힌다(api #157 재리뷰 5)
@@ -1970,7 +1994,10 @@ export class ContractsService {
         if (previousStart !== null) throw renewalStartTooEarly(previousStart);
       }
 
-      await checkNotEmployed(tx, dto, current.staffMemberId);
+      await checkNotEmployed(tx, dto, current.staffMemberId, {
+        next: current.status === 'DRAFT' ? 'draft' : 'fixed',
+        storeLevel,
+      });
       // 종이 계약은 체결 완료 계약을 대체하지 않는다 — 재계약 임시저장의 직전 계약은 새 계약 시작일에 하루 배치가 닫고, 그 밖의
       // 체결 완료와 기간이 겹치면 막는다. 잘못 올린 계약 바로잡기만 체결 완료도 곧바로 대체한다(WHALEERP-156).
       const paper = fields.status === 'SIGNED';
@@ -2320,7 +2347,10 @@ export class ContractsService {
       let candidateAccountId: number | null | undefined;
       let replacedContracts = false;
       if (phoneChanged) {
-        await checkNotEmployed(tx, input, current.staffMemberId);
+        await checkNotEmployed(tx, input, current.staffMemberId, {
+          next: 'fixed',
+          storeLevel,
+        });
         const replaced = await inProgressAtStore(
           tx,
           current.storeId,

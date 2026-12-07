@@ -1391,6 +1391,57 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
       });
     });
 
+    it('임시저장 이어 쓰기가 재직 직원 번호에 막히면 그 직원 이름과 「삭제하고 새로 작성」을 알린다(WHALEERP-801)', async () => {
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        account: null,
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+      );
+    });
+
+    it('수정 요청 고쳐 쓰기면 「다른 직원 번호로 바꿀 수 없다」를 알린다(WHALEERP-801)', async () => {
+      tx.contract.findUnique.mockResolvedValue({
+        status: 'CORRECTION_REQUESTED',
+        staffMemberId: 3,
+        storeId: 11,
+        draftAction: 'SIGNUP_INVITE',
+        staffMember: {
+          phone: '01090145563',
+          joinStatus: 'INVITED',
+          candidateAccountId: null,
+        },
+      });
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        account: null,
+      });
+      await expect(
+        service.update(9, 7, dto({ isTemporarySave: false })),
+      ).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+      );
+    });
+
+    it('점포 단위 범위가 없는 관리자(본사 역할)에게 본사 제공 미동의 직원 이름은 싣지 않는다(ATT-30, WHALEERP-801)', async () => {
+      // 계약 범위(동의로 봄)는 지나고, 점포 단위 범위는 없다
+      scope.canManageStaffAt
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        account: { isHqSharingConsented: false, hqSharingConsentVersion: null },
+      });
+      const run = service.update(9, 7, dto());
+      await expect(run).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원의 번호입니다. 이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+      );
+    });
+
     it('업무 범위 밖 계약은 없는 것과 같게 404 — 아무것도 쓰지 않는다', async () => {
       scope.canManageStaffAt.mockResolvedValue(false);
       await expect(service.update(9, 7, dto())).rejects.toThrow(
