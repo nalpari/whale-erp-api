@@ -94,7 +94,7 @@ const MEMBERSHIP_NOT_FOUND = '소속을 찾을 수 없습니다.';
 const toDate = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 일괄 · 기간 등록에서 예상 못 한 저장 오류가 연달아 이만큼 나면 남은 건은 시도하지 않는다(WHALEERP-731) */
-const SAVE_FAILURE_LIMIT = 3;
+export const SAVE_FAILURE_LIMIT = 3;
 /** 조회 기간의 최대 일수 — 월간 달력 6주 */
 const MAX_LIST_DAYS = 42;
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
@@ -258,7 +258,7 @@ class Tally {
 }
 
 /** HttpException 응답의 code — 없으면 null */
-function codeOf(error: HttpException): string | null {
+export function codeOf(error: HttpException): string | null {
   const body = error.getResponse();
   return typeof body === 'object' && body !== null && 'code' in body
     ? String(body.code)
