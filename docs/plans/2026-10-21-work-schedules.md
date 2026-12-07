@@ -203,3 +203,17 @@ staff #205 — 근무 탭의 근무지 카드 · 시트(앱 전역 현재 근무
 - `POST /work-schedules/range`: 공통 `weekdays` 를 없애고 `rows[]` 마다 `weekdays`(1개 이상)와 선택 `fromDate · toDate`(구간, 기간 안)를 받는다. 줄의 구간 안에서 그 줄의 요일 날만 만든다. 구간이 기간 밖 · 같은 직원 줄끼리 같은 날 겹침은 400, 500건은 줄마다 날 수의 합이다. 하위 호환은 두지 않는다(관리자 웹만 쓴다).
 - `GET /work-schedules/assignable-staff`: 선택 `toDate` 를 주면 기간 안 하루라도 받을 수 있는 직원이다. 직원마다 `contracts[{ fromDate, toDate, workDays[] }]` 를 싣는다 — 날마다 그날을 덮는 계약(한 건 등록과 같은 고르기)을 이어지는 날끼리 묶은 구간(`contractSpans`). 화면이 이것으로 줄을 채우므로 기간 등록은 `GET defaults` 를 부르지 않는다.
 - 확인: 단위(`contractSpans` · 선택지 · 기간 등록) · e2e(일회용 DB) · `openapi:export`.
+
+## 기간 수정 · 삭제 (WHALEERP-791, 2026-12-03 재영)
+
+작업 위치: 워크트리 `~/.whale-erp-worktrees/whale-erp-api/colosseum`, 브랜치 `sandygast`. front `stonehenge`(`palossand`)와 한 묶음이다. 기준은 명세 「근무스케줄 관리」(커밋 681d77a)의 WHALEERP-791 줄.
+
+- 기준은 수정 패널에서 고른 근무스케줄(`:workScheduleId`) 하나다. 그 직원 레코드 · 점포가 대상의 주인이다 — 한 직원 단위만.
+- 기간 `{ fromDate, toDate, weekdays[0~6] }`: 종료 < 시작 · 92일 초과 · 요일 없음은 400. 대상은 그 직원의 지우지 않은 근무스케줄 가운데 근무일(시작 일시의 한국 날짜)이 기간 안이고 고른 요일인 것. 500건을 넘으면 400 `WORK_SCHEDULE_RANGE_TOO_MANY`(저장하지 않음, 기간을 나누면 저장된다는 사실 문구).
+- `GET /work-schedules/:id/range?fromDate=&toDate=&weekdays=1,3` (update 또는 delete) → `{ count }` — 패널의 대상 건수 · 삭제 확인창의 지울 건수.
+- `PATCH /work-schedules/:id/range` (update) `{ fromDate, toDate, weekdays, startTime, endTime, breakMinutes }` → `{ updated: WorkScheduleDto[], skipped: [{ workDate, statusCode, code, message }] }`. 대상마다 그 근무일에 새 시각 · 휴게를 넣는다(근무일은 그대로). 같은 날 대상이 2건 이상이면 그날을 건너뛴다(`WORK_SCHEDULE_SPLIT_DAY`). 계약 기간 밖 · 퇴직일 뒤 · 가입 전 · 겹침은 한 건 수정과 같은 판정으로 그날만 건너뛴다. 근무스케줄이 없는 날은 만들지 않는다.
+- `DELETE /work-schedules/:id/range?fromDate=&toDate=&weekdays=` (delete) → `{ deleted: number[] }`. 대상을 모두 지운다(쪼갠 근무 날도). 한 건 삭제처럼 계약 · 퇴직 조건은 보지 않는다.
+- 트랜잭션 하나: 직원 행(FOR NO KEY UPDATE)을 잠근 뒤 대상을 읽는다. 근무스케줄을 바꾸는 쪽(한 건 수정 · 삭제 · 퇴직 확정)은 모두 직원 행을 먼저 잡으므로 근무스케줄 행은 따로 잠그지 않는다. 밤샘으로 바꾸면 앞날의 새 시각이 아직 안 바뀐 다음 날과 겹칠 수 있어, 바뀐 것이 있는 동안 남은 날을 다시 돌아 다 바꾼 뒤의 모습으로 겹침을 본다(api 리뷰). 남은 날은 바퀴마다 방향을 번갈아(근무일 내림차순 → 오름차순 → …) 돌아, 92일 매일 근무를 밤샘으로 바꾸든 밤샘을 이른 아침으로 바꾸든 두 바퀴 안에 끝난다(한 방향만 쓰면 반대쪽이 하루씩 풀려 겹침 확인이 4천 번을 넘었다, #338 리뷰). 알림이 가리키는 근무스케줄은 실제로 바뀐 첫 건이다. 요일은 0~6 숫자(쿼리는 한 자리 숫자 글자)만 받고 null · true · 공백 · 글자는 400 이다(api #337 리뷰 후속, 2026-12-04). 겹침은 저장 전에 먼저 찾아 건너뛰므로 DB 제약에 걸려 트랜잭션이 깨지지 않는다. 같은 직원의 다른 저장은 직원 행 잠금으로 한 줄로 선다.
+- 변경 이력은 근무스케줄마다 UPDATED · DELETED. 알림은 저장 한 번에 한 번, 2건 이상이면 기간 · 건수로 묶는다(`rangeText` — 「11월 17일(화)~11월 21일(토) 근무 3건 수정」 · 「… 삭제」, 운영 정책 PAY-14). 1건이면 한 건 문구.
+- 권한 · 가림은 한 건 수정 · 삭제와 같다 — 범위 밖 · 본사에게 가려진 직원의 근무스케줄은 404.
+- 확인: 단위(`rangeText` 동사) · e2e(일회용 DB — 대상 건수, 요일 · 기간, 쪼갠 근무 날 건너뜀, 겹침 · 계약 밖 건너뜀, 이력, 알림 한 번, 500건 · 92일 · 요일 없음 400, 삭제) · `openapi:export`.

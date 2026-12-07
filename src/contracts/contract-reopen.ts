@@ -1,11 +1,9 @@
 import { ConflictException, HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  checkWorkTimeOverlap,
   hasOverlappingSigned,
   IN_PROGRESS,
   isoDate,
-  timeOf,
 } from './contract-duplicates';
 import { kstToday } from '../staff-members/kst-date';
 import { LIVE_RENEWAL, SIGNED_ONCE } from './signed-contract';
@@ -118,40 +116,6 @@ async function chainOf(
 }
 
 /**
- * 거부 · 만료 계약을 살리기 전에 다른 점포와의 근무 시간 겹침을 본다(api #158 리뷰) — 거부 · 만료 계약은 겹침 검사가 보는 상태가
- * 아니어서, 그사이 다른 점포에 같은 시간 계약이 생겼을 수 있다. 저장 · 이어 쓰기와 같은 checkWorkTimeOverlap(409 WORK_TIME_OVERLAP)
- * 이다. 계약에 남은 근무 요일 · 기간으로 본다.
- */
-export async function checkReopenWorkTime(
-  db: Prisma.TransactionClient,
-  contractId: number,
-  phone: string,
-): Promise<void> {
-  const c = await db.contract.findUniqueOrThrow({
-    where: { contractId },
-    select: {
-      storeId: true,
-      startDate: true,
-      endDate: true,
-      contractWorkDays: {
-        select: { weekday: true, startTime: true, endTime: true },
-      },
-    },
-  });
-  await checkWorkTimeOverlap(db, {
-    storeId: c.storeId,
-    phone,
-    startDate: c.startDate ? isoDate(c.startDate) : undefined,
-    endDate: c.endDate ? isoDate(c.endDate) : undefined,
-    workDays: c.contractWorkDays.map((w) => ({
-      weekday: w.weekday,
-      startTime: timeOf(w.startTime),
-      endTime: timeOf(w.endTime),
-    })),
-  });
-}
-
-/**
  * 거부 · 만료를 되살릴 수 없을 때의 409(code REOPEN_BLOCKED) — 화면이 「화면이 낡음」으로 새로 읽지 않고 그 까닭을 보이게 code 를
  * 붙인다(api #158 리뷰).
  */
@@ -162,25 +126,3 @@ export const reopenBlocked = (message: string) =>
     code: 'REOPEN_BLOCKED',
     message,
   });
-
-/**
- * 상세의 canResend 용 — 다른 점포 근무 시간과 겹치지 않는가(재발송의 checkReopenWorkTime 과 같은 판정). 겹침(409
- * WORK_TIME_OVERLAP)만 false 로 바꾸고 다른 오류는 그대로 던진다(api #158 code-review).
- */
-export async function reopenWorkTimeFree(
-  db: Prisma.TransactionClient,
-  contractId: number,
-  phone: string,
-): Promise<boolean> {
-  try {
-    await checkReopenWorkTime(db, contractId, phone);
-    return true;
-  } catch (e) {
-    if (
-      e instanceof ConflictException &&
-      (e.getResponse() as { code?: string }).code === 'WORK_TIME_OVERLAP'
-    )
-      return false;
-    throw e;
-  }
-}

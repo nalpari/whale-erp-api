@@ -1378,7 +1378,10 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
     });
 
     it('같은 점포에 같은 번호로 재직 중인 다른 직원이 있으면 409 (자기 레코드는 빼고 본다)', async () => {
-      tx.staffMember.findFirst.mockResolvedValue({ staffMemberId: 9 });
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        contracts: [],
+      });
       await expect(service.update(9, 7, dto())).rejects.toThrow(
         ConflictException,
       );
@@ -1389,6 +1392,104 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
         employmentStatus: 'EMPLOYED',
         staffMemberId: { not: 3 },
       });
+    });
+
+    it('임시저장 이어 쓰기가 재직 직원 번호에 막히면 그 직원 이름과 「삭제하고 새로 작성」을 알린다(WHALEERP-801)', async () => {
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        contracts: [],
+        account: null,
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+      );
+    });
+
+    it('수정 요청 고쳐 쓰기면 「다른 직원 번호로 바꿀 수 없다」를 알린다(WHALEERP-801)', async () => {
+      tx.contract.findUnique.mockResolvedValue({
+        status: 'CORRECTION_REQUESTED',
+        staffMemberId: 3,
+        storeId: 11,
+        draftAction: 'SIGNUP_INVITE',
+        staffMember: {
+          phone: '01090145563',
+          joinStatus: 'INVITED',
+          candidateAccountId: null,
+        },
+      });
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        contracts: [],
+        account: null,
+      });
+      await expect(
+        service.update(9, 7, dto({ isTemporarySave: false })),
+      ).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+      );
+    });
+
+    it('점포 단위 범위가 없는 관리자(본사 역할)에게 본사 제공 미동의 직원 이름은 싣지 않는다(ATT-30, WHALEERP-801)', async () => {
+      // 계약 범위(동의로 봄)는 지나고, 점포 단위 범위는 없다
+      scope.canManageStaffAt
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        contracts: [],
+        account: { isHqSharingConsented: false, hqSharingConsentVersion: null },
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원의 번호입니다. 이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+      );
+      // 두 번째 물음이 점포 단위 범위(동의 없이)다
+      expect((scope.canManageStaffAt.mock.calls as unknown[][])[1][2]).toBe(
+        false,
+      );
+    });
+
+    it('임시저장이 막혀도 그 직원에게 진행 중 계약이 있으면 삭제가 아니라 그 계약을 이어 쓰거나 종료하라고 알린다(code-review #344)', async () => {
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        contracts: [{ status: 'PENDING_SIGNATURE' }],
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
+      );
+    });
+
+    it('임시저장이 막혔는데 그 직원이 퇴직일을 정했으면 새로 써도 막히니 계약을 확인하라고 알린다(code-review #344)', async () => {
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        retiredDate: new Date('2026-12-31T00:00:00Z'),
+        contracts: [{ status: 'SIGNED' }],
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세를 확인해 주세요.',
+      );
+    });
+
+    it('점포 단위 범위가 없어도 그 직원이 본사 제공에 동의했으면 이름을 싣는다(WHALEERP-801)', async () => {
+      scope.canManageStaffAt
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        contracts: [],
+        account: {
+          isHqSharingConsented: true,
+          hqSharingConsentVersion: HQ_SHARING_CONSENT_VERSION,
+        },
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다.',
+      );
     });
 
     it('업무 범위 밖 계약은 없는 것과 같게 404 — 아무것도 쓰지 않는다', async () => {

@@ -26,7 +26,7 @@ export type TargetContext = {
   schedules: Map<number, { staffMemberId: number; startAt: Date }>;
   /** 알림이 가리키는 TO-DO — 지운 것은 넣지 않는다 */
   todos: Map<number, { storeId: number }>;
-  /** 알림이 가리키는 계약 중 내 계약(서명 대기 이후, my-contract-scope) — 직원 앱이 열 수 있는 것만 */
+  /** 알림이 가리키는 계약 중 내 계약(서명 대기 이후 · 체결 없이 종료된 계약 빼고, my-contract-scope myVisibleContractWhere) — 직원 앱이 열 수 있는 것만 */
   contracts: Map<number, { staffMemberId: number }>;
   /** 알림이 가리키는 명세서 중 내가 볼 수 있는 것(발송된 것 · 3년 안, my-payslips) — 퇴직해도 본다 */
   payslips: Set<number>;

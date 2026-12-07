@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -12,6 +13,7 @@ import { MailService } from '../src/mail/mail.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, addMonths, kstToday } from '../src/staff-members/kst-date';
 import { purgeExpiredWorkSchedules } from '../src/work-schedules/work-schedule-purge';
+import { WorkSchedulesService } from '../src/work-schedules/work-schedules.service';
 import { HQ_SHARING_CONSENT_VERSION } from '../src/admin-scope/hq-sharing';
 import { createBp, deleteBps } from './hq-bp';
 
@@ -928,6 +930,444 @@ describe('근무스케줄 (e2e, DB)', () => {
       expect(
         await prisma.workSchedule.count({ where: { staffMemberId: directId } }),
       ).toBe(before);
+    });
+  });
+
+  describe('기간 수정 · 삭제 /work-schedules/:id/range (WHALEERP-791)', () => {
+    // 이 묶음만 쓰는 직원 — 다른 시험의 날짜와 겹치지 않게
+    let rangeId: number;
+    /** 500건 초과 시험용 */
+    let manyId: number;
+    const b = 200;
+    const w = () => addDays(today, b).getUTCDay();
+    const ids: Record<string, number> = {};
+    const add = async (key: string, offset: number, s: string, e: string) => {
+      const res = await post(rangeId, day(offset), s, e);
+      expect(res.status).toBe(201);
+      ids[key] = (res.body as { workScheduleId: number }).workScheduleId;
+    };
+    const q = (from: number, to: number, weekdays: number[]) =>
+      `fromDate=${day(from)}&toDate=${day(to)}&weekdays=${weekdays.join(',')}`;
+
+    beforeAll(async () => {
+      // 계약을 b 부터로 미룬다 — 오늘 근처를 보는 조회 시험의 행에 끼지 않게
+      const later = (staffMemberId: number) =>
+        prisma.contract.updateMany({
+          where: { staffMemberId },
+          data: { startDate: addDays(today, b) },
+        });
+      rangeId = await staff(directStoreId, '기간수정');
+      await later(rangeId);
+      await add('b0', b, '09:00', '13:00');
+      await add('b7', b + 7, '09:00', '13:00');
+      await add('b7split', b + 7, '15:00', '17:00');
+      await add('b14', b + 14, '09:00', '13:00');
+      await add('b1', b + 1, '09:00', '13:00');
+      // 겹침으로 건너뛸 날: b+28 앞날 밤 근무가 b+28 08:00 까지
+      await add('b27', b + 27, '20:00', '08:00');
+      await add('b28', b + 28, '09:00', '13:00');
+      // 계약이 끝나 건너뛸 날
+      await add('b35', b + 35, '09:00', '13:00');
+      await prisma.contract.updateMany({
+        where: { staffMemberId: rangeId },
+        data: { endDate: addDays(today, b + 30) },
+      });
+
+      // 500건 초과: 92일 안 같은 요일들에 30분짜리 쪼갠 근무를 바로 넣는다(서비스를 거치지 않음)
+      manyId = await staff(directStoreId, '기간많음');
+      await later(manyId);
+      const { storeId } = await prisma.staffMember.findUniqueOrThrow({
+        where: { staffMemberId: manyId },
+      });
+      const data: Prisma.WorkScheduleCreateManyInput[] = [];
+      for (let d = 0; d < 92; d += 1)
+        for (let k = 0; k < 6; k += 1) {
+          // 한국 10:00 + k시간 — 근무일은 그날
+          const startAt = new Date(
+            addDays(today, b + d).getTime() + (1 + k) * 3600_000,
+          );
+          data.push({
+            staffMemberId: manyId,
+            storeId,
+            startAt,
+            endAt: new Date(startAt.getTime() + 30 * 60_000),
+            breakMinutes: 0,
+            createdBy: bmId,
+          });
+        }
+      await prisma.workSchedule.createMany({ data });
+    });
+
+    it('대상 건수 — 기준 직원의 기간 · 요일에 드는 근무스케줄(쪼갠 근무 포함), 다른 요일은 세지 않는다', async () => {
+      const res = await asAdmin(
+        'get',
+        `/work-schedules/${ids.b0}/range?${q(b, b + 14, [w()])}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ count: 4 });
+    });
+
+    it('기간 수정은 근무일을 그대로 두고 시각 · 휴게를 바꾸며, 쪼갠 근무 날은 건너뛰고, 알림은 한 번 기간 · 건수로', async () => {
+      const res = await asAdmin('patch', `/work-schedules/${ids.b0}/range`, {
+        fromDate: day(b),
+        toDate: day(b + 14),
+        weekdays: [w()],
+        startTime: '10:00',
+        endTime: '14:00',
+        breakMinutes: 30,
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        updated: {
+          workScheduleId: number;
+          workDate: string;
+          startTime: string;
+          endTime: string;
+          breakMinutes: number;
+        }[];
+        skipped: { workDate: string; code: string | null }[];
+      };
+      expect(
+        body.updated.map((u) => [
+          u.workScheduleId,
+          u.workDate,
+          u.startTime,
+          u.endTime,
+          u.breakMinutes,
+        ]),
+      ).toEqual([
+        [ids.b0, day(b), '10:00', '14:00', 30],
+        [ids.b14, day(b + 14), '10:00', '14:00', 30],
+      ]);
+      expect(body.skipped.map((x) => [x.workDate, x.code])).toEqual([
+        [day(b + 7), 'WORK_SCHEDULE_SPLIT_DAY'],
+      ]);
+      // 다른 요일 · 쪼갠 근무 날은 그대로
+      const untouched = await prisma.workSchedule.findMany({
+        where: { workScheduleId: { in: [ids.b1, ids.b7, ids.b7split] } },
+      });
+      expect(untouched.every((r) => r.breakMinutes === 0)).toBe(true);
+      const histories = await prisma.workScheduleHistory.findMany({
+        where: {
+          workScheduleId: { in: [ids.b0, ids.b14] },
+          changeType: 'UPDATED',
+        },
+      });
+      expect(histories).toHaveLength(2);
+      const notices = await prisma.notification.findMany({
+        where: {
+          relatedType: 'WORK_SCHEDULE',
+          relatedId: { in: [ids.b0, ids.b14] },
+          body: { contains: '수정' },
+        },
+      });
+      expect(notices).toHaveLength(1);
+      expect(notices[0].body).toMatch(/~.* 근무 2건 수정/);
+    });
+
+    it('겹침 · 계약 기간 밖인 날은 그날만 건너뛴다', async () => {
+      const res = await asAdmin('patch', `/work-schedules/${ids.b28}/range`, {
+        fromDate: day(b + 28),
+        toDate: day(b + 35),
+        weekdays: [w()],
+        startTime: '06:00',
+        endTime: '10:00',
+        breakMinutes: 0,
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        updated: unknown[];
+        skipped: { workDate: string; code: string | null }[];
+      };
+      expect(body.updated).toEqual([]);
+      expect(body.skipped.map((x) => [x.workDate, x.code])).toEqual([
+        [day(b + 28), 'WORK_SCHEDULE_OVERLAP'],
+        [day(b + 35), 'WORK_SCHEDULE_NO_CONTRACT'],
+      ]);
+    });
+
+    it('밤샘으로 바꿔 다음 날의 옛 시각과 겹쳐도 다 바꾼 뒤 겹치지 않으면 모두 바뀐다 · 요일은 반복 쿼리로도 받는다', async () => {
+      await add('c2', b + 2, '05:00', '10:00');
+      await add('c3', b + 3, '05:00', '10:00');
+      const days = [(w() + 2) % 7, (w() + 3) % 7];
+      const count = await asAdmin(
+        'get',
+        `/work-schedules/${ids.c2}/range?fromDate=${day(b + 2)}&toDate=${day(b + 3)}&weekdays=${days[0]}&weekdays=${days[1]}`,
+      );
+      expect(count.body).toEqual({ count: 2 });
+      const res = await asAdmin('patch', `/work-schedules/${ids.c2}/range`, {
+        fromDate: day(b + 2),
+        toDate: day(b + 3),
+        weekdays: days,
+        startTime: '22:00',
+        endTime: '06:00',
+        breakMinutes: 0,
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as {
+        updated: { workScheduleId: number }[];
+        skipped: unknown[];
+      };
+      expect(body.updated.map((u) => u.workScheduleId)).toEqual([
+        ids.c2,
+        ids.c3,
+      ]);
+      expect(body.skipped).toEqual([]);
+    });
+
+    /** b 부터 92일 매일 근무 — 한국 startHour 시부터 hours 시간(today 는 한국 09:00 인 순간) */
+    const everyDay = async (name: string, startHour: number, hours: number) => {
+      const id = await staff(directStoreId, name);
+      await prisma.contract.updateMany({
+        where: { staffMemberId: id },
+        data: { startDate: addDays(today, b), endDate: null },
+      });
+      const { storeId } = await prisma.staffMember.findUniqueOrThrow({
+        where: { staffMemberId: id },
+      });
+      await prisma.workSchedule.createMany({
+        data: Array.from({ length: 92 }, (_, d) => {
+          const startAt = new Date(
+            addDays(today, b + d).getTime() + (startHour - 9) * 3600_000,
+          );
+          return {
+            staffMemberId: id,
+            storeId,
+            startAt,
+            endAt: new Date(startAt.getTime() + hours * 3600_000),
+            breakMinutes: 0,
+            createdBy: bmId,
+          };
+        }),
+      });
+      return prisma.workSchedule.findMany({
+        where: { staffMemberId: id },
+        orderBy: { startAt: 'asc' },
+      });
+    };
+    /** 기간 수정 한 번의 겹침 확인 횟수 — 바퀴가 두 번을 넘으면 92일에서 제곱으로 는다 */
+    const overlapChecks = async (run: () => Promise<unknown>) => {
+      const spy = jest.spyOn(
+        WorkSchedulesService.prototype as unknown as {
+          checkOverlap: (...args: unknown[]) => Promise<void>;
+        },
+        'checkOverlap',
+      );
+      try {
+        await run();
+        return spy.mock.calls.length;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    it('92일 매일 근무를 밤샘으로 바꿔도 모두 바뀌고(두 바퀴 안), 알림은 실제로 바뀐 첫 건을 가리킨다', async () => {
+      const rows = await everyDay('기간밤샘', 5, 5);
+      const all = [0, 1, 2, 3, 4, 5, 6];
+      const night = {
+        weekdays: all,
+        startTime: '22:00',
+        endTime: '06:00',
+        breakMinutes: 0,
+      };
+      let res!: Awaited<ReturnType<typeof asAdmin>>;
+      const checks = await overlapChecks(async () => {
+        res = await asAdmin(
+          'patch',
+          `/work-schedules/${rows[0].workScheduleId}/range`,
+          { fromDate: day(b), toDate: day(b + 91), ...night },
+        );
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as { updated: unknown[]; skipped: unknown[] };
+      expect(body.updated).toHaveLength(92);
+      expect(body.skipped).toEqual([]);
+      expect(checks).toBeLessThanOrEqual(2 * 92);
+
+      // 첫날은 이미 같은 값, 둘째 날만 바뀐다 — 알림은 둘째 날을 가리킨다
+      const second = await prisma.workSchedule.findUniqueOrThrow({
+        where: { workScheduleId: rows[1].workScheduleId },
+      });
+      await prisma.workSchedule.update({
+        where: { workScheduleId: second.workScheduleId },
+        data: { startAt: new Date(second.startAt.getTime() + 3600_000) },
+      });
+      const again = await asAdmin(
+        'patch',
+        `/work-schedules/${rows[0].workScheduleId}/range`,
+        { fromDate: day(b), toDate: day(b + 1), ...night },
+      );
+      expect(again.status).toBe(200);
+      const notices = await prisma.notification.findMany({
+        where: {
+          relatedType: 'WORK_SCHEDULE',
+          relatedId: { in: [rows[0].workScheduleId, rows[1].workScheduleId] },
+        },
+        orderBy: { notificationId: 'desc' },
+        take: 1,
+      });
+      expect(notices[0].relatedId).toBe(rows[1].workScheduleId);
+    });
+
+    it('92일 매일 밤샘을 이른 아침(05~10)으로 바꿔도 모두 바뀐다(두 바퀴 안)', async () => {
+      const rows = await everyDay('기간새벽', 22, 8);
+      let res!: Awaited<ReturnType<typeof asAdmin>>;
+      const checks = await overlapChecks(async () => {
+        res = await asAdmin(
+          'patch',
+          `/work-schedules/${rows[0].workScheduleId}/range`,
+          {
+            fromDate: day(b),
+            toDate: day(b + 91),
+            weekdays: [0, 1, 2, 3, 4, 5, 6],
+            startTime: '05:00',
+            endTime: '10:00',
+            breakMinutes: 0,
+          },
+        );
+      });
+      expect(res.status).toBe(200);
+      const body = res.body as { updated: unknown[]; skipped: unknown[] };
+      expect(body.updated).toHaveLength(92);
+      expect(body.skipped).toEqual([]);
+      expect(checks).toBeLessThanOrEqual(2 * 92);
+    });
+
+    it('요일이 0~6 숫자가 아니면(null · true · 공백 · 글자) 400', async () => {
+      for (const wd of ['a', '%20', 'true', '1,x', '7'])
+        expect(
+          (
+            await asAdmin(
+              'get',
+              `/work-schedules/${ids.b1}/range?fromDate=${day(b)}&toDate=${day(b + 7)}&weekdays=${wd}`,
+            )
+          ).status,
+        ).toBe(400);
+      for (const weekdays of [[null], [true], [' '], ['x']])
+        expect(
+          (
+            await asAdmin('patch', `/work-schedules/${ids.b1}/range`, {
+              fromDate: day(b),
+              toDate: day(b + 7),
+              weekdays,
+              startTime: '09:00',
+              endTime: '13:00',
+              breakMinutes: 0,
+            })
+          ).status,
+        ).toBe(400);
+    });
+
+    it('종료일이 앞서거나 92일 초과 · 요일 없음 · 24시간 · 휴게 초과 · 대상 500건 초과는 400 이고 아무것도 바꾸지 않는다', async () => {
+      const fields = { startTime: '09:00', endTime: '13:00', breakMinutes: 0 };
+      for (const payload of [
+        { fromDate: day(b + 1), toDate: day(b), weekdays: [1], ...fields },
+        { fromDate: day(b), toDate: day(b + 92), weekdays: [1], ...fields },
+        { fromDate: day(b), toDate: day(b + 7), weekdays: [], ...fields },
+        {
+          fromDate: day(b),
+          toDate: day(b + 7),
+          weekdays: [1],
+          ...fields,
+          endTime: '09:00',
+        },
+        {
+          fromDate: day(b),
+          toDate: day(b + 7),
+          weekdays: [1],
+          ...fields,
+          breakMinutes: 240,
+        },
+      ])
+        expect(
+          (await asAdmin('patch', `/work-schedules/${ids.b1}/range`, payload))
+            .status,
+        ).toBe(400);
+      expect(
+        (
+          await asAdmin(
+            'delete',
+            `/work-schedules/${ids.b1}/range?fromDate=${day(b)}&toDate=${day(b + 7)}&weekdays=`,
+          )
+        ).status,
+      ).toBe(400);
+
+      const anyMany = await prisma.workSchedule.findFirstOrThrow({
+        where: { staffMemberId: manyId },
+      });
+      const all = [0, 1, 2, 3, 4, 5, 6];
+      expect(
+        (
+          await asAdmin(
+            'get',
+            `/work-schedules/${anyMany.workScheduleId}/range?${q(b, b + 91, all)}`,
+          )
+        ).body,
+      ).toEqual({ count: 552 });
+      const patched = await asAdmin(
+        'patch',
+        `/work-schedules/${anyMany.workScheduleId}/range`,
+        { fromDate: day(b), toDate: day(b + 91), weekdays: all, ...fields },
+      );
+      expect(patched.status).toBe(400);
+      expect((patched.body as { code: string }).code).toBe(
+        'WORK_SCHEDULE_RANGE_TOO_MANY',
+      );
+      const removed = await asAdmin(
+        'delete',
+        `/work-schedules/${anyMany.workScheduleId}/range?${q(b, b + 91, all)}`,
+      );
+      expect(removed.status).toBe(400);
+      expect(
+        await prisma.workSchedule.count({
+          where: { staffMemberId: manyId, isDeleted: false },
+        }),
+      ).toBe(552);
+    });
+
+    it('기간 삭제는 쪼갠 근무 날까지 모두 지우고 근무스케줄마다 삭제 이력, 알림은 한 번', async () => {
+      const res = await asAdmin(
+        'delete',
+        `/work-schedules/${ids.b0}/range?${q(b, b + 14, [w()])}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        deleted: [ids.b0, ids.b7, ids.b7split, ids.b14],
+      });
+      expect(
+        await prisma.workScheduleHistory.count({
+          where: {
+            workScheduleId: { in: [ids.b0, ids.b7, ids.b7split, ids.b14] },
+            changeType: 'DELETED',
+          },
+        }),
+      ).toBe(4);
+      const notices = await prisma.notification.findMany({
+        where: {
+          relatedType: 'WORK_SCHEDULE',
+          relatedId: ids.b0,
+          body: { contains: '삭제' },
+        },
+      });
+      expect(notices).toHaveLength(1);
+      expect(notices[0].body).toMatch(/~.* 근무 4건 삭제/);
+      // 다른 요일은 남는다
+      expect(
+        (
+          await prisma.workSchedule.findUniqueOrThrow({
+            where: { workScheduleId: ids.b1 },
+          })
+        ).isDeleted,
+      ).toBe(false);
+      // 지운 근무스케줄을 기준으로는 부를 수 없다
+      expect(
+        (
+          await asAdmin(
+            'get',
+            `/work-schedules/${ids.b0}/range?${q(b, b + 14, [w()])}`,
+          )
+        ).status,
+      ).toBe(404);
     });
   });
 

@@ -33,6 +33,29 @@ describe('rangeText (기간 등록 #{변경내용}, WHALEERP-730)', () => {
       '11월 17일(화) 근무 2건 추가',
     );
   });
+
+  it('기간 수정 · 삭제는 「수정」 · 「삭제」(WHALEERP-791) — 삭제는 변경 전 날짜로', () => {
+    expect(
+      rangeText([
+        {
+          kind: 'UPDATED',
+          before: span('2026-11-17', '09:00', '18:00'),
+          after: span('2026-11-17', '10:00', '19:00'),
+        },
+        {
+          kind: 'UPDATED',
+          before: span('2026-11-24', '09:00', '18:00'),
+          after: span('2026-11-24', '10:00', '19:00'),
+        },
+      ]),
+    ).toBe('11월 17일(화)~11월 24일(화) 근무 2건 수정');
+    expect(
+      rangeText([
+        { kind: 'DELETED', before: span('2026-11-19', '09:00', '18:00') },
+        { kind: 'DELETED', before: span('2026-11-17', '09:00', '18:00') },
+      ]),
+    ).toBe('11월 17일(화)~11월 19일(목) 근무 2건 삭제');
+  });
 });
 
 describe('changeText (#{변경내용})', () => {

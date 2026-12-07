@@ -4,12 +4,12 @@ title: Work schedules
 description: 관리자 웹 근무스케줄 관리(/work-schedules, MN000010)의 주간 · 월간 조회, 등록 · 일괄 등록 · 지난 주 복사 · 수정 · 삭제 · 변경 이력, 3년 보존 뒤 파기 배치와 등록에 필요한 직원 선택지 · 계약 기본값 — 근무일 + 30분 단위 시각, 자정 넘김, 같은 직원 레코드 겹침 409(EXCLUDE), 근무일 기준 계약 기간 · 가입 · 퇴직일 판정, 변경 이력, 직원 근무 앱 월 달력 조회(/me/work-schedules).
 tags: [work-schedule, admin, staff-app]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T01:50:30Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T01:24:10Z }
 sources:
   - id: service
     resource: ../../src/work-schedules/work-schedules.service.ts
     title: WorkSchedulesService — 선택지 · 기본값 · 등록 · 수정 · 삭제
-    last_modified: 2026-12-03T01:50:30Z
+    last_modified: 2026-12-07T01:24:10Z
   - id: rules
     resource: ../../src/work-schedules/work-schedule-rules.ts
     title: 근무일 + 시각 → 순간, 근무일 계산, 계약 휴게 → 분, 기간 안 계약 구간(contractSpans)
@@ -21,11 +21,11 @@ sources:
   - id: controller
     resource: ../../src/work-schedules/work-schedules.controller.ts
     title: /work-schedules
-    last_modified: 2026-12-03T01:30:00Z
+    last_modified: 2026-12-04T03:00:00Z
   - id: notice
     resource: ../../src/work-schedules/work-schedule-notice.ts
     title: 저장 알림 — 직원 알림 · 앱 푸시 발송 대기(#201)
-    last_modified: 2026-11-24T05:04:59Z
+    last_modified: 2026-12-04T03:00:00Z
   - id: purge
     resource: ../../src/work-schedules/work-schedule-purge.ts
     title: 3년 보존 뒤 파기 배치 work-schedule-purge(#609)
@@ -33,7 +33,7 @@ sources:
   - id: plan
     resource: ../../docs/plans/2026-10-21-work-schedules.md
     title: 근무스케줄 API 계획 (#198, 2026-10-21 재영 결정 1~10 · Q1~Q3)
-    last_modified: 2026-11-05T08:00:00Z
+    last_modified: 2026-12-04T03:00:00Z
 ---
 
 # What it is
@@ -53,8 +53,11 @@ sources:
 | `POST /work-schedules` | create | `{ staffMemberId, workDate, startTime, endTime, breakMinutes }` → 201 근무스케줄 |
 | `PATCH /work-schedules/:id` | update | 근무일 · 시각 · 휴게를 모두 다시 보낸다. 직원은 못 바꾼다 |
 | `DELETE /work-schedules/:id` | delete | `is_deleted`. 계약 · 퇴직 조건을 보지 않는다 |
+| `GET /work-schedules/:id/range?fromDate=&toDate=&weekdays=1,3` | update or delete | 기간 수정 · 삭제의 대상 건수 `{ count }`(WHALEERP-791), 아래 「Range edit」 |
+| `PATCH /work-schedules/:id/range` | update | 기간 수정 `{ fromDate, toDate, weekdays, startTime, endTime, breakMinutes }` → `{ updated, skipped[{ workDate, statusCode, code, message }] }` |
+| `DELETE /work-schedules/:id/range?fromDate=&toDate=&weekdays=` | delete | 기간 삭제 → `{ deleted: id[] }` |
 
-**The BP is the tab's BP (2026-11-05 재영).** All ten routes take `@TargetBp()`; `scopeOf(id, bp)` resolves the stores
+**The BP is the tab's BP (2026-11-05 재영).** All routes take `@TargetBp()`; `scopeOf(id, bp)` resolves the stores
 through `targetStores`. A 플랫폼 계정 works on every store of the customer BP picked in `X-Bp-Code-Id`; BP · 가맹 accounts
 are unchanged. Without the header a 플랫폼 계정 gets 400 「근무스케줄을 볼 BP 를 골라 주세요.」(`WORK_SCHEDULE_BP_NOT_CHOSEN`) on
 every route — they all go through `scopeOf` — before the scope is read. 직원 상세's 근무스케줄 표
@@ -105,7 +108,7 @@ every route — they all go through `scopeOf` — before the scope is read. 직�
 
 # Overlap
 
-같은 직원 레코드의 지우지 않은 근무스케줄끼리만 막는다 — 직원 레코드가 점포마다 따로라 「같은 점포 · 같은 직원」과 같다(결정 3). 다른 점포의 겹침은 계약 단계(`WORK_TIME_OVERLAP`, WHALEERP-744) 몫이다.
+같은 직원 레코드의 지우지 않은 근무스케줄끼리만 막는다 — 직원 레코드가 점포마다 따로라 「같은 점포 · 같은 직원」과 같다(결정 3). 다른 점포와의 겹침은 어디서도 막지 않는다 — 계약 단계의 검사(`WORK_TIME_OVERLAP`)도 뺐다(WHALEERP-797, 2026-12-04). 한 사람이 두 점포에 동시에 출근하는 것은 직원 앱의 열린 출근(계정 단위)이 막는다.
 서버가 먼저 `start < 상대 end AND end > 상대 start` 로 찾아 409 `WORK_SCHEDULE_OVERLAP` 을 주고, 동시 저장은 DB 의 `work_schedules_no_overlap`(EXCLUDE, `tstzrange [)`)이 막아 오류 메시지의 제약 이름으로 같은 409 로 바꾼다. 맞닿는 근무(13:00 끝 · 13:00 시작)와 쪼갠 근무는 받는다.
 
 # Bulk
@@ -129,6 +132,17 @@ every route — they all go through `scopeOf` — before the scope is read. 직�
 - BP 를 고르지 않았으면 기간을 보기 전에 400(다른 경로와 같다). 걸린 시간은 `work schedule range … in Nms` 로그로 남긴다 — 한 건마다 트랜잭션이라 건수만큼 오래 걸린다(상한을 실제 시간으로 맞출 때 본다).
 - 저장은 일괄 등록과 같은 `insertEach` 다 — 한 건마다 따로, 근무일 순 · 줄 순. 넣을 수 없는 날(계약 없음 · 가입 전 · 퇴직일 뒤 · 겹침 등)은 건너뛰어 `failed` 에 그 근무일(`workDate`)과 함께 넣고 나머지는 저장한다. 예상 못 한 저장 오류(500 `WORK_SCHEDULE_SAVE_FAILED`)의 안내는 「잠시 뒤 그날만 다시 등록해 주세요」다 — 기간 화면에는 줄만 다시 보내는 길이 없다(일괄 등록은 「이 줄만 다시 시도」, 재영 리뷰).
 - 알림은 다 저장한 뒤 직원마다 한 번이고, 하나하나 적지 않고 「11월 17일(화)~11월 21일(토) 근무 3건 추가」로 묶는다(`rangeText` — 그 직원에게 실제로 생긴 첫 날 ~ 마지막 날, 하루뿐이면 날짜 하나). 메일도 직원마다 한 통, 기다리지 않는다.
+
+# Range edit
+
+수정 패널에서 고른 근무스케줄(`:id`)을 기준으로, 그 직원 레코드의 근무스케줄 여러 건을 한 번에 고치거나 지운다(WHALEERP-791, 2026-12-03 재영).[^service]
+
+- 대상: 기준 근무스케줄의 직원 레코드(한 직원 단위만)의 지우지 않은 근무스케줄 가운데 근무일(시작 일시의 한국 날짜)이 `fromDate ~ toDate` 안이고 `weekdays`(0~6, 쿼리는 `1,3` 이나 반복 `weekdays=1&weekdays=3`, 한 자리 숫자가 아니면 400)에 드는 것(`rangeTargets`). 기준이 범위 밖 · 본사에게 가려지면 404(한 건 수정 · 삭제와 같다). 기간은 92일까지, 요일 없음 · 종료일이 앞섬은 400.
+- `GET …/range` 는 건수만 센다 — 500건을 넘어도 그대로 세어 화면이 「기간을 나누면 저장된다」고 보인다. `PATCH` · `DELETE` 는 직원 행을 잠근 뒤 다시 세어 500건을 넘으면 400 `WORK_SCHEDULE_RANGE_TOO_MANY`(아무것도 바꾸지 않음).
+- 기간 수정: 대상마다 근무일은 그대로 두고 받은 시각 · 휴게로 바꾼다. 같은 날 대상이 2건 이상(쪼갠 근무)이면 어느 건인지 정할 수 없어 그날을 건너뛴다(`WORK_SCHEDULE_SPLIT_DAY`, 409). 한 건 수정과 같은 판정(`staffFor` — 계약 기간 · 퇴직일 · 가입, `checkOverlap`)에 걸린 날도 그날만 건너뛴다. 근무스케줄이 없는 날은 만들지 않는다(빈 날 채우기는 기간 등록). 밤샘으로 바꾸면 앞날의 새 시각이 아직 안 바뀐 다음 날과 겹칠 수 있어, 바뀐 것이 있는 동안 남은 날을 바퀴마다 방향을 번갈아(근무일 내림차순 → 오름차순 → …) 다시 돌아 다 바꾼 뒤의 모습으로 겹침을 본다 — 92일 매일 → 밤샘 · 밤샘 → 이른 아침 모두 두 바퀴 안(e2e 가 `checkOverlap` 호출 수로 확인). 알림이 가리키는 근무스케줄은 실제로 바뀐 첫 건이다. 24시간 · 휴게 초과는 날마다 같아 요청 전체 400.
+- 기간 삭제: 대상을 모두 지운다(쪼갠 근무 날도). 한 건 삭제처럼 계약 · 퇴직 조건은 보지 않는다.
+- 트랜잭션 하나(30초): 직원 행(FOR NO KEY UPDATE)을 먼저 잡는다 — 한 건 등록 · 수정 · 삭제 · 퇴직 확정이 모두 이 행을 먼저 잡으므로 읽은 대상이 그사이 바뀌지 않는다. 겹침은 저장 전에 찾아 건너뛰므로 EXCLUDE 에 걸려 트랜잭션이 깨지지 않는다.
+- 이력은 근무스케줄마다 UPDATED · DELETED. 알림은 저장 한 번에 한 번, 2건 이상이면 `rangeText` 로 「11월 17일(화)~11월 24일(화) 근무 2건 수정」 · 「… 삭제」(운영 정책 PAY-14), 1건이면 한 건 문구. 메일은 커밋 뒤 한 통.
 
 # Copy last week
 
