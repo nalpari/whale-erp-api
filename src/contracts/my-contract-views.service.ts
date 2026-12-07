@@ -67,7 +67,10 @@ const LIST_SELECT = {
         { status: 'SIGNED' },
         {
           status: 'ENDED',
-          contractStatusHistories: { some: { fromStatus: 'SIGNED' } },
+          // 서명 완료에서 닫혔거나, 종료 이력 없이 되돌린 옛 계약이라도 서명 완료로 간 적이 있다
+          contractStatusHistories: {
+            some: { OR: [{ fromStatus: 'SIGNED' }, { toStatus: 'SIGNED' }] },
+          },
         },
       ],
     },
@@ -377,10 +380,10 @@ function workEndDateOf(
     retired && (!item.startDate || retired >= item.startDate) ? retired : null,
     item.status === 'ENDED' ? kstDateOf(item.processedAt) : null,
   ].filter((d): d is string => d !== null);
-  if (candidates.length === 0) return kstDateOf(item.sentAt) ?? item.startDate;
-  const end = candidates.sort()[0];
-  // 시작 전에 끝났으면(날인 뒤 시작 전 종료 · 시작 전 재계약) 근무하지 않았다 — 시작일보다 앞선 근무 종료일을 내지 않는다
-  return item.startDate && end < item.startDate ? null : end;
+  const end = candidates.sort()[0] ?? kstDateOf(item.sentAt) ?? item.startDate;
+  // 시작 전에 끝났으면(날인 뒤 시작 전 종료 · 시작 전 재계약 · 시작 전 발송 일자로 대신한 값) 시작일보다 앞선 근무 종료일을
+  // 내지 않는다
+  return item.startDate && end && end < item.startDate ? null : end;
 }
 
 function itemOf(

@@ -128,7 +128,11 @@ describe('MyContractViewsService', () => {
             { status: 'SIGNED' },
             {
               status: 'ENDED',
-              contractStatusHistories: { some: { fromStatus: 'SIGNED' } },
+              contractStatusHistories: {
+                some: {
+                  OR: [{ fromStatus: 'SIGNED' }, { toStatus: 'SIGNED' }],
+                },
+              },
             },
           ],
         },
@@ -313,6 +317,14 @@ describe('MyContractViewsService', () => {
                 changedAt: new Date('2026-10-20T01:00:00.000Z'),
               },
             ],
+          },
+        ],
+        [
+          '날짜가 하나도 없고 발송 일자가 시작 전이면',
+          {
+            startDate: day('2026-11-01'),
+            endDate: null,
+            contractStatusHistories: [],
           },
         ],
         [

@@ -1215,7 +1215,8 @@ apply to reading.
   last history row's `fromStatus`; with no 종료 row, any history row into or out of 서명 완료, as `SIGNED_ONCE`
   reads a legacy contract) and the 서명 완료 of a record that retired after the contract started — and is not
   null there unless even `startDate` is missing, so the app never shows 「기간 정함 없음」 for them: the earliest of `endDate`, the day before the start of the contract that
-  renewed it (`contractsAsPrevious` that reached 서명 완료 — still signed, or 종료 from 서명 완료 by any actor:
+  renewed it (`contractsAsPrevious` that reached 서명 완료 — still signed, or 종료 with any history row into or out
+  of 서명 완료, by any actor:
   unlike `SIGNED_ONCE`, a renewal replaced after signing still counts, since the old contract ran up to its start), the record's `retiredDate` when it is not before
   `startDate` (a 재입사 renewal on a new record links the old record's contract), and the KST day it was ended;
   with none of those, the `sentAt` day, then `startDate`. A 종료 closed before it was ever signed (퇴직 · 폐점 ·
