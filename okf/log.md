@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-07
+* **Update**: [Contracts API](/api/contracts-api.md) · [Payslips](/api/payslips.md) — 월 근로시간 칸 이름 통일(WHALEERP-802, 2026-12-04 사용자 지정): 계약서 제3조(소정근로시간) · DTO 설명을 「월 기본시간 · 월 고정 연장근로 · 기본시간 중 야간근로」로(전엔 월 기본 근로 · 월 연장 근로 · 기본 근로 중 야간 / 월간 연장근무 · 기본시간 중 야간근무). 값 · 계산은 그대로. DB 칼럼 주석은 그대로.
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 간주 동의의 id 순 잠금은 한 문장 안에서만 지켜진다고 적었다. 한 실행에서 여러 유형을 켜면 점포 폐점 · BP 마스터 탈퇴와 여전히 교착할 수 있고, 배치는 그 유형만 되돌려 다음 정각에 다시 하므로 받아들였다(적대적 재리뷰). 직원 항목으로 「마케팅 거부는 그대로」 문장을 되돌렸다.
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 적대적 리뷰 반영: 전환 배치의 간주 동의가 계정 행을 id 순으로 잠근다 — 직원은 `ORDER BY account_id … FOR SHARE`(점포 폐점 퇴직 처리와 같은 순서), 관리자는 대상 행을 `admin_account_id` 순 `FOR UPDATE` 로 먼저 잠근 뒤 옮긴다(BP 마스터 탈퇴). 정각에 겹치면 서로 기다리다 멈춰 한쪽이 500 이 될 수 있었다.
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 적대적 리뷰 반영: 전환 배치의 직원 간주 동의는 대상 계정 행을 `FOR SHARE` 로 잠그고 잠근 행에서 탈퇴를 다시 거른다. 정각에 겹친 직원 회원 탈퇴가 이력을 지운 뒤 그 계정에 「약관변경」 한 줄이 다시 남던 틈(탈퇴 즉시 파기).

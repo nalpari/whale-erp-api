@@ -194,7 +194,7 @@ describe('calculatePay', () => {
       });
     });
 
-    it('정직원이 아니면 월간 연장(포괄)을 빼지 않는다', () => {
+    it('정직원이 아니면 월 고정 연장근로(포괄)를 빼지 않는다', () => {
       const input = partTimer({ includedOvertimeMinutes: 600 });
       input.worked['2026-10-16'] = 420;
       expect(calculatePay(input).overtimePay).toBe(30_000);
@@ -323,7 +323,7 @@ describe('calculatePay', () => {
       expect(calculatePay(input).overtimePay).toBe(20_060);
     });
 
-    it('연장수당은 근로계약 월간 연장(포괄)을 넘긴 분만 준다(PAY-04)', () => {
+    it('연장수당은 근로계약 월 고정 연장근로(포괄)를 넘긴 분만 준다(PAY-04)', () => {
       const input = fullTimer({ includedOvertimeMinutes: 300 });
       input.worked['2026-10-14'] = 600; // 하루 +2시간
       input.worked['2026-10-17'] = 480; // 주 +8시간 — 연장 10시간 가운데 5시간은 포괄
@@ -345,7 +345,7 @@ describe('calculatePay', () => {
       );
     });
 
-    it('월간 연장(포괄)도 기본급처럼 재직 역일로 일할한다 — 달 중간 퇴사면 포괄이 줄어 넘긴 분을 준다', () => {
+    it('월 고정 연장근로(포괄)도 기본급처럼 재직 역일로 일할한다 — 달 중간 퇴사면 포괄이 줄어 넘긴 분을 준다', () => {
       // 10/15 퇴사 · 포괄 600 분 → 600 × 15/31 분. 10/12 ~ 15 하루 +2시간씩 연장 480 분
       const input = fullTimer({
         includedOvertimeMinutes: 600,
@@ -482,7 +482,7 @@ describe('calculatePay', () => {
         ).toBe(1_592_310);
       });
 
-      it('연장수당은 계약마다 그 계약 월간 연장(포괄)을 효력인 역일로 나눈 만큼을 넘긴 분 × 그 시급', () => {
+      it('연장수당은 계약마다 그 계약 월 고정 연장근로(포괄)를 효력인 역일로 나눈 만큼을 넘긴 분 × 그 시급', () => {
         const input = fullTimer({
           contracts: [B, terms({ includedOvertimeMinutes: 600 }, A)],
         });
