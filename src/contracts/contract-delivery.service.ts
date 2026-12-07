@@ -345,6 +345,8 @@ export class ContractDeliveryService {
     if (!(await storeOperating(tx, input.storeId)))
       throw storeNotOperatingConflict(STORE_NOT_OPERATING_FOR_ADMIN);
     const channel = channelOf(input.joined, input.draftAction);
+    // 종이 계약은 초대만 보낸다 — 앱으로 받는 길(가입한 직원)이면 보낼 것이 없다. 앞 초대를 무효로 하기 전에 돌아간다(리뷰)
+    if (input.paper && channel === 'APP') return null;
     if (channel !== 'APP') await this.assertCanInvite(tx, input.phone, channel);
     const { staffMemberId } = input.before;
     const deadline = new Date(now.getTime() + SEND_VALID_MS);
@@ -381,7 +383,6 @@ export class ContractDeliveryService {
             }),
           },
         });
-    if (channel === 'APP' && input.paper) return null;
     if (channel === 'APP')
       return input.joined ? this.noticeSent(tx, input, deadline) : null;
     if (channel === 'AFFILIATION')
@@ -773,7 +774,7 @@ export class ContractDeliveryService {
             failure.kind === 'REJECTED'
               ? `${what} 알림톡을 보내지 못했습니다(비즈뿌리오 ${failure.code}). 번호를 확인하고`
               : `${what} 알림톡을 보내지 못했습니다. 잠시 뒤`
-          } 다시 보내 주세요${status === 'DRAFT' && pending.before.status !== 'DRAFT' ? ' — 근로계약서는 작성 중 상태로 두었습니다' : ''}.`,
+          } 다시 보내 주세요${pending.paper ? ' — 종이 계약은 등록했습니다' : status === 'DRAFT' && pending.before.status !== 'DRAFT' ? ' — 근로계약서는 작성 중 상태로 두었습니다' : ''}.`,
         });
       }
       this.logger.error(
@@ -903,7 +904,21 @@ export class ContractDeliveryService {
       // 종이 계약 초대는 계약을 쓰지 않았다 — 무효로 한 앞 초대(번호 그대로일 때)와 직원 가입 상태만 돌린다. 계약은 서명 완료 그대로다
       if (p.paper) {
         if (mine?.status === 'SENT') {
-          if (!p.phoneChanged && p.expired.length)
+          // 앞 초대는 번호도 받을 길(가입 초대 / 소속 추가 확인 · 복귀 확인)도 그대로일 때만 되살린다 — 재발송은 번호를 다시 판별해
+          // 후보 계정까지 새 판별로 바꾼다. 옛 판별의 초대가 살아나면 초대 유형 · 후보 계정 · 되살린 초대가 서로 다른 판별을
+          // 가리킨다(비종이 경로의 rejudgedOf 와 같은 까닭, 리뷰)
+          const earlier = p.expired.length
+            ? await tx.invitation.findMany({
+                where: { invitationId: { in: p.expired } },
+                select: { invitationType: true },
+              })
+            : [];
+          const sameJudgement = earlier.every((e) =>
+            p.kind === 'INVITE'
+              ? e.invitationType === 'SIGNUP' || e.invitationType === 'REINVITE'
+              : e.invitationType === p.draftAction,
+          );
+          if (!p.phoneChanged && sameJudgement && p.expired.length)
             await tx.invitation.updateMany({
               where: { invitationId: { in: p.expired }, status: 'EXPIRED' },
               data: { status: 'SENT' },

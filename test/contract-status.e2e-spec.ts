@@ -2025,8 +2025,18 @@ describe('계약 상태 전환 (e2e, DB)', () => {
         new BizppurioError('거절', 4100, 400),
       );
       const phone = nextPhone();
+      // 등록은 됐다 — 본문에 계약 ID · 서명 완료를 실어 화면이 상세로 옮긴다
       await expect(registerPaper(phone)).rejects.toMatchObject({
         status: 502,
+        response: {
+          code: 'SEND_FAILED',
+          status: 'SIGNED',
+          delivery: 'INVITE',
+          contractId: expect.any(Number) as number,
+          message: expect.stringContaining(
+            '종이 계약은 등록했습니다',
+          ) as string,
+        },
       });
       const signed = await prisma.contract.findFirstOrThrow({
         where: { storeId, staffMember: { phone } },
@@ -2059,6 +2069,81 @@ describe('계약 상태 전환 (e2e, DB)', () => {
       await expect(contractOf(signed.contractId)).resolves.toMatchObject({
         status: 'SIGNED',
         staffMember: { joinStatus: 'INVITED' },
+      });
+    });
+
+    it('임시저장을 종이 계약으로 이어 쓰기 등록해도 가입 초대가 나가고 서명 완료로 남는다', async () => {
+      const phone = nextPhone();
+      const draft = await contracts.create(
+        { ...dto(phone), contractMethod: 'PAPER', isTemporarySave: true },
+        adminId,
+      );
+      await expect(
+        contracts.update(
+          adminId,
+          draft.contractId,
+          { ...dto(phone), contractMethod: 'PAPER' },
+          paperDocs,
+        ),
+      ).resolves.toMatchObject({
+        status: 'SIGNED',
+        draftAction: 'SIGNUP_INVITE',
+      });
+      await expect(contractOf(draft.contractId)).resolves.toEqual({
+        status: 'SIGNED',
+        sentAt: null,
+        signDeadlineAt: null,
+        resendCount: 0,
+        staffMember: { joinStatus: 'INVITED' },
+      });
+      await expect(invitationsOf(draft.staffMemberId)).resolves.toEqual([
+        expect.objectContaining({ status: 'SENT', invitationType: 'SIGNUP' }),
+      ]);
+    });
+
+    it('계정이 있는 번호면 소속 추가 확인 요청을 보낸다', async () => {
+      const phone = nextPhone();
+      await prisma.account.create({
+        data: {
+          email: `paper${phone}@example.com`,
+          passwordHash: '!',
+          realName: '남도현',
+          phone,
+          birthDate: new Date('1998-07-12T00:00:00Z'),
+          status: 'JOINED',
+        },
+      });
+      const res = await registerPaper(phone);
+      expect(res).toMatchObject({
+        status: 'SIGNED',
+        draftAction: 'AFFILIATION_CONFIRM',
+      });
+      await expect(invitationsOf(res.staffMemberId)).resolves.toEqual([
+        expect.objectContaining({
+          status: 'SENT',
+          invitationType: 'AFFILIATION_CONFIRM',
+        }),
+      ]);
+      await expect(contractOf(res.contractId)).resolves.toMatchObject({
+        status: 'SIGNED',
+        signDeadlineAt: null,
+      });
+    });
+
+    it('퇴직일을 정한 직원이면 다시 보낼 수 없다', async () => {
+      const res = await registerPaper(nextPhone());
+      await prisma.staffMember.update({
+        where: { staffMemberId: res.staffMemberId },
+        data: { retiredDate: new Date('2026-12-31T00:00:00Z') },
+      });
+      await expect(
+        contracts.findOne(adminId, res.contractId),
+      ).resolves.toMatchObject({ canResendInvitation: false });
+      await expect(
+        app.get(ContractSendService).resendInvitation(adminId, res.contractId),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'INVITATION_NOT_RESENDABLE' },
       });
     });
 
