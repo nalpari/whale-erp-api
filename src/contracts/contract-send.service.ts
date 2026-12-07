@@ -303,12 +303,36 @@ export class ContractSendService {
                 ? '직원이 이미 직원 근무 앱에 가입했습니다. 화면을 새로 고쳐 주세요.'
                 : '가입 전 재직 직원의 서명 완료 종이 계약만 가입 초대를 다시 보낼 수 있습니다.',
           });
+        // 같은 직원 레코드에 보낸 전자계약(발송 대기 · 서명 대기)이 있으면 막는다 — 초대는 레코드에 하나라 여기서 보내면 그 계약의 초대가
+        // 꺼지고 그 계약의 초대 유형만 옛 판별로 남는다. 그 계약에서 [재발송]하면 같은 초대가 간다(code-review #345)
+        const sentElsewhere = await tx.contract.findFirst({
+          where: {
+            staffMemberId: c.staffMemberId,
+            status: { in: ['PENDING_SEND', 'PENDING_SIGNATURE'] },
+          },
+          select: { contractId: true },
+        });
+        if (sentElsewhere)
+          throw new ConflictException({
+            statusCode: HttpStatus.CONFLICT,
+            error: 'Conflict',
+            code: 'INVITATION_NOT_RESENDABLE',
+            message:
+              '이 직원에게 보낸 근로계약서가 있습니다. 그 근로계약서에서 [재발송]해 주세요 — 같은 가입 초대가 갑니다.',
+          });
         // 보낸 뒤 그 번호로 계정이 생겼을 수 있어 다시 판별한다(재발송과 같다) — 이 점포에 재직 중인 계정이면 409
         const invite = await decideInvitation(
           tx,
           c.storeId,
           c.staffMember.phone,
         );
+        // 판별이 바뀌었으면 계약의 초대 유형도 새 값으로 — 후보 계정 · 살아 있는 초대와 같은 판별을 가리키게(code-review #345). 종이 계약
+        // 모드의 prepare 는 계약을 쓰지 않으니 여기서 쓴다. 알림톡이 나가지 않아도 되돌리지 않는다 — 옛 초대도 되살리지 않는다(sameJudgement)
+        if (invite.draftAction !== c.draftAction)
+          await tx.contract.update({
+            where: { contractId },
+            data: { draftAction: invite.draftAction },
+          });
         if (invite.candidateAccountId !== c.staffMember.candidateAccountId)
           await tx.staffMember.update({
             where: { staffMemberId: c.staffMemberId },
@@ -348,6 +372,11 @@ export class ContractSendService {
     if (!dispatched)
       throw new ConflictException(
         '다른 요청이 먼저 가입 초대를 다시 보냈습니다. 화면을 새로 고쳐 주세요.',
+      );
+    // 그사이 직원이 요청에 답했다(소속 추가 확인 · 복귀 확인은 커밋 즉시 앱에 보인다) — 알림톡은 나가지 않았다. 「보냈다」고 답하지 않는다(code-review #345)
+    if (dispatched === 'ANSWERED')
+      throw new ConflictException(
+        '직원이 이미 요청에 답했습니다. 화면을 새로 고쳐 주세요.',
       );
     return { contractId, draftAction, sentAt: now.toISOString() };
   }

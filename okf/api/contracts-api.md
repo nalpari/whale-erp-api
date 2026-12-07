@@ -528,7 +528,8 @@ the undo removes the invitation, brings back the expired earlier one and the 직
 체결 완료; the save answers 502 `SEND_FAILED` with `status: SIGNED` and 「… — 종이 계약은 등록했습니다」 (a failed resend says
 「… — 근로계약서는 서명 완료 그대로입니다」; the contract is saved —
 the 관리자웹 opens the 상세 and sends again from there). When the invite cannot be sent at all — a 유선번호 (409
-`SEND_PHONE_NOT_MOBILE`), no `STAFF_APP_URL` · `BIZPPURIO_SMS_FROM`, the template off (503) — **the 등록 itself is refused and
+`SEND_PHONE_NOT_MOBILE`), no `STAFF_APP_URL` · `BIZPPURIO_SMS_FROM`, the template off (503), or an 임시저장 whose 근무지 is
+no longer 운영 (409 `STORE_NOT_OPERATING` on `PUT …/paper` — sending is blocked there) — **the 등록 itself is refused and
 rolls back** (2026-12-07 김민식 결정: fix the number or the settings first, so no 가입 전 종이 계약 직원 is left without an
 invite; before this a 유선번호 종이 계약 could be registered). On a failed resend the earlier invitation comes back only if the
 number and its 판별 (가입 초대 / 소속 추가 확인 · 복귀 확인) are unchanged; with no live invitation left the 직원 goes back
@@ -537,7 +538,10 @@ to 초안 (as the non-paper undo). A 직원 with a 퇴직일 gets no invite on �
 as it is and the 직원 goes to 신고 정보 입력 without 날인 (staff side WHALEERP-775).
 `POST /contracts/:contractId/invitation` (수정 권한, WHALEERP-803 2026-12-07 김민식) sends that invitation again — when it
 expired (30일) or did not go out. Only for a 종이 계약 · 체결 완료 whose 직원 is 가입 전 and 재직 without a 퇴직일
-(`invitationResendable`; otherwise 409 `INVITATION_NOT_RESENDABLE`). It judges the number again (`decideInvitation`),
+(`invitationResendable`; otherwise 409 `INVITATION_NOT_RESENDABLE`), and also 409 `INVITATION_NOT_RESENDABLE` while the same
+직원 record has a sent 전자계약 (발송 대기 · 서명 대기 — the invitation is one per record, so resend from that contract).
+If the 직원 answered the request before the 알림톡 went out it is 409 too (nothing was sent). It judges the number again
+(`decideInvitation`, and stores the new 초대 유형 on the contract),
 expires the earlier invitation and sends a new one in paper mode; 502 · 503 · 409 as `POST …/send`. Answers
 `{ contractId, draftAction, sentAt }`. The detail's `canResendInvitation` is the same rule.
 **A 종이 계약 does not replace 체결 완료** (WHALEERP-156, 2026-10-26 김민식 · 재영 확인 — it used to, api #49, which

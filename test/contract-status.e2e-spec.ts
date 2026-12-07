@@ -2228,6 +2228,26 @@ describe('계약 상태 전환 (e2e, DB)', () => {
       await expect(invitationsOf(res.staffMemberId)).resolves.toEqual(before);
     });
 
+    it('같은 직원에게 보낸 전자계약이 있으면 그 계약에서 재발송하라고 409 — 그 계약의 초대를 끄지 않는다', async () => {
+      const paper = await registerPaper(nextPhone());
+      // 같은 레코드에 보낸 전자계약(발송 대기)이 있다 — 다른 번호로 만든 계약을 그 레코드로 옮겨 발송 대기로 둔다
+      const sent = await registerPaper(nextPhone());
+      await prisma.contract.update({
+        where: { contractId: sent.contractId },
+        data: { staffMemberId: paper.staffMemberId, status: 'PENDING_SEND' },
+      });
+      const live = await invitationsOf(paper.staffMemberId);
+      await expect(
+        app
+          .get(ContractSendService)
+          .resendInvitation(adminId, paper.contractId),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'INVITATION_NOT_RESENDABLE' },
+      });
+      await expect(invitationsOf(paper.staffMemberId)).resolves.toEqual(live);
+    });
+
     it('가입한 직원이면 다시 보낼 수 없다 — 409', async () => {
       const res = await registerPaper(nextPhone());
       await prisma.staffMember.update({
