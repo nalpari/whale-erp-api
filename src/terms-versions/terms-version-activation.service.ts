@@ -169,7 +169,9 @@ export class TermsVersionActivationService {
       // updated_at 은 건드리지 않는다 — 계정 정보를 고친 것이 아니다(그래서 로그인 정보 버전도 움직이지 않는다). 약관 최근 동의 일시
       // (terms_agreed_at)도 그대로 둔다 — 본인이 직접 동의한 시각만 담는다(사용자 결정, 2026-12-07).
       // 대상 행을 id 순으로 먼저 잠근다 — UPDATE 는 스캔 순서로 잠가, 정각에 BP 마스터 탈퇴(본인 행 → 하위 관리자)와 겹치면 서로
-      // 기다리다 멈춘다(적대적 리뷰 2026-12-07). 잠금을 기다린 행은 새 값으로 조건을 다시 본다.
+      // 기다리다 멈출 수 있다(적대적 리뷰 2026-12-07). 잠금을 기다린 행은 새 값으로 조건을 다시 본다. 순서는 이 문장 안에서만
+      // 지켜진다 — 한 실행에서 여러 유형을 켜면 앞 유형의 잠금이 커밋까지 남아 교착이 날 수 있고, 그때 run 은 그 유형만 되돌리고
+      // 다음 정각에 다시 한다(받아들인 것).
       return tx.$executeRaw(Prisma.sql`
         WITH locked AS (
           SELECT "admin_account_id" FROM "admin_accounts"
@@ -190,7 +192,9 @@ export class TermsVersionActivationService {
     // 대상 계정 행을 FOR SHARE 로 잠가, 정각에 겹친 직원 회원 탈퇴(계정 행 FOR UPDATE → 동의 이력 파기)가 끝나기를 기다리고 잠근 행의
     // 새 상태로 탈퇴를 다시 거른다 — 상태를 문장 시작 때 한 번만 보면 탈퇴로 지운 계정에 「약관변경」 한 줄이 다시 남는다(적대적 리뷰
     // 2026-12-07). DISTINCT ON 은 잠금과 함께 쓸 수 없어 마지막 이력은 IN 의 하위 조회로 뺐다. 잠금은 account_id 순 — 점포 폐점 퇴직
-    // 처리(RetirementService)가 같은 순서로 FOR UPDATE 해, 정각에 겹쳐도 서로 기다리다 멈추지 않는다.
+    // 처리(RetirementService)가 같은 순서로 FOR UPDATE 해, 이 유형 하나만 켜는 실행에서는 서로 기다리다 멈추지 않는다. 여러 유형을
+    // 함께 켜면 앞 유형의 잠금이 커밋까지 남아 교착할 수 있다 — 배치는 그 유형만 되돌리고 다음 정각에 다시 하고, 점포 폐점은 교착을
+    // 다시 시도한다(받아들인 것, 적대적 리뷰 2026-12-07).
     return tx.$executeRaw(Prisma.sql`
       WITH targets AS (
         SELECT a."account_id"
