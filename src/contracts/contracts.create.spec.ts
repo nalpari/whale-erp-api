@@ -959,7 +959,8 @@ describe('ContractsService.create', () => {
         contractId: 7,
         staffMemberId: 3,
         status: 'SIGNED',
-        draftAction: null,
+        // 가입 전 직원이라 가입 초대를 보냈다(WHALEERP-803)
+        draftAction: 'SIGNUP_INVITE',
       });
       expect(created().contracts).toMatchObject({
         create: {
@@ -1019,7 +1020,8 @@ describe('ContractsService.create', () => {
         contractId: 8,
         staffMemberId: 4,
         status: 'SIGNED',
-        draftAction: null,
+        // 가입 전 직원이라 가입 초대를 보냈다(WHALEERP-803)
+        draftAction: 'SIGNUP_INVITE',
       });
       expect(prisma.staffMember.create).not.toHaveBeenCalled();
       // 다시 쓰는 레코드에 붙여 만든 계약도 최종수정을 남긴다(WHALEERP-699)

@@ -160,6 +160,12 @@ export type DeliveryInput = {
   phoneChanged: boolean;
   /** 이 저장이 진행 중 계약을 대체(종료)했는가 — 무효로 한 앞 초대에 그 계약 때 나간 것이 섞여 되살리지 않는다 */
   replacedContracts: boolean;
+  /**
+   * 서명 완료 종이 계약의 가입 초대(WHALEERP-803, CTR-23) — 초대(가입 초대 · 소속 추가 확인 요청)만 만들고 계약 칸(발송 일시 ·
+   * 서명 기한 · 상태 · 초대 유형 · 재발송 횟수)은 손대지 않는다. 나가지 않아 되돌려도 계약은 서명 완료 그대로이고 초대 · 직원 가입
+   * 상태만 돌린다. 가입한 직원(앱으로 받는 길)에게는 부르지 않는다.
+   */
+  paper?: boolean;
 };
 
 /**
@@ -353,22 +359,29 @@ export class ContractDeliveryService {
         where: { invitationId: { in: previous.map((p) => p.invitationId) } },
         data: { status: 'EXPIRED' },
       });
-    const sent = await tx.contract.update({
-      where: { contractId: input.contractId },
-      // 소속 추가 확인 요청이 알릴 고용 형태 · 직무 — 이 계약의 것(pendingTermsOf)
-      select: { employmentType: true, jobTitle: true },
-      data: {
-        sentAt: now,
-        // 소속 추가 확인 요청은 날인 기한을 아직 세지 않는다 — 직원이 수락한 때부터 30일이다(2026-10-26 재영). 발송 대기라 만료
-        // 배치(서명 대기만 본다)에도 걸리지 않고, 요청(초대)만 30일 뒤 만료된다
-        signDeadlineAt: channel === 'AFFILIATION' ? null : deadline,
-        draftAction: input.draftAction,
-        // 앞서 보낸 적이 있으면 재발송이다(재발송 · 고쳐 다시 보냄, WHALEERP-328) — 나가지 않아 되돌리면 함께 뺀다(undo)
-        ...(input.before.sentAt !== null && {
-          resendCount: { increment: 1 },
-        }),
-      },
-    });
+    // 소속 추가 확인 요청이 알릴 고용 형태 · 직무 — 이 계약의 것(pendingTermsOf). 종이 계약 초대는 계약을 쓰지 않고 읽기만 한다
+    const terms = { employmentType: true, jobTitle: true } as const;
+    const sent = input.paper
+      ? await tx.contract.findUniqueOrThrow({
+          where: { contractId: input.contractId },
+          select: terms,
+        })
+      : await tx.contract.update({
+          where: { contractId: input.contractId },
+          select: terms,
+          data: {
+            sentAt: now,
+            // 소속 추가 확인 요청은 날인 기한을 아직 세지 않는다 — 직원이 수락한 때부터 30일이다(2026-10-26 재영). 발송 대기라 만료
+            // 배치(서명 대기만 본다)에도 걸리지 않고, 요청(초대)만 30일 뒤 만료된다
+            signDeadlineAt: channel === 'AFFILIATION' ? null : deadline,
+            draftAction: input.draftAction,
+            // 앞서 보낸 적이 있으면 재발송이다(재발송 · 고쳐 다시 보냄, WHALEERP-328) — 나가지 않아 되돌리면 함께 뺀다(undo)
+            ...(input.before.sentAt !== null && {
+              resendCount: { increment: 1 },
+            }),
+          },
+        });
+    if (channel === 'APP' && input.paper) return null;
     if (channel === 'APP')
       return input.joined ? this.noticeSent(tx, input, deadline) : null;
     if (channel === 'AFFILIATION')
@@ -886,6 +899,31 @@ export class ContractDeliveryService {
             },
           },
         });
+      }
+      // 종이 계약 초대는 계약을 쓰지 않았다 — 무효로 한 앞 초대(번호 그대로일 때)와 직원 가입 상태만 돌린다. 계약은 서명 완료 그대로다
+      if (p.paper) {
+        if (mine?.status === 'SENT') {
+          if (!p.phoneChanged && p.expired.length)
+            await tx.invitation.updateMany({
+              where: { invitationId: { in: p.expired }, status: 'EXPIRED' },
+              data: { status: 'SENT' },
+            });
+          // 보내기 전 가입 상태로 — 가입 전(초안)이었으면 가입 초대가 비운 후보 계정도 되살린다. 초대됨이었으면 손대지 않았다
+          if (before.staffMember.joinStatus === 'DRAFT')
+            await tx.staffMember.updateMany({
+              where: {
+                staffMemberId: before.staffMemberId,
+                joinStatus: 'INVITED',
+              },
+              data: {
+                joinStatus: 'DRAFT',
+                ...(p.kind === 'INVITE' && {
+                  candidateAccountId: before.staffMember.candidateAccountId,
+                }),
+              },
+            });
+        }
+        return c?.status ?? null;
       }
       if (mine?.status !== 'SENT' || c?.sentAt?.getTime() !== p.now.getTime()) {
         this.logger.warn(

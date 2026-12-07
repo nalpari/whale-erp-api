@@ -3,7 +3,10 @@ import { HttpException, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
-import { BizppurioClient } from './../src/alimtalk/bizppurio.client';
+import {
+  BizppurioClient,
+  BizppurioError,
+} from './../src/alimtalk/bizppurio.client';
 import { fakeBizppurio } from './fake-alimtalk';
 import { STORAGE } from './../src/storage/storage.module';
 import { ContractExpiryService } from '../src/contracts/contract-expiry.service';
@@ -1931,6 +1934,146 @@ describe('계약 상태 전환 (e2e, DB)', () => {
 
       await prisma.$transaction((tx) => signContract(tx, contractId));
       expect((await stateOf(contractId)).status).toBe('SIGNED');
+    });
+  });
+
+  describe('종이 계약 가입 초대 (WHALEERP-803, CTR-23)', () => {
+    const paperDocs = [
+      {
+        kind: 'PAPER_EMPLOYMENT_CONTRACT' as const,
+        fileName: '근로계약서.pdf',
+        buffer: Buffer.from('%PDF-1.7'),
+        fileType: 'PDF' as const,
+      },
+    ];
+    const registerPaper = (phone: string) =>
+      contracts.create(
+        { ...dto(phone), contractMethod: 'PAPER' },
+        adminId,
+        paperDocs,
+      );
+    const invitationsOf = (staffMemberId: number) =>
+      prisma.invitation.findMany({
+        where: { staffMemberId },
+        orderBy: { invitationId: 'asc' },
+        select: { invitationId: true, status: true, invitationType: true },
+      });
+    const contractOf = (contractId: number) =>
+      prisma.contract.findUniqueOrThrow({
+        where: { contractId },
+        select: {
+          status: true,
+          sentAt: true,
+          signDeadlineAt: true,
+          resendCount: true,
+          staffMember: { select: { joinStatus: true } },
+        },
+      });
+    const client = () =>
+      app.get<ReturnType<typeof fakeBizppurio>>(BizppurioClient);
+
+    it('가입 전 새 직원을 종이 계약으로 등록하면 가입 초대가 나가고 계약은 서명 완료 · 서명 기한 없이 그대로다', async () => {
+      const before = client().sendMessage.mock.calls.length;
+      const res = await registerPaper(nextPhone());
+      expect(res).toMatchObject({
+        status: 'SIGNED',
+        draftAction: 'SIGNUP_INVITE',
+      });
+      await expect(contractOf(res.contractId)).resolves.toEqual({
+        status: 'SIGNED',
+        sentAt: null,
+        signDeadlineAt: null,
+        resendCount: 0,
+        staffMember: { joinStatus: 'INVITED' },
+      });
+      await expect(invitationsOf(res.staffMemberId)).resolves.toEqual([
+        expect.objectContaining({ status: 'SENT', invitationType: 'SIGNUP' }),
+      ]);
+      expect(client().sendMessage.mock.calls.length).toBe(before + 1);
+      const [message] = client().sendMessage.mock.calls.at(-1) as unknown as [
+        { content: { at: { templatecode: string } } },
+      ];
+      expect(message.content.at.templatecode).toBe('TALK_STAFF_INVITATION');
+      // 상세가 [가입 초대 재발송]을 보인다
+      await expect(
+        contracts.findOne(adminId, res.contractId),
+      ).resolves.toMatchObject({ canResendInvitation: true });
+    });
+
+    it('가입 초대를 다시 보내면 앞 초대는 무효, 새 초대가 나가고 계약은 그대로다', async () => {
+      const res = await registerPaper(nextPhone());
+      await expect(
+        app.get(ContractSendService).resendInvitation(adminId, res.contractId),
+      ).resolves.toMatchObject({
+        contractId: res.contractId,
+        draftAction: 'SIGNUP_INVITE',
+      });
+      await expect(invitationsOf(res.staffMemberId)).resolves.toEqual([
+        expect.objectContaining({ status: 'EXPIRED' }),
+        expect.objectContaining({ status: 'SENT', invitationType: 'REINVITE' }),
+      ]);
+      await expect(contractOf(res.contractId)).resolves.toMatchObject({
+        status: 'SIGNED',
+        sentAt: null,
+        signDeadlineAt: null,
+        resendCount: 0,
+      });
+    });
+
+    it('알림톡이 나가지 않으면 502 — 계약은 서명 완료로 남고 초대 · 가입 상태만 되돌린다, 상세에서 다시 보낼 수 있다', async () => {
+      client().sendMessage.mockRejectedValueOnce(
+        new BizppurioError('거절', 4100, 400),
+      );
+      const phone = nextPhone();
+      await expect(registerPaper(phone)).rejects.toMatchObject({
+        status: 502,
+      });
+      const signed = await prisma.contract.findFirstOrThrow({
+        where: { storeId, staffMember: { phone } },
+        select: { contractId: true, staffMemberId: true },
+      });
+      await expect(contractOf(signed.contractId)).resolves.toEqual({
+        status: 'SIGNED',
+        sentAt: null,
+        signDeadlineAt: null,
+        resendCount: 0,
+        staffMember: { joinStatus: 'DRAFT' },
+      });
+      await expect(invitationsOf(signed.staffMemberId)).resolves.toEqual([]);
+
+      // 재발송이 실패해도 앞 초대가 되살아나고 계약은 그대로다
+      await app
+        .get(ContractSendService)
+        .resendInvitation(adminId, signed.contractId);
+      client().sendMessage.mockRejectedValueOnce(
+        new BizppurioError('거절', 4100, 400),
+      );
+      await expect(
+        app
+          .get(ContractSendService)
+          .resendInvitation(adminId, signed.contractId),
+      ).rejects.toMatchObject({ status: 502 });
+      await expect(invitationsOf(signed.staffMemberId)).resolves.toEqual([
+        expect.objectContaining({ status: 'SENT', invitationType: 'SIGNUP' }),
+      ]);
+      await expect(contractOf(signed.contractId)).resolves.toMatchObject({
+        status: 'SIGNED',
+        staffMember: { joinStatus: 'INVITED' },
+      });
+    });
+
+    it('가입한 직원이면 다시 보낼 수 없다 — 409', async () => {
+      const res = await registerPaper(nextPhone());
+      await prisma.staffMember.update({
+        where: { staffMemberId: res.staffMemberId },
+        data: { joinStatus: 'JOINED' },
+      });
+      await expect(
+        contracts.findOne(adminId, res.contractId),
+      ).resolves.toMatchObject({ canResendInvitation: false });
+      await expect(
+        app.get(ContractSendService).resendInvitation(adminId, res.contractId),
+      ).rejects.toMatchObject({ status: 409 });
     });
   });
 });

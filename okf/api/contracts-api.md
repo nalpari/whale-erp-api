@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice; admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T04:47:35Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T06:02:44Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -17,7 +17,7 @@ sources:
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-12-07T04:47:35Z
+    last_modified: 2026-12-07T06:02:44Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -37,11 +37,11 @@ sources:
   - id: contract-send
     resource: ../../src/contracts/contract-send.service.ts
     title: 근로계약 재발송 (WHALEERP-136 · 611)
-    last_modified: 2026-12-07T01:35:11Z
+    last_modified: 2026-12-07T06:02:44Z
   - id: contract-delivery
     resource: ../../src/contracts/contract-delivery.service.ts
     title: 근로계약 보내기 (WHALEERP-136)
-    last_modified: 2026-11-18T07:58:05Z
+    last_modified: 2026-12-07T06:02:44Z
   - id: contract-template
     resource: ../../src/contracts/contract-template.ts
     title: 근로계약서 조항 템플릿 (WHALEERP-131)
@@ -402,7 +402,8 @@ for the same person cannot both pass the checks before either writes; a
 failure leaves nothing behind. `PUT` takes the same lock. `created_by` is the
 token's `sub`. Returns `201 { contractId, staffMemberId, status, draftAction }` — the status after saving and what
 the system actually did, so the 관리자웹 can say it (WHALEERP-132): `null` when nothing was sent (임시저장, 종이 계약
-등록). When it sent, the channel is the same `channelOf` the send used: the 가입 초대 알림톡 is `SIGNUP_INVITE`; the
+등록 of a 가입 완료 직원). A 종이 계약 등록 of a 가입 전 직원 sends the 가입 초대 · 소속 추가 확인 요청 (WHALEERP-803 —
+see the paper section) and answers it like a send. When it sent, the channel is the same `channelOf` the send used: the 가입 초대 알림톡 is `SIGNUP_INVITE`; the
 app path is `IMMEDIATE_SEND` for a joined 직원 (app notice, whatever 초대 유형 the contract was first sent with),
 otherwise 소속 추가 확인 · 복귀 확인 (the 소속 추가 확인 요청 went out; the contract waits in 발송 대기 until the 직원
 accepts — see below) — or `null` for an old contract with
@@ -517,6 +518,21 @@ both parties signed (required) and `wageContract` a separately signed 임금계�
 `PAPER`; the contract is saved straight to 체결 완료 (`SIGNED`) with an `ADMIN`
 history row — no 발송, no 날인 기한 — after every check 초안 저장 does
 (대체 · 초대 유형 판별: 종이 계약 직원에게도 가입 초대를 보낸다).
+**The 가입 초대 goes out on 등록** (WHALEERP-803, CTR-23 — before, nothing was sent and a 가입 전 종이 계약 직원 had no way to
+the app). If the 직원 is 가입 전 (`POST /contracts/paper`, or `PUT …/paper` of an 임시저장), `prepare` runs in **paper
+mode** (`DeliveryInput.paper`): it creates the invitation exactly as a send would — 계정 없는 번호 the 가입 초대 알림톡
+(`TALK_STAFF_INVITATION` as registered, 2026-12-07 김민식: its 「근로계약서를 보내려고 합니다」 is kept rather than
+registering a new Kakao template), 계정 있는 번호 the 소속 추가 확인 · 복귀 확인 요청 — but writes **nothing on the
+contract** (`sentAt`, `signDeadlineAt`, `resendCount` stay empty, the status stays `SIGNED`). If the 알림톡 is not sent,
+the undo removes the invitation, brings back the expired earlier one and the 직원's 가입 상태, and leaves the contract
+체결 완료; the save answers 502 `SEND_FAILED` with `status: SIGNED` (the contract is saved — send again from the 상세). A
+가입 완료 직원 (재계약) gets nothing, as before. Joining or accepting moves only 발송 대기 contracts, so the 체결 완료 stays
+as it is and the 직원 goes to 신고 정보 입력 without 날인 (staff side WHALEERP-775).
+`POST /contracts/:contractId/invitation` (수정 권한, WHALEERP-803 2026-12-07 김민식) sends that invitation again — when it
+expired (30일) or did not go out. Only for a 종이 계약 · 체결 완료 whose 직원 is 가입 전 and 재직 without a 퇴직일
+(`invitationResendable`; otherwise 409 `INVITATION_NOT_RESENDABLE`). It judges the number again (`decideInvitation`),
+expires the earlier invitation and sends a new one in paper mode; 502 · 503 · 409 as `POST …/send`. Answers
+`{ contractId, draftAction, sentAt }`. The detail's `canResendInvitation` is the same rule.
 **A 종이 계약 does not replace 체결 완료** (WHALEERP-156, 2026-10-26 김민식 · 재영 확인 — it used to, api #49, which
 left a gap when a 재계약 was registered early: a 1/1 contract uploaded on 12/10 closed the one running to 12/31 that
 day). The previous contract of a 재계약 is closed by the batch on the new 시작일 instead. To keep 등록 pressed twice
@@ -715,6 +731,8 @@ It also carries the 발송 · 처리 정보 the 상세 shows (WHALEERP-328, 2026
   발송 대기 종료 by another admin (종료 is final, so that row is always the last). History cannot tell it from 대체 종료
   or 퇴직 처리, so those rows are blanked too, although at runtime such side-effect closes keep the last admin.
   Otherwise the 관리자 is unknown and it is null, so the detail shows `modifiedAt` with `modifiedBy: null`.
+- `canResendInvitation` — whether policy allows `POST …/invitation` (WHALEERP-803): 종이 계약 · 체결 완료 · 직원 가입 전 ·
+  재직 without a 퇴직일. Policy only — a 유선번호 or missing send settings still fail on send.
 - `canResend` — whether policy allows `POST …/send`: 발송 대기 · 서명 대기, or 거부 · 만료 that can be reopened
   (`reopenBlockOf`, WHALEERP-153). A 가입 완료 직원 gets the app notice, a 가입 전 직원 the 가입 초대,
   or the 소속 추가 확인 요청 when the number has an account (WHALEERP-130 — it stays 발송 대기 until the 직원 accepts).

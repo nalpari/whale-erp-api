@@ -371,6 +371,7 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
         modifiedAt: null,
         modifiedBy: null,
         canResend: false,
+        canResendInvitation: false,
         renewedBy: null,
         staffJoined: false,
         taxProfile: {
