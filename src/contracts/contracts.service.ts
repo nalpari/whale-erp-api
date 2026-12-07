@@ -64,7 +64,7 @@ import {
 } from './contract-duplicates';
 import { renewalDateOf } from './contract-renewal';
 import { reopenBlockOf } from './contract-reopen';
-import { LIVE_RENEWAL, SIGNED_ONCE } from './signed-contract';
+import { IN_PROGRESS, LIVE_RENEWAL, SIGNED_ONCE } from './signed-contract';
 import {
   ContractDeliveryService,
   channelOf,
@@ -974,8 +974,13 @@ async function checkNotEmployed(
   db: Prisma.TransactionClient,
   dto: Pick<CreateContractDto, 'storeId' | 'phone'>,
   exceptStaffMemberId: number | undefined,
-  how: { next: keyof typeof EMPLOYED_NEXT; storeLevel: boolean },
-): Promise<void> {
+  how: {
+    next: keyof typeof EMPLOYED_NEXT;
+    storeLevel: boolean;
+    /** 새 작성만 — 계약 없이 남은 가입 재직 레코드면 막지 않고 그 레코드를 돌려준다(아래) */
+    attachIdle?: boolean;
+  },
+): Promise<RenewalRecord | null> {
   const employed = await db.staffMember.findFirst({
     where: {
       storeId: dto.storeId,
@@ -986,9 +991,36 @@ async function checkNotEmployed(
         staffMemberId: { not: exceptStaffMemberId },
       }),
     },
-    select: { staffMemberId: true, name: true, ...HQ_SHARING_SELECT },
+    select: {
+      staffMemberId: true,
+      name: true,
+      joinStatus: true,
+      candidateAccountId: true,
+      retiredDate: true,
+      ...HQ_SHARING_SELECT,
+      // 진행 중 · 체결 완료 계약이 하나라도 있는가(새 작성이 그 레코드에 이어도 되는지)
+      contracts: {
+        where: { status: { in: [...IN_PROGRESS, 'SIGNED'] } },
+        select: { contractId: true },
+        take: 1,
+      },
+    },
   });
-  if (!employed) return;
+  if (!employed) return null;
+  // 계약 없이 남은 가입 재직 레코드(WHALEERP-801, 2026-12-07 김민식 결정) — 가입한 직원의 계약이 서명 전에 모두 끝났다(관리자
+  // 종료 WHALEERP-800 · 거부 · 만료 · 대체). 체결 계약이 없어 재계약(employedRenewalOf)으로 잇지 못하고 진행 중 계약도 없어 이어 쓸
+  // 것이 없는데 막으면 새 계약을 쓸 길이 없다 — 새 작성을 그 레코드에 잇는다(재계약 아님, 앱으로 받는다). 퇴직일을 정한 레코드는
+  // 잇지 않는다(employedRenewalOf 와 같다)
+  if (
+    how.attachIdle &&
+    employed.contracts.length === 0 &&
+    !employed.retiredDate
+  )
+    return {
+      staffMemberId: employed.staffMemberId,
+      joinStatus: employed.joinStatus,
+      candidateAccountId: employed.candidateAccountId,
+    };
   const named =
     (how.storeLevel || hqSharingConsentedOf(employed)) && employed.name
       ? ` ${employed.name}의`
@@ -1302,13 +1334,12 @@ export class ContractsService {
       if (previousStart !== null && !reupload)
         throw renewalStartTooEarly(previousStart);
       const previousContractId = reupload ? undefined : found;
-      const sameRecord = reupload
+      const matchedRecord = reupload
         ? null
         : (foundRecord ??
           (correctionReplaced
             ? await correctedJoinedRecordOf(tx, correctionReplaced)
             : null));
-      const joined = sameRecord?.joinStatus === 'JOINED';
       // 종이 계약은 체결 완료 계약을 대체하지 않는다 — 재계약의 직전 계약은 새 계약 시작일에 하루 배치가 닫고, 그 밖의 체결 완료와
       // 기간이 겹치면 같은 계약서를 두 번 올린 것이라 막는다(WHALEERP-156). 잘못 올린 계약 바로잡기만 체결 완료도 곧바로 대체한다.
       // 재직 확인보다 먼저 본다 — 가입한 재직 직원이 같은 계약서를 다시 올리면 「재직 중」이 아니라 바로잡기를 묻는다
@@ -1321,12 +1352,22 @@ export class ContractsService {
           previousContractId === undefined ? [] : [previousContractId],
           previousContractId !== undefined,
         );
-      // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다.
-      // 새 작성은 checkStore 가 점포 단위 범위를 요구했다 — 재직 직원 이름을 실어도 된다
-      await checkNotEmployed(tx, dto, sameRecord?.staffMemberId, {
-        next: 'create',
-        storeLevel: true,
-      });
+      // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다. 여기까지 온 재직 직원은
+      // 진행 중 계약이 있는 사람이다 — 체결 계약이 있으면 재계약, 계약이 없으면 그 레코드에 잇는다(위 sameRecord)
+      // 새 작성은 checkStore 가 점포 단위 범위를 요구했다 — 재직 직원 이름을 실어도 된다. 계약 없이 남은 가입 재직 레코드면
+      // 막지 않고 그 레코드에 잇는다(바로잡기 · 다시 올리기는 잇지 않는다 — 대체할 · 겹치는 계약을 다룬다)
+      const idleRecord = await checkNotEmployed(
+        tx,
+        dto,
+        matchedRecord?.staffMemberId,
+        {
+          next: 'create',
+          storeLevel: true,
+          attachIdle: !correcting && !reupload,
+        },
+      );
+      const sameRecord = matchedRecord ?? idleRecord;
+      const joined = sameRecord?.joinStatus === 'JOINED';
       // 바로잡기는 새 계약 기간과 겹치는 체결 완료만 대체하고, 대체되는 재계약의 직전 계약은 이어받으니 뺀다(api #157 리뷰).
       // 직전 계약은 대체 대상을 정한 뒤에 뺀다 — 먼저 빼면 그 직전 계약이 잇는 앞 계약(C1 → C2 → C3 의 C1)이 남길 계약에서
       // 빠져 함께 닫힌다(api #157 재리뷰 5)
