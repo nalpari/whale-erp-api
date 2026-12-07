@@ -16,6 +16,7 @@ import { AdminLoginIdFindService } from './admin-login-id-find.service';
 import { AdminLoginInfoService } from './admin-login-info.service';
 import { AdminMyPasswordService } from './admin-my-password.service';
 import { AdminPasswordChangeService } from './admin-password-change.service';
+import { AdminTermsReagreementService } from './admin-terms-reagreement.service';
 import { AdminProfileService } from './admin-profile.service';
 import { AdminWithdrawalService } from './admin-withdrawal.service';
 import { BpProfileService } from './bp-profile.service';
@@ -83,6 +84,7 @@ import { AUTH_THROTTLERS } from './throttle';
     AdminLoginInfoService,
     AdminMyPasswordService,
     AdminPasswordChangeService,
+    AdminTermsReagreementService,
     AdminProfileService,
     AdminTemporaryPasswordService,
     AdminWithdrawalService,

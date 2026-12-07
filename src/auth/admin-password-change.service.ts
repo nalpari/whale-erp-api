@@ -7,6 +7,7 @@ import {
 import { ADMIN_SESSION_LIFETIME_MS } from '../admin-session/admin-session.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
+import { lockType } from '../terms-versions/terms-version-management.service';
 import {
   ADMIN_PASSWORD_MESSAGES,
   validateAdminPassword,
@@ -21,6 +22,17 @@ export const RELOGIN_REQUIRED_MESSAGE =
 
 // 회원가입과 같은 필수 두 가지(1팀 S-VFGQLI).
 const REQUIRED_TERMS = ['TERMS_SERVICE', 'PRIVACY_COLLECT'] as const;
+
+/** 강제 변경과 함께 필수 약관 동의를 받는 계정 — 플랫폼등록이면서 아직 동의하지 않음 */
+function needsTermsAgreement(account: {
+  joinPathCode: string;
+  termsAgreedAt: Date | null;
+}): boolean {
+  return (
+    account.joinPathCode === 'PLATFORM_REGISTERED' &&
+    account.termsAgreedAt === null
+  );
+}
 
 /**
  * 강제 비밀번호 변경(1팀 S-VFGQLI). 초기 · 임시 비밀번호로 들어온 계정이 새 비밀번호를 정한다. 플랫폼등록이면서
@@ -38,6 +50,19 @@ export class AdminPasswordChangeService {
     clientAddress: string | undefined,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      // 필수 약관 동의를 같이 받는 계정이면 전환 배치 · 재동의와 같은 유형 잠금(유형 코드 순)을 먼저 잡는다. 행보다 먼저라야 배치(유형 →
+      // 관리자 행)와 서로 기다리다 멈추지 않고, 잠근 뒤 읽어야 시행 정각에 직전 버전으로 동의해 간주 동의에서 빠지지 않는다. 행을 잠그기
+      // 전이라 잠금 없이 읽어 정한다 — 가입경로는 바뀌지 않고 동의 일시는 비었다가 채워지기만 하므로, 여기서 대상이 아니면 아래에서도
+      // 대상이 아니다. 대상이 아닌 대부분의 변경은 전역 유형 잠금에 줄 서지 않는다.
+      if (
+        needsTermsAgreement(
+          await tx.adminAccount.findUniqueOrThrow({
+            where: { adminAccountId },
+            select: { joinPathCode: true, termsAgreedAt: true },
+          }),
+        )
+      )
+        for (const type of [...REQUIRED_TERMS].sort()) await lockType(tx, type);
       // 로그인 · 임시 비밀번호 발급과 같은 행 잠금 — 그 사이 다시 발급되면 그 뒤에 본다.
       await tx.$queryRaw`SELECT 1 FROM admin_accounts WHERE admin_account_id = ${adminAccountId} FOR UPDATE`;
       const now = new Date();
@@ -83,9 +108,7 @@ export class AdminPasswordChangeService {
           : null);
       if (violation) throw new BadRequestException(violation);
 
-      const needsTerms =
-        account.joinPathCode === 'PLATFORM_REGISTERED' &&
-        account.termsAgreedAt === null;
+      const needsTerms = needsTermsAgreement(account);
       if (needsTerms && dto.isTermsAgreed !== true)
         throw new BadRequestException(TERMS_REQUIRED_MESSAGE);
       const terms = needsTerms ? await this.activeTerms(tx) : null;

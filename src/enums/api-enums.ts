@@ -20,6 +20,7 @@ import {
   OPERATION_REQUIREMENT_LABELS,
 } from '../stores/store-format';
 import { STORE_SCOPE_TYPE_LABELS } from '../stores/store-scope-type';
+import { TERMS_VERSION_STATE_LABELS } from '../terms-versions/terms-version-rules';
 
 /**
  * DB 에 없는 API 전용 enum 의 한글. DB enum 은 db-enums.generated.ts(enum 타입 설명에서 생성)에 있고,
@@ -28,6 +29,8 @@ import { STORE_SCOPE_TYPE_LABELS } from '../stores/store-scope-type';
  * 값은 코드에 이미 있는 상수에서 가져온다. 값 목록을 여기 따로 적으면 둘이 어긋난다.
  */
 export const API_ENUMS: EnumSource = {
+  /** 이용약관 관리의 버전 상태 — 시행일과 사용 여부로 가른다(적용 중 · 시행 예정 · 지난 버전) */
+  TermsVersionState: Object.entries(TERMS_VERSION_STATE_LABELS),
   /** 직원 목록의 가입·인증 상태 (WHALEERP-329) */
   StaffJoinState: Object.entries(STAFF_JOIN_STATE_LABELS),
   /** 직원 상세의 본사 제공 동의 상태 — 가맹 점포 직원만 (WHALEERP-184) */

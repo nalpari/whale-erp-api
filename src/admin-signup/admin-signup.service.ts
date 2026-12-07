@@ -24,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
 import { createHqStore } from '../stores/hq-store';
 import { STORE_CODE_TX } from '../stores/next-store-code';
+import { lockType } from '../terms-versions/terms-version-management.service';
 import { validateAdminPassword } from './admin-password-policy';
 import {
   BusinessVerificationService,
@@ -137,10 +138,6 @@ export class AdminSignupService {
     const biz = input.bizVerificationToken
       ? await this.verifications.readToken(input.bizVerificationToken)
       : null;
-    const [termsOfUseVersionId, privacyVersionId] = await Promise.all([
-      this.activeTermsVersionId(TERMS_OF_USE),
-      this.activeTermsVersionId(PRIVACY),
-    ]);
     const roleGroup = await this.prisma.roleGroup.findFirst({
       where: { roleCode: BP_MASTER_ROLE_CODE, isDeleted: false },
       select: { roleGroupId: true },
@@ -153,6 +150,15 @@ export class AdminSignupService {
     let adminAccountId: number;
     try {
       adminAccountId = await this.prisma.$transaction(async (tx) => {
+        // 약관 버전은 전환 배치 · 재동의와 같은 유형 잠금(유형 코드 순)을 잡은 뒤 이 트랜잭션 안에서 읽는다. 밖에서 미리 읽으면
+        // 시행 정각에 배치가 새 버전을 켜고 간주 동의를 마친 뒤 직전 버전으로 가입해, 간주 동의에서 빠진다.
+        for (const type of [TERMS_OF_USE, PRIVACY].sort())
+          await lockType(tx, type);
+        const termsOfUseVersionId = await this.activeTermsVersionId(
+          tx,
+          TERMS_OF_USE,
+        );
+        const privacyVersionId = await this.activeTermsVersionId(tx, PRIVACY);
         const bpCode = await nextBpCode(tx);
         // 인증과 가입 사이에 다른 BP 가 같은 번호로 먼저 가입했을 수 있다. 채번 잠금 뒤에 다시 봐야 동시
         // 가입 둘이 같은 번호로 함께 통과하지 못한다. 점포 사업자정보 저장은 채번 잠금이 아니라 번호별 잠금
@@ -300,8 +306,11 @@ export class AdminSignupService {
   /** 지금 시행 중인 버전. 시행일이 지난 사용 중 버전 가운데 가장 늦게 시행한 것이다.
    * new Date() 대신 kstToday 를 쓴다 — 새 버전 시행일 0~9시(KST)에는 UTC 날짜가 아직
    * 전날이라, new Date() 를 그대로 비교하면 가입 동의 기록에 전 버전이 찍힌다(2026-10-12 코드리뷰). */
-  private async activeTermsVersionId(termsTypeCode: string): Promise<number> {
-    const row = await this.prisma.termsVersion.findFirst({
+  private async activeTermsVersionId(
+    tx: Pick<Prisma.TransactionClient, 'termsVersion'>,
+    termsTypeCode: string,
+  ): Promise<number> {
+    const row = await tx.termsVersion.findFirst({
       where: {
         termsTypeCode,
         isActive: true,
