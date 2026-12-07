@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-07
+* **Update**: [이용약관 관리](/api/terms-version-management.md) — 적대적 재리뷰 반영: 강제 비밀번호 변경은 약관 동의를 같이 받는 계정(플랫폼등록 · 미동의)일 때만 약관 유형 잠금을 잡는다. 동의를 받지 않는 대부분의 변경까지 전역 유형 잠금에 줄 서, 회원가입 · 전환 배치가 쥔 동안 5초를 넘기면 500 이 나던 회귀.
+
 ## 2026-12-03
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 적대적 리뷰 반영: 관리자 회원가입과 최초 로그인 동의(강제 비밀번호 변경)도 전환 배치 · 재동의와 같은 약관 유형 잠금(유형 코드 순)을 계정 행보다 먼저 잡고 그 뒤에 적용 중 버전을 읽는다 — 시행 정각에 직전 버전으로 가입 · 동의해 간주 동의에서 빠지던 틈. 직원 가입 · 홈 약관 동의(3팀)의 같은 틈은 3팀에 넘긴다(사용자 결정).
 * **Update**: [Contracts API](/api/contracts-api.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) — 근로계약 종료 이유(WHALEERP-786): 새 계약으로 대체해 종료한 계약의 종료 이력에 `end_reason = REPLACED` 와 대체한 새 계약 `replaced_by_contract_id` 를 남긴다(작성 `POST` 는 새 계약을 만든 뒤 `linkReplacement` 로 채우고, 이어 쓰기 `PUT` · 근로자 정보 수정 `PATCH /:id/worker` 는 고치는 계약을 바로). 상세 `histories[]` 에 `endReason` · `replacedByContractId`, 목록 줄에 `endReason`(종료일 때 마지막 종료 이력 기준). 다른 종료 · 옛 이력은 null. 마이그레이션 `20261203104252_team3_contract_end_reason`(enum `contract_end_reason`, FK `ON DELETE SET NULL`, CHECK) — 머지 뒤 `db:deploy` 가 필요하다. 화면 표시는 관리자웹이 따로 한다. 물리 생성기 원본(`_model.py`)에도 두 칸 · enum · 외래키 · CHECK · 인덱스를 넣고 외래키 삭제 동작 표 `FK_ON_DELETE`(없으면 RESTRICT)를 더해 `docs/raw` 를 다시 만들었다 — 어긋나 있던 계약 상태 · 파일 구분 한글도 맞췄다(PR-Agent).

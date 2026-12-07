@@ -140,7 +140,10 @@ describe('AdminPasswordChangeService', () => {
 
   // 전환 배치는 유형 잠금 → 관리자 행 순서다. 행을 먼저 잠그고 유형 잠금을 기다리면 배치와 서로 기다리다 멈추고, 유형 잠금 없이 약관을
   // 읽으면 시행 정각에 직전 버전으로 동의해 배치의 간주 동의에서 빠진다.
-  it('전환 배치 · 재동의와 같은 약관 유형 잠금(유형 코드 순)을 계정 행 잠금보다 먼저 잡는다', async () => {
+  it('약관 동의를 받는 계정이면 전환 배치 · 재동의와 같은 약관 유형 잠금(유형 코드 순)을 계정 행 잠금보다 먼저 잡는다', async () => {
+    tx.adminAccount.findUniqueOrThrow.mockResolvedValue(
+      account({ joinPathCode: 'PLATFORM_REGISTERED' }),
+    );
     const order: string[] = [];
     tx.$executeRaw.mockImplementation((_s: unknown, key: unknown) => {
       order.push(String(key));
@@ -150,12 +153,26 @@ describe('AdminPasswordChangeService', () => {
       order.push('account');
       return Promise.resolve([]);
     });
-    await change();
+    await change({ isTermsAgreed: true });
     expect(order).toEqual([
       'terms_versions:PRIVACY_COLLECT',
       'terms_versions:TERMS_SERVICE',
       'account',
     ]);
+  });
+
+  // 약관을 받지 않는 대부분의 변경(임시 비밀번호로 돌아온 계정)까지 전역 유형 잠금에 줄 세우면, 회원가입 · 전환 배치가 쥔 동안 5초를 넘겨 500 이 난다
+  it.each([
+    ['회원가입 계정', { joinPathCode: 'SIGNUP' }],
+    [
+      '이미 동의한 플랫폼등록 계정',
+      { joinPathCode: 'PLATFORM_REGISTERED', termsAgreedAt: now },
+    ],
+  ])('약관 동의를 받지 않는 %s 은 유형 잠금을 잡지 않는다', async (_, over) => {
+    tx.adminAccount.findUniqueOrThrow.mockResolvedValue(account(over));
+    await change();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).toHaveBeenCalled(); // 계정 행 잠금은 그대로
   });
 
   it('강제 변경 대상이 아니면 409', async () => {
