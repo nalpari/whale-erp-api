@@ -8,6 +8,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { AdminScopeService } from '../admin-scope/admin-scope.service';
+import { HQ_SHARING_CONSENT_VERSION } from '../admin-scope/hq-sharing';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE } from '../storage/storage.module';
 import {
@@ -1436,9 +1437,29 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
         name: '김알바',
         account: { isHqSharingConsented: false, hqSharingConsentVersion: null },
       });
-      const run = service.update(9, 7, dto());
-      await expect(run).rejects.toThrow(
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
         '이 번호는 이 점포 재직 직원의 번호입니다. 이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+      );
+      // 두 번째 물음이 점포 단위 범위(동의 없이)다
+      expect((scope.canManageStaffAt.mock.calls as unknown[][])[1][2]).toBe(
+        false,
+      );
+    });
+
+    it('점포 단위 범위가 없어도 그 직원이 본사 제공에 동의했으면 이름을 싣는다(WHALEERP-801)', async () => {
+      scope.canManageStaffAt
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      tx.staffMember.findFirst.mockResolvedValue({
+        staffMemberId: 9,
+        name: '김알바',
+        account: {
+          isHqSharingConsented: true,
+          hqSharingConsentVersion: HQ_SHARING_CONSENT_VERSION,
+        },
+      });
+      await expect(service.update(9, 7, dto())).rejects.toThrow(
+        '이 번호는 이 점포 재직 직원 김알바의 번호입니다.',
       );
     });
 
