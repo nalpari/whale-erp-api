@@ -179,7 +179,7 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
 
     expect(access).toHaveBeenCalledTimes(1);
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-    // 일괄만 requireNextDay — 퇴근 날을 짐작하지 않는다
+    // 일괄만 bulk — 퇴근 날을 짐작하지 않는다
     expect(correctPair).toHaveBeenNthCalledWith(
       1,
       tx,
@@ -192,7 +192,7 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
         checkOutTime: '18:00',
         reason: '09-18 맞추기',
       },
-      { requireNextDay: true },
+      { bulk: true },
     );
     expect(correctPair).toHaveBeenNthCalledWith(
       2,
@@ -201,7 +201,7 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
       9,
       102,
       expect.objectContaining({ recordId: 102, reason: '09-18 맞추기' }),
-      { requireNextDay: true },
+      { bulk: true },
     );
     // 저장 뒤 짝은 같은 트랜잭션에서 읽는다
     expect(readPair).toHaveBeenCalledWith(tx, accessValue, 101);
@@ -608,6 +608,97 @@ describe('AttendanceEditService — 출퇴근 기록 일괄 보정(WHALEERP-792)
         expect(firstArg(tx.attendanceRecord.update, 1)).toMatchObject({
           where: { attendanceRecordId: 202 },
           data: { recordedAt: at(day, 9) },
+        });
+      });
+    });
+
+    describe('일괄은 충돌 비교를 「시각을 입력해 주세요」 400 보다 먼저 본다(계약 리뷰 판단 3 ⓐ)', () => {
+      // DB 에는 출근 · 퇴근이 다 있다 — 화면은 한쪽이 미등록인 짝으로 봤다
+      const both = () =>
+        pairOf(punch(101, at(yesterday, 9)), punch(102, at(yesterday, 18)));
+      beforeEach(() => {
+        jest
+          .spyOn(
+            service as unknown as Record<string, (...args: any[]) => any>,
+            'lockedPair',
+          )
+          .mockResolvedValue(both());
+        readPair.mockResolvedValue(both());
+      });
+      const bothPunches = {
+        checkIn: {
+          attendanceRecordId: 101,
+          recordedAt: at(yesterday, 9).toISOString(),
+          time: '09:00',
+        },
+        checkOut: {
+          attendanceRecordId: 102,
+          recordedAt: at(yesterday, 18).toISOString(),
+          time: '18:00',
+        },
+      };
+      const checkInOnly = {
+        recordId: 101,
+        checkInTime: '09:00',
+        expectedCheckInAt: at(yesterday, 9).toISOString(),
+      };
+
+      it('퇴근 미등록으로 본 짝에 그사이 퇴근이 생겼으면 409 ATTENDANCE_CHANGED · 지금 짝(퇴근 포함)', async () => {
+        const result = await service.bulkCorrect(9, {
+          items: [checkInOnly],
+          reason: '맞추기',
+        });
+
+        expect(result.failed).toEqual([
+          {
+            index: 0,
+            recordId: 101,
+            statusCode: 409,
+            code: 'ATTENDANCE_CHANGED',
+            message:
+              '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
+            pair: bothPunches,
+          },
+        ]);
+        expect(result.failed[0].pair?.checkOut).not.toBeNull();
+        expect(tx.attendanceRecord.update).not.toHaveBeenCalled();
+        expect(tx.attendanceCorrection.create).not.toHaveBeenCalled();
+      });
+
+      it('출근 미등록으로 본 짝에 그사이 출근이 생겼으면 409 ATTENDANCE_CHANGED', async () => {
+        const result = await service.bulkCorrect(9, {
+          items: [
+            {
+              recordId: 102,
+              checkOutTime: '18:00',
+              expectedCheckOutAt: at(yesterday, 18).toISOString(),
+            },
+          ],
+          reason: '맞추기',
+        });
+
+        expect(result.failed).toEqual([
+          expect.objectContaining({
+            index: 0,
+            recordId: 102,
+            statusCode: 409,
+            code: 'ATTENDANCE_CHANGED',
+            pair: bothPunches,
+          }),
+        ]);
+        expect(tx.attendanceRecord.update).not.toHaveBeenCalled();
+      });
+
+      it('단건 correct() 는 그대로 — 같은 상황이면 400 「퇴근 시각을 입력해 주세요.」', async () => {
+        const error = await service
+          .correct(9, 101, { ...checkInOnly, reason: '맞추기' })
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error as BadRequestException).getResponse()).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: '퇴근 시각을 입력해 주세요.',
         });
       });
     });

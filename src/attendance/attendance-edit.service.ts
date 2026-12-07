@@ -294,7 +294,7 @@ export class AttendanceEditService {
             adminAccountId,
             recordId,
             { ...item, reason: dto.reason },
-            { requireNextDay: true },
+            { bulk: true },
           );
           return {
             ...result,
@@ -343,8 +343,10 @@ export class AttendanceEditService {
 
   /**
    * 짝 하나의 보정 — 단건 `correct()` 와 일괄 보정이 함께 쓰는 트랜잭션 안 본문. 값이 같고 확인 필요 사유도 없으면
-   * `NothingChangedException`(단건은 그대로 400 「바뀐 값이 없습니다.」, 일괄은 `unchanged`). `requireNextDay`(일괄만) 면 출근이 있는
-   * 짝에 퇴근 시각을 보낼 때 checkOutNextDay 가 필수다 — 단건의 퇴근 날 짐작을 일괄에서는 쓰지 않는다(설계 원칙 2, PR #341 리뷰)
+   * `NothingChangedException`(단건은 그대로 400 「바뀐 값이 없습니다.」, 일괄은 `unchanged`). `bulk`(일괄만) 면 출근이 있는
+   * 짝에 퇴근 시각을 보낼 때 checkOutNextDay 가 필수다 — 단건의 퇴근 날 짐작을 일괄에서는 쓰지 않는다(설계 원칙 2, PR #341 리뷰).
+   * 일괄은 충돌 비교 먼저 — 계약 리뷰 판단 3 ⓐ: 화면이 퇴근 미등록으로 본 짝에 그사이 퇴근이 생기면 「퇴근 시각을 입력해 주세요.」
+   * 400 이 아니라 409 ATTENDANCE_CHANGED. 단건 `correct()` 는 필수 검사 뒤에 충돌 비교(순서 그대로)
    */
   private async correctPair(
     tx: Tx,
@@ -352,34 +354,38 @@ export class AttendanceEditService {
     adminAccountId: number,
     recordId: number,
     dto: CorrectAttendanceDto,
-    { requireNextDay = false }: { requireNextDay?: boolean } = {},
+    { bulk = false }: { bulk?: boolean } = {},
   ): Promise<AttendanceEditResultDto> {
     const pair = await this.lockedPair(tx, access, recordId);
     const day = pair.day;
+    const assertUnchanged = () => {
+      if (
+        (pair.checkIn?.recordedAt.toISOString() ?? null) !==
+          (dto.expectedCheckInAt
+            ? new Date(dto.expectedCheckInAt).toISOString()
+            : null) ||
+        (pair.checkOut?.recordedAt.toISOString() ?? null) !==
+          (dto.expectedCheckOutAt
+            ? new Date(dto.expectedCheckOutAt).toISOString()
+            : null)
+      )
+        throw new ConflictException(
+          rejection(
+            HttpStatus.CONFLICT,
+            'Conflict',
+            'ATTENDANCE_CHANGED',
+            '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
+          ),
+        );
+    };
+    if (bulk) assertUnchanged();
     if (pair.checkIn && !dto.checkInTime)
       throw new BadRequestException('출근 시각을 입력해 주세요.');
     if (pair.checkOut && !dto.checkOutTime)
       throw new BadRequestException('퇴근 시각을 입력해 주세요.');
+    if (!bulk) assertUnchanged();
     if (
-      (pair.checkIn?.recordedAt.toISOString() ?? null) !==
-        (dto.expectedCheckInAt
-          ? new Date(dto.expectedCheckInAt).toISOString()
-          : null) ||
-      (pair.checkOut?.recordedAt.toISOString() ?? null) !==
-        (dto.expectedCheckOutAt
-          ? new Date(dto.expectedCheckOutAt).toISOString()
-          : null)
-    )
-      throw new ConflictException(
-        rejection(
-          HttpStatus.CONFLICT,
-          'Conflict',
-          'ATTENDANCE_CHANGED',
-          '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
-        ),
-      );
-    if (
-      requireNextDay &&
+      bulk &&
       pair.checkIn &&
       dto.checkOutTime &&
       dto.checkOutNextDay === undefined
