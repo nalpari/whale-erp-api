@@ -300,6 +300,38 @@ describe('MyContractViewsService', () => {
         ]);
       });
 
+      it.each<[string, Record<string, unknown>]>([
+        [
+          '날인 뒤 시작 전에 관리자가 종료했으면',
+          {
+            startDate: day('2026-11-01'),
+            endDate: day('2027-10-31'),
+            contractStatusHistories: [
+              {
+                fromStatus: 'SIGNED',
+                toStatus: 'ENDED',
+                changedAt: new Date('2026-10-20T01:00:00.000Z'),
+              },
+            ],
+          },
+        ],
+        [
+          '시작 전에 재계약이 이어졌으면',
+          {
+            startDate: day('2026-11-01'),
+            endDate: null,
+            contractsAsPrevious: [{ startDate: day('2026-10-15') }],
+          },
+        ],
+      ])(
+        '%s 근무하지 않았다 — 시작일보다 앞선 근무 종료일 대신 null',
+        async (_, o) => {
+          tx.contract.findMany.mockResolvedValue([ended(o)]);
+          const { items } = await service().list(77, NOW);
+          expect(items[0].workEndDate).toBeNull();
+        },
+      );
+
       it('퇴직한 레코드의 서명 완료는 근무가 끝났다 — 퇴직일', async () => {
         tx.contract.findMany.mockResolvedValue([
           row({
@@ -471,6 +503,7 @@ describe('MyContractViewsService', () => {
         row({
           contractId: 3,
           status: 'ENDED',
+          startDate: day('2026-01-01'),
           endDate: day('2026-09-30'),
           contractStatusHistories: at('ENDED', '2026-09-30T16:00:00.000Z'),
         }),
@@ -499,6 +532,7 @@ describe('MyContractViewsService', () => {
         row({
           contractId: 1,
           status: 'ENDED',
+          startDate: day('2026-01-01'),
           endDate: day('2026-09-30'),
           _count: { contractStatusHistories: 1 },
         }),
@@ -506,6 +540,7 @@ describe('MyContractViewsService', () => {
         row({
           contractId: 3,
           status: 'ENDED',
+          startDate: day('2026-01-01'),
           endDate: day('2026-10-15'),
           _count: { contractStatusHistories: 1 },
         }),
@@ -518,6 +553,7 @@ describe('MyContractViewsService', () => {
         row({
           contractId: 9,
           status: 'ENDED',
+          startDate: day('2026-01-01'),
           endDate: null,
           contractsAsPrevious: [{ startDate: day('2026-10-12') }],
           _count: { contractStatusHistories: 1 },

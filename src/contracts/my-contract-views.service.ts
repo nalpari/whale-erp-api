@@ -348,7 +348,7 @@ function kstDateOf(iso: string | null): string | null {
  * 전날 · 퇴직일(계약 시작 뒤일 때) · 종료한 날(한국 날짜) 중 가장 이른 날이다. 저장된 계약 종료일은 날인한 합의라 고치지 않고
  * (재계약 · 퇴직도 그대로 둔다) 목록에서만 계산한다. 넷 다 없으면 발송 일자, 그것도 없으면 시작일 — 근무가 끝난 계약은 시작일까지
  * 없는 옛 계약이 아니면 근무 종료일이 비지 않는다. 그 밖(재직 중 서명 완료 · 거부 · 만료 · 날인 전 상태에서 닫힌 종료 · 시작 전
- * 퇴직)은 null
+ * 퇴직 · 시작 전에 끝난 계약)은 null
  */
 function workEndDateOf(
   r: ListRow,
@@ -377,8 +377,10 @@ function workEndDateOf(
     retired && (!item.startDate || retired >= item.startDate) ? retired : null,
     item.status === 'ENDED' ? kstDateOf(item.processedAt) : null,
   ].filter((d): d is string => d !== null);
-  if (candidates.length > 0) return candidates.sort()[0];
-  return kstDateOf(item.sentAt) ?? item.startDate;
+  if (candidates.length === 0) return kstDateOf(item.sentAt) ?? item.startDate;
+  const end = candidates.sort()[0];
+  // 시작 전에 끝났으면(날인 뒤 시작 전 종료 · 시작 전 재계약) 근무하지 않았다 — 시작일보다 앞선 근무 종료일을 내지 않는다
+  return item.startDate && end < item.startDate ? null : end;
 }
 
 function itemOf(

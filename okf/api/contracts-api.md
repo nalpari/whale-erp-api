@@ -1221,7 +1221,9 @@ apply to reading.
   with none of those, the `sentAt` day, then `startDate`. A 종료 closed before it was ever signed (퇴직 · 폐점 ·
   탈퇴 closing pending contracts, 대체) never ran, so it gets null and sorts by `endDate` or its closing day — its
   closing day can be before `startDate`.
-  A record that retired before its 서명 완료 started never worked it: null, still in the finished group.
+  A record that retired before its 서명 완료 started never worked it: null, still in the finished group. Likewise
+  any computed date before `startDate` (signed, then ended or renewed before it started) gives null, so the app
+  never shows an end before the start.
   `workEndDate` is on the list only — the detail keeps showing the agreed period (`endDate`). It is computed for the list, not stored: `endDate` is the
   signed agreement and stays as it was — the same reason 퇴직 never rewrites it ([staff retirement](/api/staff-retirement.md)).
   A 기간 정함 없는 contract ended by its renewal therefore ends the day before the renewal starts.
