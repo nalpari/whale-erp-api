@@ -17,7 +17,7 @@ const base: ContractTemplateInput = {
   carAllowanceAmount: null,
   childcareAllowanceAmount: 0,
   baseHours: 87,
-  monthlyOvertimeHours: null,
+  monthlyOvertimeHours: 10,
   baseNightHours: 4.5,
   baseHolidayHours: null,
   monthlyExtraHolidayHours: null,
@@ -135,6 +135,8 @@ describe('contractArticles (근로계약서 조항 템플릿, WHALEERP-131)', ()
       values: [
         { label: '주 소정근로시간', value: '8.8시간' },
         { label: '월 기본시간', value: '87시간' },
+        // 이름은 관리자 화면 · 급여명세서와 같다(WHALEERP-802)
+        { label: '월 고정 연장근로', value: '10시간' },
         { label: '기본시간 중 야간근로', value: '4.5시간' },
       ],
     });

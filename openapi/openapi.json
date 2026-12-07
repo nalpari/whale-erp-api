@@ -28201,7 +28201,7 @@
           },
           "monthlyOvertimeHours": {
             "type": "number",
-            "description": "월 고정 연장근로 — 시간, 30분 단위. 월급에 미리 넣는 연장근로(고정 연장수당), 비우면 비포괄"
+            "description": "월 고정 연장근로 — 시간, 30분 단위. 정직원 월급에 미리 넣는 연장근로(고정 연장수당), 비우면 비포괄"
           },
           "baseNightHours": {
             "type": "number",
@@ -28525,7 +28525,7 @@
           "monthlyOvertimeHours": {
             "type": "number",
             "nullable": true,
-            "description": "월 고정 연장근로 — 시간. 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄"
+            "description": "월 고정 연장근로 — 시간. 정직원 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄"
           },
           "baseNightHours": {
             "type": "number",
@@ -29505,7 +29505,7 @@
           "monthlyOvertimeHours": {
             "type": "number",
             "nullable": true,
-            "description": "월 고정 연장근로 — 시간. 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄"
+            "description": "월 고정 연장근로 — 시간. 정직원 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄"
           },
           "baseNightHours": {
             "type": "number",
