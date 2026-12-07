@@ -160,6 +160,12 @@ export type DeliveryInput = {
   phoneChanged: boolean;
   /** 이 저장이 진행 중 계약을 대체(종료)했는가 — 무효로 한 앞 초대에 그 계약 때 나간 것이 섞여 되살리지 않는다 */
   replacedContracts: boolean;
+  /**
+   * 서명 완료 종이 계약의 가입 초대(WHALEERP-803, CTR-23) — 초대(가입 초대 · 소속 추가 확인 요청)만 만들고 계약 칸(발송 일시 ·
+   * 서명 기한 · 상태 · 초대 유형 · 재발송 횟수)은 손대지 않는다. 나가지 않아 되돌려도 계약은 서명 완료 그대로이고 초대 · 직원 가입
+   * 상태만 돌린다. 가입한 직원(앱으로 받는 길)에게는 부르지 않는다.
+   */
+  paper?: boolean;
 };
 
 /**
@@ -339,6 +345,8 @@ export class ContractDeliveryService {
     if (!(await storeOperating(tx, input.storeId)))
       throw storeNotOperatingConflict(STORE_NOT_OPERATING_FOR_ADMIN);
     const channel = channelOf(input.joined, input.draftAction);
+    // 종이 계약은 초대만 보낸다 — 앱으로 받는 길(가입한 직원)이면 보낼 것이 없다. 앞 초대를 무효로 하기 전에 돌아간다(리뷰)
+    if (input.paper && channel === 'APP') return null;
     if (channel !== 'APP') await this.assertCanInvite(tx, input.phone, channel);
     const { staffMemberId } = input.before;
     const deadline = new Date(now.getTime() + SEND_VALID_MS);
@@ -353,22 +361,28 @@ export class ContractDeliveryService {
         where: { invitationId: { in: previous.map((p) => p.invitationId) } },
         data: { status: 'EXPIRED' },
       });
-    const sent = await tx.contract.update({
-      where: { contractId: input.contractId },
-      // 소속 추가 확인 요청이 알릴 고용 형태 · 직무 — 이 계약의 것(pendingTermsOf)
-      select: { employmentType: true, jobTitle: true },
-      data: {
-        sentAt: now,
-        // 소속 추가 확인 요청은 날인 기한을 아직 세지 않는다 — 직원이 수락한 때부터 30일이다(2026-10-26 재영). 발송 대기라 만료
-        // 배치(서명 대기만 본다)에도 걸리지 않고, 요청(초대)만 30일 뒤 만료된다
-        signDeadlineAt: channel === 'AFFILIATION' ? null : deadline,
-        draftAction: input.draftAction,
-        // 앞서 보낸 적이 있으면 재발송이다(재발송 · 고쳐 다시 보냄, WHALEERP-328) — 나가지 않아 되돌리면 함께 뺀다(undo)
-        ...(input.before.sentAt !== null && {
-          resendCount: { increment: 1 },
-        }),
-      },
-    });
+    // 소속 추가 확인 요청이 알릴 고용 형태 · 직무 — 이 계약의 것(pendingTermsOf). 종이 계약 초대는 계약을 쓰지 않고 읽기만 한다
+    const terms = { employmentType: true, jobTitle: true } as const;
+    const sent = input.paper
+      ? await tx.contract.findUniqueOrThrow({
+          where: { contractId: input.contractId },
+          select: terms,
+        })
+      : await tx.contract.update({
+          where: { contractId: input.contractId },
+          select: terms,
+          data: {
+            sentAt: now,
+            // 소속 추가 확인 요청은 날인 기한을 아직 세지 않는다 — 직원이 수락한 때부터 30일이다(2026-10-26 재영). 발송 대기라 만료
+            // 배치(서명 대기만 본다)에도 걸리지 않고, 요청(초대)만 30일 뒤 만료된다
+            signDeadlineAt: channel === 'AFFILIATION' ? null : deadline,
+            draftAction: input.draftAction,
+            // 앞서 보낸 적이 있으면 재발송이다(재발송 · 고쳐 다시 보냄, WHALEERP-328) — 나가지 않아 되돌리면 함께 뺀다(undo)
+            ...(input.before.sentAt !== null && {
+              resendCount: { increment: 1 },
+            }),
+          },
+        });
     if (channel === 'APP')
       return input.joined ? this.noticeSent(tx, input, deadline) : null;
     if (channel === 'AFFILIATION')
@@ -760,7 +774,7 @@ export class ContractDeliveryService {
             failure.kind === 'REJECTED'
               ? `${what} 알림톡을 보내지 못했습니다(비즈뿌리오 ${failure.code}). 번호를 확인하고`
               : `${what} 알림톡을 보내지 못했습니다. 잠시 뒤`
-          } 다시 보내 주세요${status === 'DRAFT' && pending.before.status !== 'DRAFT' ? ' — 근로계약서는 작성 중 상태로 두었습니다' : ''}.`,
+          } 다시 보내 주세요${pending.paper ? (pending.before.status === 'SIGNED' ? ' — 근로계약서는 서명 완료 그대로입니다' : ' — 종이 계약은 등록했습니다') : status === 'DRAFT' && pending.before.status !== 'DRAFT' ? ' — 근로계약서는 작성 중 상태로 두었습니다' : ''}.`,
         });
       }
       this.logger.error(
@@ -886,6 +900,57 @@ export class ContractDeliveryService {
             },
           },
         });
+      }
+      // 종이 계약 초대는 계약을 쓰지 않았다 — 무효로 한 앞 초대(번호 그대로일 때)와 직원 가입 상태만 돌린다. 계약은 서명 완료 그대로다
+      if (p.paper) {
+        if (mine?.status === 'SENT') {
+          // 앞 초대는 번호도 받을 길(가입 초대 / 소속 추가 확인 · 복귀 확인)도 그대로일 때만 되살린다 — 재발송은 번호를 다시 판별해
+          // 후보 계정까지 새 판별로 바꾼다. 옛 판별의 초대가 살아나면 초대 유형 · 후보 계정 · 되살린 초대가 서로 다른 판별을
+          // 가리킨다(비종이 경로의 rejudgedOf 와 같은 까닭, 리뷰)
+          const earlier = p.expired.length
+            ? await tx.invitation.findMany({
+                where: { invitationId: { in: p.expired } },
+                select: { invitationType: true },
+              })
+            : [];
+          const sameJudgement = earlier.every((e) =>
+            p.kind === 'INVITE'
+              ? e.invitationType === 'SIGNUP' || e.invitationType === 'REINVITE'
+              : e.invitationType === p.draftAction,
+          );
+          // 다른 계약을 대체한 등록이면 되살리지 않는다 — 대체(종료)는 되돌리지 않아 그 계약 때 나간 초대가 섞여 있다(PR-Agent, 비종이와 같다)
+          if (
+            !p.phoneChanged &&
+            !p.replacedContracts &&
+            sameJudgement &&
+            p.expired.length
+          )
+            await tx.invitation.updateMany({
+              where: { invitationId: { in: p.expired }, status: 'EXPIRED' },
+              data: { status: 'SENT' },
+            });
+          // 보내기 전 가입 상태로 — 비종이 경로와 같은 규칙: 가입 전(초안)이었거나 살아 있는 초대가 남지 않았으면 초안으로 돌린다.
+          // 가입 초대는 보낼 때 비운 후보 계정을 되살린다 — 판별이 바뀌었으면(재발송이 새 판별로 바꿨다) 되살리지 않는다(리뷰)
+          if (
+            before.staffMember.joinStatus === 'DRAFT' ||
+            !(await this.hasLiveInvitation(tx, before.staffMemberId))
+          )
+            await tx.staffMember.updateMany({
+              where: {
+                staffMemberId: before.staffMemberId,
+                joinStatus: 'INVITED',
+              },
+              data: {
+                joinStatus: 'DRAFT',
+                ...(p.kind === 'INVITE' &&
+                  !p.phoneChanged &&
+                  sameJudgement && {
+                    candidateAccountId: before.staffMember.candidateAccountId,
+                  }),
+              },
+            });
+        }
+        return c?.status ?? null;
       }
       if (mine?.status !== 'SENT' || c?.sentAt?.getTime() !== p.now.getTime()) {
         this.logger.warn(

@@ -9637,6 +9637,69 @@
         ]
       }
     },
+    "/contracts/{contractId}/invitation": {
+      "post": {
+        "operationId": "ContractSendController_resendInvitation",
+        "parameters": [
+          {
+            "name": "contractId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendInvitationResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근로계약 관리 수정 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 계약 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "INVITATION_NOT_RESENDABLE(종이 계약 · 서명 완료 · 가입 전 · 재직 중이 아님 — 그사이 가입했거나 퇴직 처리됨, canResendInvitation) · SEND_PHONE_NOT_MOBILE(휴대폰 번호가 아님) · 코드 없음 「이 점포에 이미 재직 중인 직원입니다.」(그 번호의 계정이 이 점포에 재직 중) · 다른 요청이 먼저 고침 · STORE_NOT_OPERATING(근무지 점포가 운영 중이 아님)"
+          },
+          "502": {
+            "description": "본문 contractId · delivery INVITE | AFFILIATION — SEND_FAILED(나가지 않음, 되돌렸고 다시 보낼 수 있음 — 본문 status 는 SIGNED 그대로) · SEND_UNCONFIRMED(접수 여부 모름 또는 되돌리기 실패 — 상세를 다시 읽을 것)"
+          },
+          "503": {
+            "description": "직원 앱 주소(STAFF_APP_URL)가 없거나 https 가 아님 · 대체 문자 발신번호(BIZPPURIO_SMS_FROM)가 없음 · 그 알림톡 템플릿이 없거나 꺼졌거나 버튼 설정이 맞지 않음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "가입 초대 재발송(WHALEERP-803, CTR-23) — 가입 전 재직 직원의 서명 완료 종이 계약에서 직원 근무 앱 가입 초대를 다시 보낸다. 그\n번호에 계정이 없으면 새 초대 코드로 가입 초대 알림톡, 계정이 있으면 소속 추가 확인 요청(알림톡 · 메일)이다. 앞서 나간 초대는 무효다.\n계약은 서명 완료 그대로다. 기존 직원에게 보내므로 수정 권한이다(재발송과 같다).",
+        "tags": [
+          "ContractSend"
+        ]
+      }
+    },
     "/contracts/{contractId}/end": {
       "post": {
         "operationId": "ContractSendController_end",
@@ -29624,6 +29687,10 @@
             "type": "boolean",
             "description": "직원이 가입을 마쳤는가 — 서명 거절 · 계약 기간 만료 재발송이 앱(서명 대기)으로 가는지 가입 초대(서명 요청 전)로 가는지 확인창 문구를 가른다"
           },
+          "canResendInvitation": {
+            "type": "boolean",
+            "description": "가입 초대를 다시 보낼 수 있는가(POST …/invitation, WHALEERP-803) — 종이 계약 · 서명 완료이고 직원이 아직 가입하지 않았고 재직\n중(퇴직일 없음)이다. 상세 화면이 [가입 초대 재발송] 버튼을 이 값으로 보인다. 정책만 본다 — 유선번호 · 발송 설정 없음 · 그 계정이\n이 점포에 재직 중은 true 여도 보낼 때 막힌다(재발송과 같다)"
+          },
           "taxProfile": {
             "description": "직원의 신고 정보(주민등록번호 · 급여 계좌) — 읽기만. 풀 수 없어도 상세는 열리고 이 칸만 UNAVAILABLE 이다",
             "allOf": [
@@ -29688,6 +29755,7 @@
           "resendCount",
           "canResend",
           "staffJoined",
+          "canResendInvitation",
           "taxProfile"
         ]
       },
@@ -29800,6 +29868,32 @@
         "required": [
           "status",
           "signDeadlineAt",
+          "contractId",
+          "sentAt"
+        ]
+      },
+      "ResendInvitationResponseDto": {
+        "type": "object",
+        "properties": {
+          "draftAction": {
+            "description": "보낸 것 — 가입 초대(계정 없는 번호) · 소속 추가 확인 요청 · 복귀 확인 요청(계정이 있는 번호)",
+            "enum": [
+              "SIGNUP_INVITE",
+              "AFFILIATION_CONFIRM",
+              "RETURN_CONFIRM"
+            ],
+            "type": "string"
+          },
+          "contractId": {
+            "type": "number"
+          },
+          "sentAt": {
+            "type": "string",
+            "description": "이번 발송 일시 — 초대 코드 · 링크 · 요청은 이때부터 30일 쓸 수 있다"
+          }
+        },
+        "required": [
+          "draftAction",
           "contractId",
           "sentAt"
         ]
