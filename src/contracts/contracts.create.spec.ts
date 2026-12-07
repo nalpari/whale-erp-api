@@ -801,7 +801,7 @@ describe('ContractsService.create', () => {
   });
 
   // 「계정 있음 · 이 점포 재직 중 → 차단」(목업 contracts-new 초대 유형 판별). 계정 조회 없이도 레코드로 막는다.
-  it('같은 점포에 같은 번호로 가입한 재직 직원이 있으면 409 — 그 직원 이름과 할 일([새 계약])을 알린다(WHALEERP-801)', async () => {
+  it('같은 점포에 같은 번호로 가입한 재직 직원이 있으면 409 — 그 직원 이름과 할 일(진행 중 계약을 이어 쓰거나 종료)을 알린다(WHALEERP-801)', async () => {
     prisma.staffMember.findFirst.mockResolvedValue({
       staffMemberId: 9,
       name: '김알바',
@@ -811,7 +811,7 @@ describe('ContractsService.create', () => {
     const run = service.create(dto(), 1);
     await expect(run).rejects.toThrow(ConflictException);
     await expect(run).rejects.toThrow(
-      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세에서 [새 계약]으로 작성해 주세요.',
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
     );
     expect(prisma.staffMember.findFirst).toHaveBeenCalledWith({
       where: {

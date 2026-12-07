@@ -295,7 +295,9 @@ duplicate check like any other in-progress contract, `CONTRACT_IN_PROGRESS` with
 - **The 재직 직원 409 says whose number it is and what to do** (WHALEERP-801, 2026-12-04 협의, `checkNotEmployed`).
   Before it was one sentence for every path, 「이 점포에 같은 번호로 재직 중인 직원이 있습니다.」, and the admin could not
   tell which 직원 or what next. Now 「이 번호는 이 점포 재직 직원 {이름}의 번호입니다.」 plus, by path: 새로 작성 (`POST`)
-  「그 직원의 근로계약 상세에서 [새 계약]으로 작성해 주세요.」 · 임시저장 이어 쓰기 (`PUT` on 임시저장) 「이 임시저장을
+  「그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.」 (a 재직 직원 with a 체결 contract never
+  gets here — the save becomes a 재계약 — so it is one with only an in-progress contract, which has no [새 계약]; 2026-12-07 김민식,
+  replacing the item's 「[새 계약]으로 작성」) · 임시저장 이어 쓰기 (`PUT` on 임시저장) 「이 임시저장을
   삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.」 · 수정 요청 고쳐 쓰기 and 근로자 정보 수정 (`PUT` on 수정 요청,
   `PATCH …/worker`) 「다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.」. The name is shown only when the admin can
   see that 직원 — 점포 단위 범위, or the 직원 agreed to 본사 제공; otherwise 「이 번호는 이 점포 재직 직원의 번호입니다.」
