@@ -556,6 +556,14 @@ describe('출·퇴근 현황 조회 (e2e, DB)', () => {
         { checkInTime: '09:00', reason: '보정' },
       ],
       ['post', `${recordPath}/review`],
+      [
+        'post',
+        '/attendance-records/corrections',
+        {
+          items: [{ recordId: attendanceRecordId, checkInTime: '09:00' }],
+          reason: '일괄 보정',
+        },
+      ],
     ] as const) {
       const res = await request(app.getHttpServer())
         [method](path)
@@ -1403,6 +1411,366 @@ describe('출·퇴근 현황 조회 (e2e, DB)', () => {
       expect((res.body as { message: string }).message).toBe(
         '이 직원은 다른 근무지에 퇴근하지 않은 출근이 있어 대신 등록할 수 없습니다. 그 근무지에서 퇴근이 등록된 뒤 다시 해 주세요.',
       );
+    });
+  });
+
+  describe('일괄 보정 (WHALEERP-792)', () => {
+    type Punch = {
+      attendanceRecordId: number;
+      recordedAt: string;
+      time: string;
+    };
+    type Pair = { checkIn: Punch | null; checkOut: Punch | null };
+    type Result = {
+      corrected: {
+        index: number;
+        recordId: number;
+        isPayslipConfirmed: boolean;
+        pair: Pair;
+      }[];
+      unchanged: { index: number; recordId: number }[];
+      failed: {
+        index: number;
+        recordId: number;
+        statusCode: number;
+        code: string | null;
+        message: string;
+        pair: Pair | null;
+      }[];
+      isPayslipConfirmed: boolean;
+    };
+    const correctionsOf = (ids: number[]) =>
+      prisma.attendanceCorrection.count({
+        where: { attendanceRecordId: { in: ids } },
+      });
+
+    it('되는 줄만 저장한다 — 성공 · 바뀐 값 없음 · 그사이 고침 · 3개월 밖 · 없는 기록 · 가려진 직원이 섞여도 줄마다 결과, 성공 줄만 이력 한 건씩', async () => {
+      const id = await staff(directStoreId, '자일괄', false);
+      const d1 = addDays(today, -20);
+      const d2 = addDays(today, -19);
+      const d3 = addDays(today, -18);
+      const d4 = addDays(today, -17);
+      const old = addDays(today, -120);
+      // d1: 지각 + 확인 필요 퇴근, d2: 퇴근 미등록, d3: 이미 09:00–18:00, d4: 화면이 본 값과 다르게 보낸다, old: 3개월 밖
+      const in1 = await punch(id, directStoreId, 'CHECK_IN', at(d1, 9, 5));
+      const out1 = await punch(
+        id,
+        directStoreId,
+        'CHECK_OUT',
+        at(d1, 18, 7),
+        in1,
+        'OUT_OF_RADIUS_CHECKOUT',
+      );
+      const in2 = await punch(id, directStoreId, 'CHECK_IN', at(d2, 9, 10));
+      const in3 = await punch(id, directStoreId, 'CHECK_IN', at(d3, 9));
+      await punch(id, directStoreId, 'CHECK_OUT', at(d3, 18), in3);
+      const in4 = await punch(id, directStoreId, 'CHECK_IN', at(d4, 9, 3));
+      const inOld = await punch(id, directStoreId, 'CHECK_IN', at(old, 9, 3));
+      const hiddenIn = await prisma.attendanceRecord.findFirstOrThrow({
+        where: { staffMemberId: hiddenStaffId, kind: 'CHECK_IN' },
+      });
+      const nineToSix = { checkInTime: '09:00', checkOutTime: '18:00' };
+
+      const res = await post(
+        '/attendance-records/corrections',
+        {
+          items: [
+            {
+              recordId: in1,
+              ...nineToSix,
+              checkOutNextDay: false,
+              expectedCheckInAt: at(d1, 9, 5).toISOString(),
+              expectedCheckOutAt: at(d1, 18, 7).toISOString(),
+            },
+            {
+              recordId: in2,
+              ...nineToSix,
+              checkOutNextDay: false,
+              expectedCheckInAt: at(d2, 9, 10).toISOString(),
+            },
+            {
+              recordId: in3,
+              ...nineToSix,
+              checkOutNextDay: false,
+              expectedCheckInAt: at(d3, 9).toISOString(),
+              expectedCheckOutAt: at(d3, 18).toISOString(),
+            },
+            {
+              recordId: in4,
+              ...nineToSix,
+              checkOutNextDay: false,
+              expectedCheckInAt: at(d4, 9).toISOString(),
+            },
+            {
+              recordId: inOld,
+              checkInTime: '09:00',
+              expectedCheckInAt: at(old, 9, 3).toISOString(),
+            },
+            { recordId: 2_147_483_000, checkInTime: '09:00' },
+            {
+              recordId: hiddenIn.attendanceRecordId,
+              checkInTime: '09:00',
+              expectedCheckInAt: hiddenIn.recordedAt.toISOString(),
+            },
+          ],
+          reason: '09-18 맞추기',
+        },
+        200,
+      );
+      const body = res.body as Result;
+
+      expect(body.corrected).toEqual([
+        {
+          index: 0,
+          recordId: in1,
+          isPayslipConfirmed: false,
+          pair: {
+            checkIn: {
+              attendanceRecordId: in1,
+              recordedAt: at(d1, 9).toISOString(),
+              time: '09:00',
+            },
+            checkOut: {
+              attendanceRecordId: out1,
+              recordedAt: at(d1, 18).toISOString(),
+              time: '18:00',
+            },
+          },
+        },
+        expect.objectContaining({ index: 1, recordId: in2 }),
+      ]);
+      // 퇴근 미등록 짝에는 짝 퇴근이 새로 생긴다
+      expect(body.corrected[1].pair.checkOut).toMatchObject({
+        recordedAt: at(d2, 18).toISOString(),
+        time: '18:00',
+      });
+      expect(body.unchanged).toEqual([{ index: 2, recordId: in3 }]);
+      expect(body.failed).toEqual([
+        {
+          index: 3,
+          recordId: in4,
+          statusCode: 409,
+          code: 'ATTENDANCE_CHANGED',
+          message:
+            '그사이 다른 관리자가 이 기록을 고쳤습니다. 최신 기록을 다시 불러왔습니다.',
+          pair: {
+            checkIn: {
+              attendanceRecordId: in4,
+              recordedAt: at(d4, 9, 3).toISOString(),
+              time: '09:03',
+            },
+            checkOut: null,
+          },
+        },
+        {
+          index: 4,
+          recordId: inOld,
+          statusCode: 400,
+          code: null,
+          message: '최근 3개월 안의 기록만 고칠 수 있습니다.',
+          pair: expect.objectContaining({ checkOut: null }) as unknown,
+        },
+        {
+          index: 5,
+          recordId: 2_147_483_000,
+          statusCode: 404,
+          code: null,
+          message: '출퇴근 기록을 찾을 수 없습니다.',
+          pair: null,
+        },
+        {
+          index: 6,
+          recordId: hiddenIn.attendanceRecordId,
+          statusCode: 404,
+          code: null,
+          message: '출퇴근 기록을 찾을 수 없습니다.',
+          pair: null,
+        },
+      ]);
+      expect(body.isPayslipConfirmed).toBe(false);
+
+      // 성공 줄만 이력 한 건씩(같은 사유), 확인 필요 사유는 지워진다. 실패 · 바뀐 값 없음 줄은 아무것도 남기지 않는다
+      const corrections = await prisma.attendanceCorrection.findMany({
+        where: { attendanceRecordId: { in: [in1, in2, in3, in4, inOld] } },
+        orderBy: { attendanceRecordId: 'asc' },
+      });
+      expect(
+        corrections.map((c) => [c.attendanceRecordId, c.reason, c.correctedBy]),
+      ).toEqual([
+        [in1, '09-18 맞추기', bmId],
+        [in2, '09-18 맞추기', bmId],
+      ]);
+      const out1After = await prisma.attendanceRecord.findUniqueOrThrow({
+        where: { attendanceRecordId: out1 },
+      });
+      expect(out1After.reviewReason).toBeNull();
+      expect(
+        (
+          await prisma.attendanceRecord.findUniqueOrThrow({
+            where: { attendanceRecordId: in4 },
+          })
+        ).recordedAt,
+      ).toEqual(at(d4, 9, 3));
+    });
+
+    it('확인 필요 사유만 있는 같은 값 줄은 보정이다(사유 해제 + 이력)', async () => {
+      const id = await staff(directStoreId, '차사유', false);
+      const day = addDays(today, -15);
+      const inId = await punch(id, directStoreId, 'CHECK_IN', at(day, 9));
+      const outId = await punch(
+        id,
+        directStoreId,
+        'CHECK_OUT',
+        at(day, 18),
+        inId,
+        'OUT_OF_RADIUS_CHECKOUT',
+      );
+      const res = await post(
+        '/attendance-records/corrections',
+        {
+          items: [
+            {
+              recordId: outId,
+              checkInTime: '09:00',
+              checkOutTime: '18:00',
+              checkOutNextDay: false,
+              expectedCheckInAt: at(day, 9).toISOString(),
+              expectedCheckOutAt: at(day, 18).toISOString(),
+            },
+          ],
+          reason: '위치 확인함',
+        },
+        200,
+      );
+      expect((res.body as Result).corrected).toEqual([
+        expect.objectContaining({ index: 0, recordId: outId }),
+      ]);
+      expect(await correctionsOf([inId])).toBe(1);
+      expect(
+        (
+          await prisma.attendanceRecord.findUniqueOrThrow({
+            where: { attendanceRecordId: outId },
+          })
+        ).reviewReason,
+      ).toBeNull();
+    });
+
+    it('같은 직원의 줄은 차례대로 저장한다 — 앞 줄이 저장된 뒤 겹치게 된 뒷 줄만 409 ATTENDANCE_OVERLAP', async () => {
+      const id = await staff(directStoreId, '카겹침', false);
+      const day = addDays(today, -14);
+      const firstIn = await punch(id, directStoreId, 'CHECK_IN', at(day, 9));
+      const firstOut = await punch(
+        id,
+        directStoreId,
+        'CHECK_OUT',
+        at(day, 10),
+        firstIn,
+      );
+      const secondIn = await punch(id, directStoreId, 'CHECK_IN', at(day, 11));
+      const secondOut = await punch(
+        id,
+        directStoreId,
+        'CHECK_OUT',
+        at(day, 12),
+        secondIn,
+      );
+      // 앞 줄 09:00–10:30 은 지금 기록과 겹치지 않는다. 뒷 줄 10:00–12:00 은 원래 앞 짝(09–10)과는 맞닿기만 하지만 저장된 앞 줄과 겹친다
+      const res = await post(
+        '/attendance-records/corrections',
+        {
+          items: [
+            {
+              recordId: firstIn,
+              checkInTime: '09:00',
+              checkOutTime: '10:30',
+              checkOutNextDay: false,
+              expectedCheckInAt: at(day, 9).toISOString(),
+              expectedCheckOutAt: at(day, 10).toISOString(),
+            },
+            {
+              recordId: secondIn,
+              checkInTime: '10:00',
+              checkOutTime: '12:00',
+              checkOutNextDay: false,
+              expectedCheckInAt: at(day, 11).toISOString(),
+              expectedCheckOutAt: at(day, 12).toISOString(),
+            },
+          ],
+          reason: '겹침',
+        },
+        200,
+      );
+      const body = res.body as Result;
+      expect(body.corrected.map((c) => c.recordId)).toEqual([firstIn]);
+      expect(body.failed).toEqual([
+        expect.objectContaining({
+          index: 1,
+          recordId: secondIn,
+          statusCode: 409,
+          code: 'ATTENDANCE_OVERLAP',
+          pair: {
+            checkIn: expect.objectContaining({ time: '11:00' }) as unknown,
+            checkOut: expect.objectContaining({
+              attendanceRecordId: secondOut,
+              time: '12:00',
+            }) as unknown,
+          },
+        }),
+      ]);
+      expect(await correctionsOf([firstIn, secondIn])).toBe(1);
+      expect(
+        (
+          await prisma.attendanceRecord.findUniqueOrThrow({
+            where: { attendanceRecordId: firstOut },
+          })
+        ).recordedAt,
+      ).toEqual(at(day, 10, 30));
+    });
+
+    it('본문 형식 오류(101줄 · recordId 중복 · 사유 없음)는 요청 전체 400 이고 아무 줄도 저장하지 않는다', async () => {
+      const id = await staff(directStoreId, '타형식', false);
+      const day = addDays(today, -13);
+      const inId = await punch(id, directStoreId, 'CHECK_IN', at(day, 9, 5));
+      const line = {
+        recordId: inId,
+        checkInTime: '09:00',
+        expectedCheckInAt: at(day, 9, 5).toISOString(),
+      };
+      const many = await post(
+        '/attendance-records/corrections',
+        {
+          items: [
+            line,
+            ...Array.from({ length: 100 }, (_, i) => ({
+              recordId: 2_000_000_000 + i,
+              checkInTime: '09:00',
+            })),
+          ],
+          reason: '많음',
+        },
+        400,
+      );
+      expect((many.body as { message: string[] }).message).toContain(
+        '한 번에 100건까지 보정할 수 있습니다.',
+      );
+      await post(
+        '/attendance-records/corrections',
+        { items: [line, line], reason: '중복' },
+        400,
+      );
+      await post(
+        '/attendance-records/corrections',
+        { items: [line], reason: '  ' },
+        400,
+      );
+      expect(await correctionsOf([inId])).toBe(0);
+      expect(
+        (
+          await prisma.attendanceRecord.findUniqueOrThrow({
+            where: { attendanceRecordId: inId },
+          })
+        ).recordedAt,
+      ).toEqual(at(day, 9, 5));
     });
   });
 });
