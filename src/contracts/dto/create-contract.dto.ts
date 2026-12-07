@@ -203,7 +203,7 @@ export class CreateContractDto {
   @HalfHours(1, '월 기본시간은 1 이상, 30분(0.5시간) 단위의 시간입니다.')
   baseHours?: number;
 
-  /** 월 고정 연장근로 — 시간, 30분 단위. 정직원 월급에 미리 넣는 연장근로(고정 연장수당), 비우면 비포괄 */
+  /** 월 고정 연장근로 — 시간, 30분 단위. 정직원 월급에 미리 넣는 연장근로 시간 — 급여명세서 연장수당은 실제 연장에서 이 시간을 뺀 만큼만 준다(PAY-04) */
   @IsOptional()
   @IsNumber()
   @HalfHours()

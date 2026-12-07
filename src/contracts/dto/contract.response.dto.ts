@@ -191,7 +191,7 @@ export class ContractTermsDto {
   /** 월 기본시간 — 시간(0.5 단위) */
   @ApiProperty({ nullable: true, type: Number })
   baseHours: number | null;
-  /** 월 고정 연장근로 — 시간. 정직원 월급에 미리 넣는 연장근로(고정 연장수당), 없으면 비포괄 */
+  /** 월 고정 연장근로 — 시간. 정직원 월급에 미리 넣는 연장근로 시간 — 급여명세서 연장수당은 실제 연장에서 이 시간을 뺀 만큼만 준다(PAY-04) */
   @ApiProperty({ nullable: true, type: Number })
   monthlyOvertimeHours: number | null;
   /** 기본시간 중 야간근로 — 시간 */
