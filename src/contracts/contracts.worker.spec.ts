@@ -337,6 +337,7 @@ describe('ContractsService.updateWorker', () => {
     tx.staffMember.findFirst.mockResolvedValue({
       staffMemberId: 9,
       name: '김알바',
+      contracts: [],
       account: null,
     });
     await expect(

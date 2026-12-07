@@ -292,21 +292,22 @@ duplicate check like any other in-progress contract, `CONTRACT_IN_PROGRESS` with
   시작일 · id, an empty 시작일 last — `employedRenewalOf`) of the 재직 record at that store and phone — a 가입 완료 one,
   or a 가입 전 one with the same name (a 종이 계약 signed before 가입; the name rule of reusing a 가입 전 record) — and
   continues as above. A record with a 퇴직일 set is not linked this way (api #157 review). A 가입 완료 record with no such contract but an in-progress one stays 409 — the 재직 직원 409. A 가입 완료 재직
-  record with **no contract left at all** — every one ended before signing (the admin's [종료], WHALEERP-800, 거부, 만료,
+  record with **no contract left at all** (and the only 가입 재직 record on that number) — every one ended before signing (the admin's [종료], WHALEERP-800, 거부, 만료,
   대체) — takes the new contract on that record instead (WHALEERP-801, 2026-12-07 김민식 결정): not a 재계약
   (`previousContractId` null), sent to the app (서명 대기) like any 가입 완료 직원. Without this there was no way to write
   a new contract for them — no 체결 to renew, nothing to continue. A record with a 퇴직일 set is not used. `checkNotEmployed`
   decides it from the same lookup (`attachIdle`, create only — not 바로잡기 or 다시 올리기).
 - **The 재직 직원 409 says whose number it is and what to do** (WHALEERP-801, 2026-12-04 협의, `checkNotEmployed`).
   Before it was one sentence for every path, 「이 점포에 같은 번호로 재직 중인 직원이 있습니다.」, and the admin could not
-  tell which 직원 or what next. Now 「이 번호는 이 점포 재직 직원 {이름}의 번호입니다.」 plus, by path: 새로 작성 (`POST`)
-  「그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.」 (a 재직 직원 with a 체결 contract never
-  gets here — the save becomes a 재계약 — nor one with no contract left — the save goes on that record — so it is one with
-  an in-progress contract, which has no [새 계약]; 2026-12-07 김민식,
-  replacing the item's 「[새 계약]으로 작성」) · 임시저장 이어 쓰기 (`PUT` on 임시저장) 「이 임시저장을
-  삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.」 · 수정 요청 고쳐 쓰기 and 근로자 정보 수정 (`PUT` on 수정 요청,
-  `PATCH …/worker`) 「다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.」. The name is shown only when the admin can
-  see that 직원 — 점포 단위 범위, or the 직원 agreed to 본사 제공; otherwise 「이 번호는 이 점포 재직 직원의 번호입니다.」
+  tell which 직원 or what next. Now 「이 번호는 이 점포 재직 직원 {이름}의 번호입니다.」 plus what to do, chosen by the path
+  **and that 직원's contracts** so following it never ends in the same 409 (2026-12-07, code-review #344):
+  수정 요청 고쳐 쓰기 and 근로자 정보 수정 (`PUT` on 수정 요청, `PATCH …/worker`) 「다른 직원의 번호로 바꿀 수 없으니 번호를
+  확인해 주세요.」; otherwise, if that 직원 has an in-progress contract, 「그 직원에게 진행 중인 근로계약이 있으니 그 계약
+  상세에서 이어 쓰거나 종료해 주세요.」 (the item's 「상세에서 [새 계약]으로 작성」 for 새로 작성 was dropped — [새 계약] needs a
+  체결 contract; 2026-12-07 김민식); otherwise 임시저장 이어 쓰기 (`PUT` on 임시저장) of a 직원 with no 퇴직일 「이 임시저장을
+  삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.」 (a new save then renews or takes the empty record); anything else
+  (a 직원 with a 퇴직일, 바로잡기, 다시 올리기, two 가입 재직 records on the number) 「그 직원의 근로계약 상세를 확인해 주세요.」.
+  The name is shown only when the admin can see that 직원 — 점포 단위 범위, or the 직원 agreed to 본사 제공; otherwise 「이 번호는 이 점포 재직 직원의 번호입니다.」
   (ATT-30). Still 409, no code.
 - **재입사** — the 직원 is 퇴직 (or a 가입 전 직원 with a 퇴직일 set): a new record as below, linked to the old one, and
   the contract still stores `previousContractId`. A 가입 완료 직원 who is only 퇴직 예정 is still 재직 on that record, so

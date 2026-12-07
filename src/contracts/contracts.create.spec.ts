@@ -810,7 +810,7 @@ describe('ContractsService.create', () => {
       candidateAccountId: null,
       retiredDate: null,
       account: null,
-      contracts: [{ contractId: 31 }],
+      contracts: [{ status: 'PENDING_SIGNATURE' }],
     });
 
     const run = service.create(dto(), 1);
@@ -846,16 +846,16 @@ describe('ContractsService.create', () => {
               ],
             },
           },
-          select: { contractId: true },
-          take: 1,
+          select: { status: true },
         },
       },
+      orderBy: { staffMemberId: 'asc' },
     });
     expect(prisma.staffMember.create).not.toHaveBeenCalled();
   });
 
   it('계약 없이 남은 가입 재직 직원(서명 전에 종료 · 거부 · 만료)이면 막지 않고 그 레코드에 새 계약을 잇는다(WHALEERP-801)', async () => {
-    prisma.staffMember.findFirst.mockResolvedValue({
+    prisma.staffMember.findFirst.mockResolvedValueOnce({
       staffMemberId: 9,
       name: '김알바',
       joinStatus: 'JOINED',
@@ -864,6 +864,8 @@ describe('ContractsService.create', () => {
       account: null,
       contracts: [],
     });
+    // 같은 번호의 다른 가입 재직 레코드는 없다
+    prisma.staffMember.findFirst.mockResolvedValueOnce(null);
 
     await service.create(dto(), 1);
 
@@ -875,7 +877,26 @@ describe('ContractsService.create', () => {
     expect(prisma.staffMember.create).not.toHaveBeenCalled();
   });
 
-  it('계약 없이 남았어도 퇴직일을 정한 레코드에는 잇지 않는다 — 409', async () => {
+  it('계약 없는 가입 재직 레코드가 같은 번호로 하나 더 있으면 어디에 이을지 정할 수 없어 잇지 않고 409(code-review #344)', async () => {
+    prisma.staffMember.findFirst
+      .mockResolvedValueOnce({
+        staffMemberId: 9,
+        name: '김알바',
+        joinStatus: 'JOINED',
+        candidateAccountId: null,
+        retiredDate: null,
+        account: null,
+        contracts: [],
+      })
+      .mockResolvedValueOnce({ staffMemberId: 12 });
+
+    await expect(service.create(dto(), 1)).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세를 확인해 주세요.',
+    );
+    expect(prisma.contract.create).not.toHaveBeenCalled();
+  });
+
+  it('계약 없이 남았어도 퇴직일을 정한 레코드에는 잇지 않는다 — 계약을 확인하라고 409', async () => {
     prisma.staffMember.findFirst.mockResolvedValue({
       staffMemberId: 9,
       name: '김알바',
@@ -886,7 +907,9 @@ describe('ContractsService.create', () => {
       contracts: [],
     });
 
-    await expect(service.create(dto(), 1)).rejects.toThrow(ConflictException);
+    await expect(service.create(dto(), 1)).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 그 직원의 근로계약 상세를 확인해 주세요.',
+    );
     expect(prisma.contract.create).not.toHaveBeenCalled();
   });
 

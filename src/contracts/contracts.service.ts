@@ -948,49 +948,55 @@ const renewalStartTooEarly = (previousStart: string) =>
   );
 
 /**
- * 재직 직원 번호로 막혔을 때 할 일 — 경로마다 다르다(WHALEERP-801, 2026-12-04 협의).
- * - create: 체결을 거친 계약이 있는 재직 직원이면 새 작성이 재계약으로 이어져(employedRenewalOf) 이 409 가 나지 않는다. 나는 것은
- *   진행 중 계약만 있는 직원이라 [새 계약](체결 계약 필요)이 없다 — 그 진행 중 계약을 이어 쓰거나 종료(WHALEERP-800)하게 한다
- *   (2026-12-07 김민식, 일감 문구 「[새 계약]으로 작성」을 바꿈)
- * - draft: 임시저장 이어 쓰기 — 지우고 [근로계약서 작성]에서 새로 쓴다
+ * 재직 직원 번호로 막혔을 때 할 일(WHALEERP-801, 2026-12-04 협의 · 2026-12-07 리뷰로 바꿈). 경로만이 아니라 막은 직원의 계약
+ * 상태로 고른다 — 안내대로 했는데 다시 막히면 안 된다(code-review #344).
  * - fixed: 수정 요청 고쳐 쓰기 · 근로자 정보 수정 — 이미 보낸 계약이라 다른 직원 번호로 바꿀 수 없다
+ * - inProgress: 그 직원에게 진행 중 계약이 있다 — 새로 써도 다시 막히니 그 계약을 이어 쓰거나 종료(WHALEERP-800)하게 한다
+ *   (새 작성의 일감 문구 「상세에서 [새 계약]으로 작성」은 [새 계약]이 체결 계약을 요구해 따를 수 없어 바꿈, 2026-12-07 김민식)
+ * - draft: 임시저장 이어 쓰기이고 그 직원에게 진행 중 계약이 없고 퇴직일도 없다 — 새로 쓰면 재계약으로 잇거나(employedRenewalOf)
+ *   계약 없는 레코드에 잇는다(attachIdle). 지우고 [근로계약서 작성]에서 새로 쓴다
+ * - check: 그 밖(퇴직일을 정한 직원 · 바로잡기 · 다시 올리기 · 같은 번호 가입 레코드가 여럿) — 한 가지 할 일로 말할 수 없어
+ *   그 직원의 계약을 확인하게 한다
  */
 const EMPLOYED_NEXT = {
-  create:
+  fixed: '다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+  inProgress:
     '그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
   draft: '이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
-  fixed: '다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+  check: '그 직원의 근로계약 상세를 확인해 주세요.',
 } as const;
 
 /**
  * 이 점포에 같은 번호로 가입한 재직 직원이 있으면 409. 가입 전 레코드(초안 · 초대)는 보지 않는다 — 재직 상태가
  * 기본값이라, 계약이 거부 · 만료로 끝나 레코드가 남으면 그 사람의 새 초안을 영영 막는다. 같은 사람의 진행 중인
  * 계약을 대체할지 묻는 것은 계약 중복 검사(WHALEERP-129)의 일이다.
- * 문구는 어느 직원 번호인지와 할 일을 알린다(WHALEERP-801). 이름은 부르는 관리자가 그 직원을 볼 수 있을 때만 싣는다 — 점포
- * 단위 범위(storeLevel)가 있거나 직원이 본사 제공에 동의했을 때. 본사 역할에게 가려진 미동의 가맹 직원은 이름 없이(ATT-30).
- * 점포 단위 범위는 부르는 쪽이 트랜잭션 밖에서 미리 구한다 — AdminScopeService 는 자기 연결로 묻는다.
+ * 문구는 어느 직원 번호인지와 할 일을 알린다(WHALEERP-801, 위 EMPLOYED_NEXT). 이름은 부르는 관리자가 그 직원을 볼 수 있을
+ * 때만 싣는다 — 점포 단위 범위(storeLevel)가 있거나 직원이 본사 제공에 동의했을 때. 본사 역할에게 가려진 미동의 가맹 직원은
+ * 이름 없이(ATT-30). 점포 단위 범위는 부르는 쪽이 트랜잭션 밖에서 미리 구한다 — AdminScopeService 는 자기 연결로 묻는다.
  */
 async function checkNotEmployed(
   db: Prisma.TransactionClient,
   dto: Pick<CreateContractDto, 'storeId' | 'phone'>,
   exceptStaffMemberId: number | undefined,
   how: {
-    next: keyof typeof EMPLOYED_NEXT;
+    path: 'create' | 'draft' | 'fixed';
     storeLevel: boolean;
     /** 새 작성만 — 계약 없이 남은 가입 재직 레코드면 막지 않고 그 레코드를 돌려준다(아래) */
     attachIdle?: boolean;
   },
 ): Promise<RenewalRecord | null> {
+  const where = {
+    storeId: dto.storeId,
+    phone: dto.phone,
+    joinStatus: 'JOINED',
+    employmentStatus: 'EMPLOYED',
+    ...(exceptStaffMemberId !== undefined && {
+      staffMemberId: { not: exceptStaffMemberId },
+    }),
+  } satisfies Prisma.StaffMemberWhereInput;
   const employed = await db.staffMember.findFirst({
-    where: {
-      storeId: dto.storeId,
-      phone: dto.phone,
-      joinStatus: 'JOINED',
-      employmentStatus: 'EMPLOYED',
-      ...(exceptStaffMemberId !== undefined && {
-        staffMemberId: { not: exceptStaffMemberId },
-      }),
-    },
+    where,
+    orderBy: { staffMemberId: 'asc' },
     select: {
       staffMemberId: true,
       name: true,
@@ -998,35 +1004,46 @@ async function checkNotEmployed(
       candidateAccountId: true,
       retiredDate: true,
       ...HQ_SHARING_SELECT,
-      // 진행 중 · 체결 완료 계약이 하나라도 있는가(새 작성이 그 레코드에 이어도 되는지)
+      // 진행 중 · 체결 완료 계약(새 작성이 그 레코드에 이어도 되는지 · 할 일 문구)
       contracts: {
         where: { status: { in: [...IN_PROGRESS, 'SIGNED'] } },
-        select: { contractId: true },
-        take: 1,
+        select: { status: true },
       },
     },
   });
   if (!employed) return null;
+  const inProgress = employed.contracts.some((c) => c.status !== 'SIGNED');
+  // 같은 번호의 가입 재직 레코드가 하나 더 있으면 어느 쪽에 이을지 정할 수 없다 — 잇지 않고 막는다(code-review #344)
+  const another = async () =>
+    (await db.staffMember.findFirst({
+      where: { ...where, staffMemberId: { not: employed.staffMemberId } },
+      select: { staffMemberId: true },
+    })) !== null;
   // 계약 없이 남은 가입 재직 레코드(WHALEERP-801, 2026-12-07 김민식 결정) — 가입한 직원의 계약이 서명 전에 모두 끝났다(관리자
   // 종료 WHALEERP-800 · 거부 · 만료 · 대체). 체결 계약이 없어 재계약(employedRenewalOf)으로 잇지 못하고 진행 중 계약도 없어 이어 쓸
   // 것이 없는데 막으면 새 계약을 쓸 길이 없다 — 새 작성을 그 레코드에 잇는다(재계약 아님, 앱으로 받는다). 퇴직일을 정한 레코드는
   // 잇지 않는다(employedRenewalOf 와 같다)
-  if (
-    how.attachIdle &&
-    employed.contracts.length === 0 &&
-    !employed.retiredDate
-  )
+  const idle = employed.contracts.length === 0 && !employed.retiredDate;
+  if (how.attachIdle && idle && !(await another()))
     return {
       staffMemberId: employed.staffMemberId,
       joinStatus: employed.joinStatus,
       candidateAccountId: employed.candidateAccountId,
     };
+  const next: keyof typeof EMPLOYED_NEXT =
+    how.path === 'fixed'
+      ? 'fixed'
+      : inProgress
+        ? 'inProgress'
+        : how.path === 'draft' && !employed.retiredDate
+          ? 'draft'
+          : 'check';
   const named =
     (how.storeLevel || hqSharingConsentedOf(employed)) && employed.name
       ? ` ${employed.name}의`
       : '의';
   throw new ConflictException(
-    `이 번호는 이 점포 재직 직원${named} 번호입니다. ${EMPLOYED_NEXT[how.next]}`,
+    `이 번호는 이 점포 재직 직원${named} 번호입니다. ${EMPLOYED_NEXT[next]}`,
   );
 }
 
@@ -1352,8 +1369,8 @@ export class ContractsService {
           previousContractId === undefined ? [] : [previousContractId],
           previousContractId !== undefined,
         );
-      // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다. 여기까지 온 재직 직원은
-      // 진행 중 계약이 있는 사람이다 — 체결 계약이 있으면 재계약, 계약이 없으면 그 레코드에 잇는다(위 sameRecord)
+      // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다. 체결 계약이 있는 재직
+      // 직원은 위에서 재계약으로, 계약 없이 남은 레코드는 여기서 그 레코드에 잇는다(attachIdle)
       // 새 작성은 checkStore 가 점포 단위 범위를 요구했다 — 재직 직원 이름을 실어도 된다. 계약 없이 남은 가입 재직 레코드면
       // 막지 않고 그 레코드에 잇는다(바로잡기 · 다시 올리기는 잇지 않는다 — 대체할 · 겹치는 계약을 다룬다)
       const idleRecord = await checkNotEmployed(
@@ -1361,7 +1378,7 @@ export class ContractsService {
         dto,
         matchedRecord?.staffMemberId,
         {
-          next: 'create',
+          path: 'create',
           storeLevel: true,
           attachIdle: !correcting && !reupload,
         },
@@ -2039,7 +2056,7 @@ export class ContractsService {
       }
 
       await checkNotEmployed(tx, dto, current.staffMemberId, {
-        next: current.status === 'DRAFT' ? 'draft' : 'fixed',
+        path: current.status === 'DRAFT' ? 'draft' : 'fixed',
         storeLevel,
       });
       // 종이 계약은 체결 완료 계약을 대체하지 않는다 — 재계약 임시저장의 직전 계약은 새 계약 시작일에 하루 배치가 닫고, 그 밖의
@@ -2392,7 +2409,7 @@ export class ContractsService {
       let replacedContracts = false;
       if (phoneChanged) {
         await checkNotEmployed(tx, input, current.staffMemberId, {
-          next: 'fixed',
+          path: 'fixed',
           storeLevel,
         });
         const replaced = await inProgressAtStore(
