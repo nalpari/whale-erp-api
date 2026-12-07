@@ -1024,7 +1024,12 @@ instead, 체결 완료 is closed by 대체 or 퇴직. 수정 permission (`@MenuP
 After a 서명 대기 · 수정 요청 종료 the 직원 cannot act on it: 날인 · 거부 · 수정 요청 check the status first, so a signing
 screen left open gets 409 `CONTRACT_STATUS_CONFLICT` (`status: ENDED`, 「이미 종료된 근로계약입니다」), not 404. The 홈
 cards and popup list only 서명 대기 · 수정 요청, so it drops out there, and the expiry batch only looks at 서명 대기. In
-the 직원 앱's 내 계약 it disappears too — see 「Staff app: 내 계약 목록 · 상세」.
+the 직원 앱's 내 계약 it disappears too — see 「Staff app: 내 계약 목록 · 상세」. No notice is sent to the 직원; the 서명
+요청 알림 they already got no longer links to it (the 알림함 drops the link).
+
+Ending a 가입한 직원's contract leaves the 직원 레코드 as it is — 재직, 가입 완료 — which is right for a 재계약. When it was a
+new hire being called off, the record stays in the store's 직원 목록 with no contract (출근 is refused as `NO_CONTRACT`)
+until the admin closes it with 퇴직 처리, as with the 가입 전 record after a 서명 요청 전 종료.
 
 # Deleting a 임시저장: DELETE /contracts/:contractId
 
@@ -1206,10 +1211,12 @@ apply to reading.
   contract and one waiting for 소속 추가 확인 (only `candidate_account_id`) are absent too — the detail
   is the same 404 「근로계약을 찾을 수 없습니다.」 for all of them. A 퇴직 직원 still sees their contracts.
 - **Not shown: a 종료 that was never signed** (WHALEERP-800, 2026-12-07 김민식 결정). List, detail, files and the 알림함's
-  contract links use `myVisibleContractWhere` — `myContractWhere` minus `ENDED` contracts whose history has no row coming
-  from `SIGNED`: closed by the admin's [종료], 대체 or 퇴직 before the 직원 signed. To the 직원 it is as if it never came
-  (shown, it read 「계약 기간이 종료된 근로계약서입니다.」 for a contract that never ran). A 체결 완료 later closed — by the
-  batch, 대체 or 퇴직 — has a `SIGNED → ENDED` row and stays. 날인 · 거부 · 수정 요청 keep `myContractWhere`, so acting on
+  contract links use `myVisibleContractWhere` — `myContractWhere` minus `ENDED` contracts whose 종료 row did not come from
+  `SIGNED` (`some: { toStatus: ENDED, fromStatus: { not: SIGNED } }` — 종료 is final, so a contract has one such row):
+  closed by the admin's [종료], 대체 or 퇴직 before the 직원 signed. To the 직원 it is as if it never came (shown, it read
+  「계약 기간이 종료된 근로계약서입니다.」 for a contract that never ran). A 체결 완료 later closed — by the batch, 대체 or 퇴직
+  — has a `SIGNED → ENDED` row and stays, and so does an old 종료 with no history at all (taken as executed, like the
+  처리 완료본 download's `executed()`). 날인 · 거부 · 수정 요청 keep `myContractWhere`, so acting on
   such a contract is 409 (status 종료), not 404.
 - **`GET /me/contracts`** — all of them, not paged (a 직원 has a handful): `{ items, total }`. A row is
   `contractId` · `status` · `staffMemberId` (the 직원 레코드 — the same id as `GET /me/memberships`, where a 퇴직 record appears only with

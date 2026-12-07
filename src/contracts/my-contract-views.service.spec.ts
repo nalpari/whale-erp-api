@@ -87,7 +87,9 @@ describe('MyContractViewsService', () => {
         staffMember: { accountId: 77 },
         NOT: {
           status: 'ENDED',
-          contractStatusHistories: { none: { fromStatus: 'SIGNED' } },
+          contractStatusHistories: {
+            some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+          },
         },
       });
     });

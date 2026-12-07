@@ -948,8 +948,23 @@ describe('직원 근로계약 날인 (e2e, DB)', () => {
       prisma.contract.findMany({
         where: { contractId: { in: [waiting.contractId, asked.contractId] } },
         select: { status: true },
+        orderBy: { contractId: 'asc' },
       }),
     ).resolves.toEqual([{ status: 'ENDED' }, { status: 'ENDED' }]);
+
+    // 이력이 아예 없는 옛 종료는 체결된 것으로 보고 남긴다(처리 완료본 내려받기의 executed() 와 같다)
+    const legacy = await pending(a);
+    await prisma.contract.update({
+      where: { contractId: legacy.contractId },
+      data: { status: 'ENDED' },
+    });
+    await get(`/me/contracts/${legacy.contractId}`, auth).expect(200);
+    const after = await get('/me/contracts', auth).expect(200);
+    expect(
+      (after.body as { items: { contractId: number }[] }).items
+        .map((i) => i.contractId)
+        .sort((x, y) => x - y),
+    ).toEqual([signed.contractId, legacy.contractId].sort((x, y) => x - y));
   });
 
   it('상세 — 근무 조건 · 근로자 칸 · 사용자 칸 · 본인 대조 미리보기, 받은 sentAt 그대로 날인된다', async () => {

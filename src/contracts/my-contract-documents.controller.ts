@@ -30,11 +30,11 @@ export class MyContractDocumentsController {
   @ApiOkResponse({ type: DownloadUrlResponseDto })
   @ApiNotFoundResponse({
     description:
-      '내 계약이 아님(상세와 같은 본문) · 그 계약의 파일이 아님 · 상세 documents 에 없는 파일(직원 필기 서명)',
+      '내 계약이 아님(상세와 같은 본문 — 체결 없이 종료된 계약 포함) · 그 계약의 파일이 아님 · 상세 documents 에 없는 파일(직원 필기 서명)',
   })
   @ApiConflictResponse({
     description:
-      'CONTRACT_STATUS_CONFLICT — 서명 완료본(SIGNED_COPY)인데 서명 완료된 계약이 아님(직원 서명 대기 · 직원 수정 요청 · 서명 거절 · 계약 기간 만료, 서명 완료를 거치지 않은 종료). 본문 status 에 지금 상태',
+      'CONTRACT_STATUS_CONFLICT — 서명 완료본(SIGNED_COPY)인데 서명 완료된 계약이 아님(직원 서명 대기 · 직원 수정 요청 · 서명 거절 · 계약 기간 만료). 본문 status 에 지금 상태',
   })
   @ApiServiceUnavailableResponse({
     description: '첨부파일 저장소가 설정되지 않음',

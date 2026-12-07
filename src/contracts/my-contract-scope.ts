@@ -23,7 +23,8 @@ export const myContractWhere = (accountId: number) =>
 /**
  * 직원 앱이 보여 주는 내 계약 — 목록 · 상세 · 파일 · 알림 링크(WHALEERP-800, 2026-12-07 결정). 체결을 거치지 않고 닫힌 종료(관리자
  * [종료] · 대체 · 퇴직으로 서명 전에 닫힘)는 직원에게 받은 적 없는 것처럼 뺀다 — 남기면 「계약 기간이 종료된」 계약처럼 보인다.
- * 체결을 거쳤는지는 종료 줄이 체결 완료에서 왔는지(fromStatus SIGNED)로 본다. 날인 · 거부 · 수정 요청은 myContractWhere 그대로라
+ * 종료 줄이 체결 완료가 아닌 상태에서 왔으면(fromStatus ≠ SIGNED) 뺀다 — 종료는 끝 상태라 계약마다 종료 줄이 하나다. 이력이 아예
+ * 없는 옛 종료는 체결된 것으로 보고 남긴다(my-contract-documents executed() 와 같다). 날인 · 거부 · 수정 요청은 myContractWhere 그대로라
  * 열어 둔 서명 화면에서 보내면 404 가 아니라 409(이미 종료된 근로계약)다.
  */
 export const myVisibleContractWhere = (accountId: number) =>
@@ -31,7 +32,9 @@ export const myVisibleContractWhere = (accountId: number) =>
     ...myContractWhere(accountId),
     NOT: {
       status: 'ENDED',
-      contractStatusHistories: { none: { fromStatus: 'SIGNED' } },
+      contractStatusHistories: {
+        some: { toStatus: 'ENDED', fromStatus: { not: 'SIGNED' } },
+      },
     },
   }) satisfies Prisma.ContractWhereInput;
 
