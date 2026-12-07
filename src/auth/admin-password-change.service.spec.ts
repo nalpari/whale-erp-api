@@ -23,6 +23,7 @@ describe('AdminPasswordChangeService', () => {
   let ownHash: string;
   let tempHash: string;
   let tx: {
+    $executeRaw: jest.Mock;
     $queryRaw: jest.Mock;
     adminAccount: { findUniqueOrThrow: jest.Mock; update: jest.Mock };
     temporaryPassword: { findFirst: jest.Mock; updateMany: jest.Mock };
@@ -56,6 +57,7 @@ describe('AdminPasswordChangeService', () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     jest.setSystemTime(now);
     tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(),
       adminAccount: {
         findUniqueOrThrow: jest.fn().mockResolvedValue(account()),
@@ -134,6 +136,26 @@ describe('AdminPasswordChangeService', () => {
     });
     // 약관이 필요 없는 계정은 동의를 받지 않는다.
     expect(tx.termsAgreementLog.createMany).not.toHaveBeenCalled();
+  });
+
+  // 전환 배치는 유형 잠금 → 관리자 행 순서다. 행을 먼저 잠그고 유형 잠금을 기다리면 배치와 서로 기다리다 멈추고, 유형 잠금 없이 약관을
+  // 읽으면 시행 정각에 직전 버전으로 동의해 배치의 간주 동의에서 빠진다.
+  it('전환 배치 · 재동의와 같은 약관 유형 잠금(유형 코드 순)을 계정 행 잠금보다 먼저 잡는다', async () => {
+    const order: string[] = [];
+    tx.$executeRaw.mockImplementation((_s: unknown, key: unknown) => {
+      order.push(String(key));
+      return Promise.resolve(1);
+    });
+    tx.$queryRaw.mockImplementation(() => {
+      order.push('account');
+      return Promise.resolve([]);
+    });
+    await change();
+    expect(order).toEqual([
+      'terms_versions:PRIVACY_COLLECT',
+      'terms_versions:TERMS_SERVICE',
+      'account',
+    ]);
   });
 
   it('강제 변경 대상이 아니면 409', async () => {

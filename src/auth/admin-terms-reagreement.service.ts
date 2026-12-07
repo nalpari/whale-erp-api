@@ -36,7 +36,7 @@ const conflict = (code: string, message: string) =>
  * 경우. 보인 버전 id 들이 다시 동의할 약관과 정확히 같아야 한다(다르면 409 TERMS_CHANGED — 그사이 또 바뀌었다). 다시 동의할 것이
  * 없으면 409 TERMS_ALREADY_AGREED(다시 보낸 요청 — 화면은 팝업을 내린다). 동의한 적이 없는 계정은 409 TERMS_AGREEMENT_REQUIRED —
  * 재동의가 아니라 첫 로그인 동의(강제 비밀번호 변경)가 받는다. 유형 잠금 · 계정 행을 잠가 전환 배치 · 다른 재동의 요청과 차례로 쓴다
- * (첫 로그인 동의는 유형 잠금을 잡지 않는다 — 자정에 겹쳐 옛 버전을 남기면 다음 login-info 가 재동의를 묻는다). 강제 비밀번호 변경 중에도 열려 있다(미사용이던 계정은 임시 비밀번호로 돌아오기 쉽다).
+ * (회원가입 · 첫 로그인 동의도 같은 유형 잠금을 계정 행보다 먼저 잡는다). 강제 비밀번호 변경 중에도 열려 있다(미사용이던 계정은 임시 비밀번호로 돌아오기 쉽다).
  */
 @Injectable()
 export class AdminTermsReagreementService {

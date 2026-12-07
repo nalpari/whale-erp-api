@@ -7,6 +7,7 @@ import {
 import { ADMIN_SESSION_LIFETIME_MS } from '../admin-session/admin-session.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
+import { lockType } from '../terms-versions/terms-version-management.service';
 import {
   ADMIN_PASSWORD_MESSAGES,
   validateAdminPassword,
@@ -38,6 +39,9 @@ export class AdminPasswordChangeService {
     clientAddress: string | undefined,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      // 필수 약관 동의를 같이 받을 수 있어 전환 배치 · 재동의와 같은 유형 잠금(유형 코드 순)을 먼저 잡는다. 행보다 먼저라야 배치(유형 →
+      // 관리자 행)와 서로 기다리다 멈추지 않고, 잠근 뒤 읽어야 시행 정각에 직전 버전으로 동의해 간주 동의에서 빠지지 않는다.
+      for (const type of [...REQUIRED_TERMS].sort()) await lockType(tx, type);
       // 로그인 · 임시 비밀번호 발급과 같은 행 잠금 — 그 사이 다시 발급되면 그 뒤에 본다.
       await tx.$queryRaw`SELECT 1 FROM admin_accounts WHERE admin_account_id = ${adminAccountId} FOR UPDATE`;
       const now = new Date();
