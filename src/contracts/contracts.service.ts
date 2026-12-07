@@ -2323,7 +2323,14 @@ export class ContractsService {
                   signDeadlineAt: current.signDeadlineAt,
                   draftAction: current.draftAction,
                   staffMemberId: current.staffMemberId,
-                  staffMember: current.staffMember,
+                  // 종이 계약 초대가 되돌릴 후보 계정은 이번에 판별한 값이다(위에서 레코드에 썼다) — 임시저장 때 값을 되살리지 않게(PR-Agent,
+                  // 재발송과 같다). 보내기(sends)는 지금처럼 보내기 전 값이다
+                  staffMember: sends
+                    ? current.staffMember
+                    : {
+                        ...current.staffMember,
+                        candidateAccountId: invite.candidateAccountId,
+                      },
                 },
                 statusChanged: sends,
                 phoneChanged: dto.phone !== current.staffMember.phone,
