@@ -2,7 +2,6 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   checkReplace,
-  checkWorkTimeOverlap,
   correctionTargets,
   dropOrphanRecords,
   InProgressContract,
@@ -12,9 +11,7 @@ import {
   linkReplacement,
   replaceContracts,
   unlinkReplacement,
-  shiftOverlaps,
 } from './contract-duplicates';
-import { CreateContractDto } from './dto/create-contract.dto';
 
 // 409 확인창에 싣는 사람 · 기간 — 중복 판정에는 쓰지 않는다
 const WHO = {
@@ -130,56 +127,6 @@ describe('periodsOverlap', () => {
     expect(periodsOverlap({ start: bs, end: be }, { start: as, end: ae })).toBe(
       expected,
     );
-  });
-});
-
-describe('shiftOverlaps', () => {
-  const h = (n: number) => n * 60;
-
-  it('같은 요일에서 겹친 구간만 준다', () => {
-    expect(
-      shiftOverlaps(
-        [{ weekday: 'MON', start: h(10), end: h(16) }],
-        [{ weekday: 'MON', start: h(14), end: h(20) }],
-      ),
-    ).toEqual([{ weekday: 'MON', start: h(14), end: h(16) }]);
-  });
-
-  it('맞닿기만 하면(10:00 종업 · 10:00 시업) 겹치지 않는다', () => {
-    expect(
-      shiftOverlaps(
-        [{ weekday: 'MON', start: h(10), end: h(14) }],
-        [{ weekday: 'MON', start: h(6), end: h(10) }],
-      ),
-    ).toEqual([]);
-  });
-
-  it('요일이 다르면 겹치지 않는다', () => {
-    expect(
-      shiftOverlaps(
-        [{ weekday: 'MON', start: h(10), end: h(14) }],
-        [{ weekday: 'TUE', start: h(10), end: h(14) }],
-      ),
-    ).toEqual([]);
-  });
-
-  it('같은 요일 구간은 이어 붙이고, 요일 순서(월→일)로 준다', () => {
-    expect(
-      shiftOverlaps(
-        [
-          { weekday: 'SUN', start: h(9), end: h(12) },
-          { weekday: 'MON', start: h(9), end: h(18) },
-        ],
-        [
-          { weekday: 'MON', start: h(13), end: h(15) },
-          { weekday: 'MON', start: h(10), end: h(13) },
-          { weekday: 'SUN', start: h(11), end: h(20) },
-        ],
-      ),
-    ).toEqual([
-      { weekday: 'MON', start: h(10), end: h(15) },
-      { weekday: 'SUN', start: h(11), end: h(12) },
-    ]);
   });
 });
 
@@ -451,137 +398,6 @@ describe('dropOrphanRecords', () => {
     const db = { staffMember: { deleteMany } };
     await dropOrphanRecords(db as unknown as Prisma.TransactionClient, [3], 3);
     expect(deleteMany).not.toHaveBeenCalled();
-  });
-});
-
-describe('checkWorkTimeOverlap', () => {
-  const t = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
-  const dto = (over: Partial<CreateContractDto> = {}): CreateContractDto => ({
-    name: '남도현',
-    phone: '01090145563',
-    storeId: 11,
-    jobTitle: '바리스타',
-    employmentType: 'PART_TIME',
-    startDate: '2026-11-01',
-    workDays: [
-      { weekday: 'MON', startTime: '10:00', endTime: '16:00' },
-      { weekday: 'WED', startTime: '10:00', endTime: '16:00' },
-    ],
-    ...over,
-  });
-  const other = {
-    startDate: new Date('2026-09-01T00:00:00.000Z'),
-    endDate: null,
-    staffMember: { retiredDate: null as Date | null },
-    contractWorkDays: [
-      { weekday: 'MON', startTime: t('14:00'), endTime: t('20:00') },
-      { weekday: 'TUE', startTime: t('10:00'), endTime: t('16:00') },
-    ],
-  };
-  const db = (rows: unknown[]) => {
-    const findMany = jest.fn().mockResolvedValue(rows);
-    return { db: { contract: { findMany } }, findMany };
-  };
-
-  it('다른 점포 · 같은 번호의 발송 대기~체결 완료 계약을 본다', async () => {
-    const { db: d, findMany } = db([]);
-    await checkWorkTimeOverlap(d as unknown as Prisma.TransactionClient, dto());
-    expect(findMany).toHaveBeenCalledWith({
-      where: {
-        storeId: { not: 11 },
-        status: {
-          in: [
-            'PENDING_SEND',
-            'PENDING_SIGNATURE',
-            'CORRECTION_REQUESTED',
-            'SIGNED',
-          ],
-        },
-        staffMember: { phone: '01090145563' },
-      },
-      select: {
-        startDate: true,
-        endDate: true,
-        staffMember: { select: { retiredDate: true } },
-        contractWorkDays: {
-          select: { weekday: true, startTime: true, endTime: true },
-        },
-      },
-    });
-  });
-
-  it('겹치면 409 — 내 근무와 겹친 요일 · 시각만 알리고 점포는 드러내지 않는다 (WHALEERP-744)', async () => {
-    const { db: d } = db([other]);
-    const error = await checkWorkTimeOverlap(
-      d as unknown as Prisma.TransactionClient,
-      dto(),
-    ).catch((e: ConflictException) => e);
-    expect(error).toBeInstanceOf(ConflictException);
-    expect((error as ConflictException).getResponse()).toEqual({
-      statusCode: 409,
-      error: 'Conflict',
-      code: 'WORK_TIME_OVERLAP',
-      // 월 10-16(나) × 월 14-20(다른 점포) → 월 14-16. 화요일은 내 근무가 없어 겹치지 않는다
-      message: '월 14:00~16:00 근무가 다른 점포 근로계약과 겹칩니다.',
-      overlaps: [{ weekday: 'MON', startTime: '14:00', endTime: '16:00' }],
-    });
-  });
-
-  it('겹친 구간이 여럿이면 「 · 」로 잇는다', async () => {
-    const both = {
-      ...other,
-      contractWorkDays: [
-        ...other.contractWorkDays,
-        { weekday: 'WED', startTime: t('09:00'), endTime: t('11:00') },
-      ],
-    };
-    const error = await checkWorkTimeOverlap(
-      db([both]).db as unknown as Prisma.TransactionClient,
-      dto(),
-    ).catch((e: ConflictException) => e);
-    expect((error as ConflictException).getResponse()).toMatchObject({
-      message:
-        '월 14:00~16:00 · 수 10:00~11:00 근무가 다른 점포 근로계약과 겹칩니다.',
-    });
-  });
-
-  it('퇴직한 직원 레코드의 계약은 퇴직일까지만 본다', async () => {
-    const retired = {
-      ...other,
-      staffMember: { retiredDate: new Date('2026-10-31T00:00:00.000Z') },
-    };
-    // 새 계약은 11-01 부터 — 퇴직일 뒤라 겹치지 않는다
-    await expect(
-      checkWorkTimeOverlap(
-        db([retired]).db as unknown as Prisma.TransactionClient,
-        dto(),
-      ),
-    ).resolves.toBeUndefined();
-    // 퇴직일 전부터 시작하면 그 사이가 겹친다
-    await expect(
-      checkWorkTimeOverlap(
-        db([retired]).db as unknown as Prisma.TransactionClient,
-        dto({ startDate: '2026-10-15' }),
-      ),
-    ).rejects.toThrow(ConflictException);
-  });
-
-  it('계약 기간이 겹치지 않으면 시간이 같아도 지나간다', async () => {
-    const { db: d } = db([
-      { ...other, endDate: new Date('2026-10-31T00:00:00.000Z') },
-    ]);
-    await expect(
-      checkWorkTimeOverlap(d as unknown as Prisma.TransactionClient, dto()),
-    ).resolves.toBeUndefined();
-  });
-
-  it('근무 요일이 없으면 묻지 않는다', async () => {
-    const { db: d, findMany } = db([other]);
-    await checkWorkTimeOverlap(
-      d as unknown as Prisma.TransactionClient,
-      dto({ workDays: [] }),
-    );
-    expect(findMany).not.toHaveBeenCalled();
   });
 });
 

@@ -68,7 +68,7 @@ export class MyContractListItemDto {
 }
 
 export class MyContractListResponseDto {
-  /** 서명 대기(기한이 급한 순) · 수정 요청 → 서명 완료(최근 것부터) → 끝난 계약(거절 · 만료 · 종료 · 날인할 수 없는 서명 대기, 근무 종료일이 늦은 것부터) */
+  /** 서명 대기(기한이 급한 순) · 수정 요청 → 서명 완료(최근 것부터) → 끝난 계약(거절 · 만료 · 종료 · 날인할 수 없는 서명 대기 · 퇴직한 레코드의 서명 완료, 근무 종료일이 늦은 것부터) */
   @ApiProperty({ type: [MyContractListItemDto] })
   items: MyContractListItemDto[];
   total: number;

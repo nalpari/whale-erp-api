@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice; admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T00:48:27Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -13,11 +13,11 @@ sources:
   - id: contracts-controller
     resource: ../../src/contracts/contracts.controller.ts
     title: ContractsController
-    last_modified: 2026-11-19T08:05:22Z
+    last_modified: 2026-12-04T07:46:37Z
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-12-03T01:56:27Z
+    last_modified: 2026-12-04T07:46:37Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -29,7 +29,7 @@ sources:
   - id: contract-duplicates
     resource: ../../src/contracts/contract-duplicates.ts
     title: 계약 중복 검사 (WHALEERP-129)
-    last_modified: 2026-12-03T01:56:27Z
+    last_modified: 2026-12-04T07:46:37Z
   - id: contract-status
     resource: ../../src/contracts/contract-status.ts
     title: 계약 상태 전환 (WHALEERP-151)
@@ -37,7 +37,7 @@ sources:
   - id: contract-send
     resource: ../../src/contracts/contract-send.service.ts
     title: 근로계약 재발송 (WHALEERP-136 · 611)
-    last_modified: 2026-11-13T09:09:00Z
+    last_modified: 2026-12-04T07:46:37Z
   - id: contract-delivery
     resource: ../../src/contracts/contract-delivery.service.ts
     title: 근로계약 보내기 (WHALEERP-136)
@@ -53,7 +53,7 @@ sources:
   - id: contract-response-dto
     resource: ../../src/contracts/dto/contract.response.dto.ts
     title: 근로계약 응답 DTO — 목록 statusCounts · staffJoinState · staffRetired · endReason, 상세 칸 · histories endReason
-    last_modified: 2026-12-03T02:33:52Z
+    last_modified: 2026-12-04T07:46:37Z
   - id: list-query
     resource: ../../src/contracts/dto/list-contracts-query.dto.ts
     title: ListContractsQueryDto
@@ -73,7 +73,7 @@ sources:
   - id: my-contract-views
     resource: ../../src/contracts/my-contract-views.service.ts
     title: 직원 앱 근로계약 목록 · 상세 (WHALEERP-610)
-    last_modified: 2026-12-04T06:00:00Z
+    last_modified: 2026-12-07T00:48:27Z
   - id: contracts-menu
     resource: ../../src/contracts/contracts-menu.ts
     title: 근로계약 관리 메뉴 상수(CONTRACTS_MENU) — 서비스의 권한 재확인과 직원 목록 · 상세의 workDays 판정이 같이 쓴다
@@ -380,8 +380,8 @@ and of 서명 거절 · 계약 기간 만료, and the 근로자 정보 수정 (`
 /contracts/:id/worker`, whose DTO has no `baseHours`) that re-sends it.
 The 재직 확인, the duplicate checks, 초대 유형 판별 and the writes run in one
 transaction under a transaction-scoped advisory lock on `contracts:{phone}`
-(`lockPeople`) — per person, not per store, because the overlap check looks
-at the person's other stores — so a double click or two overlapping requests
+(`lockPeople`) — per person, not per store, because 초대 유형 판별 looks at the
+number's account whatever the store — so a double click or two overlapping requests
 for the same person cannot both pass the checks before either writes; a
 failure leaves nothing behind. `PUT` takes the same lock. `created_by` is the
 token's `sub`. Returns `201 { contractId, staffMemberId, status, draftAction }` — the status after saving and what
@@ -437,23 +437,16 @@ What it refuses, before writing:
   another number, a `DELETE`), or the conditional delete · close touches 0
   rows, it is a 409 and nothing is written. Records left with no contract are
   deleted.[^contract-duplicates]
-- **409 `WORK_TIME_OVERLAP`** — 초안 저장 only (not 임시저장): a contract of the
-  same phone at **another** store (발송 대기 · 서명 대기 · 체결 완료, periods
-  overlapping; no end date = open-ended) works the same weekday at overlapping
-  times. Touching ends (16:00 종업 · 16:00 시업) do not count; breaks are not
-  subtracted. A record that has retired counts only up to its `retired_date`
-  — 퇴직 처리 does not close a 체결 완료 contract, which would otherwise block
-  other stores for good. The body carries the overlapping 요일 · 시간 so the admin
-  can fix the schedule at once (WHALEERP-744, 2026-11-19 사용자 결정): message
-  「월 14:00~16:00 근무가 다른 점포 근로계약과 겹칩니다.」 (several joined with ` · `,
-  요일 순) and `overlaps: [{ weekday, startTime, endTime }]` — only the part that
-  overlaps what the admin entered, never the store, BP or contract. This replaces
-  운영 정책 CTR-26 (재영 2026-10-13), which sent only the code and 「다른 점포
-  근로계약과 근무 시간이 겹칩니다.」 so that a phone number could not map someone
-  else's 근무 패턴. The user accepted that trade-off knowing that 「겹친 부분만」
-  does not stop probing: an admin who enters 월~일 00:00~23:30 for any phone gets
-  that person's whole 근무 at other stores (other BPs included) in one 409, and the
-  rolled-back save leaves no trace.
+- **No cross-store 근무 시간 check** (WHALEERP-797, 2026-12-04 김민식 결정). Until then a 초안 저장 was 409
+  `WORK_TIME_OVERLAP` when a contract of the same phone at another store (발송 대기 · 서명 대기 · 체결 완료) worked the
+  same weekday at overlapping times (운영 정책 CTR-26, 2026-10-13; the overlapping 요일 · 시간 in the body since
+  WHALEERP-744). It is gone everywhere — 저장, 이어 쓰기, 근로자 정보 수정, 거부 · 만료 재발송 and the detail's
+  `canResend` — with no exception for stores of the same 사업자. Nothing else relied on it: the 근무스케줄 overlap
+  exclusion and the 출퇴근 overlap check are per 직원 레코드 (one per store), 급여 is per store and contract, and the
+  직원 앱's open 출근 is per account, so one person still cannot be checked in at two stores at once. What it no longer
+  catches is an entry mistake, or two contracts of the same 사업주 whose hours the law adds up. It also closes the
+  probing leak the 409 had (entering 월~일 00:00~23:30 for any phone returned that person's 근무 at other stores).
+  Manyfast(CTR-26) was not asked to change (2026-12-04 지시).
 
 **주휴일 is chosen by the admin** (노무사 확인 2026-10-14, 질문 4 — 주휴일은 특정
 요일로 정해야 한다; until then it was always NULL, 2026-10-08). `weeklyHoliday` is
@@ -507,7 +500,7 @@ both parties signed (required) and `wageContract` a separately signed 임금계�
 (`AttachmentFieldsInterceptor` · `assertUpload`). `contractMethod` must be
 `PAPER`; the contract is saved straight to 체결 완료 (`SIGNED`) with an `ADMIN`
 history row — no 발송, no 날인 기한 — after every check 초안 저장 does
-(대체 · 다른 점포 겹침 · 초대 유형 판별: 종이 계약 직원에게도 가입 초대를 보낸다).
+(대체 · 초대 유형 판별: 종이 계약 직원에게도 가입 초대를 보낸다).
 **A 종이 계약 does not replace 체결 완료** (WHALEERP-156, 2026-10-26 김민식 · 재영 확인 — it used to, api #49, which
 left a gap when a 재계약 was registered early: a 1/1 contract uploaded on 12/10 closed the one running to 12/31 that
 day). The previous contract of a 재계약 is closed by the batch on the new 시작일 instead. To keep 등록 pressed twice
@@ -707,7 +700,7 @@ It also carries the 발송 · 처리 정보 the 상세 shows (WHALEERP-328, 2026
   or 퇴직 처리, so those rows are blanked too, although at runtime such side-effect closes keep the last admin.
   Otherwise the 관리자 is unknown and it is null, so the detail shows `modifiedAt` with `modifiedBy: null`.
 - `canResend` — whether policy allows `POST …/send`: 발송 대기 · 서명 대기, or 거부 · 만료 that can be reopened
-  (`reopenBlockOf` · 근무 시간 겹침, WHALEERP-153). A 가입 완료 직원 gets the app notice, a 가입 전 직원 the 가입 초대,
+  (`reopenBlockOf`, WHALEERP-153). A 가입 완료 직원 gets the app notice, a 가입 전 직원 the 가입 초대,
   or the 소속 추가 확인 요청 when the number has an account (WHALEERP-130 — it stays 발송 대기 until the 직원 accepts).
   The staff list's `contract.canResend` covers only 발송 대기 · 서명 대기 (`INVITE_RESENDABLE` — 거부 · 만료 is resent
   from the 상세) and adds its 가입·인증 column policy for a 가입 전 직원 (a joined 직원 is false there, true here — the
@@ -821,14 +814,14 @@ before it, as the 종이 재계약 overlap 409 ignores them) — overlaps its pe
 (`hasOverlappingSigned` with an open end — one that ended before it does not block; a contract without 시작일 is
 blocked by any other 체결 완료 — its period is unknown; api #158 review · code-review) — old terms must not
 be signed next to or ahead of a newer contract; a 재계약 does that — or, for a 재계약, when the same previous contract already has
-another live 재계약 (WHALEERP-156). These are 409 `REOPEN_BLOCKED` with the reason as `message` (a code so the screen shows the reason instead of reloading as stale), the 재발송 reads the store `FOR SHARE` so a 폐점 cannot slip in between (the detail reads it without a lock — it is outside a transaction), and the 근무 시간 겹침 is 409 `WORK_TIME_OVERLAP`. The body may carry `expectedStatus` and `expectedSentAt` (`SendContractDto`, the status and last 발송 시각 the screen
+another live 재계약 (WHALEERP-156). These are 409 `REOPEN_BLOCKED` with the reason as `message` (a code so the screen shows the reason instead of reloading as stale), the 재발송 reads the store `FOR SHARE` so a 폐점 cannot slip in between (the detail reads it without a lock — it is outside a transaction). The body may carry `expectedStatus` and `expectedSentAt` (`SendContractDto`, the status and last 발송 시각 the screen
 showed): when either differs from the contract the 재발송 is 409 `CONTRACT_STATUS_CONFLICT` — a 서명 대기 screen left
 open must not revive a contract the 직원 has just rejected (status), and two tabs must not each resend the same 발송 대기 ·
 서명 대기 contract, whose status stays the same (발송 시각, changed by every 재발송; front #136 re-review). Both are
-optional — an older screen without them is sent as before (the 직원 목록 sends only the status). One function decides it (`reopenBlockOf`, `contract-reopen.ts`) and the detail's `canResend` also runs the 근무 시간 check (`reopenWorkTimeFree` — only `WORK_TIME_OVERLAP` turns it false, other errors propagate); the detail's
+optional — an older screen without them is sent as before (the 직원 목록 sends only the status). One function decides it (`reopenBlockOf`, `contract-reopen.ts`); the detail's
 `canResend` is false in those cases too. The 직원 목록's invitation `canResend` stays 발송 대기 · 서명 대기 only — a
 거부 · 만료 재발송 is done from the contract detail.
-It also runs the cross-store 근무 시간 겹침 check with the contract's own 근무 요일 · 기간 (`checkReopenWorkTime`, 409 `WORK_TIME_OVERLAP` — a 거부 · 만료 contract is not counted by that check, so another store may have taken the hours meanwhile; api #158 review). If the 가입 초대 then fails to go out, it rolls back to 거부 · 만료, not to 임시저장 (`restoredStatusOf`). 종료 is never
+It does not look at other stores' 근무 시간 (WHALEERP-797 — until then it ran the cross-store check here too). If the 가입 초대 then fails to go out, it rolls back to 거부 · 만료, not to 임시저장 (`restoredStatusOf`). 종료 is never
 resent — a new contract instead.
 
 - **How the 직원 receives it** (`channelOf`): not 가입 완료 and no account for the number
@@ -1010,8 +1003,7 @@ either (400, as in `PUT`).
   수정 요청 goes straight to 서명 대기 (`ADMIN` history), never through 발송 대기. A new phone with
   no account turns 서명 대기 into a 가입 초대 (발송 대기).
 - A **new phone** re-runs, for the new number: 재직 확인, the same-store duplicate check
-  (409 `CONTRACT_IN_PROGRESS`, confirmed with `replaceContractIds`), the other-store
-  근무 시간 겹침, and 초대 유형 판별 (`draft_action`, `candidate_account_id`). Both numbers are
+  (409 `CONTRACT_IN_PROGRESS`, confirmed with `replaceContractIds`) and 초대 유형 판별 (`draft_action`, `candidate_account_id`). Both numbers are
   locked. Changing the phone needs the store per store (403 otherwise), as in `PUT`.
 - `contract_parties` gets the new values; the 직원 레코드's name and phone follow unless it
   is 가입 완료 (`JOINED`) — then the record carries account values and is left alone.

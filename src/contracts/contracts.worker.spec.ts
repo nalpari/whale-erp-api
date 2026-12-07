@@ -333,7 +333,7 @@ describe('ContractsService.updateWorker', () => {
     },
   );
 
-  it('번호를 바꾸면 새 번호로 재직 확인 · 진행 중 계약 · 근무 시간 겹침 · 초대 유형 판별을 다시 한다', async () => {
+  it('번호를 바꾸면 새 번호로 재직 확인 · 진행 중 계약 · 초대 유형 판별을 다시 한다 — 다른 점포 근무 시간은 보지 않는다(WHALEERP-797)', async () => {
     await service.updateWorker(9, 7, dto({ phone: '01011112222' }));
     expect(tx.staffMember.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -344,8 +344,8 @@ describe('ContractsService.updateWorker', () => {
         }) as object,
       }),
     );
-    // 같은 점포 진행 중 계약(자기 빼고) · 다른 점포 근무 시간 겹침
-    expect(tx.contract.findMany).toHaveBeenCalledTimes(2);
+    // 같은 점포 진행 중 계약(자기 빼고)뿐이다
+    expect(tx.contract.findMany).toHaveBeenCalledTimes(1);
     expect(tx.account.findMany).toHaveBeenCalled();
     // 새 번호에는 계정이 없다 → 가입 초대를 보내 발송 대기로. 옛 번호의 초대는 보내기(prepare)가 무효로 한다
     expect(tx.contract.updateMany).toHaveBeenCalledWith({
