@@ -177,16 +177,26 @@ export class TermsVersionActivationService {
         INSERT INTO "terms_agreement_logs" ("admin_account_id", "terms_version_id", "is_agreed", "channel")
         SELECT "admin_account_id", ${next}, true, 'TERMS_CHANGED' FROM moved`);
     }
+    // 대상 계정 행을 FOR SHARE 로 잠가, 정각에 겹친 직원 회원 탈퇴(계정 행 FOR UPDATE → 동의 이력 파기)가 끝나기를 기다리고 잠근 행의
+    // 새 상태로 탈퇴를 다시 거른다 — 상태를 문장 시작 때 한 번만 보면 탈퇴로 지운 계정에 「약관변경」 한 줄이 다시 남는다(적대적 리뷰
+    // 2026-12-07). DISTINCT ON 은 잠금과 함께 쓸 수 없어 마지막 이력은 IN 의 하위 조회로 뺐다.
     return tx.$executeRaw(Prisma.sql`
+      WITH targets AS (
+        SELECT a."account_id"
+          FROM "accounts" a
+         WHERE a."status" <> 'WITHDRAWN'
+           AND a."account_id" IN (
+             SELECT l."account_id"
+               FROM (SELECT DISTINCT ON ("account_id") "account_id", "is_agreed"
+                       FROM "account_terms_agreement_logs"
+                      WHERE "terms_version_id" = ${previous}
+                      ORDER BY "account_id", "agreed_at" DESC, "account_terms_agreement_log_id" DESC) l
+              WHERE l."is_agreed")
+         FOR SHARE OF a)
       INSERT INTO "account_terms_agreement_logs" ("account_id", "terms_version_id", "is_agreed", "channel")
-      SELECT l."account_id", ${next}, true, 'TERMS_CHANGED'
-        FROM (SELECT DISTINCT ON ("account_id") "account_id", "is_agreed"
-                FROM "account_terms_agreement_logs"
-               WHERE "terms_version_id" = ${previous}
-               ORDER BY "account_id", "agreed_at" DESC, "account_terms_agreement_log_id" DESC) l
-        JOIN "accounts" a ON a."account_id" = l."account_id"
-       WHERE l."is_agreed" AND a."status" <> 'WITHDRAWN'
-         AND NOT EXISTS (SELECT 1 FROM "account_terms_agreement_logs" x
-                          WHERE x."account_id" = l."account_id" AND x."terms_version_id" = ${next})`);
+      SELECT t."account_id", ${next}, true, 'TERMS_CHANGED'
+        FROM targets t
+       WHERE NOT EXISTS (SELECT 1 FROM "account_terms_agreement_logs" x
+                          WHERE x."account_id" = t."account_id" AND x."terms_version_id" = ${next})`);
   }
 }

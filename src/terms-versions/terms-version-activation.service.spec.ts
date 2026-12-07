@@ -196,7 +196,24 @@ describe('TermsVersionActivationService.run — 시행일이 온 버전으로 �
     expect(sqls[0]).toContain('DISTINCT ON');
     expect(sqls[0]).toContain('l."is_agreed"');
     expect(sqls[0]).toContain('NOT EXISTS');
-    expect(valuesOf(workCalls(tx.$executeRaw)[1])).toEqual([6, 5, 6]);
+    expect(valuesOf(workCalls(tx.$executeRaw)[1])).toEqual([5, 6, 6]);
+  });
+
+  // 직원 회원 탈퇴는 계정 행을 FOR UPDATE 로 잡고 동의 이력을 지운다. 상태를 문장 시작 때 한 번만 보면, 정각에 겹친 탈퇴가 커밋된 뒤
+  // 그 계정에 「약관변경」 한 줄을 다시 넣는다(탈퇴 즉시 파기가 깨짐, 적대적 리뷰 2026-12-07). 대상 계정 행을 잠가 탈퇴를 기다리고,
+  // 잠근 뒤 상태를 다시 본다(READ COMMITTED 는 잠금을 기다린 행의 조건을 새 값으로 다시 판정한다).
+  it('간주 동의 · 직원 약관 — 대상 계정 행을 FOR SHARE 로 잠그고 탈퇴가 아닌지 그 잠근 행에서 본다', async () => {
+    const { service, tx } = setup([
+      row(5, 'MARKETING', '2026-10-01', true),
+      row(6, 'MARKETING', '2026-12-10', false),
+    ]);
+    await service.run(tx as never);
+    const sql = sqlOf(workCalls(tx.$executeRaw)[1]);
+    const locked = sql.slice(0, sql.indexOf('FOR SHARE OF a'));
+    expect(sql).toContain('FOR SHARE OF a');
+    // 잠그는 조회 안에 탈퇴 조건이 있어야 잠금을 기다린 뒤 다시 판정된다
+    expect(locked).toContain(`a."status" <> 'WITHDRAWN'`);
+    expect(locked).toContain('FROM "accounts" a');
   });
 
   it('위치정보와 처음 켜는 유형(이전 버전 없음)은 간주 동의가 없다', async () => {
