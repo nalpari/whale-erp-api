@@ -108,7 +108,7 @@ export class ContractSendController {
   })
   @ApiConflictResponse({
     description:
-      'CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus 가 지금 상태와 다름 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
+      'CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus · expectedSentAt 이 지금 계약과 다름 — 그사이 상태가 바뀌었거나 다른 탭에서 다시 보냄. 지금 상태를 싣는다) · 다른 요청이 먼저 고침',
   })
   end(
     @Param('contractId', ContractIdPipe) contractId: number,
@@ -116,12 +116,9 @@ export class ContractSendController {
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
   ): Promise<EndResult> {
-    return this.sender.end(
-      user.id,
-      contractId,
-      new Date(),
-      bp,
-      dto.expectedStatus,
-    );
+    return this.sender.end(user.id, contractId, new Date(), bp, {
+      status: dto.expectedStatus,
+      sentAt: dto.expectedSentAt,
+    });
   }
 }

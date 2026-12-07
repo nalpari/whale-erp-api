@@ -216,8 +216,33 @@ describe('ContractSendService (재발송)', () => {
         row({ status: 'PENDING_SIGNATURE' }),
       );
       await expect(
-        service().end(9, 7, NOW, undefined, 'PENDING_SEND'),
+        service().end(9, 7, NOW, undefined, { status: 'PENDING_SEND' }),
       ).rejects.toThrow(ConflictException);
+      expect(tx.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('null 은 비운 것과 같다 — 종료할 수 있는 상태면 닫는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({ status: 'PENDING_SIGNATURE' }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, { status: null, sentAt: null }),
+      ).resolves.toEqual({ contractId: 7, status: 'ENDED' });
+    });
+
+    it('화면이 본 뒤 같은 상태로 다시 보냈으면(발송 시각이 다름) 409 — 확인창이 안내한 발송이 아니다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({
+          status: 'PENDING_SIGNATURE',
+          sentAt: new Date('2026-12-07T01:00:00Z'),
+        }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, {
+          status: 'PENDING_SIGNATURE',
+          sentAt: '2026-12-06T01:00:00Z',
+        }),
+      ).rejects.toThrow('다른 요청이 먼저 근로계약서를 다시 보냈습니다');
       expect(tx.contract.updateMany).not.toHaveBeenCalled();
     });
 
@@ -226,7 +251,9 @@ describe('ContractSendService (재발송)', () => {
         row({ status: 'CORRECTION_REQUESTED' }),
       );
       await expect(
-        service().end(9, 7, NOW, undefined, 'CORRECTION_REQUESTED'),
+        service().end(9, 7, NOW, undefined, {
+          status: 'CORRECTION_REQUESTED',
+        }),
       ).resolves.toEqual({ contractId: 7, status: 'ENDED' });
     });
 

@@ -241,20 +241,21 @@ export class ContractSendService {
    * 가입 전 직원 레코드는 퇴직 처리로 정리한다(CTR-25). 서명 요청 전에 더해 직원 서명 대기 · 직원 수정 요청도 닫는다(WHALEERP-800,
    * 2026-12-04) — 직원 앱의 날인 · 거부 · 수정 요청은 서명 대기가 아니면 409 라 종료한 뒤 열어 둔 서명 화면에서 보내도 막히고,
    * 체결 없이 닫힌 계약은 직원 앱 목록 · 상세에서 빠진다(my-contract-scope). 그 밖의 상태는 409(지금 상태를 싣는다). 잠금 순서는
-   * 재발송과 같다. 화면이 본 상태(expectedStatus)를 받으면 그 상태일 때만 닫는다 — 다르면 409(EndContractDto).
+   * 재발송과 같다. 화면이 본 상태 · 마지막 발송 시각(EndContractDto)을 받으면 그때와 같을 때만 닫는다 — 다르면 409. 재발송과 같은
+   * 대조다(상태가 그대로인 서명 대기를 그사이 다른 관리자가 다시 보냈으면 발송 시각이 바뀐다).
    */
   async end(
     adminAccountId: number,
     contractId: number,
     now = new Date(),
     bp?: TargetBpContext,
-    expectedStatus?: ContractStatus,
+    expected: { status?: ContractStatus | null; sentAt?: string | null } = {},
   ): Promise<EndResult> {
-    // 본 상태가 있으면 그 하나만(종료할 수 없는 상태를 보냈으면 빈 목록이라 transition 이 지금 상태로 409)
+    // 본 상태가 있으면 그 하나만(종료할 수 없는 상태를 보냈으면 빈 목록이라 transition 이 지금 상태로 409). null 은 비운 것과 같다
     const from =
-      expectedStatus === undefined
+      expected.status == null
         ? ENDABLE_STATUSES
-        : ENDABLE_STATUSES.filter((s) => s === expectedStatus);
+        : ENDABLE_STATUSES.filter((s) => s === expected.status);
     await this.contracts.checkTargetBp(bp);
     const scoped = await this.contracts.scopedContractOf(
       adminAccountId,
@@ -269,6 +270,8 @@ export class ContractSendService {
         select: {
           storeId: true,
           staffMemberId: true,
+          status: true,
+          sentAt: true,
           staffMember: { select: { phone: true } },
         },
       });
@@ -277,6 +280,12 @@ export class ContractSendService {
         throw new ConflictException(
           '다른 요청이 먼저 근로계약을 고쳤습니다. 다시 열어 주세요.',
         );
+      // 화면이 본 뒤 다시 보냈다 — 확인창이 안내한 발송이 아니다(재발송과 같은 대조, 계약 행을 잠근 뒤라 그사이 바뀌지 않는다)
+      if (expected.sentAt != null && c.status !== null) {
+        if (c.sentAt === null) throw statusConflict(c.status);
+        if (c.sentAt.getTime() !== new Date(expected.sentAt).getTime())
+          throw resentMeanwhile(c.status);
+      }
       // 보낸 뒤 체결 전이 아니면 transition 이 지금 상태를 실어 409 다
       await transition(tx, contractId, 'ENDED', 'ADMIN', {
         from,

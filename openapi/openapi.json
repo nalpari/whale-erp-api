@@ -9243,7 +9243,7 @@
             "description": "없는 계약 · 업무 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
           },
           "409": {
-            "description": "CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus 가 지금 상태와 다름 — 지금 상태를 싣는다) · 다른 요청이 먼저 고침"
+            "description": "CONTRACT_STATUS_CONFLICT(서명 요청 전 · 직원 서명 대기 · 직원 수정 요청이 아님, 또는 본문 expectedStatus · expectedSentAt 이 지금 계약과 다름 — 그사이 상태가 바뀌었거나 다른 탭에서 다시 보냄. 지금 상태를 싣는다) · 다른 요청이 먼저 고침"
           }
         },
         "security": [
@@ -28819,11 +28819,18 @@
         "type": "object",
         "properties": {
           "expectedStatus": {
+            "description": "화면이 본 계약 상태",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ContractStatus"
               }
             ]
+          },
+          "expectedSentAt": {
+            "type": "string",
+            "description": "화면이 본 마지막 발송 시각(상세 lastSentAt, ISO 8601). 다시 보내면 바뀐다 — 상태가 그대로인 서명 대기를 그사이 다시 보냈으면\n상태만으로는 잡히지 않는다. 아직 보낸 적 없으면(lastSentAt null) 비운다",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
+            "format": "date-time"
           }
         }
       },
