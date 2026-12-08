@@ -30,6 +30,7 @@ import {
 } from '../admin-scope/hq-sharing';
 import { bankNameOf } from '../common/bank-name';
 import { dateOnly } from '../common/date-only';
+import { addDays, kstDayStart } from '../staff-members/kst-date';
 import {
   decryptPersonalData,
   staffTaxProfileAad,
@@ -879,12 +880,27 @@ async function renewalOf(
       '재계약은 직전 계약과 같은 휴대전화번호로만 할 수 있습니다.',
     );
   // 직전 계약은 그 사람의 가장 최근 체결이어야 한다 — 더 늦게 시작한 체결 완료가 있는데 옛 계약에 이으면, 새 계약이 시작해도
-  // 하루 배치는 옛 계약만 닫아 지금 체결 완료와 새 계약이 함께 남는다(api #157 셀프 리뷰)
+  // 하루 배치는 옛 계약만 닫아 지금 체결 완료와 새 계약이 함께 남는다(api #157 셀프 리뷰). 퇴직한 레코드는 퇴직 확정이 체결 완료를
+  // 모두 닫으므로(WHALEERP-820) 퇴직 확정 때 체결 완료였던 계약 — 퇴직일 다음 날 한국 0시 뒤에 시스템이 체결 완료에서 닫은 것 — 도
+  // 본다. 아니면 이 검사가 늘 통과한다. 그보다 먼저 닫힌 계약(오래전에 기간이 끝난 것)은 지금처럼 치지 않는다(PR #352 리뷰 · PR-Agent)
+  const closedAtRetirement = s.retiredDate && {
+    status: 'ENDED' as const,
+    contractStatusHistories: {
+      some: {
+        fromStatus: 'SIGNED' as const,
+        toStatus: 'ENDED' as const,
+        actor: 'SYSTEM' as const,
+        changedAt: { gte: kstDayStart(addDays(s.retiredDate, 1)) },
+      },
+    },
+  };
   const later = await db.contract.findFirst({
     where: {
       contractId: { notIn: [previousContractId, ...replacing] },
       staffMemberId: s.staffMemberId,
-      status: 'SIGNED',
+      ...(s.employmentStatus === 'RETIRED' && closedAtRetirement
+        ? { OR: [{ status: 'SIGNED' }, closedAtRetirement] }
+        : { status: 'SIGNED' }),
       // 직전 계약의 시작일이 비었으면(옛 계약) 시작일이 있는 체결 완료만 늦은 것으로 본다 — 둘 다 비면 서로 때문에 막히지 않게
       startDate: previous.startDate
         ? { gt: previous.startDate }

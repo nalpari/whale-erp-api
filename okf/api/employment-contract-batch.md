@@ -73,7 +73,9 @@ schema where the two disagree.[^batch-design]
   progress or a 체결 완료 ending after it (`needsRenewal`). The candidate filter (`renewalCandidateWhere` · `RENEWAL_CANDIDATE_SELECT`) and `needsRenewal` are exported and shared with 로그인 후 홈's 확인 필요 「계약 갱신 예정」 line and 점포별 확인 필요 column (`GET /home/pending` · `/home/summary`, end date within 30 days = `RENEWAL_NOTICE_DAYS`; the old 7-day 경고 밴드 was removed in WHALEERP-665, 운영 정책 HOM-04), so the two never disagree on what 갱신 예정 is. The home count additionally applies the 근로계약 목록's 본사 제공 동의 condition for 본사 역할 and skips 폐점 stores (api #166 review). A 플랫폼 계정 that picked a customer BP sends the 탭 BP header (`X-Bp-Code-Id`) and is counted over that BP's stores without the 동의 condition, like the lists (WHALEERP-667). Every step is a conditional `UPDATE`, so a rerun changes
   nothing twice. 체결 완료 → 종료 keeps the contract in every 「signed」 count (재직 직원 TO-DO, 점포 재직 직원 수,
   급여명세서 효력 계약) through `SIGNED_ONCE` (`src/contracts/signed-contract.ts`) — a 종료 this batch made from 체결
-  완료 (history `SIGNED → ENDED` by `SYSTEM`; a 체결 완료 closed by 대체 is not, api #152 review).
+  완료 (history `SIGNED → ENDED` by `SYSTEM`; a 체결 완료 closed by 대체 is not, api #152 review). 퇴직 확정 closes a
+  retired record's 체결 완료 the same way (`SYSTEM`, WHALEERP-820 — [Staff retirement](/api/staff-retirement.md)), so it
+  counts too.
 - **Notices after the commit.** `runExclusive` only returns a count, so the scheduler keeps what `runDaily`
   returned and, once the lock's transaction has committed, tells the 관리자 about each 만료 (keyed by its history
   ID) and each 갱신 예정 (keyed by the contract ID) through `ContractNoticeService` — one at a time, never throwing.

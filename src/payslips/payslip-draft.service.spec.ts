@@ -241,6 +241,13 @@ describe('PayslipDraftService', () => {
       const { contracts } = staffWhere().select;
       expect(contracts.where).toEqual({
         startDate: { lte: d('2026-10-31') },
+        // 급여 기간 시작 전에 퇴직한 레코드는 빠진다 — 말일 퇴직의 계약을 다음 날 0시에 닫아도 다음 달에 잡히지 않게(WHALEERP-820)
+        staffMember: {
+          OR: [
+            { retiredDate: null },
+            { retiredDate: { gte: d('2026-10-01') } },
+          ],
+        },
         OR: [
           {
             status: 'SIGNED',

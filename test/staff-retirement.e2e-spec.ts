@@ -19,9 +19,12 @@ import { addDays, kstDayStart, kstToday } from '../src/staff-members/kst-date';
 import { RetirementService } from '../src/staff-members/retirement.service';
 import { HQ_SHARING_CONSENT_VERSION } from '../src/admin-scope/hq-sharing';
 import { createBp, deleteBps } from './hq-bp';
+import { SIGNED_ONCE } from '../src/contracts/signed-contract';
+import { validContractWhere } from '../src/payslips/payslip-attendance-reasons';
+import { contractCovers } from '../src/work-schedules/work-schedules.service';
 
-// 퇴직 처리(WHALEERP-584)를 실제 DB 로 확인한다. 계약은 바꾸지 않고, 퇴직일 다음 날 배치(retireDue)가
-// 상태를 바꾸며 스케줄 · 개인 TO-DO 배정 · 대기 계약을 정리한다는 규칙이 여러 표에 걸쳐 있어 목으로는
+// 퇴직 처리(WHALEERP-584)를 실제 DB 로 확인한다. 계약 종료일은 바꾸지 않고, 퇴직일 다음 날 배치(retireDue)가
+// 상태를 바꾸며 스케줄 · 개인 TO-DO 배정 · 대기 계약 · 서명 완료 계약(WHALEERP-820)을 정리한다는 규칙이 여러 표에 걸쳐 있어 목으로는
 // 증명되지 않는다.
 describe('퇴직 처리 (e2e, DB)', () => {
   let app: INestApplication<App>;
@@ -515,6 +518,9 @@ describe('퇴직 처리 (e2e, DB)', () => {
       const after = await scheduleOn(staffId, day(-4));
       const pending = await contractOf(staffId, 'PENDING_SEND', day(1), null);
       const draft = await contractOf(staffId, 'DRAFT', day(1), null);
+      // 서명 완료도 닫는다 — 기간 정함 없는 계약 · 퇴직일 뒤에 시작하는 계약 모두(WHALEERP-820)
+      const open = await contractOf(staffId, 'SIGNED', day(-60), null);
+      const later = await contractOf(staffId, 'SIGNED', day(10), day(100));
       const todoId = await personalTodo(staffId);
 
       await retirement.retire(adminId, staffId, day(-5));
@@ -568,6 +574,34 @@ describe('퇴직 처리 (e2e, DB)', () => {
         toStatus: 'ENDED',
         actor: 'ADMIN',
       });
+      // 관리자가 확정해도 서명 완료는 SYSTEM 으로 닫는다 — 「체결을 거친 계약」(SIGNED_ONCE)이 그대로 세게. 계약 종료일은 그대로다
+      for (const c of [open, later]) {
+        expect(
+          await prisma.contract.findUniqueOrThrow({
+            where: { contractId: c.contractId },
+          }),
+        ).toMatchObject({ status: 'ENDED', endDate: c.endDate });
+        expect(
+          await prisma.contractStatusHistory.findMany({
+            where: { contractId: c.contractId },
+          }),
+        ).toEqual([
+          expect.objectContaining({
+            fromStatus: 'SIGNED',
+            toStatus: 'ENDED',
+            actor: 'SYSTEM',
+            endReason: null,
+          }),
+        ]);
+      }
+      expect(
+        await prisma.contract.count({
+          where: {
+            contractId: { in: [open.contractId, later.contractId] },
+            ...SIGNED_ONCE,
+          },
+        }),
+      ).toBe(2);
       expect(await prisma.todoAssignee.count({ where: { todoId } })).toBe(0);
       expect(
         await prisma.todoStatusHistory.findFirst({ where: { todoId } }),
@@ -708,6 +742,83 @@ describe('퇴직 처리 (e2e, DB)', () => {
         retirement.retire(adminId, 2_147_483_000, day(10)),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
+  });
+
+  it('체결 이력 없이 넣은 옛 서명 완료를 퇴직 확정이 닫아도 재직 중이던 날짜는 계속 덮는다 — 근무스케줄 · 출퇴근 보정의 계약 기간(WHALEERP-820)', async () => {
+    const staffId = await createStaff();
+    // 상태 이력이 없는 옛 계약 — contractOf 는 이력을 남기지 않는다
+    const legacy = await contractOf(staffId, 'SIGNED', day(-60), null);
+    await retirement.retire(adminId, staffId, day(-5));
+    expect(
+      (
+        await prisma.contract.findUniqueOrThrow({
+          where: { contractId: legacy.contractId },
+        })
+      ).status,
+    ).toBe('ENDED');
+    const covers = (date: Date) =>
+      prisma.contract.count({
+        where: { contractId: legacy.contractId, ...contractCovers(date) },
+      });
+    expect(await covers(day(-10))).toBe(1);
+    expect(await covers(day(-5))).toBe(1);
+  });
+
+  it('급여 효력 계약은 급여 기간 시작 전에 퇴직한 레코드를 뺀다 — 말일 퇴직의 계약을 다음 날 0시에 닫아도 다음 달에 잡히지 않고, 1일 · 기간 중 · 앞으로 퇴직은 남는다(WHALEERP-820)', async () => {
+    const d = (ymd: string) => new Date(`${ymd}T00:00:00Z`);
+    /** 기간 정함 없는 계약 — 퇴직일이 있으면 퇴직 확정처럼 다음 날 한국 0시 조금 뒤에 SYSTEM 으로 닫는다 */
+    const recordRetiredOn = async (retired: string | null) => {
+      const staffId = await createStaff();
+      const c = await contractOf(staffId, 'SIGNED', d('2026-01-01'), null);
+      if (retired) {
+        const finalized = retired < '2026-12-01';
+        await prisma.staffMember.update({
+          where: { staffMemberId: staffId },
+          data: {
+            retiredDate: d(retired),
+            ...(finalized && { employmentStatus: 'RETIRED' as const }),
+          },
+        });
+        if (finalized) {
+          await prisma.contract.update({
+            where: { contractId: c.contractId },
+            data: { status: 'ENDED' },
+          });
+          await prisma.contractStatusHistory.create({
+            data: {
+              contractId: c.contractId,
+              fromStatus: 'SIGNED',
+              toStatus: 'ENDED',
+              actor: 'SYSTEM',
+              changedAt: new Date(
+                kstDayStart(addDays(d(retired), 1)).getTime() + 5_000,
+              ),
+            },
+          });
+        }
+      }
+      return c.contractId;
+    };
+    const monthEnd = await recordRetiredOn('2026-10-31');
+    const firstDay = await recordRetiredOn('2026-11-01');
+    const midMonth = await recordRetiredOn('2026-11-15');
+    const scheduled = await recordRetiredOn('2026-12-31');
+    const employed = await recordRetiredOn(null);
+
+    const valid = await prisma.contract.findMany({
+      where: {
+        contractId: { in: [monthEnd, firstDay, midMonth, scheduled, employed] },
+        ...validContractWhere(d('2026-11-01'), d('2026-11-30')),
+      },
+      select: { contractId: true },
+      orderBy: { contractId: 'asc' },
+    });
+    expect(valid.map((c) => c.contractId)).toEqual([
+      firstDay,
+      midMonth,
+      scheduled,
+      employed,
+    ]);
   });
 
   describe('취소와 퇴직일 변경', () => {
@@ -880,6 +991,7 @@ describe('퇴직 처리 (e2e, DB)', () => {
         day(5),
         null,
       );
+      const signed = await contractOf(staffId, 'SIGNED', day(-30), null);
       const todoId = await personalTodo(staffId);
       const doneTodo = await personalTodo(staffId, true);
 
@@ -904,6 +1016,16 @@ describe('퇴직 처리 (e2e, DB)', () => {
           where: { contractId: pending.contractId },
         }),
       ).toMatchObject({ toStatus: 'ENDED', actor: 'SYSTEM' });
+      // 기간 정함 없는 서명 완료도 닫는다(WHALEERP-820)
+      expect(
+        await prisma.contractStatusHistory.findFirst({
+          where: { contractId: signed.contractId },
+        }),
+      ).toMatchObject({
+        fromStatus: 'SIGNED',
+        toStatus: 'ENDED',
+        actor: 'SYSTEM',
+      });
       expect(await prisma.todoAssignee.count({ where: { todoId } })).toBe(0);
       expect(
         await prisma.todoStatusHistory.findFirst({ where: { todoId } }),
@@ -1235,7 +1357,9 @@ describe('퇴직 처리 (e2e, DB)', () => {
         }),
       ).toBe(historiesBefore);
       expect(await logsOf(later)).toHaveLength(2);
-      expect(await statusOfContract(futureSigned.contractId)).toBe('SIGNED');
+      // 서명 완료는 폐점 순간에는 그대로, 다음 날 퇴직 확정이 닫는다 — 시작일이 폐점일 뒤인 것도(WHALEERP-820)
+      expect(await statusOfContract(futureSigned.contractId)).toBe('ENDED');
+      expect(await statusOfContract(signed.contractId)).toBe('ENDED');
     });
 
     it('열린 출근이 있으면 409 OPEN_CHECK_IN 이고 폐점 트랜잭션째 되돌아가 아무것도 바뀌지 않는다', async () => {

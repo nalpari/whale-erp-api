@@ -139,14 +139,25 @@ describe('WorkSchedulesService', () => {
                 { status: 'SIGNED', endDate: { gte: d('2026-10-21') } },
                 {
                   status: 'ENDED',
-                  contractStatusHistories: { some: { toStatus: 'SIGNED' } },
+                  contractStatusHistories: {
+                    some: {
+                      OR: [{ toStatus: 'SIGNED' }, { fromStatus: 'SIGNED' }],
+                    },
+                  },
                   endDate: { gte: d('2026-10-21') },
                 },
                 {
                   AND: [
                     {
                       status: 'ENDED',
-                      contractStatusHistories: { some: { toStatus: 'SIGNED' } },
+                      contractStatusHistories: {
+                        some: {
+                          OR: [
+                            { toStatus: 'SIGNED' },
+                            { fromStatus: 'SIGNED' },
+                          ],
+                        },
+                      },
                       endDate: null,
                     },
                     {

@@ -23,6 +23,7 @@ import { StaffMemberSummaryService } from '../src/staff-members/staff-member-sum
 import { CreateContractDto } from '../src/contracts/dto/create-contract.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp } from './hq-bp';
+import { addDays, kstDayStart, kstToday } from '../src/staff-members/kst-date';
 
 // 계약 상태 전환(WHALEERP-151)을 실제 DB 로 확인한다. 조건부 UPDATE · 상태 이력 · 거부 사유가 한 트랜잭션에서
 // 함께 남고, 실패하면 직전 상태가 그대로인지는 목으로 증명되지 않는다.
@@ -1551,6 +1552,126 @@ describe('계약 상태 전환 (e2e, DB)', () => {
             adminId,
           ),
         ).rejects.toThrow('더 최근에 체결한 근로계약이 있습니다');
+      });
+
+      it('퇴직한 레코드도 퇴직 확정이 닫은 더 늦은 체결 계약이 있으면 옛 계약에서 재입사 재계약하면 409 — 닫힌 계약만 남아도 검사가 통하지 않게(WHALEERP-820)', async () => {
+        const { phone, contractId, staffMemberId } = await signedFrom();
+        const later = await prisma.contract.create({
+          data: {
+            staffMemberId,
+            storeId,
+            status: 'ENDED',
+            startDate: utc('2027-11-01'),
+            createdBy: adminId,
+          },
+        });
+        await prisma.contractStatusHistory.create({
+          data: {
+            contractId: later.contractId,
+            fromStatus: 'SIGNED',
+            toStatus: 'ENDED',
+            actor: 'SYSTEM',
+          },
+        });
+        await prisma.contract.update({
+          where: { contractId },
+          data: { status: 'ENDED' },
+        });
+        await prisma.contractStatusHistory.create({
+          data: {
+            contractId,
+            fromStatus: 'SIGNED',
+            toStatus: 'ENDED',
+            actor: 'SYSTEM',
+          },
+        });
+        await prisma.staffMember.update({
+          where: { staffMemberId },
+          // 퇴직 확정이 위 두 계약을 닫은 때(지금)보다 앞선 퇴직일
+          data: {
+            employmentStatus: 'RETIRED',
+            retiredDate: addDays(kstToday(), -3),
+          },
+        });
+        await expect(
+          contracts.create(
+            {
+              ...dto(phone),
+              startDate: '2028-02-01',
+              previousContractId: contractId,
+            },
+            adminId,
+          ),
+        ).rejects.toThrow('더 최근에 체결한 근로계약이 있습니다');
+      });
+
+      it('퇴직 레코드의 시작일 빈 옛 계약에서 재입사 재계약해도 퇴직 확정이 닫은 더 늦은 계약이 있으면 409, 퇴직 전에 끝난 계약만 있으면 받는다(PR #352 PR-Agent)', async () => {
+        const { phone, contractId, staffMemberId } = await signedFrom();
+        // 체결 완료는 시작일이 비지 않는다(CHECK) — 시작일 빈 옛 계약은 이미 닫힌 계약이다
+        await prisma.contract.update({
+          where: { contractId },
+          data: { status: 'ENDED', startDate: null, endDate: null },
+        });
+        await prisma.contractStatusHistory.create({
+          data: {
+            contractId,
+            fromStatus: 'SIGNED',
+            toStatus: 'ENDED',
+            actor: 'SYSTEM',
+            changedAt: new Date('2026-12-01T15:00:00Z'),
+          },
+        });
+        const retiredDate = utc('2027-06-30');
+        await prisma.staffMember.update({
+          where: { staffMemberId },
+          data: { employmentStatus: 'RETIRED', retiredDate },
+        });
+        const endedAt = async (startDate: Date, changedAt: Date) => {
+          const c = await prisma.contract.create({
+            data: {
+              staffMemberId,
+              storeId,
+              status: 'ENDED',
+              startDate,
+              endDate: addDays(startDate, 30),
+              createdBy: adminId,
+            },
+          });
+          await prisma.contractStatusHistory.create({
+            data: {
+              contractId: c.contractId,
+              fromStatus: 'SIGNED',
+              toStatus: 'ENDED',
+              actor: 'SYSTEM',
+              changedAt,
+            },
+          });
+          return c.contractId;
+        };
+        const renew = () =>
+          contracts.create(
+            {
+              ...dto(phone),
+              startDate: '2027-12-01',
+              previousContractId: contractId,
+            },
+            adminId,
+          );
+        // 퇴직 전에 기간이 끝나 하루 배치가 닫은 계약 — 치지 않는다(오래전에 끝난 계약)
+        await endedAt(utc('2027-01-01'), new Date('2027-02-01T15:00:00Z'));
+        // 퇴직 확정(퇴직일 다음 날 한국 0시)이 닫은 계약 — 퇴직 확정 때 체결 완료였다
+        const atRetirement = await endedAt(
+          utc('2027-05-01'),
+          new Date(kstDayStart(addDays(retiredDate, 1)).getTime() + 5_000),
+        );
+        await expect(renew()).rejects.toThrow(
+          '더 최근에 체결한 근로계약이 있습니다',
+        );
+        await prisma.contractStatusHistory.deleteMany({
+          where: { contractId: atRetirement },
+        });
+        await prisma.contract.delete({ where: { contractId: atRetirement } });
+        await expect(renew()).resolves.toBeDefined();
       });
 
       it('직전 계약이 아닌 체결 완료와 기간이 겹치면 막고, 겹치지 않으면 그대로 둔 채 등록한다', async () => {
