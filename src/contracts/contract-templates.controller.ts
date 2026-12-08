@@ -35,6 +35,7 @@ import {
 import {
   ContractTemplateDetailDto,
   ContractTemplateListResponseDto,
+  ContractTemplateNameTakenResponseDto,
   SaveContractTemplateDto,
 } from './dto/contract-template.dto';
 
@@ -93,7 +94,10 @@ export class ContractTemplatesController {
   @ApiNotFoundResponse({
     description: `근무지 점포가 관리 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
   })
-  @ApiConflictResponse({ description: NAME_TAKEN })
+  @ApiConflictResponse({
+    description: NAME_TAKEN,
+    type: ContractTemplateNameTakenResponseDto,
+  })
   create(
     @Body() body: SaveContractTemplateDto,
     @CurrentUser() user: AuthUser,
@@ -110,7 +114,10 @@ export class ContractTemplatesController {
   @ApiNotFoundResponse({
     description: `${NOT_FOUND} · 근무지 점포가 관리 범위 밖`,
   })
-  @ApiConflictResponse({ description: NAME_TAKEN })
+  @ApiConflictResponse({
+    description: NAME_TAKEN,
+    type: ContractTemplateNameTakenResponseDto,
+  })
   update(
     @Param('contractTemplateId', ContractTemplateIdPipe)
     contractTemplateId: number,

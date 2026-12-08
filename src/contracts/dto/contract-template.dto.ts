@@ -53,7 +53,7 @@ export class SaveContractTemplateDto {
   @IsString()
   @MaxLength(200)
   @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
-  workLocation?: string;
+  workLocation?: string | null;
 
   @ApiProperty({
     enum: EmploymentType,
@@ -62,13 +62,13 @@ export class SaveContractTemplateDto {
   })
   @IsOptional()
   @IsEnum(EmploymentType)
-  employmentType?: EmploymentType;
+  employmentType?: EmploymentType | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(50)
   @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
-  jobTitle?: string;
+  jobTitle?: string | null;
 
   /** 근무 요일 — 근무하는 요일만, 같은 요일은 한 번 */
   @ApiProperty({ type: [ContractWorkDayDto], required: false })
@@ -78,104 +78,104 @@ export class SaveContractTemplateDto {
   @ValidateNested({ each: true })
   @Type(() => ContractWorkDayDto)
   @ArrayMaxSize(7)
-  workDays?: ContractWorkDayDto[];
+  workDays?: ContractWorkDayDto[] | null;
 
   @ApiProperty({ enum: Weekday, enumName: 'Weekday', required: false })
   @IsOptional()
   @IsEnum(Weekday)
-  weeklyHoliday?: Weekday;
+  weeklyHoliday?: Weekday | null;
 
   /** 시급 — 원 */
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(MAX_INT)
-  wageAmount?: number;
+  wageAmount?: number | null;
 
   /** 식대 — 원 */
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(MAX_INT)
-  mealAllowanceAmount?: number;
+  mealAllowanceAmount?: number | null;
 
   /** 자가운전보조금 — 원 */
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(MAX_INT)
-  carAllowanceAmount?: number;
+  carAllowanceAmount?: number | null;
 
   /** 육아수당 — 원 */
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(MAX_INT)
-  childcareAllowanceAmount?: number;
+  childcareAllowanceAmount?: number | null;
 
   /** 월 고정 연장근로 — 시간, 30분 단위 */
   @IsOptional()
   @IsNumber()
   @HalfHours()
-  monthlyOvertimeHours?: number;
+  monthlyOvertimeHours?: number | null;
 
   /** 기본시간 중 야간근로 — 시간, 30분 단위 */
   @IsOptional()
   @IsNumber()
   @HalfHours()
-  baseNightHours?: number;
+  baseNightHours?: number | null;
 
   @ApiProperty({ enum: PayMonth, enumName: 'PayMonth', required: false })
   @IsOptional()
   @IsEnum(PayMonth)
-  payMonth?: PayMonth;
+  payMonth?: PayMonth | null;
 
   /** 1~31. 31 은 말일 */
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(31)
-  payDay?: number;
+  payDay?: number | null;
 
   /** 급여 지급 방식 — 계좌 · 현금 */
   @ApiProperty({ enum: PayMethod, enumName: 'PayMethod', required: false })
   @IsOptional()
   @IsEnum(PayMethod)
-  payMethod?: PayMethod;
+  payMethod?: PayMethod | null;
 
   /** 수습 기간 — 개월, 1~3. 비우면 수습 없음. 감액률과 함께 넣는다 */
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(3)
-  probationMonths?: number;
+  probationMonths?: number | null;
 
   /** 수습 중 임금 감액률 — %, 0~10. 수습 기간과 함께 넣는다 */
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(10)
-  probationWageReductionRate?: number;
+  probationWageReductionRate?: number | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(1000)
   @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
-  annualLeaveTerms?: string;
+  annualLeaveTerms?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(1000)
   @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
-  severancePayTerms?: string;
+  severancePayTerms?: string | null;
 
   @IsOptional()
   @IsBoolean()
-  isHealthPensionInsured?: boolean;
+  isHealthPensionInsured?: boolean | null;
 
   @IsOptional()
   @IsBoolean()
-  isEmploymentInjuryInsured?: boolean;
+  isEmploymentInjuryInsured?: boolean | null;
 }
 
 /** 템플릿 목록 한 줄 — 불러오기 팝업 */
@@ -262,4 +262,20 @@ export class ContractTemplateDetailDto extends ContractTemplateSummaryDto {
   isHealthPensionInsured: boolean | null;
   @ApiProperty({ nullable: true, type: Boolean })
   isEmploymentInjuryInsured: boolean | null;
+}
+
+/** 409 — 탭 BP 안에 같은 이름의 템플릿이 있다(CONTRACT_TEMPLATE_NAME_TAKEN) */
+export class ContractTemplateNameTakenResponseDto {
+  statusCode: number;
+  error: string;
+  /** `CONTRACT_TEMPLATE_NAME_TAKEN` */
+  @ApiProperty({ enum: ['CONTRACT_TEMPLATE_NAME_TAKEN'] })
+  code: 'CONTRACT_TEMPLATE_NAME_TAKEN';
+  message: string;
+  /**
+   * 겹친 템플릿 — 내가 볼 수 있으면 그 ID(화면이 덮어쓸지 묻고 PUT 한다), 볼 수 없거나 동시 저장에서 고유 인덱스에 밀렸으면
+   * null(다른 이름을 입력하게 한다)
+   */
+  @ApiProperty({ nullable: true, type: Number })
+  contractTemplateId: number | null;
 }

@@ -8865,7 +8865,14 @@
             "description": "근무지 점포가 관리 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
           },
           "409": {
-            "description": "CONTRACT_TEMPLATE_NAME_TAKEN — 탭 BP 에 같은 이름의 템플릿이 있다. contractTemplateId 는 그 템플릿이 내가 볼 수 있는 것이면 그 ID(덮어쓰기 PUT 에 쓴다), 아니면 null(다른 이름을 써야 한다)"
+            "description": "CONTRACT_TEMPLATE_NAME_TAKEN — 탭 BP 에 같은 이름의 템플릿이 있다. contractTemplateId 는 그 템플릿이 내가 볼 수 있는 것이면 그 ID(덮어쓰기 PUT 에 쓴다), 아니면 null(다른 이름을 써야 한다)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateNameTakenResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8984,7 +8991,14 @@
             "description": "없는 템플릿 · 다른 BP · 근무지가 관리 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드) · 근무지 점포가 관리 범위 밖"
           },
           "409": {
-            "description": "CONTRACT_TEMPLATE_NAME_TAKEN — 탭 BP 에 같은 이름의 템플릿이 있다. contractTemplateId 는 그 템플릿이 내가 볼 수 있는 것이면 그 ID(덮어쓰기 PUT 에 쓴다), 아니면 null(다른 이름을 써야 한다)"
+            "description": "CONTRACT_TEMPLATE_NAME_TAKEN — 탭 BP 에 같은 이름의 템플릿이 있다. contractTemplateId 는 그 템플릿이 내가 볼 수 있는 것이면 그 ID(덮어쓰기 PUT 에 쓴다), 아니면 null(다른 이름을 써야 한다)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateNameTakenResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -29317,6 +29331,7 @@
             "maximum": 2147483647
           },
           "employmentType": {
+            "nullable": true,
             "allOf": [
               {
                 "$ref": "#/components/schemas/EmploymentType"
@@ -29324,6 +29339,7 @@
             ]
           },
           "workDays": {
+            "nullable": true,
             "description": "근무 요일 — 근무하는 요일만, 같은 요일은 한 번",
             "maxItems": 7,
             "type": "array",
@@ -29332,6 +29348,7 @@
             }
           },
           "weeklyHoliday": {
+            "nullable": true,
             "allOf": [
               {
                 "$ref": "#/components/schemas/Weekday"
@@ -29339,6 +29356,7 @@
             ]
           },
           "payMonth": {
+            "nullable": true,
             "allOf": [
               {
                 "$ref": "#/components/schemas/PayMonth"
@@ -29346,6 +29364,7 @@
             ]
           },
           "payMethod": {
+            "nullable": true,
             "description": "급여 지급 방식 — 계좌 · 현금",
             "allOf": [
               {
@@ -29361,80 +29380,128 @@
           },
           "workLocation": {
             "type": "string",
+            "nullable": true,
             "description": "근무 장소 — 계약서 근무 장소 조항",
             "maxLength": 200
           },
           "jobTitle": {
             "type": "string",
+            "nullable": true,
             "maxLength": 50
           },
           "wageAmount": {
             "type": "number",
+            "nullable": true,
             "description": "시급 — 원",
             "minimum": 1,
             "maximum": 2147483647
           },
           "mealAllowanceAmount": {
             "type": "number",
+            "nullable": true,
             "description": "식대 — 원",
             "minimum": 0,
             "maximum": 2147483647
           },
           "carAllowanceAmount": {
             "type": "number",
+            "nullable": true,
             "description": "자가운전보조금 — 원",
             "minimum": 0,
             "maximum": 2147483647
           },
           "childcareAllowanceAmount": {
             "type": "number",
+            "nullable": true,
             "description": "육아수당 — 원",
             "minimum": 0,
             "maximum": 2147483647
           },
           "monthlyOvertimeHours": {
             "type": "number",
+            "nullable": true,
             "description": "월 고정 연장근로 — 시간, 30분 단위"
           },
           "baseNightHours": {
             "type": "number",
+            "nullable": true,
             "description": "기본시간 중 야간근로 — 시간, 30분 단위"
           },
           "payDay": {
             "type": "number",
+            "nullable": true,
             "description": "1~31. 31 은 말일",
             "minimum": 1,
             "maximum": 31
           },
           "probationMonths": {
             "type": "number",
+            "nullable": true,
             "description": "수습 기간 — 개월, 1~3. 비우면 수습 없음. 감액률과 함께 넣는다",
             "minimum": 1,
             "maximum": 3
           },
           "probationWageReductionRate": {
             "type": "number",
+            "nullable": true,
             "description": "수습 중 임금 감액률 — %, 0~10. 수습 기간과 함께 넣는다",
             "minimum": 0,
             "maximum": 10
           },
           "annualLeaveTerms": {
             "type": "string",
+            "nullable": true,
             "maxLength": 1000
           },
           "severancePayTerms": {
             "type": "string",
+            "nullable": true,
             "maxLength": 1000
           },
           "isHealthPensionInsured": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true
           },
           "isEmploymentInjuryInsured": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true
           }
         },
         "required": [
           "name"
+        ]
+      },
+      "ContractTemplateNameTakenResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`CONTRACT_TEMPLATE_NAME_TAKEN`",
+            "enum": [
+              "CONTRACT_TEMPLATE_NAME_TAKEN"
+            ]
+          },
+          "contractTemplateId": {
+            "type": "number",
+            "nullable": true,
+            "description": "겹친 템플릿 — 내가 볼 수 있으면 그 ID(화면이 덮어쓸지 묻고 PUT 한다), 볼 수 없거나 동시 저장에서 고유 인덱스에 밀렸으면\nnull(다른 이름을 입력하게 한다)"
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "contractTemplateId",
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "ContractDraftAction": {
