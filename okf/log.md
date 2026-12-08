@@ -42,6 +42,7 @@
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 같은 PR 리뷰 반영: 서브 이미지 지우기는 이 점포의 서브 이미지가 아닌 `fileId`(대표 · 다른 점포 · 없는 id)면 404(이미 지운 이 점포 서브는 그대로 204), 9장 상한은 DB 도 순서 CHECK · 고유로 묶는다고 바로잡음, 묶음 안 요일 값이 다른 브레이크 타임은 이력에 요일마다 적음, 상세의 이미지 서명 실패 warn 을 한 줄로 묶음, 영업시간 표 PK 칸 이름(`day_of_week`) 정정.
 
 ## 2026-12-01
+* **Update**: [Notification templates](/api/notification-templates.md) — 알림 템플릿 관리를 메뉴 권한으로 판정한다(WHALEERP-737, 2026-11-20 김지영 결정). 마이그레이션 `20261208103701_team3_notification_templates_menu` 가 시스템관리 아래 공통코드 관리(MN000216) 다음에 「알림 템플릿 관리」(`/notification-templates`, 다음 메뉴 코드)를 넣고 뒤 형제 순서를 민다. 권한은 PM000001 넷 모두, 지우지 않은 PA 권한 그룹은 MN000216 행의 네 값을 복사한다(배포 전후 보이는 범위가 같다). 컨트롤러는 `assertPlatformAdmin` 을 걷고 메서드마다 `@MenuPermission(…, { platformOnly: true })` — 공통코드 관리 권한만 있는 PA 는 403. 1팀 메뉴 데이터라 1팀 리뷰.
 * **Update**: [Attendance](/api/attendance.md) — 출근을 막을 때 직원 수정 요청 계약도 직원 서명 대기처럼 「체결할 계약 있음」(`CONTRACT_PENDING_SIGNATURE` · `contractId`)으로 본다(WHALEERP-777, 운영 정책 ATT-08 · CTR-27). 수정 요청 계약만 있는 직원이 「근로계약 기간이 아닙니다」로 안내되던 것. 까닭 값 · 응답 모양 그대로, `GET /me/attendance` 의 `checkInBlock` 도 같다. 관리자 웹 대신 등록 기준은 그대로. 마이그레이션 없음.
 
 ## 2026-11-30

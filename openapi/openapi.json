@@ -13734,6 +13734,15 @@
               "maximum": 200,
               "type": "number"
             }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13748,7 +13757,7 @@
             }
           },
           "403": {
-            "description": "플랫폼 관리자가 아님"
+            "description": "쓸 수 없는 계정 · 메뉴 권한 없음 · 플랫폼 관리자가 아님"
           }
         },
         "security": [
@@ -13763,7 +13772,17 @@
       },
       "post": {
         "operationId": "NotificationTemplatesController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -13789,7 +13808,7 @@
             "description": "채널별 필수 칸 · #{변수} · 글자 수 검사 — message 에 고칠 문장 목록"
           },
           "403": {
-            "description": "플랫폼 관리자가 아님"
+            "description": "쓸 수 없는 계정 · 메뉴 권한 없음 · 플랫폼 관리자가 아님"
           },
           "409": {
             "description": "템플릿 코드가 겹침"
@@ -13817,6 +13836,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13831,7 +13859,7 @@
             }
           },
           "403": {
-            "description": "플랫폼 관리자가 아님"
+            "description": "쓸 수 없는 계정 · 메뉴 권한 없음 · 플랫폼 관리자가 아님"
           },
           "404": {
             "description": "없는 템플릿"
@@ -13854,6 +13882,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -13884,7 +13921,7 @@
             "description": "등록과 같음"
           },
           "403": {
-            "description": "플랫폼 관리자가 아님"
+            "description": "쓸 수 없는 계정 · 메뉴 권한 없음 · 플랫폼 관리자가 아님"
           },
           "404": {
             "description": "없는 템플릿"
@@ -13915,6 +13952,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13939,7 +13985,7 @@
             }
           },
           "403": {
-            "description": "플랫폼 관리자가 아님"
+            "description": "쓸 수 없는 계정 · 메뉴 권한 없음 · 플랫폼 관리자가 아님"
           },
           "404": {
             "description": "없는 템플릿"
@@ -13970,6 +14016,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13994,7 +14049,7 @@
             }
           },
           "403": {
-            "description": "플랫폼 관리자가 아님"
+            "description": "쓸 수 없는 계정 · 메뉴 권한 없음 · 플랫폼 관리자가 아님"
           },
           "404": {
             "description": "없는 템플릿"
