@@ -1171,11 +1171,16 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     const masters = await prisma.payslipItemMaster.findMany({
       where: { isActive: true, category: { not: 'ADDITIONAL' } },
     });
-    const others = Object.fromEntries(
-      masters
-        .filter((m) => !(m.itemCode in OLD_NAMES))
-        .map((m) => [m.itemCode, m.name]),
-    );
+    // 다른 줄은 붙일 때 저장한 이름 그대로여야 한다 — 상여는 마스터와 다른 글자(상여 종류 이름)로 두어, 줄을 항목 코드로
+    // 고르지 않고 명세서 줄 전체를 마스터 이름으로 덮는 회귀를 잡는다
+    const others: Record<string, string> = {
+      ...Object.fromEntries(
+        masters
+          .filter((m) => !(m.itemCode in OLD_NAMES))
+          .map((m) => [m.itemCode, m.name]),
+      ),
+      BONUS: '명절 상여',
+    };
     const names = (items: { itemCode: string; itemName: string }[]) =>
       Object.fromEntries(items.map((i) => [i.itemCode, i.itemName]));
     const session = await app.get(AuthSessionService).issue({
@@ -1218,7 +1223,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
               data: masters.map((m) => ({
                 itemCategory: m.category,
                 payslipItemMasterId: m.payslipItemMasterId,
-                itemName: OLD_NAMES[m.itemCode] ?? m.name,
+                itemName: OLD_NAMES[m.itemCode] ?? others[m.itemCode],
                 isTaxFree: m.isTaxFree,
                 ...(m.category === 'EARNING'
                   ? {}
