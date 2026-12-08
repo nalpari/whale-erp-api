@@ -1,4 +1,8 @@
-import { currentStaffTerms, staffTermsAgreementRows } from './staff-terms';
+import {
+  currentStaffTerms,
+  outdatedStaffTerms,
+  staffTermsAgreementRows,
+} from './staff-terms';
 
 const NOW = new Date('2026-11-27T01:00:00.000Z');
 
@@ -179,6 +183,90 @@ describe('staffTermsAgreementRows', () => {
       [true, null],
       [true, null],
       [true, null],
+    ]);
+  });
+});
+
+describe('outdatedStaffTerms (다시 동의할 약관, WHALEERP-818)', () => {
+  const terms = {
+    termsService: { termsVersionId: 13, version: 'v1.1' },
+    privacy: { termsVersionId: 4, version: 'v1.0' },
+    marketing: { termsVersionId: 15, version: 'v1.1' },
+  };
+  // 최근 것부터
+  const log = (
+    termsTypeCode: string,
+    termsVersionId: number,
+    isAgreed = true,
+  ) => ({ termsVersionId, isAgreed, termsVersion: { termsTypeCode } });
+
+  it('필수 약관은 마지막 동의 이력의 버전이 시행 중인 것과 다르면 다시 받는다', () => {
+    expect(
+      outdatedStaffTerms(terms, [
+        log('STAFF_TERMS_SERVICE', 3),
+        log('STAFF_PRIVACY', 4),
+        log('MARKETING', 15),
+      ]),
+    ).toEqual(['termsService']);
+  });
+
+  it('유형마다 마지막 이력만 본다 — 간주 동의(약관변경)로 새 버전 줄이 있으면 묻지 않는다', () => {
+    expect(
+      outdatedStaffTerms(terms, [
+        log('STAFF_TERMS_SERVICE', 13),
+        log('STAFF_TERMS_SERVICE', 3),
+        log('STAFF_PRIVACY', 4),
+        log('MARKETING', 15, false),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('필수 약관의 이력이 없으면 다시 받는다', () => {
+    expect(outdatedStaffTerms(terms, [log('STAFF_TERMS_SERVICE', 13)])).toEqual(
+      ['privacy'],
+    );
+  });
+
+  it('마케팅은 이전 버전에 동의했던 직원에게만 — 거부했거나 이력이 없으면 묻지 않는다(2026-12-08 재영)', () => {
+    const required = [log('STAFF_TERMS_SERVICE', 13), log('STAFF_PRIVACY', 4)];
+    expect(
+      outdatedStaffTerms(terms, [...required, log('MARKETING', 5)]),
+    ).toEqual(['marketing']);
+    expect(
+      outdatedStaffTerms(terms, [...required, log('MARKETING', 5, false)]),
+    ).toEqual([]);
+    expect(outdatedStaffTerms(terms, required)).toEqual([]);
+  });
+
+  it('시행 중인 마케팅 약관이 없으면 마케팅은 묻지 않는다', () => {
+    expect(
+      outdatedStaffTerms({ ...terms, marketing: null }, [
+        log('STAFF_TERMS_SERVICE', 13),
+        log('STAFF_PRIVACY', 4),
+        log('MARKETING', 5),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('staffTermsAgreementRows — 다시 동의(only)', () => {
+  it('only 에 든 약관만 남긴다', () => {
+    expect(
+      staffTermsAgreementRows({
+        accountId: 77,
+        terms: {
+          termsService: { termsVersionId: 13, version: 'v1.1' },
+          privacy: { termsVersionId: 4, version: 'v1.0' },
+          marketing: { termsVersionId: 15, version: 'v1.1' },
+        },
+        only: ['termsService', 'marketing'],
+        marketingAgreed: false,
+        channel: 'REAGREEMENT',
+        agreedAt: NOW,
+      }).map((r) => [r.termsVersionId, r.isAgreed, r.channel]),
+    ).toEqual([
+      [13, true, 'REAGREEMENT'],
+      [15, false, 'REAGREEMENT'],
     ]);
   });
 });

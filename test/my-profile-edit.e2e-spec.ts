@@ -522,6 +522,57 @@ describe('내 정보 편집 (e2e, DB)', () => {
     });
   });
 
+  describe('약관 다시 동의 (WHALEERP-818)', () => {
+    it('마지막 동의 이력이 시행 중인 버전과 다른 약관만 다시 받는다 — 내 정보에 실리고, 204 · 경로 REAGREEMENT 한 줄 · 다시는 409', async () => {
+      const id = await account(
+        '재동의',
+        'JOINED',
+        await hashPassword(PASSWORD),
+      );
+      const { token } = await login(id);
+      await send('post', '/me/terms-agreement', token, SHOWN_TERMS).expect(204);
+      expect((await profile(token)).reagreementTermsTypeCodes).toEqual([]);
+      // 시행 중인 약관은 다른 스위트와 같이 쓰므로 건드리지 않는다 — 이 계정의 개인정보 동의 이력을 지워 「지금 버전에 동의한 적 없음」으로 만든다
+      await prisma.accountTermsAgreementLog.deleteMany({
+        where: {
+          accountId: id,
+          termsVersion: { termsTypeCode: 'STAFF_PRIVACY' },
+        },
+      });
+      const me = await profile(token);
+      expect(me.reagreementTermsTypeCodes).toEqual(['STAFF_PRIVACY']);
+      expect(me.needsTermsAgreement).toBe(false);
+
+      const changed = await send('post', '/me/terms-agreement', token, {
+        ...SHOWN_TERMS,
+        privacyVersion: 'v0.9',
+      }).expect(409);
+      expect(changed.body).toMatchObject({ code: 'TERMS_CHANGED' });
+
+      await send('post', '/me/terms-agreement', token, SHOWN_TERMS).expect(204);
+      expect((await profile(token)).reagreementTermsTypeCodes).toEqual([]);
+      expect(
+        await prisma.accountTermsAgreementLog.findMany({
+          where: { accountId: id, channel: 'REAGREEMENT' },
+          select: {
+            isAgreed: true,
+            termsVersion: { select: { termsTypeCode: true } },
+          },
+        }),
+      ).toEqual([
+        { isAgreed: true, termsVersion: { termsTypeCode: 'STAFF_PRIVACY' } },
+      ]);
+
+      const again = await send(
+        'post',
+        '/me/terms-agreement',
+        token,
+        SHOWN_TERMS,
+      ).expect(409);
+      expect(again.body).toMatchObject({ code: 'TERMS_ALREADY_AGREED' });
+    });
+  });
+
   describe('본사 제공 동의 (ATT-30)', () => {
     // 화면이 보인 동의 문구 버전(ATT-30 v252) — 직원 앱은 문구와 같이 묶인 버전을 싣는다
     const SHOWN = { consentVersion: HQ_SHARING_CONSENT_VERSION };

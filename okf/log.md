@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-08
+* **Update**: [My profile](/api/my-profile.md) — 직원 근무 앱 약관 다시 동의(WHALEERP-818, 운영 정책 ACC-23): `GET /me/profile` 에 `reagreementTermsTypeCodes`(유형마다 마지막 동의 이력의 버전이 시행 중인 것과 다른 약관), `POST /me/terms-agreement` 가 동의한 적 있는 계정의 다시 동의할 약관만 `REAGREEMENT` · 접속 IP 로 남긴다. 마케팅은 이전 버전에 동의했던 직원에게만 다시 묻는다(2026-12-08 재영). 재동의를 켠 버전이 시행되면 직원이 적용 중인 버전에 동의하지 않은 채 남던 틈. 스키마 · 마이그레이션 없음.
+
 ## 2026-12-07
 * **Update**: [Contracts API](/api/contracts-api.md) · [Payslips](/api/payslips.md) — 월 근로시간 칸 이름 통일(WHALEERP-802, 2026-12-04 사용자 지정): 계약서 제3조(소정근로시간) · DTO 설명을 「월 기본시간 · 월 고정 연장근로 · 기본시간 중 야간근로」로(전엔 월 기본 근로 · 월 연장 근로 · 기본 근로 중 야간 / 월간 연장근무 · 기본시간 중 야간근무). 값 · 계산은 그대로. DB 칼럼 주석은 그대로.
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 간주 동의의 id 순 잠금은 한 문장 안에서만 지켜진다고 적었다. 한 실행에서 여러 유형을 켜면 점포 폐점 · BP 마스터 탈퇴와 여전히 교착할 수 있고, 배치는 그 유형만 되돌려 다음 정각에 다시 하므로 받아들였다(적대적 재리뷰). 직원 항목으로 「마케팅 거부는 그대로」 문장을 되돌렸다.

@@ -4,12 +4,12 @@ title: My profile (staff app)
 description: 직원 근무 앱 마이페이지 (WHALEERP-188) — GET /me/profile(계정 칸 · 계정의 본사 제공 동의 · 위치정보 동의 · 비밀번호 변경 시각), GET /me/memberships(재직 직원 기준 소속 근무지, includeRetired 로 퇴직한 소속도), GET · PUT /me/memberships/:staffMemberId/tax-profile(소속별 신고 정보 조회 · 작성 · 수정, WHALEERP-334), 주소 수정(189) · 이메일 아이디 변경(191) · 비밀번호 변경(192) · 위치정보 · 본사 제공 동의 쓰기(193), 회원 탈퇴(GET withdrawal-eligibility · POST withdrawal, WHALEERP-770), 그리고 개인정보 칸의 AES-256-GCM 암호화 형식.
 tags: [staff-app, account, personal-data, encryption]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-27T04:22:43Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T04:31:44Z }
 sources:
   - id: my-profile-service
     resource: ../../src/my-profile/my-profile.service.ts
     title: MyProfileService — 내 정보(계정 칸 · 동의 · 비밀번호 변경 시각)
-    last_modified: 2026-11-27T04:14:50Z
+    last_modified: 2026-12-08T04:31:44Z
   - id: my-address-service
     resource: ../../src/my-profile/my-address.service.ts
     title: MyAddressService — 주소 수정과 이력(WHALEERP-189)
@@ -21,7 +21,7 @@ sources:
   - id: my-consent-service
     resource: ../../src/my-profile/my-consent.service.ts
     title: MyConsentService — 위치정보 동의 · 본사 제공 동의 쓰기
-    last_modified: 2026-11-27T04:14:50Z
+    last_modified: 2026-12-08T04:31:44Z
   - id: my-profile-controller
     resource: ../../src/my-profile/my-profile.controller.ts
     title: 내 정보 경로 · 상태 코드 · 요청 한도(주소 · 이메일 · 비밀번호)
@@ -104,7 +104,7 @@ ever taken from the path.
 
 | 호출 | 내용 |
 |---|---|
-| `GET /me/profile` | 계정 칸, 본사 제공 동의, 위치정보 동의, 약관 동의 필요(`needsTermsAgreement`)[^my-profile-service] |
+| `GET /me/profile` | 계정 칸, 본사 제공 동의, 위치정보 동의, 약관 동의 필요(`needsTermsAgreement`), 다시 동의할 약관 유형(`reagreementTermsTypeCodes`, WHALEERP-818 — 동의한 적이 있는 계정에서 유형마다 마지막 동의 이력의 버전이 시행 중인 것과 다른 약관. 필수 둘은 이력이 없어도 싣고, `MARKETING` 은 마지막 이력이 「동의」이고 버전이 다를 때만 싣는다)[^my-profile-service] |
 | `GET /me/memberships` | 소속 근무지 `{ items, total }`, `?includeRetired=true` 면 퇴직한 소속도[^my-memberships-service] |
 | `GET /me/memberships/:staffMemberId/tax-profile` | 그 소속의 신고 정보 |
 | `PUT /me/memberships/:staffMemberId/tax-profile` | 신고 정보 작성 · 수정 (WHALEERP-334) |
@@ -138,7 +138,7 @@ after each one.
 | `POST /me/profile/email-change-pins` | `{ newEmail, currentPassword }` — 191, 지금 비밀번호가 맞으면 새 이메일로 핀[^my-email-change-service] |
 | `POST /me/profile/email-change` | `{ pin }` — 191, 맞으면 이메일을 바꿈 |
 | `POST /me/location-consent` · `/pause` · `/resume` · `/withdraw` | 위치정보 동의 · 잠시 멈춤 · 다시 켜기 · 철회. 동의는 본문에 화면이 보여 준 약관 버전 `{ termsVersion }`(필수, 보인 약관이 없었으면 null)을 싣고, 시행 중인 버전과 다르면 409 — 시트를 연 사이 약관이 바뀌어도 보인 고지와 남는 버전이 어긋나지 않게(WHALEERP-628). 빼면 400[^my-consent-service] |
-| `POST /me/terms-agreement` | 약관 동의(ACC-23, WHALEERP-774) — 약관 동의를 받기 전에 가입한 직원(`accounts.terms_agreed_at` 이 빔 → 내 정보 `needsTermsAgreement: true`)이 홈 팝업에서 한다. 본문 `{ termsServiceVersion, privacyVersion, marketingVersion, marketingAgreed? }` — 동의 시트가 보인 약관 버전 셋(필수, 비지 않은 64자 이하 — `marketingVersion` 만 보인 마케팅 약관이 없었으면 null, 선택 약관이라 시행 중인 것이 없을 수 있다)과 마케팅 정보 수신(빼면 동의 안 함). 요청 자체가 필수 둘에 동의하는 것이다. 계정 행을 잠그고 이미 동의했으면 409 `code: TERMS_ALREADY_AGREED`(앱은 팝업을 내린다 — 버전 비교보다 먼저라 응답을 잃고 다시 보낸 사이 약관이 바뀌어도 이것이다), 시행 중인 버전(`currentStaffTerms`, `staff-terms.ts` — 공개 약관 API 처럼 플랫폼 공통코드 `TERMS_TYPE` 에서 쓰는 유형만)과 다르면 409 `code: TERMS_CHANGED` 「그사이 약관이 바뀌었습니다 …」, 시행 중인 필수 약관이 없으면 500. 맞으면 `account_terms_agreement_logs` 세 줄(시행 중인 마케팅 약관이 없으면 두 줄, `channel: FIRST_LOGIN`, 접속 IP)과 `terms_agreed_at` 을 같은 시각으로 남기고 204[^my-consent-service] |
+| `POST /me/terms-agreement` | 약관 동의(ACC-23, WHALEERP-774) — 약관 동의를 받기 전에 가입한 직원(`accounts.terms_agreed_at` 이 빔 → 내 정보 `needsTermsAgreement: true`)이 홈 팝업에서 한다. 본문 `{ termsServiceVersion, privacyVersion, marketingVersion, marketingAgreed? }` — 동의 시트가 보인 약관 버전 셋(필수, 비지 않은 64자 이하 — `marketingVersion` 만 보인 마케팅 약관이 없었으면 null, 선택 약관이라 시행 중인 것이 없을 수 있다)과 마케팅 정보 수신(빼면 동의 안 함). 요청 자체가 필수 둘에 동의하는 것이다. 계정 행을 잠그고 이미 동의했으면 409 `code: TERMS_ALREADY_AGREED`(앱은 팝업을 내린다 — 버전 비교보다 먼저라 응답을 잃고 다시 보낸 사이 약관이 바뀌어도 이것이다), 시행 중인 버전(`currentStaffTerms`, `staff-terms.ts` — 공개 약관 API 처럼 플랫폼 공통코드 `TERMS_TYPE` 에서 쓰는 유형만)과 다르면 409 `code: TERMS_CHANGED` 「그사이 약관이 바뀌었습니다 …」, 시행 중인 필수 약관이 없으면 500. 맞으면 `account_terms_agreement_logs` 세 줄(시행 중인 마케팅 약관이 없으면 두 줄, `channel: FIRST_LOGIN`, 접속 IP)과 `terms_agreed_at` 을 같은 시각으로 남기고 204. **다시 동의(WHALEERP-818)**: 동의한 적이 있는 계정은 같은 경로 · 같은 본문으로 다시 동의할 약관(`outdatedStaffTerms`, 내 정보 `reagreementTermsTypeCodes` 와 같은 계산)만 `channel: REAGREEMENT` · 접속 IP 로 남긴다 — 마케팅은 고른 대로(동의 안 함도 한 줄), 필수 약관이 들어 있으면 `terms_agreed_at` 도 옮긴다. 다시 동의할 것이 없으면 409 `TERMS_ALREADY_AGREED`, 보인 버전 셋(다시 동의할 약관이 아닌 것도 포함)이 시행 중인 것과 다르면 409 `TERMS_CHANGED`. 재동의를 켠 버전은 전환 배치가 버전만 켜고 이력을 남기지 않아 여기에 걸리고, 재동의가 아닌 버전은 배치의 간주 동의(「약관변경」 한 줄)로 걸리지 않는다. 전환 배치와 약관 유형 잠금을 나누지 않는다 — 간주 동의 문장과 겹친 드문 경우 그 직원은 새 버전을 한 번 더 묻게 될 뿐이다[^my-consent-service] |
 | `POST /me/hq-sharing-consent` · `/withdraw` | 본사 제공 동의(다시 동의) · 철회. 동의는 본문에 화면이 보여 준 문구 버전 `{ consentVersion }`(필수, null 아님 — 문구는 앱에 묶여 늘 있다)을 싣고, 지금 버전과 다르면 「이미 동의함」보다 먼저 409 「사업자 제공 동의 내용이 바뀌었습니다. 화면을 새로 고쳐 …」 — 앱 문구가 번들이라 새로 고쳐야 새 문구가 보인다(ATT-30 v252). 빼면 400[^my-consent-controller] |
 
 **The address lives on the account, so "every 소속" is free.** `accounts`

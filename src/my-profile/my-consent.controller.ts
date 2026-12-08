@@ -116,7 +116,9 @@ export class MyConsentController {
   /**
    * 약관 동의 — 약관 동의를 받기 전에 가입한 직원이 홈에서 한다(내 정보의 `needsTermsAgreement`, ACC-23). 필수 둘(서비스
    * 이용약관 · 개인정보 수집·이용)에 동의하고 마케팅 정보 수신은 고른 대로다. 이력(경로 FIRST_LOGIN · 접속 IP)을 남긴다. 본문의
-   * 약관 버전 셋(동의 시트가 보인 것, 필수)이 시행 중인 것과 다르면 409(code TERMS_CHANGED) — 화면은 약관을 다시 받는다
+   * 약관 버전 셋(동의 시트가 보인 것, 필수)이 시행 중인 것과 다르면 409(code TERMS_CHANGED) — 화면은 약관을 다시 받는다.
+   * 동의한 적이 있는 계정은 다시 동의(WHALEERP-818)다 — 내 정보의 `reagreementTermsTypeCodes` 에 실린 약관만 이력(경로
+   * REAGREEMENT · 접속 IP)으로 남긴다. 본문은 같다(약관 버전 셋은 다시 동의할 약관이 아니어도 시행 중인 것을 모두 싣는다)
    */
   @Post('terms-agreement')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -124,7 +126,7 @@ export class MyConsentController {
   @ApiNoContentResponse({ description: '동의함' })
   @ApiConflictResponse({
     description:
-      '이미 동의함(TERMS_ALREADY_AGREED — 앱은 팝업을 내린다, 버전 비교보다 먼저) · 보인 약관 버전이 시행 중인 것과 다름(TERMS_CHANGED — 「그사이 약관이 바뀌었습니다. …」, 화면은 다시 받는다)',
+      '이미 동의함 · 다시 동의할 약관이 없음(TERMS_ALREADY_AGREED — 앱은 팝업을 내린다, 버전 비교보다 먼저) · 보인 약관 버전이 시행 중인 것과 다름(TERMS_CHANGED — 「그사이 약관이 바뀌었습니다. …」, 화면은 다시 받는다)',
   })
   @ApiBadRequestResponse({
     description:
