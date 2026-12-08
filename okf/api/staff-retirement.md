@@ -1,7 +1,7 @@
 ---
 type: API
 title: Staff retirement
-description: How a 관리자 retires a 직원 레코드 — the date is stored now, the record turns RETIRED the day after by a midnight batch that also clears schedules, personal TO-DO assignments and unsigned contracts; contracts are never shortened.
+description: How a 관리자 retires a 직원 레코드 — the date is stored now, the record turns RETIRED the day after by a midnight batch that also clears schedules, personal TO-DO assignments and contracts (unsigned and 체결 완료 alike are ended); contract end dates are never shortened.
 tags: [staff, retirement, batch, admin]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-11-17T07:26:26Z }
@@ -60,6 +60,18 @@ value; the column comments say so since
 spanning contract → one row with the contract columns empty. All rows of one
 action share `processed_at`, which is how they are read back as one action.
 
+**The status does close (WHALEERP-820, 2026-12-08 김민식 — 방안 ①).** Since then the finalisation (the batch, or a
+past date on the spot) also ends every 체결 완료 contract of the record — the one running through the retirement date
+and any that would start after it — as 종료, with a `SIGNED → ENDED` history row by **`SYSTEM`** even when an
+관리자 finalised a past date. Before, a contract with no end date (정규직 · 기간 정함 없는 파트타이머) stayed
+「서명 완료」 in the admin list and the staff app forever, since the daily batch only ends a 체결 완료 whose end date has
+passed. `SYSTEM` is deliberate: `SIGNED_ONCE` counts only a 종료 the system made from 체결 완료, so 재직 수, 급여명세서
+효력 계약 and the 근무스케줄 기간 keep reading the contract as before — its effect ends at the earlier of `endDate` and
+the day it was closed, which is never before the retirement date. A 체결 완료 closed by 대체 (`ADMIN`, `REPLACED`)
+stays apart. The end date and the signed or paper original are untouched (RET-01). Cancel and date change only work
+before the retirement date, so nothing has to reopen. Records already `RETIRED` were closed the same way once by
+`20261208153200_team3_retired_signed_contracts_end` (history time = deploy time).
+
 The cost of this choice lives elsewhere: anything that reads contracts — payroll
 drafts, the renewal-due batch, contract duplicate checks — has to look at
 retirement too. Two follow-ups are recorded on the Plane items: 198 (no work
@@ -93,7 +105,7 @@ transaction of its own per record**:
    unassigned staff member (same status before and after — the unassignment is
    the event); finished assignments stay as history;
 4. closes 임시저장 · 발송 대기 · 서명 대기 · 수정 요청 contracts as 종료 with a status history row. 임시저장 is closed too (2026-10-12 재영): left open, it could be resumed and sent to someone who has left.
-   Signed contracts are left alone;
+   체결 완료 contracts are closed too, always as `SYSTEM` (WHALEERP-820, see above);
 5. makes the record's `SENT` invitations `EXPIRED` — a 가입 초대 already out cannot be used to sign up and sign after the 퇴직 (CTR-25, 2026-10-19 재영).
 
 Batch rows use actor `SYSTEM` and no `changed_by`.
@@ -155,12 +167,13 @@ check-in is 409 `OPEN_CHECK_IN` (same body as `retire`) and rolls the whole clos
    - date after the closing date → pulled forward to it (`CANCEL` old date + `RETIRE` closing date, same `processed_at`);
    - date on or before the closing date → kept, no log;
    - hired date after the closing date → the closing date anyway (WHALEERP-613); already `RETIRED` → excluded.
-4. 체결 완료 contracts that start after the closing date are left alone (CTR-31; check-in is blocked by WHALEERP-643).
+4. 체결 완료 contracts — also those that start after the closing date — are left alone at this moment (CTR-31; check-in
+   is blocked by WHALEERP-643); the next day's `retireDue` ends them (WHALEERP-820).
 
 **What it does not do — the next day's `retireDue` batch does:** the record stays `EMPLOYED`
 (`finalize` is not called). Work-schedule deletion and personal TO-DO release happen when the batch finds
-`retired_date < today`. Contracts and invitations are already closed, so the batch has nothing left to
-close there; its conditional updates are no-ops for them.
+`retired_date < today`, and so does ending the 체결 완료 contracts. Pending contracts and invitations are already
+closed, so the batch has nothing left to close there; its conditional updates are no-ops for them.
 
 **Accepted risk (2026-11-03 노영주):** while 1팀 holds the store `FOR UPDATE`, inserting a new staff record
 (foreign key) is blocked; if 1팀 changes to `FOR NO KEY UPDATE`, a record created between the query and the lock may not
@@ -469,7 +482,8 @@ fields summed. `total.openCheckIns.first` is the earliest of the check-ins whose
 - `retiringStaff` — `EMPLOYED` records of the store minus draft-only 가입 전 records, the same count `retireStore` returns.
 - `draftContracts` · `pendingSendContracts` · `pendingSignatureContracts` (서명 대기 + 수정 요청) — the store's pending
   contracts (`contracts.store_id`) by status, which `retireStore` ENDs at the closing moment (a draft-only 가입 전 record's
-  drafts included, a retired record's pending contracts on that store too). 체결 완료 contracts are never ENDed.
+  drafts included, a retired record's pending contracts on that store too). 체결 완료 contracts are not ENDed at the
+  closing moment (the next day's `retireDue` ends them, WHALEERP-820) and are not counted here.
   `closedDate` is taken like `retireStore`'s input but changes none of these counts today.
 - `unconfirmedPayslips` — 작성 중 · 검토 중 payslips of the store. Retirement keeps payslips (PAY-4: the staff app
   shows sent ones for 3 years from creation, retired or not).
