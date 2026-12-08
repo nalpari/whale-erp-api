@@ -339,7 +339,7 @@ export function ageOn(birth: string, on: string): number {
 }
 
 // HH:mm 은 글자 비교가 시각 비교와 같다.
-function checkWorkDay(d: ContractWorkDayDto) {
+export function checkWorkDay(d: ContractWorkDayDto) {
   if (d.endTime <= d.startTime)
     throw new BadRequestException(
       `${d.weekday}: 종업은 시업보다 뒤여야 합니다.`,

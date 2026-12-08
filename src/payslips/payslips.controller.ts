@@ -153,7 +153,7 @@ export class PayslipsController {
   @Post()
   @MenuPermission('create')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({
     description: `없는 직원 · 관리 범위 밖 · 가려지는 직원(본사 제공 동의 없음) · ${BP_NOT_FOUND_DESCRIPTION}`,
@@ -185,7 +185,7 @@ export class PayslipsController {
   @HttpCode(HttpStatus.OK)
   @MenuPermission('create')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: BP_NOT_FOUND_DESCRIPTION })
   async bulkCreate(
@@ -274,7 +274,7 @@ export class PayslipsController {
     return found(await this.edits.save(user.id, routeId(rawId), dto, bp));
   }
 
-  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). */
+  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). */
   @Post(':id/recalculate')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')

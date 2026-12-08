@@ -39,6 +39,8 @@ import {
   CALCULATED_ITEM_CODES,
   calculatePayslip,
   CalculatedItemCode,
+  CONTRACT_ALLOWANCE_SELECT,
+  contractAllowanceOf,
   ENTERED_HOURS_ITEM_CODES,
   enteredBasis,
 } from './payslip-calculation';
@@ -60,7 +62,7 @@ import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
 
 type Tx = Prisma.TransactionClient;
 
-const MAX_INT = 2_147_483_647;
+export const MAX_INT = 2_147_483_647;
 const EDITABLE: readonly PayslipStatus[] = ['DRAFTING', 'REVIEWING'];
 const CONFIRMED: readonly PayslipStatus[] = ['CONFIRMED', 'SENT'];
 
@@ -499,6 +501,8 @@ export class PayslipEditService {
    * 검토 대기 사유(출퇴근 누락 · 기간 중 계약 변경 · 계약 만료 후 기록 · 확인 필요 기록 포함, WHALEERP-229)도 지금 데이터로 모두
    * 새로 판정한다 — 앞서 「확인」한 표시는 지우고 다시 붙인다(2026-10-26 재영). 보정한 뒤 다시
    * 계산하면 경고가 풀린다.
+   * 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(PAY-24) — 참조 계약은 명세서에 저장된 계약이고,
+   * 넣은 칸(계약에서 왔든 관리자가 넣었든, 0 포함)은 덮지 않는다.
    */
   async recalculate(
     adminAccountId: number,
@@ -518,10 +522,27 @@ export class PayslipEditService {
       const fresh = amountsOf(pay);
       const changes: string[] = [];
       const lines: Line[] = [];
+      const contract = await tx.contract.findUnique({
+        where: { contractId: current.contractId },
+        select: CONTRACT_ALLOWANCE_SELECT,
+      });
       for (const l of await this.lines(tx, payslipId)) {
         const code = calculatedCodeOf(l);
         if (code === null) {
-          lines.push(l);
+          const allowance = l.isEntered
+            ? null
+            : contractAllowanceOf(l.payslipItemMaster.itemCode, contract);
+          if (allowance === null) {
+            lines.push(l);
+            continue;
+          }
+          const next = { adjustedAmount: allowance, isEntered: true };
+          await tx.payslipItem.update({
+            where: { payslipItemId: l.payslipItemId },
+            data: next,
+          });
+          changes.push(`${l.itemName} ${won(null)} → ${won(allowance)}`);
+          lines.push({ ...l, ...next });
           continue;
         }
         const next = {
@@ -810,6 +831,7 @@ export class PayslipEditService {
         select: {
           storeId: true,
           staffMemberId: true,
+          contractId: true,
           status: true,
           employmentType: true,
           periodStartDate: true,

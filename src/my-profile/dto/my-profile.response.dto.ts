@@ -67,6 +67,14 @@ export class MyProfileResponseDto {
    */
   needsTermsAgreement: boolean;
   /**
+   * 다시 동의할 약관 유형(WHALEERP-818) — 동의한 적이 있는 계정에서, 마지막 동의 이력의 버전이 시행 중인 것과 다른 약관이다
+   * (재동의를 켠 버전이 시행됨). `STAFF_TERMS_SERVICE` · `STAFF_PRIVACY` 는 필수, `MARKETING` 은 이전 버전에 동의했던 직원에게만
+   * 실린다. 비어 있지 않으면 앱은 홈에서 다른 팝업보다 먼저 약관 동의 팝업을 띄우고 `POST /me/terms-agreement` 로 받는다. 동의한
+   * 적이 없는 계정(`needsTermsAgreement`)은 빈 배열이다.
+   * @example ["STAFF_PRIVACY"]
+   */
+  reagreementTermsTypeCodes: string[];
+  /**
    * 비밀번호를 마지막으로 정한 시각 — 바꾼 적이 없으면 가입 시각. 오래되면 화면이 변경을 권한다(WHALEERP-194). 몇 달을
    * 「오래」로 볼지는 화면이 정한다
    */

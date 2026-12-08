@@ -77,6 +77,7 @@ const UPDATED = '2026-10-19T01:00:00.000Z';
 
 const located = (over: object = {}) => ({
   storeId: 5,
+  contractId: 7,
   staffMemberId: 30,
   status: 'DRAFTING',
   employmentType: 'PART_TIME',
@@ -878,6 +879,18 @@ describe('PayslipEditService', () => {
   describe('recalculate (출퇴근으로 다시 계산, WHALEERP-227)', () => {
     const recalculate = () =>
       service.recalculate(9, 40, { updatedAt: UPDATED });
+    // 식대 · 자가운전보조금 · 육아수당의 참조 계약 금액(WHALEERP-815) — 기본은 모두 빈 칸(미입력 그대로)
+    let contract: { findUnique: jest.Mock };
+    beforeEach(() => {
+      contract = {
+        findUnique: jest.fn().mockResolvedValue({
+          mealAllowanceAmount: null,
+          carAllowanceAmount: null,
+          childcareAllowanceAmount: null,
+        }),
+      };
+      Object.assign(prisma, { contract });
+    });
 
     it('작성 중 · 검토 중만 — 확정 · 발송 완료는 409', async () => {
       prisma.payslip.findFirst.mockResolvedValue(located({ status: 'SENT' }));
@@ -1029,6 +1042,150 @@ describe('PayslipEditService', () => {
       expect(logSummary()).toBe(
         '출퇴근으로 다시 계산 · 기간 중 계약 변경 추가',
       );
+    });
+
+    describe('식대 · 자가운전보조금 · 육아수당 — 미입력인 칸만 참조 계약 금액으로(PAY-24, WHALEERP-815)', () => {
+      const CAR = master(10, 'CAR_ALLOWANCE');
+      const CHILDCARE = master(11, 'CHILDCARE_ALLOWANCE');
+      const allowanceLines = (meal: object = {}, car: object = {}) => [
+        line(101, 'EARNING', '기본급', BASE, {
+          calculatedAmount: 1_000_000,
+          isEntered: true,
+        }),
+        line(109, 'EARNING', '식대', MEAL, meal),
+        line(110, 'EARNING', '자가운전보조금', CAR, car),
+        line(111, 'EARNING', '육아수당', CHILDCARE),
+        line(112, 'BASIC', '국민연금', PENSION, {
+          adjustedAmount: 45_000,
+          isEntered: true,
+        }),
+      ];
+
+      beforeEach(() => {
+        contract.findUnique.mockResolvedValue({
+          mealAllowanceAmount: 200_000,
+          carAllowanceAmount: 100_000,
+          childcareAllowanceAmount: null,
+        });
+        prisma.payslipItem.findMany.mockResolvedValue(allowanceLines());
+      });
+
+      it('명세서에 저장된 참조 계약(contractId)의 금액을 읽는다 — 급여 기간의 계약을 새로 고르지 않는다', async () => {
+        contractIdsOf.mockResolvedValue([8, 7]);
+        await recalculate();
+        expect(
+          (
+            call(prisma.payslip.findFirst) as unknown as {
+              select: Record<string, unknown>;
+            }
+          ).select.contractId,
+        ).toBe(true);
+        expect(contract.findUnique).toHaveBeenCalledWith({
+          where: { contractId: 7 },
+          select: {
+            mealAllowanceAmount: true,
+            carAllowanceAmount: true,
+            childcareAllowanceAmount: true,
+          },
+        });
+      });
+
+      it('미입력인 줄을 계약 금액으로 채우고 합계를 다시 셈하고 이력에 남긴다 — 계약 칸이 비면 미입력 그대로, 이력 없음', async () => {
+        await recalculate();
+        const updates = prisma.payslipItem.update.mock.calls.map(
+          (c: [Args]) => c[0],
+        );
+        expect(updates).toEqual([
+          {
+            where: { payslipItemId: 109 },
+            data: { adjustedAmount: 200_000, isEntered: true },
+          },
+          {
+            where: { payslipItemId: 110 },
+            data: { adjustedAmount: 100_000, isEntered: true },
+          },
+        ]);
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_300_000,
+          totalDeductionAmount: 45_000,
+          netPayAmount: 1_255_000,
+        });
+        expect(logSummary()).toBe(
+          '출퇴근으로 다시 계산 · 식대 미입력 → 200,000원 · 자가운전보조금 미입력 → 100,000원',
+        );
+      });
+
+      it('관리자가 넣은 값(고친 값 · 0)은 덮지 않는다', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          allowanceLines(
+            { adjustedAmount: 150_000, isEntered: true },
+            { adjustedAmount: 0, isEntered: true },
+          ),
+        );
+        await recalculate();
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_150_000,
+          totalDeductionAmount: 45_000,
+          netPayAmount: 1_105_000,
+        });
+        expect(logSummary()).toBe('출퇴근으로 다시 계산');
+      });
+
+      it('계약 금액 0 은 0 으로 채운다', async () => {
+        contract.findUnique.mockResolvedValue({
+          mealAllowanceAmount: null,
+          carAllowanceAmount: null,
+          childcareAllowanceAmount: 0,
+        });
+        await recalculate();
+        expect(call(prisma.payslipItem.update)).toEqual({
+          where: { payslipItemId: 111 },
+          data: { adjustedAmount: 0, isEntered: true },
+        });
+        expect(logSummary()).toBe(
+          '출퇴근으로 다시 계산 · 육아수당 미입력 → 0원',
+        );
+      });
+
+      it('계산 항목의 기존 동작(고친 값 버림)과 함께 — 이력은 줄 순서대로, 검토 사유 변경은 그 뒤', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          allowanceLines().map((l) =>
+            l.payslipItemId === 101 ? { ...l, adjustedAmount: 900_000 } : l,
+          ),
+        );
+        calculate.mockResolvedValue(pay({ basePay: 1_050_000 }));
+        prisma.payslipReviewReason.findMany.mockResolvedValue([
+          { reviewReason: 'MISSING_ATTENDANCE' },
+        ]);
+        await recalculate();
+        expect(call(prisma.payslipItem.update, 0)).toEqual({
+          where: { payslipItemId: 101 },
+          data: {
+            calculatedAmount: 1_050_000,
+            adjustedAmount: null,
+            isEntered: true,
+            workMinutes: null,
+            calculationText: null,
+          },
+        });
+        expect(logSummary()).toBe(
+          '출퇴근으로 다시 계산 · 기본급 900,000원 → 1,050,000원 · 식대 미입력 → 200,000원 · 자가운전보조금 미입력 → 100,000원 · 출퇴근 누락 해소',
+        );
+      });
+
+      it('확정 · 발송 명세서는 409 — 계약을 읽지도, 줄 · 합계 · 이력을 바꾸지도 않는다', async () => {
+        for (const status of ['CONFIRMED', 'SENT']) {
+          prisma.payslip.findFirst.mockResolvedValue(located({ status }));
+          await expect(recalculate()).rejects.toMatchObject({
+            response: { code: 'PAYSLIP_STATUS_CONFLICT', status },
+          });
+        }
+        expect(contract.findUnique).not.toHaveBeenCalled();
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(prisma.payslip.update).not.toHaveBeenCalled();
+        expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+      });
     });
   });
 
