@@ -897,6 +897,8 @@ export class StoreManagementService implements OnModuleInit {
         data: { isDeleted: true, updatedBy: by },
       });
       if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+      // 근로계약서 작성 템플릿도 함께 지운다(WHALEERP-816) — 지운 점포는 관리 범위에서 빠져 누구도 보거나 지울 수 없게 된다
+      await tx.contractTemplate.deleteMany({ where: { storeId } });
       await record(tx, storeId, by, [
         { field: '삭제', beforeValue: store.name, afterValue: null },
       ]);

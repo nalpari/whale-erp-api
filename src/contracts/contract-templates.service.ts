@@ -18,6 +18,7 @@ import { hhmm } from './contract-terms';
 import { checkWorkDay, ContractsService } from './contracts.service';
 import type {
   ContractTemplateDetailDto,
+  ContractTemplateGroupDto,
   ContractTemplateListResponseDto,
   ContractTemplateSummaryDto,
   SaveContractTemplateDto,
@@ -58,7 +59,18 @@ export class ContractTemplatesService {
       orderBy: [{ name: 'asc' }, { contractTemplateId: 'asc' }],
     });
     const names = await this.namesOf(rows);
-    return { items: rows.map((r) => summaryOf(r, names)) };
+    const groups = new Map<number | null, ContractTemplateGroupDto>();
+    for (const row of rows) {
+      const item = summaryOf(row, names);
+      const group = groups.get(item.storeId) ?? {
+        storeId: item.storeId,
+        storeName: item.storeName,
+        items: [],
+      };
+      group.items.push(item);
+      groups.set(item.storeId, group);
+    }
+    return { groups: [...groups.values()].sort(byStore) };
   }
 
   async get(
@@ -292,6 +304,19 @@ function raceNameTaken(e: unknown): never {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
     throw nameTaken(null);
   throw e;
+}
+
+/** 근무지 없는 묶음이 맨 앞, 그다음 점포 이름순(같으면 점포 ID 순) */
+function byStore(
+  a: ContractTemplateGroupDto,
+  b: ContractTemplateGroupDto,
+): number {
+  if (a.storeId === null || b.storeId === null)
+    return (a.storeId === null ? 0 : 1) - (b.storeId === null ? 0 : 1);
+  return (
+    (a.storeName ?? '').localeCompare(b.storeName ?? '', 'ko') ||
+    a.storeId - b.storeId
+  );
 }
 
 /** 확인과 덮어쓰기 사이에 다른 요청이 템플릿을 지웠다(P2025) — 500 이 아니라 404 */

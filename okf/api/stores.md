@@ -4,12 +4,12 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T01:32:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T04:00:00Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
     title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-12-02T01:32:00Z
+    last_modified: 2026-12-08T04:00:00Z
   - id: store-operation-info
     resource: ../../src/stores/store-operation-info.ts
     title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행), breakTimesOf, 이력 문구
@@ -239,7 +239,9 @@ status change and other edits commit together.[^store-format]
   inactive BP or an already closed store is still a 409, as for any edit). Until then it
   also needed no contract in progress; now the pending contracts are ended by the closing itself and a
   `SIGNED` one stays. 폐점 sets `closed_date` to today in Korea and takes no reason; admin mappings stay.
-- **삭제** is 미운영 only and a flag (`is_deleted`). A 폐점 store is kept, read-only.
+- **삭제** is 미운영 only and a flag (`is_deleted`). A 폐점 store is kept, read-only. The same transaction deletes the
+  store's 근로계약서 작성 템플릿 (`contract_templates`, WHALEERP-816 — a deleted store leaves every scope, so they could no
+  longer be seen or removed; [Contracts API](/api/contracts-api.md)).
 - **A 소속 BP that is not `ACTIVE`** leaves the store readable and nothing else:
   register, edit, status change, delete and the image routes are 409, and the
   store's status stays as it was (STORE-3). The 사업자 인증 preview

@@ -29062,11 +29062,20 @@
           "modifiedAt"
         ]
       },
-      "ContractTemplateListResponseDto": {
+      "ContractTemplateGroupDto": {
         "type": "object",
         "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true,
+            "description": "근무지 점포 — 근무지 없는 템플릿 묶음이면 null"
+          },
+          "storeName": {
+            "type": "string",
+            "nullable": true
+          },
           "items": {
-            "description": "이름순. 근무지가 없거나 근무지가 내 관리 범위 안인 템플릿만",
+            "description": "이름순",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ContractTemplateSummaryDto"
@@ -29074,7 +29083,24 @@
           }
         },
         "required": [
+          "storeId",
+          "storeName",
           "items"
+        ]
+      },
+      "ContractTemplateListResponseDto": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "description": "근무지별 묶음 — 근무지 없는 묶음이 맨 앞, 그다음 점포 이름순. 근무지가 없거나 근무지가 내 관리 범위 안인 템플릿만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractTemplateGroupDto"
+            }
+          }
+        },
+        "required": [
+          "groups"
         ]
       },
       "PayMonth": {

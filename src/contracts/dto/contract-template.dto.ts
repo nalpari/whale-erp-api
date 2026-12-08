@@ -192,10 +192,24 @@ export class ContractTemplateSummaryDto {
   modifiedBy: string | null;
 }
 
-export class ContractTemplateListResponseDto {
-  /** 이름순. 근무지가 없거나 근무지가 내 관리 범위 안인 템플릿만 */
+/** 근무지 하나의 템플릿 묶음 */
+export class ContractTemplateGroupDto {
+  /** 근무지 점포 — 근무지 없는 템플릿 묶음이면 null */
+  @ApiProperty({ nullable: true, type: Number })
+  storeId: number | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  storeName: string | null;
+
+  /** 이름순 */
   @ApiProperty({ type: [ContractTemplateSummaryDto] })
   items: ContractTemplateSummaryDto[];
+}
+
+export class ContractTemplateListResponseDto {
+  /** 근무지별 묶음 — 근무지 없는 묶음이 맨 앞, 그다음 점포 이름순. 근무지가 없거나 근무지가 내 관리 범위 안인 템플릿만 */
+  @ApiProperty({ type: [ContractTemplateGroupDto] })
+  groups: ContractTemplateGroupDto[];
 }
 
 /** 템플릿 하나 — 불러오기가 폼에 채우는 값 */

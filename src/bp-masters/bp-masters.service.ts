@@ -765,6 +765,10 @@ export class BpMastersService {
             updatedBy: callerId,
           },
         });
+        // 본사 점포의 근로계약서 작성 템플릿도 함께 지운다(WHALEERP-816) — 점포 삭제와 같다
+        await tx.contractTemplate.deleteMany({
+          where: { storeId: bp.hqStoreId },
+        });
         await recordHq(tx, bp.hqStoreId, callerId, [
           { field: '삭제', beforeValue: bp.tradeName, afterValue: null },
         ]);

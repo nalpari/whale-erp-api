@@ -27,6 +27,7 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
   let foreignBpCodeId: number;
   let storeId: number;
   let otherStoreId: number;
+  let closedStoreId: number;
   let emptyRoleGroupId: number;
   const adminIds: number[] = [];
   let bmToken: string;
@@ -122,6 +123,11 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
       ).storeId;
     storeId = await makeStore(s, '모리커피 서초점');
     otherStoreId = await makeStore(s + 1, '모리커피 연남점');
+    closedStoreId = await makeStore(s + 2, '모리커피 망원점');
+    await prisma.store.update({
+      where: { storeId: closedStoreId },
+      data: { storeStatusCode: 'NOT_OPERATING' },
+    });
 
     ({ roleGroupId: emptyRoleGroupId } = await prisma.roleGroup.create({
       data: {
@@ -189,7 +195,9 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
       );
       const byStore = {
         storeId: {
-          in: [storeId, otherStoreId].filter((id) => id !== undefined),
+          in: [storeId, otherStoreId, closedStoreId].filter(
+            (id) => id !== undefined,
+          ),
         },
       };
       const byAdmin = { adminAccountId: { in: adminIds } };
@@ -197,6 +205,7 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
         where: { bpCodeId: { in: bpIds } },
       });
       await prisma.adminStoreMapping.deleteMany({ where: byStore });
+      await prisma.storeChangeHistory.deleteMany({ where: byStore });
       await prisma.store.deleteMany({ where: byStore });
       await prisma.adminLoginLog.deleteMany({ where: byAdmin });
       await prisma.adminSession.deleteMany({ where: byAdmin });
@@ -212,7 +221,7 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
 
   it('목록 경로가 근로계약 상세(/contracts/:contractId)에 먹히지 않는다', async () => {
     const res = await call('get', '/contracts/templates').expect(200);
-    expect(res.body).toEqual({ items: [] });
+    expect(res.body).toEqual({ groups: [] });
   });
 
   it('저장한 값이 하나 · 목록에 그대로 보인다 — 점포명 · 최종수정 관리자 이름과 함께', async () => {
@@ -255,16 +264,22 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
     expect(detail).toEqual(created);
     const list = (await call('get', '/contracts/templates').expect(200))
       .body as ContractTemplateListResponseDto;
-    expect(list.items).toEqual([
+    expect(list.groups).toEqual([
       {
-        contractTemplateId: created.contractTemplateId,
-        name: '주방 파트',
         storeId,
         storeName: '모리커피 서초점',
-        employmentType: 'PART_TIME',
-        wageAmount: 10320,
-        modifiedAt: created.modifiedAt,
-        modifiedBy: '김관리',
+        items: [
+          {
+            contractTemplateId: created.contractTemplateId,
+            name: '주방 파트',
+            storeId,
+            storeName: '모리커피 서초점',
+            employmentType: 'PART_TIME',
+            wageAmount: 10320,
+            modifiedAt: created.modifiedAt,
+            modifiedBy: '김관리',
+          },
+        ],
       },
     ]);
     const row = await prisma.contractTemplate.findUniqueOrThrow({
@@ -355,6 +370,29 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
     ).resolves.toBe(0);
   });
 
+  it('점포를 지우면 그 점포의 템플릿과 근무 요일도 함께 지워진다', async () => {
+    const gone = await create({ name: '망원 템플릿', storeId: closedStoreId });
+    const kept = await create({ name: '서초 남김' });
+
+    await call('delete', `/stores/${closedStoreId}`).expect(204);
+
+    await expect(
+      prisma.contractTemplate.count({
+        where: { contractTemplateId: gone.contractTemplateId },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      prisma.contractTemplateWorkDay.count({
+        where: { contractTemplateId: gone.contractTemplateId },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      prisma.contractTemplate.count({
+        where: { contractTemplateId: kept.contractTemplateId },
+      }),
+    ).resolves.toBe(1);
+  });
+
   describe('범위', () => {
     it('맡지 않은 점포의 템플릿은 목록 · 하나 · 덮어쓰기 · 삭제 모두 보이지 않는다', async () => {
       const other = await create({
@@ -367,9 +405,14 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
       const list = (
         await call('get', '/contracts/templates', baToken).expect(200)
       ).body as ContractTemplateListResponseDto;
-      expect(list.items.map((t) => t.contractTemplateId)).toEqual([
-        none.contractTemplateId,
-        mine.contractTemplateId,
+      expect(
+        list.groups.map((g) => [
+          g.storeId,
+          g.items.map((t) => t.contractTemplateId),
+        ]),
+      ).toEqual([
+        [null, [none.contractTemplateId]],
+        [storeId, [mine.contractTemplateId]],
       ]);
       const path = `/contracts/templates/${other.contractTemplateId}`;
       await call('get', path, baToken).expect(404);
@@ -411,7 +454,7 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
       ).expect(404);
       const list = (await call('get', '/contracts/templates').expect(200))
         .body as ContractTemplateListResponseDto;
-      expect(list.items).toEqual([]);
+      expect(list.groups).toEqual([]);
     });
   });
 

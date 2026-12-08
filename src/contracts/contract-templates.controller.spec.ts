@@ -21,7 +21,7 @@ describe('ContractTemplatesController', () => {
   const body = { name: '주방 파트' };
 
   it('GET /contracts/templates 는 관리자 id · 대상 BP 로 목록을 준다', async () => {
-    const page = { items: [] };
+    const page = { groups: [] };
     service.list.mockResolvedValue(page);
     await expect(controller.list(user, bp)).resolves.toBe(page);
     expect(service.list).toHaveBeenCalledWith(5, bp);

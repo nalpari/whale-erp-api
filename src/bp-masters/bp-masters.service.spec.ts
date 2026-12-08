@@ -54,6 +54,7 @@ describe('BpMastersService', () => {
       updateMany: jest.Mock;
       findUniqueOrThrow: jest.Mock;
     };
+    contractTemplate: { deleteMany: jest.Mock };
     store: {
       count: jest.Mock;
       findFirst: jest.Mock;
@@ -201,6 +202,9 @@ describe('BpMastersService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ updatedAt }),
+      },
+      contractTemplate: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       store: {
         count: jest.fn().mockResolvedValue(0),
@@ -1572,6 +1576,10 @@ describe('BpMastersService', () => {
           closedDate: anyDate,
           updatedBy: CALLER,
         },
+      });
+      // 본사 점포의 근로계약서 작성 템플릿도 함께 지운다(WHALEERP-816)
+      expect(prisma.contractTemplate.deleteMany).toHaveBeenCalledWith({
+        where: { storeId: 120 },
       });
       expect(hqHistories()).toEqual([
         partial({ storeId: 120, field: '삭제', beforeValue: '한강상회' }),

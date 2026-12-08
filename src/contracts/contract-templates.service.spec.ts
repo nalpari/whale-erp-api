@@ -130,33 +130,45 @@ describe('근로계약서 작성 템플릿', () => {
   });
 
   describe('목록', () => {
-    it('탭 BP 에서 근무지가 없거나 관리 범위 안인 템플릿을 이름순으로, 점포명 · 최종수정 관리자 이름과 함께 준다', async () => {
+    it('탭 BP 에서 근무지가 없거나 관리 범위 안인 템플릿을 근무지별로 묶어, 점포명 · 최종수정 관리자 이름과 함께 준다', async () => {
       prisma.contractTemplate.findMany.mockResolvedValue([
         row({ employmentType: 'PART_TIME', wageAmount: 10320 }),
         row({ contractTemplateId: 8, name: '홀 정직원', storeId: null }),
       ]);
 
       await expect(service.list(9, bp)).resolves.toEqual({
-        items: [
+        groups: [
           {
-            contractTemplateId: 7,
-            name: '주방 파트',
-            storeId: 11,
-            storeName: '모리커피 서초점',
-            employmentType: 'PART_TIME',
-            wageAmount: 10320,
-            modifiedAt: '2026-12-08T02:00:00.000Z',
-            modifiedBy: '김관리',
-          },
-          {
-            contractTemplateId: 8,
-            name: '홀 정직원',
             storeId: null,
             storeName: null,
-            employmentType: null,
-            wageAmount: null,
-            modifiedAt: '2026-12-08T02:00:00.000Z',
-            modifiedBy: '김관리',
+            items: [
+              {
+                contractTemplateId: 8,
+                name: '홀 정직원',
+                storeId: null,
+                storeName: null,
+                employmentType: null,
+                wageAmount: null,
+                modifiedAt: '2026-12-08T02:00:00.000Z',
+                modifiedBy: '김관리',
+              },
+            ],
+          },
+          {
+            storeId: 11,
+            storeName: '모리커피 서초점',
+            items: [
+              {
+                contractTemplateId: 7,
+                name: '주방 파트',
+                storeId: 11,
+                storeName: '모리커피 서초점',
+                employmentType: 'PART_TIME',
+                wageAmount: 10320,
+                modifiedAt: '2026-12-08T02:00:00.000Z',
+                modifiedBy: '김관리',
+              },
+            ],
           },
         ],
       });
@@ -194,9 +206,45 @@ describe('근로계약서 작성 템플릿', () => {
         { adminAccountId: 9, name: null, loginId: 'kim01' },
       ]);
 
-      const { items } = await service.list(9, bp);
+      const { groups } = await service.list(9, bp);
 
-      expect(items[0].modifiedBy).toBe('kim01');
+      expect(groups[0].items[0].modifiedBy).toBe('kim01');
+    });
+
+    it('묶음은 근무지 없는 묶음이 맨 앞, 그다음 점포 이름순(같으면 점포 ID 순), 묶음 안은 조회 순서(이름순) 그대로', async () => {
+      scope.getManageableStores.mockResolvedValue(
+        manageable('BM', [
+          { storeId: 11, storeTypeCode: 'DIRECT' },
+          { storeId: 12, storeTypeCode: 'DIRECT' },
+          { storeId: 13, storeTypeCode: 'DIRECT' },
+        ]),
+      );
+      prisma.contractTemplate.findMany.mockResolvedValue([
+        row({ contractTemplateId: 1, name: '가', storeId: 11 }),
+        row({ contractTemplateId: 2, name: '나', storeId: 13 }),
+        row({ contractTemplateId: 3, name: '다', storeId: null }),
+        row({ contractTemplateId: 4, name: '라', storeId: 12 }),
+        row({ contractTemplateId: 5, name: '마', storeId: 11 }),
+      ]);
+      prisma.store.findMany.mockResolvedValue([
+        { storeId: 11, name: '서초점' },
+        { storeId: 12, name: '강남점' },
+        { storeId: 13, name: '강남점' },
+      ]);
+
+      const { groups } = await service.list(9, bp);
+
+      expect(
+        groups.map((g) => [
+          g.storeId,
+          g.items.map((t) => t.contractTemplateId),
+        ]),
+      ).toEqual([
+        [null, [3]],
+        [12, [4]],
+        [13, [2]],
+        [11, [1, 5]],
+      ]);
     });
 
     it('사용 중인 관리자 계정이 아니면 403', async () => {

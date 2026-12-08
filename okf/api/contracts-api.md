@@ -1500,8 +1500,10 @@ follows.[^contracts-service]
 
 # 작성 템플릿: /contracts/templates (WHALEERP-816)
 
-The 작성 화면 saves a named set of 근로 조건 and loads it back (2026-12-08 김민식). `GET /contracts/templates` lists
-`{ items: [{ contractTemplateId, name, storeId, storeName, employmentType, wageAmount, modifiedAt, modifiedBy }] }` by name;
+The 작성 화면 saves a named set of 근로 조건 and loads it back (2026-12-08 김민식). `GET /contracts/templates` lists them
+grouped by 근무지 — `{ groups: [{ storeId, storeName, items: [{ contractTemplateId, name, storeId, storeName, employmentType,
+wageAmount, modifiedAt, modifiedBy }] }] }`, the group without a 근무지 (`storeId: null`) first, then by store name (store id on a
+tie), each group's items by name (the 팝업 shows them 점포별로 묶어, 2026-12-08 김민식);
 `GET /contracts/templates/:id` adds every field plus `workDays` (HH:mm, same shape as the contract detail); `POST` saves,
 `PUT /:id` overwrites (every field takes the body's value — a field left out is cleared — and the 근무 요일 are replaced),
 `DELETE /:id` removes the row (204; `contract_template_work_days` go with it by `ON DELETE CASCADE`). All five take 근로계약
@@ -1523,7 +1525,11 @@ Traps:
   per-store rule as `GET /contracts/store-options` (managed, and for 본사 역할 직영 only) but **without** the 운영 중 filter, so a
   template keeps working while its store is 미운영 and the screen drops a 근무지 that is not in its choices. A template
   outside that set is 404 for read, overwrite and delete; saving one with such a 근무지 is 404 `근무지 점포를 찾을 수 없습니다.`.
-  A deleted store's templates drop out of every scope (manageable stores exclude deleted ones) and stay in the table.
+- **Deleting a store deletes its templates** (2026-12-08 김민식): 점포 관리 `DELETE /stores/:id` and a BP 삭제 (its 본사 점포)
+  `deleteMany` the store's `contract_templates` in the same transaction, the 근무 요일 going by cascade. A deleted store drops out
+  of every scope (manageable stores exclude deleted ones), so a template left behind could be neither seen nor removed and its
+  name would hold the BP's unique index for good — every save of that name a 409 with `null`. 폐점 (`CLOSED`, not deleted)
+  keeps them.
 - **Checks are the 임시저장's**: formats and ranges (30분 단위 · 정수 범위 · 1000자), plus the same-weekday / 시업 · 종업 · 휴게
   checks (`checkWorkDay`, exported from the contract service) and 수습 기간 · 감액률 together. 최저임금, 주휴일 (15시간) and 수습
   (정직원 · 1년) are checked when a contract is saved with those values — a template outlives the 최저임금 it was saved under.

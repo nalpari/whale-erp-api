@@ -243,7 +243,7 @@ NULL means the app still asks — every account that existed before is NULL) and
 `20261208110641_team3_contract_templates` adds `contract_templates` (`bp_code_id` → 1팀 `bp_codes`, `name` varchar(50) unique per
 BP, `store_id` → 1팀 `stores` nullable, the contract's 근로 조건 columns all nullable with the contracts' types and enums,
 `created_by` · `modified_by` → 1팀 `admin_accounts`, `created_at` · `modified_at`; no `is_deleted` — nothing points at a template,
-so deleting removes the row) and `contract_template_work_days` (same shape as `contract_work_days`, FK to the template
+so deleting removes the row, and deleting a store deletes its templates in the app — WHALEERP-816 decision) and `contract_template_work_days` (same shape as `contract_work_days`, FK to the template
 **`ON DELETE CASCADE`** — the second non-`RESTRICT` foreign key, since the days are part of the template). Twelve CHECKs copy
 the contracts' ranges (wage, allowances, hours, 지급일, 수습 and its pair, the work-day time rules, plus a non-blank name).
 [^contract-templates] Written by hand into the migration and the 3팀 section of `schema.prisma` (the header counts became
