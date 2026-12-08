@@ -50,6 +50,7 @@ const detail = (
     },
   ],
   isWithholdingApplied: true,
+  isPremiumApplied: true,
   isHealthPensionInsured: true,
   isEmploymentInjuryInsured: true,
   items: [
@@ -234,6 +235,31 @@ describe('payslip PDF', () => {
     });
   });
 
+  describe('가산을 끈 명세서는 지급 항목 아래 안내 문장(PAY-05, WHALEERP-813)', () => {
+    it('끔(false) — 관리자 검토 화면과 같은 글자', () => {
+      expect(
+        payslipPdfModel(detail({ isPremiumApplied: false }), '유하람')
+          .earningsNote,
+      ).toBe(
+        '상시 근로자 5인 미만 사업장으로 연장 · 야간 · 휴일근로 가산수당을 적용하지 않았습니다.',
+      );
+    });
+
+    it('켬(true) — 없음', () => {
+      expect(
+        payslipPdfModel(detail({ isPremiumApplied: true }), '유하람')
+          .earningsNote,
+      ).toBeNull();
+    });
+
+    it('null(검토 중) — 넣지 않는다', () => {
+      expect(
+        payslipPdfModel(detail({ isPremiumApplied: null }), '유하람')
+          .earningsNote,
+      ).toBeNull();
+    });
+  });
+
   it('두 번 이상 보냈으면 마지막 발송일만 — 「다시 발송」은 붙이지 않는다(PAY-20)', () => {
     const model = payslipPdfModel(
       detail({
@@ -288,6 +314,19 @@ describe('payslip PDF', () => {
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(pdf.toString('latin1')).toContain('Pretendard');
     expect(pdf.length).toBeLessThan(500_000);
+  });
+
+  it('가산을 끈 명세서는 PDF 에 안내 문장을 실제로 그린다 — 켠 것보다 크다(PAY-05, WHALEERP-813)', async () => {
+    const draw = (isPremiumApplied: boolean) =>
+      renderPayslipPdf(payslipPdfModel(detail({ isPremiumApplied }), '유하람'));
+    // 생성 시각 · 문서 ID 가 들어가 바이트는 매번 다르지만, 같은 입력이면 크기는 같다 — 크기로 비교한다
+    const [on, onAgain, off] = await Promise.all([
+      draw(true),
+      draw(true),
+      draw(false),
+    ]);
+    expect(onAgain.length).toBe(on.length);
+    expect(off.length).toBeGreaterThan(on.length);
   });
 
   it('금액이 없는(검토 중) 명세서는 0원 파일을 만들지 않고 멈춘다', () => {

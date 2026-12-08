@@ -70,6 +70,7 @@ const pdfRow = (over: object = {}) => ({
   createdAt: d('2026-08-01'),
   payslipLogs: [],
   isWithholdingApplied: true,
+  isPremiumApplied: true,
   staffMember: { name: '유하람' },
   payslipItems: [
     {
@@ -337,6 +338,19 @@ describe('PayslipSendService', () => {
         prisma,
         expect.objectContaining({ payslipId: 40 }),
       );
+      model.mockRestore();
+    });
+
+    it('가산을 끈 명세서면 첨부 PDF 칸에 isPremiumApplied false 를 넘긴다 — 잡은 행의 값(PAY-05, WHALEERP-813)', async () => {
+      prisma.payslip.findFirstOrThrow.mockResolvedValue(
+        pdfRow({ isPremiumApplied: false }),
+      );
+      const model = jest.spyOn(pdf, 'payslipPdfModel');
+      await send();
+      expect(model.mock.calls[0][0]).toMatchObject({ isPremiumApplied: false });
+      expect(
+        (model.mock.results[0].value as pdf.PayslipPdfModel).earningsNote,
+      ).toBe(pdf.PREMIUM_OFF_NOTE);
       model.mockRestore();
     });
 

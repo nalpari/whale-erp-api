@@ -8,6 +8,7 @@ import type {
 import { amountOf as lineAmountOf, isItemCodeShown } from './payslip-shared';
 
 // 직원 앱 「명세서 내보내기」(PAY-2)의 PDF. 직원 앱 급여 상세(whale-erp-staff `(app)/pay/[payslipId]`)와 같은 칸 · 같은 줄 규칙이다.
+// 가산을 끈 명세서는 지급 합계 아래 안내 문장 — 직원 앱 상세의 지급 표 아래와 같은 글자(PAY-05, WHALEERP-813).
 // 다른 점: 다시 보낸 명세서도 발송일(마지막 발송)과 끝 안내를 넣는다 — 상세는 데모 resent 대로 둘 다 뺀다.
 // 데이터 → 칸(payslipPdfModel)과 칸 → PDF(renderPayslipPdf)를 나눠 칸은 단위 테스트로 본다.
 // 글꼴은 직원 앱과 같은 Pretendard(1.3.9, OFL — assets/fonts/Pretendard-LICENSE.txt). nest-cli.json assets 가 dist 로 복사한다.
@@ -17,6 +18,10 @@ const REGULAR = join(FONT_DIR, 'Pretendard-Regular.otf');
 const BOLD = join(FONT_DIR, 'Pretendard-Bold.otf');
 
 const TIME_ZONE = 'Asia/Seoul';
+
+/** 가산 미적용 안내 — 관리자 검토 화면(whale-erp-front payslip-review.tsx) · 직원 앱 상세와 같은 글자(PAY-05) */
+export const PREMIUM_OFF_NOTE =
+  '상시 근로자 5인 미만 사업장으로 연장 · 야간 · 휴일근로 가산수당을 적용하지 않았습니다.';
 
 export interface PayslipPdfRow {
   name: string;
@@ -29,6 +34,8 @@ export interface PayslipPdfModel {
   title: string;
   info: [string, string][];
   earnings: PayslipPdfRow[];
+  /** 지급 항목 표의 지급 합계 줄 아래 작은 회색 글자 — 가산을 끈 명세서만(PAY-05). 없으면 null */
+  earningsNote: string | null;
   deductions: PayslipPdfRow[];
   totals: [string, string][];
   net: string;
@@ -115,6 +122,8 @@ export function payslipPdfModel(
       ['발송일', last ? dateLabel(last.changedAt) : '-'],
     ],
     earnings: items.filter((i) => i.itemCategory === 'EARNING').map(rowOf),
+    // null(검토 중)은 여기 오지 않지만, 와도 넣지 않는다
+    earningsNote: p.isPremiumApplied === false ? PREMIUM_OFF_NOTE : null,
     deductions: items.filter((i) => i.itemCategory !== 'EARNING').map(rowOf),
     totals: [
       ['지급 합계', won(amountOf(p.grossPayAmount))],
@@ -250,6 +259,12 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
     doc.moveDown(0.25);
   }
   table('지급 항목', model.earnings, model.totals[0]);
+  if (model.earningsNote)
+    doc
+      .font('R')
+      .fontSize(8.5)
+      .fillColor(MUTED)
+      .text(model.earningsNote, left, doc.y, { width });
   table('공제 항목', model.deductions, model.totals[1]);
 
   doc.moveDown(1);
