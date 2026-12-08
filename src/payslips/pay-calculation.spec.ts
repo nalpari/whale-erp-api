@@ -134,7 +134,7 @@ describe('calculatePay', () => {
       expect(on.overtimePay).toBe(30_000);
     });
 
-    it('가산을 끄면 연장수당을 가산 없이 1배로 준다(PAY-05)', () => {
+    it('가산을 끄면 연장근로수당을 가산 없이 1배로 준다(PAY-05)', () => {
       const input = partTimer({ isPremiumApplied: false });
       input.worked['2026-10-16'] = 420;
       const off = calculatePay(input);
@@ -209,7 +209,7 @@ describe('calculatePay', () => {
         expect(r.weeklyHolidayWeeks).toBe(5);
         // 다섯 주 모두 연장을 빼면 계약 소정 15시간 ÷ 5 × 10,000
         expect(r.weeklyHolidayPay).toBe(5 * 30_000);
-        // 뺀 시간은 연장수당으로 받는다(7시간 × 10,000 × 1.5)
+        // 뺀 시간은 연장근로수당으로 받는다(7시간 × 10,000 × 1.5)
         expect(r.overtimePay).toBe(105_000);
       });
 
@@ -317,13 +317,13 @@ describe('calculatePay', () => {
       expect(calculatePay(input).overtimeMinutes).toBe(480);
     });
 
-    it('가산을 끄면 연장수당을 1배로 준다(PAY-05)', () => {
+    it('가산을 끄면 연장근로수당을 1배로 준다(PAY-05)', () => {
       const input = fullTimer({ isPremiumApplied: false });
       input.worked['2026-10-14'] = 600;
       expect(calculatePay(input).overtimePay).toBe(20_060);
     });
 
-    it('연장수당은 근로계약 월 고정 연장근로(포괄)를 넘긴 분만 준다(PAY-04)', () => {
+    it('연장근로수당은 근로계약 월 고정 연장근로(포괄)를 넘긴 분만 준다(PAY-04)', () => {
       const input = fullTimer({ includedOvertimeMinutes: 300 });
       input.worked['2026-10-14'] = 600; // 하루 +2시간
       input.worked['2026-10-17'] = 480; // 주 +8시간 — 연장 10시간 가운데 5시간은 포괄
@@ -482,7 +482,7 @@ describe('calculatePay', () => {
         ).toBe(1_592_310);
       });
 
-      it('연장수당은 계약마다 그 계약 월 고정 연장근로(포괄)를 효력인 역일로 나눈 만큼을 넘긴 분 × 그 시급', () => {
+      it('연장근로수당은 계약마다 그 계약 월 고정 연장근로(포괄)를 효력인 역일로 나눈 만큼을 넘긴 분 × 그 시급', () => {
         const input = fullTimer({
           contracts: [B, terms({ includedOvertimeMinutes: 600 }, A)],
         });
