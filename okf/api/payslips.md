@@ -38,6 +38,10 @@ sources:
     resource: ../../src/payslips/dto/payslip-draft.response.dto.ts
     title: 작성 대상 응답 DTO — 직원 · 점포 · 계약 · 출퇴근 · 명세서 · 퇴직일(retiredDate)
     last_modified: 2026-11-24T02:25:49Z
+  - id: payslip-calculation
+    resource: ../../src/payslips/payslip-calculation.ts
+    title: 지급 항목 계산 입력 · 계산 항목 코드 · 참조 계약의 비과세 수당 칸(CONTRACT_ALLOWANCE_SELECT · contractAllowanceOf, WHALEERP-815)
+    last_modified: 2026-12-08T02:33:37Z
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목)
@@ -256,13 +260,13 @@ sources:
 * **항목**은 사용 중인 급여 항목의 지급(11) · 기본 공제(6), 파트타이머면 원천징수(2)까지 `sort_order` 순으로 만든다. 기본급 ·
   주휴수당 · 연장수당은 아래 「지급 항목 계산」의 값을 `calculatedAmount` 에 넣고 넣은 것(`isEntered` true)으로 본다 — 계산할 수
   없으면(null) 미입력이다. 식대 · 자가운전보조금 · 육아수당(비과세)은 참조 계약(명세서 `contractId` — 급여 기간에 걸친 유효 계약 중
-  가장 늦게 시작한 것)의 `meal_allowance_amount` · `car_allowance_amount` · `childcare_allowance_amount` 를 `adjustedAmount` 에 넣고 넣은
+  가장 늦게 시작한 것, 같으면 `contractId` 가 큰 것)의 `meal_allowance_amount` · `car_allowance_amount` · `childcare_allowance_amount` 를 `adjustedAmount` 에 넣고 넣은
   것으로 본다(`calculatedAmount` null — 시스템 계산 항목이 아니라 임시저장의 관리자 입력 줄과 같은 칸, PAY-24 · WHALEERP-815). 일할하지
   않고, 기간 중 계약 변경이어도 나누지 않고, 고용 형태로 가르지 않는다(파트타이머 3.3% 켬이어도 지급 총액에 들어간다). 계약 칸이 null 이면
   미입력, 0 이면 0 을 넣은 것이다. 처리 이력은 「초안 생성」 한 줄 그대로. 「출퇴근으로 다시 계산」은 이 세 줄 가운데 미입력인 줄만 명세서에
   저장된 참조 계약(`contract_id`, 새로 고르지 않는다)의 그때 금액으로 채우고 「식대 미입력 → 200,000원」을 이력에 더한다 — 넣은 줄(계약에서
   왔든 관리자가 넣었든, 0 포함)은 덮지 않는다. 비과세 한도 · 요건은 보지 않는다(세무사 질문). 기존 명세서는 고치지 않는다(백필 없음 — 작성
-  중 · 검토 중 초안은 다시 계산하면 채워진다). 지난 명세서 불러오기는 지금처럼 이 세 줄도 덮는다. 나머지 줄은 금액 없이(`calculatedAmount` ·
+  중 · 검토 중 초안은 다시 계산하면 채워진다). 지난 명세서 불러오기(`previous-values`)는 지금처럼 이 세 줄도 싣는다(화면이 덮는다). 나머지 줄은 금액 없이(`calculatedAmount` ·
   `adjustedAmount` null, `isEntered` false) 선다. 추가 공제는 검토 화면에서 붙인다. 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액
   CHECK).
 * **가산 · 3.3%**: `isPremiumApplied` 는 같은 직원(레코드)의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것) 값, 없으면
@@ -317,7 +321,7 @@ sources:
   200 상세 — 작성 중 · 검토 중만(아니면 409), 지금 출퇴근 기록으로 셋을 다시 계산하고 고친 값은 버린다. 합계를 다시 셈하고 처리 이력
   `EDIT` 「출퇴근으로 다시 계산 · 기본급 600,000원 → 670,000원」(바뀐 것이 없어도 앞 말은 남긴다). 동시 저장은 아래와 같다(409
   `PAYSLIP_STALE`).
-* e2e `test/payslip-calculation.e2e-spec.ts` — 초안 계산 · 가산 해제 · 다시 계산 · 시간 · 계산식(고침 · 되돌림 · 야간 시간 · 직원 앱 상세)을 실제 DB 로 본다.
+* e2e `test/payslip-calculation.e2e-spec.ts` — 초안 계산 · 가산 해제 · 다시 계산 · 시간 · 계산식(고침 · 되돌림 · 야간 시간 · 직원 앱 상세)을 실제 DB 로 본다. 끝의 「비과세 수당 — 참조 계약 금액(WHALEERP-815)」 describe 가 세 줄의 초안 채움(일할 없음 · 계약 변경 · 같은 시작일 · 고용 형태 섞임 · 일괄) · 다시 계산(미입력만, 저장된 참조 계약, 계약 금액이 바뀌어도 넣은 줄은 그대로, 확정 · 발송 409) · 지난 명세서 불러오기를 본다.
 
 # 시간 · 계산식 (WHALEERP-755)
 

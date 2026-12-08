@@ -13,7 +13,8 @@ import { createBp, deleteBps } from './hq-bp';
 
 // 급여명세서 지급 항목 계산을 실제 DB 로 확인한다(WHALEERP-227) — 초안의 기본급 · 주휴수당 · 연장수당이 근로계약 · 출퇴근
 // 기록으로 채워지고, 가산 적용을 끄면 다시 계산되고, 「출퇴근으로 다시 계산」이 고친 값을 버리고 검토 사유를 모두 새로 판정하는 것.
-// 급여 기간 중 계약이 바뀌면 날마다 그날 계약으로 계산한다(2026-10-26).
+// 급여 기간 중 계약이 바뀌면 날마다 그날 계약으로 계산한다(2026-10-26). 끝의 describe 는 식대 · 자가운전보조금 · 육아수당을
+// 참조 근로계약 금액으로 채우는 초안 · 다시 계산 · 지난 명세서 불러오기를 본다(PAY-24, WHALEERP-815).
 //
 // 파트타이머 · 시급 10,000 · 월 · 수 · 금 10:00–15:00(휴게 없음, 1주 15시간). 2026-09 의 월 · 수 · 금 13일을 10:00–15:00 에
 // 출퇴근하고, 9/9(수)만 17:00 퇴근(+2시간 연장). 주휴는 일요일이 9월인 개근 주 넷(8/31 · 9/7 · 9/14 · 9/21 주).
@@ -986,7 +987,8 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
 
   // 식대 · 자가운전보조금 · 육아수당(비과세)을 참조 근로계약의 금액으로 채운다(PAY-24, WHALEERP-815). 위 직원과 섞이지 않게 따로
   // 점포 · 직원 · 계약을 만들고 2026-11 명세서로 본다. 일괄 초안은 같은 관리 범위의 위 직원 11월 명세서도 만들 수 있다 — 위
-  // afterAll 이 그 직원 명세서를 지운다.
+  // afterAll 이 그 직원 명세서를 지운다. 뒤 테스트가 앞 테스트가 만든 명세서(payslipIds)를 쓴다(순서 의존) — 하나만 골라 돌리면
+  // 깨진다.
   describe('비과세 수당 — 참조 계약 금액(WHALEERP-815)', () => {
     const MONTH = '2026-11';
     let allowanceStoreId: number;
@@ -1297,6 +1299,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       expect(item(d, 'CAR_ALLOWANCE')).toMatchObject(filled(0));
       expect(item(d, 'CHILDCARE_ALLOWANCE')).toMatchObject(filled(100_000));
       expect(d.grossPayAmount).toBe(calculatedTotal(d) + 250_000);
+      expect(d.netPayAmount).toBe(d.grossPayAmount - d.totalDeductionAmount);
       const summary = d.logs.find((l) =>
         l.summary.startsWith('출퇴근으로 다시 계산'),
       )!.summary;
@@ -1331,6 +1334,28 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       expect(summary).toContain('식대 미입력 → 100,000원');
       expect(summary).not.toContain('자가운전보조금');
       expect(summary).not.toContain('육아수당');
+    });
+
+    it('초안이 채운 금액은 참조 계약 금액이 바뀌어도 다시 계산이 덮지 않는다 — 원래 금액 그대로, 이력에 「식대」 없음', async () => {
+      const id = payslipIds.S!;
+      expect(item(await get(id), 'MEAL_ALLOWANCE')).toMatchObject(
+        filled(200_000),
+      );
+      await prisma.contract.update({
+        where: { contractId: contractIds.S2 },
+        data: { mealAllowanceAmount: 300_000 },
+      });
+      try {
+        await recalculate(id);
+        const d = await get(id);
+        expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(200_000));
+        expect(d.logs.map((l) => l.summary).join('\n')).not.toContain('식대');
+      } finally {
+        await prisma.contract.update({
+          where: { contractId: contractIds.S2 },
+          data: { mealAllowanceAmount: 200_000 },
+        });
+      }
     });
 
     it('확정 · 발송 명세서는 다시 계산이 409 — 미입력인 세 줄 · 합계 · 이력이 바뀌지 않는다', async () => {
