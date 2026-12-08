@@ -549,7 +549,21 @@ describe('내 정보 편집 (e2e, DB)', () => {
       }).expect(409);
       expect(changed.body).toMatchObject({ code: 'TERMS_CHANGED' });
 
-      await send('post', '/me/terms-agreement', token, SHOWN_TERMS).expect(204);
+      // 팝업이 보인 약관 유형이 다시 동의할 약관과 다르면 409 — 보지 않은 약관에 이력을 남기지 않는다
+      const mismatched = await send('post', '/me/terms-agreement', token, {
+        ...SHOWN_TERMS,
+        reagreementTermsTypeCodes: ['STAFF_PRIVACY', 'MARKETING'],
+      }).expect(409);
+      expect(mismatched.body).toMatchObject({ code: 'TERMS_CHANGED' });
+      await send('post', '/me/terms-agreement', token, {
+        ...SHOWN_TERMS,
+        reagreementTermsTypeCodes: ['NOPE'],
+      }).expect(400);
+
+      await send('post', '/me/terms-agreement', token, {
+        ...SHOWN_TERMS,
+        reagreementTermsTypeCodes: ['STAFF_PRIVACY'],
+      }).expect(204);
       expect((await profile(token)).reagreementTermsTypeCodes).toEqual([]);
       expect(
         await prisma.accountTermsAgreementLog.findMany({

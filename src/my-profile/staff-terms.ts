@@ -86,7 +86,11 @@ export type StaffTermsLog = {
   termsVersion: { termsTypeCode: string };
 };
 
-/** 계정의 약관 동의 이력, 최근 것부터(전환 배치의 간주 동의와 같은 순서 — 동의 일시 · id) */
+/**
+ * 계정의 약관 동의 이력, 늦게 남긴 것부터 — id 순이다. 동의 일시로 가르지 않는다: 앱이 남기는 줄(가입 · 첫 동의 · 다시 동의)은 앱 서버
+ * 시계(new Date())이고 전환 배치의 간주 동의 줄은 DB now()(트랜잭션 시작 시각)라, 둘이 겹친 순간에는 뒤에 남긴 간주 동의 줄의
+ * 일시가 더 이를 수 있다. 그러면 간주 동의된 버전을 한 번 더 묻게 된다(#350 리뷰). id 는 남긴 순서 그대로다.
+ */
 export function staffTermsLogs(
   db: {
     accountTermsAgreementLog: Pick<
@@ -98,7 +102,7 @@ export function staffTermsLogs(
 ): Promise<StaffTermsLog[]> {
   return db.accountTermsAgreementLog.findMany({
     where: { accountId },
-    orderBy: [{ agreedAt: 'desc' }, { accountTermsAgreementLogId: 'desc' }],
+    orderBy: { accountTermsAgreementLogId: 'desc' },
     select: {
       termsVersionId: true,
       isAgreed: true,
@@ -156,12 +160,33 @@ export function assertShownStaffTerms(
     shown.privacyVersion !== terms.privacy.version ||
     shown.marketingVersion !== (terms.marketing?.version ?? null)
   )
-    throw new ConflictException({
-      statusCode: HttpStatus.CONFLICT,
-      error: 'Conflict',
-      code: 'TERMS_CHANGED',
-      message: TERMS_CHANGED,
-    });
+    throw termsChanged();
+}
+
+const termsChanged = () =>
+  new ConflictException({
+    statusCode: HttpStatus.CONFLICT,
+    error: 'Conflict',
+    code: 'TERMS_CHANGED',
+    message: TERMS_CHANGED,
+  });
+
+/** 직원 앱 약관 유형 코드 — 다시 동의 본문의 `reagreementTermsTypeCodes` 가 받는 값 */
+export const STAFF_TERMS_TYPE_CODES: string[] =
+  Object.values(STAFF_TERMS_TYPES);
+
+/**
+ * 다시 동의 팝업이 보인 약관 유형이 저장하는 순간의 다시 동의할 약관과 같아야 한다 — 다르면 409(code TERMS_CHANGED). 앱은 내 정보(대상)와
+ * 약관(버전)을 따로 받아, 그 사이 재동의를 켠 다른 약관이 시행되면 버전 비교는 통과하는데 대상이 늘어난다. 그대로 남기면 보지 않은 약관에
+ * 동의 줄(마케팅이면 묻지 않은 「동의 안 함」)이 남는다(#350 리뷰).
+ */
+export function assertShownReagreementTerms(
+  due: StaffTermsKey[],
+  shownTypeCodes: string[],
+): void {
+  const wanted = due.map(staffTermsTypeCode).sort().join(',');
+  if ([...new Set(shownTypeCodes)].sort().join(',') !== wanted)
+    throw termsChanged();
 }
 
 /** 약관 동의 이력(account_terms_agreement_logs) — 필수 둘은 동의, 마케팅은 고른 대로(시행 중인 마케팅 약관이 없으면 두 줄) */

@@ -17,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { currentLocationTermsVersion } from './location-terms';
 import {
   type ShownStaffTermsVersions,
+  assertShownReagreementTerms,
   assertShownStaffTerms,
   currentStaffTerms,
   outdatedStaffTerms,
@@ -183,7 +184,8 @@ export class MyConsentService {
    * 약관 동의 — 홈 약관 동의 팝업이 보낸다. 둘 가운데 하나다.
    * - 다시 동의(WHALEERP-818): 동의한 적이 있는 계정에 다시 동의할 약관(outdatedStaffTerms — 재동의를 켠 버전이 시행됨)이 있으면 그
    *   약관만 이력(경로 REAGREEMENT · 접속 IP)으로 남긴다. 마케팅은 고른 대로(동의 안 함도 한 줄). 필수 약관이 들어 있으면 계정의 동의
-   *   일시도 옮긴다. 다시 동의할 것이 없으면 409 `TERMS_ALREADY_AGREED`.
+   *   일시도 옮긴다. 다시 동의할 것이 없으면 409 `TERMS_ALREADY_AGREED`. 팝업이 보인 약관 유형(`shownReagreementTypeCodes`)이
+   *   오면 다시 동의할 약관과 같아야 한다 — 다르면 409 `TERMS_CHANGED`(보지 않은 약관에 이력을 남기지 않는다).
    *   전환 배치와 유형 잠금을 나누지 않는다 — 간주 동의 문장과 겹친 드문 경우 그 직원은 새 버전을 한 번 더 묻게 될 뿐이다.
    * - 첫 동의: 약관 동의를 받기 전에 가입한 직원(계정의 약관 동의 일시가 빔)이 홈에서 한다(ACC-23, WHALEERP-774). 필수 둘에
    * 동의하고 마케팅 정보 수신은 고른 대로다. 이력(경로 FIRST_LOGIN · 접속 IP — 세 줄, 시행 중인 마케팅 약관이 없으면 두 줄)을 남기고 계정의
@@ -196,6 +198,7 @@ export class MyConsentService {
     shown: ShownStaffTermsVersions,
     marketingAgreed: boolean,
     clientAddress: string | undefined,
+    shownReagreementTypeCodes?: string[],
   ): Promise<void> {
     return this.locked(accountId, async (tx, account) => {
       const terms = await currentStaffTerms(tx);
@@ -224,6 +227,9 @@ export class MyConsentService {
         );
       }
       assertShownStaffTerms(terms, shown);
+      // 다시 동의 팝업이 보인 약관 유형(옛 앱은 싣지 않는다 — 그때는 보지 않는다)
+      if (due && shownReagreementTypeCodes)
+        assertShownReagreementTerms(due, shownReagreementTypeCodes);
       const now = new Date();
       await tx.accountTermsAgreementLog.createMany({
         data: staffTermsAgreementRows({

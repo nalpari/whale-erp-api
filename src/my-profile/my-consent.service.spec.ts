@@ -547,10 +547,7 @@ describe('MyConsentService', () => {
         await service.agreeTerms(12, shown, true, '203.0.113.7');
         expect(tx.accountTermsAgreementLog.findMany).toHaveBeenCalledWith({
           where: { accountId: 12 },
-          orderBy: [
-            { agreedAt: 'desc' },
-            { accountTermsAgreementLogId: 'desc' },
-          ],
+          orderBy: { accountTermsAgreementLogId: 'desc' },
           select: {
             termsVersionId: true,
             isAgreed: true,
@@ -573,6 +570,28 @@ describe('MyConsentService', () => {
           where: { accountId: 12 },
           data: { termsAgreedAt: data[0].agreedAt },
         });
+      });
+
+      it('팝업이 보인 약관 유형이 저장하는 순간의 다시 동의할 약관과 다르면 409 TERMS_CHANGED — 보지 않은 약관에 이력을 남기지 않는다(#350 리뷰)', async () => {
+        const service = await build({ termsAgreedAt: AGREED_AT });
+        // 팝업은 개인정보만 보였는데 그사이 마케팅도 다시 동의할 약관이 됐다
+        tx.accountTermsAgreementLog.findMany.mockResolvedValue([
+          agreedLog('STAFF_TERMS_SERVICE', 3),
+          agreedLog('STAFF_PRIVACY', 2),
+          agreedLog('MARKETING', 1),
+        ]);
+        const e = (await service
+          .agreeTerms(12, shown, false, undefined, ['STAFF_PRIVACY'])
+          .catch((error: unknown) => error)) as ConflictException;
+        expect((e.getResponse() as { code?: string }).code).toBe(
+          'TERMS_CHANGED',
+        );
+        expect(tx.accountTermsAgreementLog.createMany).not.toHaveBeenCalled();
+        await service.agreeTerms(12, shown, false, undefined, [
+          'MARKETING',
+          'STAFF_PRIVACY',
+        ]);
+        expect(tx.accountTermsAgreementLog.createMany).toHaveBeenCalledTimes(1);
       });
 
       it('마케팅만 다시 받을 때 — 체크하지 않으면 동의 안 함 한 줄, 계정의 동의 일시는 그대로', async () => {

@@ -126,11 +126,11 @@ export class MyConsentController {
   @ApiNoContentResponse({ description: '동의함' })
   @ApiConflictResponse({
     description:
-      '이미 동의함 · 다시 동의할 약관이 없음(TERMS_ALREADY_AGREED — 앱은 팝업을 내린다, 버전 비교보다 먼저) · 보인 약관 버전이 시행 중인 것과 다름(TERMS_CHANGED — 「그사이 약관이 바뀌었습니다. …」, 화면은 다시 받는다)',
+      '이미 동의함 · 다시 동의할 약관이 없음(TERMS_ALREADY_AGREED — 앱은 팝업을 내린다, 버전 비교보다 먼저) · 보인 약관 버전이 시행 중인 것과 다름(TERMS_CHANGED — 「그사이 약관이 바뀌었습니다. …」, 화면은 다시 받는다) · 다시 동의 팝업이 보인 약관 유형(reagreementTermsTypeCodes)이 다시 동의할 약관과 다름(TERMS_CHANGED)',
   })
   @ApiBadRequestResponse({
     description:
-      '약관 버전(termsServiceVersion · privacyVersion · marketingVersion) 없음 · 빈 문자열 · 64자 초과 · marketingAgreed 가 참 · 거짓이 아님 · 모르는 칸',
+      '약관 버전(termsServiceVersion · privacyVersion · marketingVersion) 없음 · 빈 문자열 · 64자 초과 · marketingAgreed 가 참 · 거짓이 아님 · reagreementTermsTypeCodes 가 배열이 아님 · 모르는 약관 유형 · 모르는 칸',
   })
   @ApiInternalServerErrorResponse({
     description:
@@ -141,12 +141,13 @@ export class MyConsentController {
     @Body() dto: AgreeTermsDto,
     @Ip() ip: string | undefined,
   ): Promise<void> {
-    const { marketingAgreed, ...shown } = dto;
+    const { marketingAgreed, reagreementTermsTypeCodes, ...shown } = dto;
     return this.consents.agreeTerms(
       user.id,
       shown,
       marketingAgreed ?? false,
       ip,
+      reagreementTermsTypeCodes,
     );
   }
 

@@ -1,4 +1,6 @@
+import { ConflictException } from '@nestjs/common';
 import {
+  assertShownReagreementTerms,
   currentStaffTerms,
   outdatedStaffTerms,
   staffTermsAgreementRows,
@@ -269,4 +271,35 @@ describe('staffTermsAgreementRows — 다시 동의(only)', () => {
       [15, false, 'REAGREEMENT'],
     ]);
   });
+});
+
+describe('assertShownReagreementTerms (#350 리뷰)', () => {
+  it('보인 약관 유형이 다시 동의할 약관과 같으면 통과 — 순서 · 중복은 보지 않는다', () => {
+    expect(() =>
+      assertShownReagreementTerms(
+        ['privacy', 'marketing'],
+        ['MARKETING', 'STAFF_PRIVACY', 'MARKETING'],
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [['privacy', 'marketing'], ['STAFF_PRIVACY']],
+    [['privacy'], ['STAFF_PRIVACY', 'MARKETING']],
+    [['privacy'], []],
+  ] as const)(
+    '다르면 409 TERMS_CHANGED — 대상 %j, 보인 것 %j',
+    (due, shown) => {
+      let thrown: unknown;
+      try {
+        assertShownReagreementTerms([...due], [...shown]);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConflictException);
+      expect(
+        ((thrown as ConflictException).getResponse() as { code: string }).code,
+      ).toBe('TERMS_CHANGED');
+    },
+  );
 });
