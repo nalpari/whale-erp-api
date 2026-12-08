@@ -9,6 +9,7 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { AdminSessionService } from '../src/admin-session/admin-session.service';
 import { AuthSessionService } from '../src/auth-session/auth-session.service';
+import { MIXED_EMPLOYMENT_DETAIL } from '../src/payslips/payslip-attendance-reasons';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, kstDayStart, kstToday } from '../src/staff-members/kst-date';
 import { createBp, deleteBps } from './hq-bp';
@@ -853,11 +854,8 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     const changed = d.reviewReasons.find(
       (r) => r.reviewReason === 'CONTRACT_CHANGED',
     )?.detail;
-    expect(changed).toContain('직접 입력해 주세요');
     // 마이그레이션(WHALEERP-811)이 남은 사유를 바꾼 글자와 같다
-    expect(changed).toContain(
-      '기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다',
-    );
+    expect(changed).toBe(MIXED_EMPLOYMENT_DETAIL);
   });
 
   it('기간 앞 날의 퇴근 미등록도 출퇴근 누락이다 — 9월이 맡은 8/31 주의 8/31 실근무가 주휴 금액에 들어가서(PR #193 리뷰)', async () => {
@@ -1011,6 +1009,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       });
     }
   });
+
   it('지급 항목 이름 마이그레이션 — 작성 중 · 검토 중 명세서의 네 줄과 검토 사유만 새 이름, 확정 · 발송은 옛 이름 그대로, 다른 줄은 그대로 (WHALEERP-811)', async () => {
     const sql = readFileSync(
       join(
@@ -1046,67 +1045,70 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       reasons: Record<string, string | null>;
     };
     const seen = await prisma
-      .$transaction(async (tx) => {
-        for (const [itemCode, name] of Object.entries(OLD_NAMES))
-          await tx.payslipItemMaster.updateMany({
-            where: { itemCode },
-            data: { name },
-          });
-        const ids: Record<string, number> = {};
-        for (const [i, status] of statuses.entries()) {
-          const start = day(`2025-0${i + 1}-01`);
-          const { payslipId: id } = await tx.payslip.create({
-            data: {
-              staffMemberId,
-              storeId,
-              contractId,
-              periodStartDate: start,
-              periodEndDate: addDays(start, 27),
-              employmentType: 'PART_TIME',
-              attendanceStartDate: start,
-              attendanceEndDate: addDays(start, 27),
-              status,
-            },
-          });
-          ids[status] = id;
-          await tx.payslipItem.createMany({
-            data: masters.map((m) => ({
-              payslipId: id,
-              itemCategory: m.category,
-              payslipItemMasterId: m.payslipItemMasterId,
-              itemName: OLD_NAMES[m.itemCode] ?? m.name,
-            })),
-          });
-          await tx.payslipReviewReason.create({
-            data: {
-              payslipId: id,
-              reviewReason: 'CONTRACT_CHANGED',
-              detail: oldReason,
-            },
-          });
-        }
-        for (const st of statements) await tx.$executeRawUnsafe(st);
-        const out: Seen = { masters: {}, items: {}, reasons: {} };
-        for (const m of await tx.payslipItemMaster.findMany({
-          where: { itemCode: { in: Object.keys(OLD_NAMES) } },
-        }))
-          out.masters[m.itemCode] = m.name;
-        for (const status of statuses) {
-          const lines = await tx.payslipItem.findMany({
-            where: { payslipId: ids[status] },
-            include: { payslipItemMaster: true },
-          });
-          out.items[status] = Object.fromEntries(
-            lines.map((l) => [l.payslipItemMaster.itemCode, l.itemName]),
-          );
-          out.reasons[status] = (
-            await tx.payslipReviewReason.findFirstOrThrow({
+      .$transaction(
+        async (tx) => {
+          for (const [itemCode, name] of Object.entries(OLD_NAMES))
+            await tx.payslipItemMaster.updateMany({
+              where: { itemCode },
+              data: { name },
+            });
+          const ids: Record<string, number> = {};
+          for (const [i, status] of statuses.entries()) {
+            const start = day(`2025-0${i + 1}-01`);
+            const { payslipId: id } = await tx.payslip.create({
+              data: {
+                staffMemberId,
+                storeId,
+                contractId,
+                periodStartDate: start,
+                periodEndDate: addDays(start, 27),
+                employmentType: 'PART_TIME',
+                attendanceStartDate: start,
+                attendanceEndDate: addDays(start, 27),
+                status,
+              },
+            });
+            ids[status] = id;
+            await tx.payslipItem.createMany({
+              data: masters.map((m) => ({
+                payslipId: id,
+                itemCategory: m.category,
+                payslipItemMasterId: m.payslipItemMasterId,
+                itemName: OLD_NAMES[m.itemCode] ?? m.name,
+              })),
+            });
+            await tx.payslipReviewReason.create({
+              data: {
+                payslipId: id,
+                reviewReason: 'CONTRACT_CHANGED',
+                detail: oldReason,
+              },
+            });
+          }
+          for (const st of statements) await tx.$executeRawUnsafe(st);
+          const out: Seen = { masters: {}, items: {}, reasons: {} };
+          for (const m of await tx.payslipItemMaster.findMany({
+            where: { itemCode: { in: Object.keys(OLD_NAMES) } },
+          }))
+            out.masters[m.itemCode] = m.name;
+          for (const status of statuses) {
+            const lines = await tx.payslipItem.findMany({
               where: { payslipId: ids[status] },
-            })
-          ).detail;
-        }
-        throw Object.assign(rollback, { seen: out });
-      })
+              include: { payslipItemMaster: true },
+            });
+            out.items[status] = Object.fromEntries(
+              lines.map((l) => [l.payslipItemMaster.itemCode, l.itemName]),
+            );
+            out.reasons[status] = (
+              await tx.payslipReviewReason.findFirstOrThrow({
+                where: { payslipId: ids[status] },
+              })
+            ).detail;
+          }
+          throw Object.assign(rollback, { seen: out });
+        },
+        { timeout: 20_000 },
+      )
       .catch((e: unknown) => {
         if (e !== rollback) throw e;
         return (e as Error & { seen: Seen }).seen;
@@ -1116,7 +1118,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
         .filter((m) => !(m.itemCode in OLD_NAMES))
         .map((m) => [m.itemCode, m.name]),
     );
-    const newReason = oldReason.replace('연장수당은', '연장근로수당은');
+    const newReason = MIXED_EMPLOYMENT_DETAIL;
 
     expect(seen.masters).toEqual(NEW_NAMES);
     expect(seen.items.DRAFTING).toEqual({ ...NEW_NAMES, ...others });

@@ -27,6 +27,9 @@ export const ATTENDANCE_REVIEW_REASONS = [
 
 export const NO_ATTENDANCE_DETAIL =
   '이번 급여 기간에 등록된 출퇴근 기록이 없습니다.';
+/** 고용형태가 섞인 기간의 「기간 중 계약 변경」 상세 — 마이그레이션(WHALEERP-811)이 남은 사유를 바꾼 글자와 같다 */
+export const MIXED_EMPLOYMENT_DETAIL =
+  '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
 /** 상세에 날짜를 늘어놓는 최대 개수 — 넘으면 「외 N일」 */
 const LISTED_DAYS = 10;
 const WEEKDAYS: readonly Weekday[] = [
@@ -320,7 +323,7 @@ export function reviewReasonsOf(
             reviewReason: 'CONTRACT_CHANGED' as const,
             // 고용형태가 섞이면 계산하지 않는다(calculatePay) — 맞게 계산된 것으로 읽히지 않게 문구를 가른다
             detail: mixed
-              ? `급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.`
+              ? MIXED_EMPLOYMENT_DETAIL
               : `급여 기간 중 적용된 근로계약이 ${contractIds.length}건이어서, 날짜별로 해당 계약을 기준으로 나누어 계산했습니다.`,
           },
         ]
