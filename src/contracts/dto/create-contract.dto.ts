@@ -44,7 +44,7 @@ const MAX_HOURS = 9999.5;
  * 월 근로시간 — min 이상, 30분(0.5시간) 단위. numeric(5,1) 에 들어간다. 숫자 · 범위 · 단위를 한 검사로 두어 빠지거나 틀리면
  * 문구가 하나만 나간다
  */
-const HalfHours = (
+export const HalfHours = (
   min = 0,
   message = '근로시간은 0 이상, 30분(0.5시간) 단위의 시간입니다.',
 ) =>

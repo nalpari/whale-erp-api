@@ -5,6 +5,7 @@ import { BpMastersController } from '../bp-masters/bp-masters.controller';
 import { BpRoleGroupsController } from '../bp-role-groups/bp-role-groups.controller';
 import { CodeGroupsController } from '../code-groups/code-groups.controller';
 import { ContractSendController } from '../contracts/contract-send.controller';
+import { ContractTemplatesController } from '../contracts/contract-templates.controller';
 import { ContractsController } from '../contracts/contracts.controller';
 import { InquiriesController } from '../inquiries/inquiries.controller';
 import { SupportInquiriesController } from '../inquiries/support-inquiries.controller';
@@ -86,6 +87,7 @@ const EXPECTED: [string, abstract new (...args: never[]) => unknown, string][] =
     ['PayslipsController', PayslipsController, '/payslips'],
     ['ContractsController', ContractsController, '/contracts'],
     ['ContractSendController', ContractSendController, '/contracts'],
+    ['ContractTemplatesController', ContractTemplatesController, '/contracts'],
     ['TodosController', TodosController, '/todos'],
     ['WorkSchedulesController', WorkSchedulesController, '/work-schedules'],
     [

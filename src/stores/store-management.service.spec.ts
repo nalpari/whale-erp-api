@@ -248,6 +248,9 @@ describe('StoreManagementService', () => {
       },
       staffMember: { groupBy: jest.fn().mockResolvedValue([]) },
       contract: { count: jest.fn().mockResolvedValue(0) },
+      contractTemplate: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
       storeBusinessProfile: {
         count: jest.fn().mockResolvedValue(0),
         create: jest.fn().mockResolvedValue({}),
@@ -1592,6 +1595,9 @@ describe('StoreManagementService', () => {
         },
         data: { isDeleted: true, updatedBy: 7 },
       });
+      expect(prisma.contractTemplate.deleteMany).toHaveBeenCalledWith({
+        where: { storeId: 11 },
+      });
       expect(historyRows()).toEqual([
         expect.objectContaining({
           field: '삭제',
@@ -1606,6 +1612,7 @@ describe('StoreManagementService', () => {
       await expect(service.remove(BM, OWN_BP, 11)).rejects.toBeInstanceOf(
         ConflictException,
       );
+      expect(prisma.contractTemplate.deleteMany).not.toHaveBeenCalled();
     });
   });
 
