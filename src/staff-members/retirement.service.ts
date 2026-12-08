@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ContractStatus, Prisma, StatusChangeActor } from '@prisma/client';
-import { refillHiredDate } from '../contracts/contract-status';
+import { refillHiredDate, transitionMany } from '../contracts/contract-status';
 import { PrismaService } from '../prisma/prisma.service';
 import { RetirementPreviewResponseDto } from './dto/retirement-preview.response.dto';
 import { addDays, addMonths, kstDayStart, kstToday } from './kst-date';
@@ -71,10 +71,11 @@ type Finalizer =
   { actor: 'SYSTEM' } | { actor: 'ADMIN'; adminAccountId: number };
 
 /**
- * 직원 퇴직 처리 (WHALEERP-583 · 584). 근로계약은 계약대로 두고 퇴직은 따로 본다(2026-10-07 협의).
+ * 직원 퇴직 처리 (WHALEERP-583 · 584). 근로계약은 계약대로 두고 퇴직은 따로 본다(2026-10-07 협의) — 다만 퇴직이 확정되면
+ * 서명 완료 계약도 종료로 닫는다(WHALEERP-820, 2026-12-08 김민식). 계약 종료일은 그대로 둔다.
  *
  * 처리 · 취소 · 퇴직일 변경은 퇴직일과 로그만 바꾼다. 재직 상태를 퇴직으로 바꾸고 스케줄 · 개인 TO-DO 배정 ·
- * 대기 계약을 정리하는 것은 퇴직일 다음 날 배치(`retireDue`)다 — 그래서 취소 · 변경에 되돌릴 데이터가 없다.
+ * 대기 계약 · 서명 완료 계약을 정리하는 것은 퇴직일 다음 날 배치(`retireDue`)다 — 그래서 취소 · 변경에 되돌릴 데이터가 없다.
  * 지난 날짜로 처리하면 배치를 기다리지 않고 그 자리에서 같은 정리를 한다.
  *
  * 처리 · 취소 · 변경은 직원 레코드 행을 잠그고 판단한다. 같은 직원에 대한 요청이 겹쳐도 하나씩 지나가고,
@@ -287,8 +288,9 @@ export class RetirementService {
    *   폐점일 이전 또는 같은 날 → 그대로(로그 없음). 입사일이 폐점일 뒤여도 폐점일로 정한다(막지 않음).
    *
    * **퇴직 확정(`finalize`)은 하지 않는다** — 상태는 EMPLOYED 로 남고, 다음 날 `retireDue` 배치가 근무스케줄 삭제 · 개인 TO-DO
-   * 배정 해제를 한다(계약 · 초대는 위에서 이미 닫혀 배치가 다시 닫을 것이 없어도 문제없다). 시작일이 폐점일 뒤인 체결 완료 계약은
-   * 그대로 둔다(CTR-31, 출근은 WHALEERP-643 이 막는다).
+   * 배정 해제를 하고 서명 완료 계약을 종료로 닫는다(대기 계약 · 초대는 위에서 이미 닫혀 배치가 다시 닫을 것이 없어도 문제없다).
+   * 시작일이 폐점일 뒤인 체결 완료 계약은 폐점 순간에는 그대로 두고(CTR-31, 출근은 WHALEERP-643 이 막는다) 그 배치가 함께 닫는다
+   * (WHALEERP-820).
    *
    * @returns 1팀이 결과 안내와 점포 변경 이력에 쓴다 (폐점 확인 서비스 WHALEERP-647 과 같은 이름 · 뜻).
    *   - `retiringStaff`: 퇴직될 직원 수 — 폐점 확인 서비스(647)의 퇴직될 직원과 같은 기준: 그 점포의 재직 레코드 중 임시저장만 있는 가입 전이 아닌 것 전부(퇴직일 없음 · 당김 · 폐점일 이전/같은 날 모두). 임시저장만 있던 가입 전 레코드는 퇴직일을 정하지만 세지 않는다(`draftContracts` 로 드러난다)
@@ -565,6 +567,11 @@ export class RetirementService {
     });
 
     await endPendingContracts(tx, { staffMemberId }, by.actor);
+    // 서명 완료 계약도 닫는다 — 기간 정함 없는 계약이 퇴사 뒤에도 서명 완료로 남지 않게(WHALEERP-820). 퇴직일 뒤에 시작하는 계약도
+    // 함께다. 관리자가 지난 날짜로 확정해도 SYSTEM 으로 남긴다 — 「체결을 거친 계약」(SIGNED_ONCE)은 시스템이 서명 완료에서 닫은
+    // 종료만 쳐서, 재직 수 · 급여명세서 효력 계약 · 근무스케줄 기간이 이 계약을 지금처럼 본다(효력 끝은 종료 처리한 날 = 퇴직일 뒤).
+    // 관리자가 대체로 닫은 서명 완료(ADMIN)와 갈리게 하는 것이다
+    await transitionMany(tx, { staffMemberId }, 'SIGNED', 'ENDED', 'SYSTEM');
     return true;
   }
 
