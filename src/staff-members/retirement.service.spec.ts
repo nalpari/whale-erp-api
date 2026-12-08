@@ -341,6 +341,78 @@ describe('RetirementService', () => {
         data: { status: 'EXPIRED' },
       });
     });
+
+    it.each(['SYSTEM', 'ADMIN'] as const)(
+      '대기 계약 다음에 서명 완료 계약도 종료로 닫고, 확정한 쪽이 %s 여도 이력은 SYSTEM 이다 — SIGNED_ONCE 가 그대로 센다(WHALEERP-820)',
+      async (actor) => {
+        finalize.mockRestore();
+        const tx = {
+          staffMember: {
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          },
+          workSchedule: {
+            updateManyAndReturn: jest.fn().mockResolvedValue([]),
+          },
+          todoAssignee: { findMany: jest.fn().mockResolvedValue([]) },
+          invitation: { updateMany: jest.fn() },
+          contract: {
+            updateManyAndReturn: jest
+              .fn()
+              .mockImplementation(({ where }: { where: { status: string } }) =>
+                Promise.resolve(
+                  where.status === 'SIGNED' ? [{ contractId: 7 }] : [],
+                ),
+              ),
+          },
+          contractStatusHistory: {
+            createMany: jest.fn(),
+            createManyAndReturn: jest
+              .fn()
+              .mockResolvedValue([
+                { contractId: 7, contractStatusHistoryId: 70 },
+              ]),
+          },
+        };
+        await (
+          service as unknown as {
+            finalize: (...a: unknown[]) => Promise<boolean>;
+          }
+        ).finalize(
+          tx,
+          2,
+          date('2026-10-07'),
+          actor === 'ADMIN'
+            ? { actor, adminAccountId: 1 }
+            : { actor: 'SYSTEM' },
+        );
+        const calls = (
+          tx.contract.updateManyAndReturn.mock.calls as [
+            { where: { status: string } },
+          ][]
+        ).map(([arg]) => arg.where.status);
+        // 서명 완료는 대기 4종 다음, 마지막이다
+        expect(calls.at(-1)).toBe('SIGNED');
+        expect(tx.contract.updateManyAndReturn).toHaveBeenLastCalledWith({
+          where: { staffMemberId: 2, status: 'SIGNED' },
+          data: { status: 'ENDED' },
+          select: { contractId: true },
+        });
+        expect(
+          tx.contractStatusHistory.createManyAndReturn,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: [
+              {
+                contractId: 7,
+                fromStatus: 'SIGNED',
+                toStatus: 'ENDED',
+                actor: 'SYSTEM',
+              },
+            ],
+          }),
+        );
+      },
+    );
   });
 
   describe('점포 폐점 일괄 퇴직 retireStore (WHALEERP-648)', () => {

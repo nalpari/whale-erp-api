@@ -236,17 +236,31 @@ describe('MyContractViewsService', () => {
           '2026-03-31',
         ],
         [
-          '퇴직일이 계약 시작 전이면 퇴직일은 보지 않는다(다른 계약 이야기)',
+          '퇴직한 레코드의 기간 정함 없는 계약을 퇴직 확정이 닫았으면 퇴직일(WHALEERP-820)',
           {
-            endDate: day('2026-09-30'),
-            contractStatusHistories: endedAt('2026-09-30T15:05:00.000Z'),
+            endDate: null,
+            // 퇴직일 다음 날 한국 0시 배치
+            contractStatusHistories: endedAt('2026-10-05T15:00:00.000Z'),
             staffMember: {
               employmentStatus: 'RETIRED',
-              retiredDate: day('2025-12-31'),
+              retiredDate: day('2026-10-05'),
               employmentType: 'FULL_TIME',
             },
           },
-          '2026-09-30',
+          '2026-10-05',
+        ],
+        [
+          '관리자가 지난 날짜로 퇴직을 확정해 오늘 닫았어도 퇴직일(WHALEERP-820)',
+          {
+            endDate: day('2026-12-31'),
+            contractStatusHistories: endedAt('2026-10-20T01:00:00.000Z'),
+            staffMember: {
+              employmentStatus: 'RETIRED',
+              retiredDate: day('2026-09-15'),
+              employmentType: 'FULL_TIME',
+            },
+          },
+          '2026-09-15',
         ],
         [
           '날짜가 하나도 없으면(이력 없이 되돌린 계약) 발송 일자',
@@ -276,6 +290,32 @@ describe('MyContractViewsService', () => {
         const { items } = await service().list(77, NOW);
         expect(items[0].workEndDate).toBe('2026-09-30');
       });
+
+      it.each<[string, string]>([
+        // 퇴직일 다음 날이 시작일 — 배치가 시작일 0시에 닫아도 하루도 근무하지 않았다
+        ['퇴직 확정 배치가 닫음', '2025-12-31T15:00:00.000Z'],
+        // 관리자가 지난 날짜로 확정해 시작일 뒤에 닫았다
+        ['지난 날짜 퇴직 확정이 닫음', '2026-02-10T01:00:00.000Z'],
+        // 종료일이 지나 하루 배치가 닫았다 — 서명 완료일 때 비우던 것과 같게(WHALEERP-820 전에는 종료되면 계약 종료일이 나왔다)
+        ['기간이 끝나 하루 배치가 닫음', '2026-09-30T15:05:00.000Z'],
+      ])(
+        '계약 시작 전에 퇴직한 레코드의 서명 완료에서 닫힌 종료는 근무하지 않았다 — null (%s)',
+        async (_, closedAt) => {
+          tx.contract.findMany.mockResolvedValue([
+            ended({
+              endDate: day('2026-09-30'),
+              contractStatusHistories: endedAt(closedAt),
+              staffMember: {
+                employmentStatus: 'RETIRED',
+                retiredDate: day('2025-12-31'),
+                employmentType: 'FULL_TIME',
+              },
+            }),
+          ]);
+          const { items } = await service().list(77, NOW);
+          expect(items[0].workEndDate).toBeNull();
+        },
+      );
 
       it('한 번 날인됐어도 날인 전 상태에서 닫힌 종료는 근무하지 않았다 — null', async () => {
         tx.contract.findMany.mockResolvedValue([

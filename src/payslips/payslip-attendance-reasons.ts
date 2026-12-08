@@ -342,10 +342,16 @@ export function reviewReasonsOf(
  * 닫힌 체결 완료는 원래 종료일이 남아 있어, 종료일만 보면 닫힌 뒤에도 매달 명세서 초안 · 계약 변경 검토 사유가 생긴다(api #152
  * 리뷰). 「체결 완료였다」는 종료 줄의 from 으로 본다 — 체결 이력 없이 넣은 옛 계약도 빠지지 않게. 종료일이 비면 체결 완료는 기간의
  * 정함이 없다. 초안 · 「출퇴근으로 다시 계산」 · 근태 요약이 같이 쓴다.
+ *
+ * 급여 기간 시작 전에 퇴직한 레코드의 계약은 넣지 않는다 — 퇴직 확정은 퇴직일 다음 날 한국 0시에 서명 완료를 닫아(WHALEERP-820)
+ * 말일에 퇴직하면 닫은 시각이 다음 달 1일이 되고, 기간 정함 없는 계약이 다음 달 효력 계약으로 잡혀 금액 없는 초안이 생겼다.
  */
 export const validContractWhere = (periodStart: Date, periodEnd: Date) =>
   ({
     startDate: { lte: periodEnd },
+    staffMember: {
+      OR: [{ retiredDate: null }, { retiredDate: { gte: periodStart } }],
+    },
     OR: [
       {
         status: 'SIGNED',
