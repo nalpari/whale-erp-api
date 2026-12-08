@@ -1577,9 +1577,9 @@ describe('BpMastersService', () => {
           updatedBy: CALLER,
         },
       });
-      // 본사 점포의 근로계약서 작성 템플릿도 함께 지운다(WHALEERP-816)
+      // 그 BP 의 근로계약서 작성 템플릿은 근무지와 상관없이 모두 지운다(WHALEERP-816)
       expect(prisma.contractTemplate.deleteMany).toHaveBeenCalledWith({
-        where: { storeId: 120 },
+        where: { bpCodeId: 12 },
       });
       expect(hqHistories()).toEqual([
         partial({ storeId: 120, field: '삭제', beforeValue: '한강상회' }),

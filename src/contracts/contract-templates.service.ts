@@ -88,16 +88,19 @@ export class ContractTemplatesService {
     bp: TargetBpContext,
   ): Promise<ContractTemplateDetailDto> {
     await this.checkSave(dto, adminAccountId, bp, null);
-    const row = await this.prisma.contractTemplate
-      .create({
-        data: {
-          ...fieldsOf(dto),
-          bpCodeId: bp.bpCodeId,
-          createdBy: adminAccountId,
-          modifiedBy: adminAccountId,
-          workDays: { create: workDayRows(dto) },
-        },
-        include: { workDays: true },
+    const row = await this.prisma
+      .$transaction(async (tx) => {
+        await lockLiveStore(tx, dto.storeId);
+        return tx.contractTemplate.create({
+          data: {
+            ...fieldsOf(dto),
+            bpCodeId: bp.bpCodeId,
+            createdBy: adminAccountId,
+            modifiedBy: adminAccountId,
+            workDays: { create: workDayRows(dto) },
+          },
+          include: { workDays: true },
+        });
       })
       .catch(raceNameTaken);
     return this.detailOf(row);
@@ -113,6 +116,11 @@ export class ContractTemplatesService {
     await this.checkSave(dto, adminAccountId, bp, contractTemplateId);
     const row = await this.prisma
       .$transaction(async (tx) => {
+        await lockLiveStore(tx, dto.storeId);
+        // 템플릿 행을 근무 요일보다 먼저 잠근다 — 같은 템플릿의 덮어쓰기 둘이 겹치면 뒤의 것이 여기서 기다렸다가
+        // 앞의 것이 넣은 근무 요일까지 지운다(먼저 지우면 그 행을 못 보고 같은 요일을 또 넣어 기본키가 부딪친다)
+        await tx.$queryRaw`
+          SELECT 1 FROM contract_templates WHERE contract_template_id = ${contractTemplateId} FOR UPDATE`;
         await tx.contractTemplateWorkDay.deleteMany({
           where: { contractTemplateId },
         });
@@ -301,9 +309,40 @@ function nameTaken(contractTemplateId: number | null): ConflictException {
  * 다시 저장하면 검사가 ID 를 싣는다.
  */
 function raceNameTaken(e: unknown): never {
-  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
+  if (
+    e instanceof Prisma.PrismaClientKnownRequestError &&
+    e.code === 'P2002' &&
+    isNameKeyViolation(e)
+  )
     throw nameTaken(null);
   throw e;
+}
+
+/** pg 어댑터가 담는 충돌 제약 — 이름이 있으면 이름, 없으면 칸으로 본다(bp-admins 의 isEmailKeyViolation 과 같다) */
+function isNameKeyViolation(e: Prisma.PrismaClientKnownRequestError): boolean {
+  const constraint = (
+    e.meta?.driverAdapterError as
+      | { cause?: { constraint?: { index?: string; fields?: string[] } } }
+      | undefined
+  )?.cause?.constraint;
+  return (
+    constraint?.index === 'contract_templates_bp_code_id_name_key' ||
+    (constraint?.index === undefined && !!constraint?.fields?.includes('name'))
+  );
+}
+
+/**
+ * 근무지 점포 행을 FOR SHARE 로 잠그고 그사이 지워지지 않았는지 다시 본다 — 점포 삭제(FOR UPDATE 뒤 그 점포 템플릿을
+ * 지운다)와 겹쳐 지운 점포의 템플릿이 남지 않게. 쓰기 트랜잭션의 맨 앞(점포 → 템플릿, 점포 삭제와 같은 순서).
+ */
+async function lockLiveStore(
+  tx: Prisma.TransactionClient,
+  storeId: number | undefined,
+): Promise<void> {
+  if (storeId === undefined) return;
+  const [store] = await tx.$queryRaw<{ isDeleted: boolean }[]>`
+    SELECT is_deleted AS "isDeleted" FROM stores WHERE store_id = ${storeId} FOR SHARE`;
+  if (!store || store.isDeleted) throw new NotFoundException(STORE_NOT_FOUND);
 }
 
 /** 근무지 없는 묶음이 맨 앞, 그다음 점포 이름순(같으면 점포 ID 순) */

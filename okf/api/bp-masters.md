@@ -173,7 +173,7 @@ account with a stray permission row still gets 403.[^bp-masters-controller] The 
   the master are flagged `is_deleted` together; the 아이디 stays taken. 「No undeleted store」 and
   the detail's 소속 점포 수 do not count the 본사, but a 본사 that holds 직원 (`staff_members`) or live 시설물 refuses the delete with 409 「본사에 등록된 직원 · 시설물이 있어 삭제할 수 없습니다.」 (`deletionReasons`, 2026-11-17 review) — counted only after the 본사 row is locked `FOR UPDATE` (after `bp_codes` and the BP 마스터 row), because 본사 직원 · 계약 · 시설물 inserts check only the `stores` foreign key and would slip past the `bp_codes` lock; deleting the BP also deletes and closes its 본사
   (「삭제」 history row), whose profile keeps the 상호명 so screens reading a deleted BP still show
-  its name, and deletes that 본사's 근로계약서 작성 템플릿 (`contract_templates`, WHALEERP-816 — as a store delete does).
+  its name, and deletes every 근로계약서 작성 템플릿 of the BP (`contract_templates`, WHALEERP-816 — nobody can pick a deleted BP).
 - **회원 탈퇴 and the 본사** (`admin-withdrawal.service.ts`): the preview's 「점포 N개」 leaves the
   본사 out, while the 폐점 itself closes it with the other stores (본사 직원's contracts and
   schedules end too), and the 대표자 연락처 · 이메일 are cleared on the 본사 profile, where they now

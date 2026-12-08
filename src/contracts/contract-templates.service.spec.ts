@@ -18,6 +18,7 @@ describe('근로계약서 작성 템플릿', () => {
   let service: ContractTemplatesService;
   let prisma: {
     $transaction: jest.Mock;
+    $queryRaw: jest.Mock;
     contractTemplate: {
       findMany: jest.Mock;
       findFirst: jest.Mock;
@@ -89,6 +90,8 @@ describe('근로계약서 작성 템플릿', () => {
     contracts = { checkTargetBp: jest.fn().mockResolvedValue(undefined) };
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      // 근무지 점포 잠금(지우지 않은 점포) · 템플릿 행 잠금
+      $queryRaw: jest.fn().mockResolvedValue([{ isDeleted: false }]),
       contractTemplate: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -457,12 +460,39 @@ describe('근로계약서 작성 템플릿', () => {
       });
     });
 
+    /** pg 어댑터가 담는 고유 위반 — 제약 이름으로 어느 인덱스인지 본다 */
+    const uniqueViolation = (index: string) =>
+      new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { driverAdapterError: { cause: { constraint: { index } } } },
+      });
+
+    it('근무지 점포를 잠근 뒤 만든다 — 그사이 지워졌으면 404 이고 만들지 않는다', async () => {
+      prisma.$queryRaw.mockResolvedValue([{ isDeleted: true }]);
+
+      await expect(service.create(dto(), 9, bp)).rejects.toThrow(
+        new NotFoundException('근무지 점포를 찾을 수 없습니다.'),
+      );
+      const [sql, storeId] = prisma.$queryRaw.mock.calls[0] as [
+        TemplateStringsArray,
+        number,
+      ];
+      expect(sql.join('?')).toMatch(/FROM stores[\s\S]*FOR SHARE/);
+      expect(storeId).toBe(11);
+      expect(prisma.contractTemplate.create).not.toHaveBeenCalled();
+    });
+
+    it('근무지가 없으면 점포를 잠그지 않는다', async () => {
+      await service.create(dto({ storeId: undefined }), 9, bp);
+
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.contractTemplate.create).toHaveBeenCalled();
+    });
+
     it('검사 뒤 다른 요청이 같은 이름을 먼저 저장했으면(고유 인덱스) ID 없이 409', async () => {
       prisma.contractTemplate.create.mockRejectedValue(
-        new Prisma.PrismaClientKnownRequestError('unique', {
-          code: 'P2002',
-          clientVersion: 'test',
-        }),
+        uniqueViolation('contract_templates_bp_code_id_name_key'),
       );
 
       const error = await service.create(dto(), 9, bp).catch((e: unknown) => e);
@@ -471,6 +501,13 @@ describe('근로계약서 작성 템플릿', () => {
         code: 'CONTRACT_TEMPLATE_NAME_TAKEN',
         contractTemplateId: null,
       });
+    });
+
+    it('이름이 아닌 고유 위반은 이름 409 로 바꾸지 않는다', async () => {
+      const failure = uniqueViolation('contract_template_work_days_pkey');
+      prisma.contractTemplate.create.mockRejectedValue(failure);
+
+      await expect(service.create(dto(), 9, bp)).rejects.toBe(failure);
     });
 
     it('그 밖의 저장 오류는 그대로 낸다', async () => {
@@ -494,6 +531,18 @@ describe('근로계약서 작성 템플릿', () => {
 
       await service.update(7, dto, 9, bp);
 
+      // 점포 → 템플릿 행 → 근무 요일 순서로 잠근다(점포 삭제와 같은 순서, 동시 덮어쓰기는 템플릿 행에서 줄 선다)
+      const [[storeSql], [templateSql, templateId]] = prisma.$queryRaw.mock
+        .calls as [TemplateStringsArray, ...unknown[]][];
+      expect(storeSql.join('?')).toMatch(/FROM stores[\s\S]*FOR SHARE/);
+      expect(templateSql.join('?')).toMatch(
+        /FROM contract_templates[\s\S]*FOR UPDATE/,
+      );
+      expect(templateId).toBe(7);
+      const [templateLock] = prisma.$queryRaw.mock.invocationCallOrder.slice(1);
+      const [daysDeleted] =
+        prisma.contractTemplateWorkDay.deleteMany.mock.invocationCallOrder;
+      expect(templateLock).toBeLessThan(daysDeleted);
       expect(prisma.contractTemplateWorkDay.deleteMany).toHaveBeenCalledWith({
         where: { contractTemplateId: 7 },
       });
