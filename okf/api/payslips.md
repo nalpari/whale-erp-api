@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T07:24:43Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T02:06:20Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
@@ -25,7 +25,7 @@ sources:
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
-    last_modified: 2026-11-24T06:18:46Z
+    last_modified: 2026-12-08T02:06:20Z
   - id: my-controller
     resource: ../../src/payslips/my-payslips.controller.ts
     title: GET /me/payslips · /me/payslips/:id (직원 근무 앱 토큰)
@@ -33,7 +33,7 @@ sources:
   - id: draft-service
     resource: ../../src/payslips/payslip-draft.service.ts
     title: PayslipDraftService (작성 대상 · 초안 · 일괄 작성)
-    last_modified: 2026-11-24T04:35:46Z
+    last_modified: 2026-12-08T02:06:20Z
   - id: draft-response-dto
     resource: ../../src/payslips/dto/payslip-draft.response.dto.ts
     title: 작성 대상 응답 DTO — 직원 · 점포 · 계약 · 출퇴근 · 명세서 · 퇴직일(retiredDate)
@@ -41,7 +41,7 @@ sources:
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목)
-    last_modified: 2026-11-24T07:28:42Z
+    last_modified: 2026-12-08T02:06:20Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -255,8 +255,16 @@ sources:
   PAY-06, 2026-10-29 재영, WHALEERP-634). 같은 기록이 앞 달 명세서에도 세어진다. 출근 없는 퇴근은 급여 계산에 들어가지 않는 출근 누락의 신호라 자기 시각으로, 급여 기간 안의 것만 센다 — 앞 달 날의 것은 앞 달 명세서가 알린다(api #206 리뷰).
 * **항목**은 사용 중인 급여 항목의 지급(11) · 기본 공제(6), 파트타이머면 원천징수(2)까지 `sort_order` 순으로 만든다. 기본급 ·
   주휴수당 · 연장수당은 아래 「지급 항목 계산」의 값을 `calculatedAmount` 에 넣고 넣은 것(`isEntered` true)으로 본다 — 계산할 수
-  없으면(null) 미입력이다. 나머지 줄은 금액 없이(`calculatedAmount` · `adjustedAmount` null, `isEntered` false) 선다. 추가 공제는
-  검토 화면에서 붙인다. 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액 CHECK).
+  없으면(null) 미입력이다. 식대 · 자가운전보조금 · 육아수당(비과세)은 참조 계약(명세서 `contractId` — 급여 기간에 걸친 유효 계약 중
+  가장 늦게 시작한 것)의 `meal_allowance_amount` · `car_allowance_amount` · `childcare_allowance_amount` 를 `adjustedAmount` 에 넣고 넣은
+  것으로 본다(`calculatedAmount` null — 시스템 계산 항목이 아니라 임시저장의 관리자 입력 줄과 같은 칸, PAY-24 · WHALEERP-815). 일할하지
+  않고, 기간 중 계약 변경이어도 나누지 않고, 고용 형태로 가르지 않는다(파트타이머 3.3% 켬이어도 지급 총액에 들어간다). 계약 칸이 null 이면
+  미입력, 0 이면 0 을 넣은 것이다. 처리 이력은 「초안 생성」 한 줄 그대로. 「출퇴근으로 다시 계산」은 이 세 줄 가운데 미입력인 줄만 명세서에
+  저장된 참조 계약(`contract_id`, 새로 고르지 않는다)의 그때 금액으로 채우고 「식대 미입력 → 200,000원」을 이력에 더한다 — 넣은 줄(계약에서
+  왔든 관리자가 넣었든, 0 포함)은 덮지 않는다. 비과세 한도 · 요건은 보지 않는다(세무사 질문). 기존 명세서는 고치지 않는다(백필 없음 — 작성
+  중 · 검토 중 초안은 다시 계산하면 채워진다). 지난 명세서 불러오기는 지금처럼 이 세 줄도 덮는다. 나머지 줄은 금액 없이(`calculatedAmount` ·
+  `adjustedAmount` null, `isEntered` false) 선다. 추가 공제는 검토 화면에서 붙인다. 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액
+  CHECK).
 * **가산 · 3.3%**: `isPremiumApplied` 는 같은 직원(레코드)의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것) 값, 없으면
   true(PAY-05). `isWithholdingApplied` 는 파트타이머만 — 지난 명세서도 파트타이머면 그 값, 아니면 true(PAY-03). 정직원은 false.
 

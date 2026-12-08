@@ -274,7 +274,7 @@ export class PayslipsController {
     return found(await this.edits.save(user.id, routeId(rawId), dto, bp));
   }
 
-  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). */
+  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). */
   @Post(':id/recalculate')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')

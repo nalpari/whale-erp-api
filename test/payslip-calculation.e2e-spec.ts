@@ -983,4 +983,404 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       });
     }
   });
+
+  // 식대 · 자가운전보조금 · 육아수당(비과세)을 참조 근로계약의 금액으로 채운다(PAY-24, WHALEERP-815). 위 직원과 섞이지 않게 따로
+  // 점포 · 직원 · 계약을 만들고 2026-11 명세서로 본다. 일괄 초안은 같은 관리 범위의 위 직원 11월 명세서도 만들 수 있다 — 위
+  // afterAll 이 그 직원 명세서를 지운다.
+  describe('비과세 수당 — 참조 계약 금액(WHALEERP-815)', () => {
+    const MONTH = '2026-11';
+    let allowanceStoreId: number;
+    const staffIds: Record<'F' | 'P' | 'C' | 'S' | 'M', number> = {
+      F: 0,
+      P: 0,
+      C: 0,
+      S: 0,
+      M: 0,
+    };
+    const payslipIds: Partial<Record<keyof typeof staffIds, number>> = {};
+    const contractIds: Record<string, number> = {};
+    const NONE = {
+      mealAllowanceAmount: null,
+      carAllowanceAmount: null,
+      childcareAllowanceAmount: null,
+    };
+
+    const addContract = async (
+      key: string,
+      staff: number,
+      over: {
+        employmentType: 'FULL_TIME' | 'PART_TIME';
+        startDate: string;
+        endDate?: string;
+        mealAllowanceAmount: number | null;
+        carAllowanceAmount: number | null;
+        childcareAllowanceAmount: number | null;
+      },
+    ) => {
+      const fullTime = over.employmentType === 'FULL_TIME';
+      ({ contractId: contractIds[key] } = await prisma.contract.create({
+        data: {
+          staffMemberId: staff,
+          storeId: allowanceStoreId,
+          employmentType: over.employmentType,
+          contractMethod: 'PAPER',
+          startDate: day(over.startDate),
+          endDate: over.endDate ? day(over.endDate) : null,
+          isHealthPensionInsured: false,
+          isEmploymentInjuryInsured: false,
+          wageAmount: 10_000, // 고용 형태와 상관없이 시급
+          ...(fullTime && { baseHours: 209 }),
+          weeklyHoliday: 'SUN',
+          status: 'SIGNED',
+          createdBy: bmId,
+          mealAllowanceAmount: over.mealAllowanceAmount,
+          carAllowanceAmount: over.carAllowanceAmount,
+          childcareAllowanceAmount: over.childcareAllowanceAmount,
+          contractWorkDays: {
+            create: (['MON', 'WED', 'FRI'] as const).map((weekday) => ({
+              weekday,
+              startTime: time(10),
+              endTime: time(15),
+            })),
+          },
+        },
+      }));
+    };
+
+    beforeAll(async () => {
+      ({ storeId: allowanceStoreId } = await prisma.store.create({
+        data: {
+          // 점포 코드는 ST + 6자리(stores_store_code_format) — 위 점포와 겹치지 않게 n + 1
+          storeCode: `ST${String((n + 1) % 1_000_000).padStart(6, '0')}`,
+          bpCodeId,
+          storeTypeCode: 'DIRECT',
+          name: '비과세 수당 점포',
+          storeStatusCode: 'OPERATING',
+        },
+      }));
+      const keys = Object.keys(staffIds) as (keyof typeof staffIds)[];
+      for (const [i, key] of keys.entries()) {
+        ({ staffMemberId: staffIds[key] } = await prisma.staffMember.create({
+          data: {
+            storeId: allowanceStoreId,
+            name: `비과세${key}`,
+            phone: `0108${n}${i}`.slice(0, 11),
+            employmentType: key === 'F' ? 'FULL_TIME' : 'PART_TIME',
+            jobTitle: '홀',
+          },
+        }));
+      }
+      // F: 정직원, 11/10 입사(달 중간) — 세 금액
+      await addContract('F', staffIds.F, {
+        employmentType: 'FULL_TIME',
+        startDate: '2026-11-10',
+        mealAllowanceAmount: 200_000,
+        carAllowanceAmount: 100_000,
+        childcareAllowanceAmount: 100_000,
+      });
+      // P: 파트타이머(api 로 세 금액을 넣은 옛 데이터) — 빈 값 · 0 · 금액
+      await addContract('P', staffIds.P, {
+        employmentType: 'PART_TIME',
+        startDate: '2026-08-01',
+        mealAllowanceAmount: null,
+        carAllowanceAmount: 0,
+        childcareAllowanceAmount: 150_000,
+      });
+      // C: 기간 중 계약 변경 — 앞 계약 식대 100,000, 11/15 에 시작한 뒤 계약 식대 200,000
+      await addContract('C1', staffIds.C, {
+        employmentType: 'PART_TIME',
+        startDate: '2026-08-01',
+        endDate: '2026-11-14',
+        ...NONE,
+        mealAllowanceAmount: 100_000,
+      });
+      await addContract('C2', staffIds.C, {
+        employmentType: 'PART_TIME',
+        startDate: '2026-11-15',
+        ...NONE,
+        mealAllowanceAmount: 200_000,
+      });
+      // S: 시작일이 같은 두 계약 — contractId 가 큰 쪽
+      await addContract('S1', staffIds.S, {
+        employmentType: 'PART_TIME',
+        startDate: '2026-11-01',
+        ...NONE,
+        mealAllowanceAmount: 100_000,
+      });
+      await addContract('S2', staffIds.S, {
+        employmentType: 'PART_TIME',
+        startDate: '2026-11-01',
+        ...NONE,
+        mealAllowanceAmount: 200_000,
+      });
+      // M: 고용 형태가 섞인 기간 — 파트타이머 ~11/14, 정직원 11/15~ (계산 항목은 셈하지 않는다)
+      await addContract('M1', staffIds.M, {
+        employmentType: 'PART_TIME',
+        startDate: '2026-08-01',
+        endDate: '2026-11-14',
+        ...NONE,
+      });
+      await addContract('M2', staffIds.M, {
+        employmentType: 'FULL_TIME',
+        startDate: '2026-11-15',
+        ...NONE,
+        mealAllowanceAmount: 200_000,
+      });
+    });
+
+    afterAll(async () => {
+      if (!prisma || allowanceStoreId === undefined) return;
+      const mine = { staffMemberId: { in: Object.values(staffIds) } };
+      const payslip = { payslip: mine };
+      await prisma.payslipLog.deleteMany({ where: payslip });
+      await prisma.payslipReviewReason.deleteMany({ where: payslip });
+      await prisma.payslipItem.deleteMany({ where: payslip });
+      await prisma.payslip.deleteMany({ where: mine });
+      await prisma.contractWorkDay.deleteMany({ where: { contract: mine } });
+      await prisma.contract.deleteMany({ where: mine });
+      await prisma.staffMember.deleteMany({ where: mine });
+      await prisma.store.deleteMany({ where: { storeId: allowanceStoreId } });
+    });
+
+    type AllowanceDetail = Detail & {
+      contractId?: number;
+      netPayAmount: number;
+      totalDeductionAmount: number;
+      contract?: { contractId: number } | null;
+    };
+    const get = async (id: number) =>
+      (await send('get', `/payslips/${id}`, 200)).body as AllowanceDetail;
+    const create = async (key: keyof typeof staffIds, month = MONTH) => {
+      const { payslipId: id } = (
+        await send('post', '/payslips', 201, {
+          staffMemberId: staffIds[key],
+          month,
+        })
+      ).body as { payslipId: number };
+      return id;
+    };
+    const item = (d: Detail, code: string) =>
+      d.items.find((i) => i.itemCode === code)!;
+    const value = (i: Detail['items'][number]) =>
+      i.isEntered ? (i.adjustedAmount ?? i.calculatedAmount) : null;
+    const calculatedTotal = (d: Detail) =>
+      ['BASE_PAY', 'WEEKLY_HOLIDAY_PAY', 'OVERTIME_PAY'].reduce(
+        (sum, code) => sum + (value(item(d, code)) ?? 0),
+        0,
+      );
+    const filled = (amount: number) => ({
+      calculatedAmount: null,
+      adjustedAmount: amount,
+      isEntered: true,
+      workMinutes: null,
+      calculationText: null,
+    });
+    const EMPTY = {
+      calculatedAmount: null,
+      adjustedAmount: null,
+      isEntered: false,
+    };
+    const contractOf = async (id: number) =>
+      (
+        await prisma.payslip.findUniqueOrThrow({
+          where: { payslipId: id },
+          select: { contractId: true },
+        })
+      ).contractId;
+    const recalculate = async (id: number, status = 200) =>
+      send('post', `/payslips/${id}/recalculate`, status, {
+        updatedAt: (await get(id)).updatedAt,
+      });
+
+    it('초안(한 명) — 정직원 · 달 중간 입사여도 세 줄은 일할하지 않은 계약 금액, 지급 총액 = 실지급액 = 계산 항목 + 400,000, 이력은 「초안 생성」 한 줄', async () => {
+      payslipIds.F = await create('F');
+      const d = await get(payslipIds.F);
+      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(200_000));
+      expect(item(d, 'CAR_ALLOWANCE')).toMatchObject(filled(100_000));
+      expect(item(d, 'CHILDCARE_ALLOWANCE')).toMatchObject(filled(100_000));
+      expect(d.isWithholdingApplied).toBe(false);
+      expect(d.items.map((i) => i.itemCode)).not.toContain(
+        'BUSINESS_INCOME_TAX',
+      );
+      expect(d.grossPayAmount).toBe(calculatedTotal(d) + 400_000);
+      expect(d.netPayAmount).toBe(d.grossPayAmount);
+      expect(d.totalDeductionAmount).toBe(0);
+      expect(d.logs.map((l) => l.summary)).toEqual(['초안 생성']);
+    });
+
+    it('기간 중 계약 변경 — 나누지 않고 뒤에 시작한 참조 계약 금액, 명세서 계약도 그 계약, 「기간 중 계약 변경」 사유는 붙는다', async () => {
+      payslipIds.C = await create('C');
+      const d = await get(payslipIds.C);
+      expect(await contractOf(payslipIds.C)).toBe(contractIds.C2);
+      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(200_000));
+      expect(item(d, 'CAR_ALLOWANCE')).toMatchObject(EMPTY);
+      expect(d.reviewReasons.map((r) => r.reviewReason)).toContain(
+        'CONTRACT_CHANGED',
+      );
+    });
+
+    it('시작일이 같은 두 계약이면 contractId 가 큰 쪽이 참조 계약이다', async () => {
+      payslipIds.S = await create('S');
+      expect(await contractOf(payslipIds.S)).toBe(contractIds.S2);
+      expect(item(await get(payslipIds.S), 'MEAL_ALLOWANCE')).toMatchObject(
+        filled(200_000),
+      );
+    });
+
+    it('고용 형태가 섞인 기간 — 계산 항목은 미입력이어도 세 줄은 참조 계약 금액으로 채운다', async () => {
+      payslipIds.M = await create('M');
+      const d = await get(payslipIds.M);
+      expect(calculatedTotal(d)).toBe(0);
+      expect(item(d, 'BASE_PAY').isEntered).toBe(false);
+      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(200_000));
+      expect(d.grossPayAmount).toBe(200_000);
+      expect(d.netPayAmount).toBe(200_000);
+    });
+
+    it('일괄 초안 — 파트타이머도 똑같이 채운다: 빈 칸은 미입력, 0 은 0, 3.3% 켬이어도 지급 총액에 들어간다', async () => {
+      const result = (
+        await send('post', '/payslips/bulk', 200, { month: MONTH })
+      ).body as {
+        created: { payslipId: number; staffMemberId: number }[];
+        skipped: { staffMemberId: number; reason: string }[];
+      };
+      const mine = result.created.find((c) => c.staffMemberId === staffIds.P);
+      expect(mine).toBeDefined();
+      expect(
+        result.skipped
+          .filter((s) => s.staffMemberId === staffIds.F)
+          .map((s) => s.reason),
+      ).toEqual(['EXISTS']);
+      payslipIds.P = mine!.payslipId;
+      const d = await get(payslipIds.P);
+      expect(d.isWithholdingApplied).toBe(true);
+      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(EMPTY);
+      expect(item(d, 'CAR_ALLOWANCE')).toMatchObject(filled(0));
+      expect(item(d, 'CHILDCARE_ALLOWANCE')).toMatchObject(filled(150_000));
+      expect(d.grossPayAmount).toBe(calculatedTotal(d) + 150_000);
+      expect(d.netPayAmount).toBe(d.grossPayAmount);
+    });
+
+    it('출퇴근으로 다시 계산 — 미입력인 칸만 계약 금액으로 채우고, 관리자가 고친 값 · 0 은 덮지 않는다. 합계를 다시 셈하고 이력에 남긴다', async () => {
+      const id = payslipIds.F!;
+      // 이 기능 전에 만든 초안처럼 세 칸을 비운다
+      await prisma.payslipItem.updateMany({
+        where: {
+          payslipId: id,
+          payslipItemMaster: {
+            itemCode: {
+              in: ['MEAL_ALLOWANCE', 'CAR_ALLOWANCE', 'CHILDCARE_ALLOWANCE'],
+            },
+          },
+        },
+        data: { adjustedAmount: null, isEntered: false },
+      });
+      // 관리자가 식대 150,000 · 자가운전보조금 0 을 넣고 저장 — 육아수당은 비워 둔다
+      const before = await get(id);
+      const typed: Record<string, number> = {
+        MEAL_ALLOWANCE: 150_000,
+        CAR_ALLOWANCE: 0,
+      };
+      await send('put', `/payslips/${id}`, 200, {
+        updatedAt: before.updatedAt,
+        isPremiumApplied: before.isPremiumApplied,
+        isWithholdingApplied: before.isWithholdingApplied,
+        items: before.items.map((i) => ({
+          payslipItemMasterId: i.payslipItemMasterId,
+          amount: typed[i.itemCode] ?? value(i),
+        })),
+      });
+
+      await recalculate(id);
+      const d = await get(id);
+      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(150_000));
+      expect(item(d, 'CAR_ALLOWANCE')).toMatchObject(filled(0));
+      expect(item(d, 'CHILDCARE_ALLOWANCE')).toMatchObject(filled(100_000));
+      expect(d.grossPayAmount).toBe(calculatedTotal(d) + 250_000);
+      const summary = d.logs.find((l) =>
+        l.summary.startsWith('출퇴근으로 다시 계산'),
+      )!.summary;
+      expect(summary).toContain('육아수당 미입력 → 100,000원');
+      expect(summary).not.toContain('식대');
+      expect(summary).not.toContain('자가운전보조금');
+    });
+
+    it('다시 계산은 명세서에 저장된 참조 계약의 금액을 읽는다 — 계약 칸이 비면 미입력 그대로, 이력 없음', async () => {
+      const id = payslipIds.C!;
+      // 저장된 참조 계약을 앞 계약으로 돌리고 식대를 비운다 — 급여 기간의 계약을 새로 고르면 뒤 계약 200,000 이 들어간다
+      await prisma.payslip.update({
+        where: { payslipId: id },
+        data: { contractId: contractIds.C1 },
+      });
+      await prisma.payslipItem.updateMany({
+        where: {
+          payslipId: id,
+          payslipItemMaster: { itemCode: 'MEAL_ALLOWANCE' },
+        },
+        data: { adjustedAmount: null, isEntered: false },
+      });
+      await recalculate(id);
+      const d = await get(id);
+      expect(await contractOf(id)).toBe(contractIds.C1);
+      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(100_000));
+      expect(item(d, 'CAR_ALLOWANCE')).toMatchObject(EMPTY);
+      expect(item(d, 'CHILDCARE_ALLOWANCE')).toMatchObject(EMPTY);
+      const summary = d.logs.find((l) =>
+        l.summary.startsWith('출퇴근으로 다시 계산'),
+      )!.summary;
+      expect(summary).toContain('식대 미입력 → 100,000원');
+      expect(summary).not.toContain('자가운전보조금');
+      expect(summary).not.toContain('육아수당');
+    });
+
+    it('확정 · 발송 명세서는 다시 계산이 409 — 미입력인 세 줄 · 합계 · 이력이 바뀌지 않는다', async () => {
+      const id = payslipIds.M!;
+      await prisma.payslipItem.updateMany({
+        where: {
+          payslipId: id,
+          payslipItemMaster: { itemCode: 'MEAL_ALLOWANCE' },
+        },
+        data: { adjustedAmount: null, isEntered: false },
+      });
+      for (const status of ['CONFIRMED', 'SENT'] as const) {
+        await prisma.payslip.update({
+          where: { payslipId: id },
+          data: { status },
+        });
+        const before = await get(id);
+        const res = await recalculate(id, 409);
+        expect(res.body).toMatchObject({
+          code: 'PAYSLIP_STATUS_CONFLICT',
+          status,
+        });
+        const after = await get(id);
+        expect(item(after, 'MEAL_ALLOWANCE')).toMatchObject(EMPTY);
+        expect(after.grossPayAmount).toBe(before.grossPayAmount);
+        expect(after.logs).toEqual(before.logs);
+        expect(after.updatedAt).toBe(before.updatedAt);
+      }
+    });
+
+    it('지난 명세서 불러오기는 지금처럼 지난 명세서의 세 줄도 싣는다(PAY-24)', async () => {
+      const december = await create('P', '2026-12');
+      const { previous } = (
+        await send('get', `/payslips/${december}/previous-values`, 200)
+      ).body as {
+        previous: {
+          payslipId: number;
+          items: { itemCode: string; amount: number }[];
+        } | null;
+      };
+      expect(previous?.payslipId).toBe(payslipIds.P);
+      const codes = Object.fromEntries(
+        previous!.items.map((i) => [i.itemCode, i.amount]),
+      );
+      expect(codes).toMatchObject({
+        CAR_ALLOWANCE: 0,
+        CHILDCARE_ALLOWANCE: 150_000,
+      });
+      expect(codes).not.toHaveProperty('MEAL_ALLOWANCE');
+      expect(codes).not.toHaveProperty('BASE_PAY');
+    });
+  });
 });

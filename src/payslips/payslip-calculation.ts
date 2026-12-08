@@ -261,3 +261,40 @@ export const ENTERED_HOURS_ITEM_CODES = [
   'NIGHT_WORK_PAY',
   'HOLIDAY_WORK_PAY',
 ] as const;
+
+/**
+ * 참조 근로계약의 금액을 채우는 비과세 지급 항목과 그 계약 칸(PAY-24, WHALEERP-815) — 시스템 계산 항목이 아니라 고친 값 칸
+ * (adjustedAmount)에 둔다. 일할하지 않고 고용 형태로 가르지 않는다.
+ */
+const CONTRACT_ALLOWANCE_FIELDS = {
+  MEAL_ALLOWANCE: 'mealAllowanceAmount',
+  CAR_ALLOWANCE: 'carAllowanceAmount',
+  CHILDCARE_ALLOWANCE: 'childcareAllowanceAmount',
+} as const satisfies Record<string, keyof Prisma.ContractSelect>;
+type ContractAllowanceField =
+  (typeof CONTRACT_ALLOWANCE_FIELDS)[keyof typeof CONTRACT_ALLOWANCE_FIELDS];
+
+/** 계약에서 읽는 세 금액 칸 */
+export const CONTRACT_ALLOWANCE_SELECT = {
+  mealAllowanceAmount: true,
+  carAllowanceAmount: true,
+  childcareAllowanceAmount: true,
+} satisfies Prisma.ContractSelect;
+
+export type ContractAllowances = Partial<
+  Record<ContractAllowanceField, number | null>
+>;
+
+/** 그 항목의 참조 계약 금액. 세 항목이 아니거나 계약 칸이 비면 null(미입력) — 0 은 0 이다 */
+export const contractAllowanceOf = (
+  itemCode: string,
+  contract: ContractAllowances | null,
+): number | null => {
+  const field = (
+    CONTRACT_ALLOWANCE_FIELDS as Record<
+      string,
+      ContractAllowanceField | undefined
+    >
+  )[itemCode];
+  return (field && contract?.[field]) ?? null;
+};
