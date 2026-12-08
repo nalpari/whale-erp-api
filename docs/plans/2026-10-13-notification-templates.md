@@ -79,3 +79,14 @@
 3. 서비스 · 컨트롤러 · DTO 테스트 → 구현, e2e
 4. `pnpm openapi:export`, okf `api/notification-templates.md` · `log.md`, `naming.md` 의 「37건」 고침
 5. lint · test · test:e2e
+
+## 메뉴 권한으로 막기 (WHALEERP-737, 2026-12-01)
+
+알림 템플릿 관리가 `menus` 에 없어 메뉴 권한과 상관없이 모든 플랫폼 관리자에게 열렸다. 2026-11-20 김지영 결정대로 고친다.
+
+1. 마이그레이션 `20261208103701_team3_notification_templates_menu` — 시스템관리(MN000212) 아래 플랫폼 공통코드 관리(MN000216) 바로 다음에
+   「알림 템플릿 관리」(`/notification-templates`, 다음 메뉴 코드)를 넣는다. 권한은 PM000001 에 넷 모두, 지우지 않은 PA 권한 그룹에는
+   MN000216 행의 네 값을 그대로 복사한다. 마지막 DO 블록에서 메뉴 · url 겹침 · 권한 행 수를 확인한다. 1팀 메뉴 데이터라 1팀 리뷰.
+2. 컨트롤러 — `assertPlatformAdmin` 을 지우고 메서드마다 `@MenuPermission(동작, { platformOnly: true })`. 목록 · 상세 read,
+   등록 create, 수정 · 되돌리기 · 사용 여부 update.
+3. 확인 — 권한 없는 PA 토큰으로 `GET /notification-templates` 403, PM 은 그대로.

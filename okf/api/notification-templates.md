@@ -4,8 +4,12 @@ title: Notification templates
 description: 알림 템플릿 관리 — 플랫폼 운영자가 운영 알림 · 앱 푸시 · 메일 · 알림톡 문구를 보고 · 고치고 · 등록하고 · 끄고 · 기본 문구로 되돌리는 /notification-templates.
 tags: [notifications, templates, admin, platform]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-24T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-01T06:00:00Z }
 sources:
+  - id: notification-templates-menu
+    resource: ../../prisma/migrations/20261208103701_team3_notification_templates_menu/migration.sql
+    title: 플랫폼 메뉴 「알림 템플릿 관리」(/notification-templates) · PM 넷 모두 · PA 는 공통코드 관리 권한 복사 (WHALEERP-737)
+    last_modified: 2026-12-01T06:00:00Z
   - id: staff-affiliation-kakao-reregistered
     resource: ../../prisma/migrations/20261124170903_team3_staff_affiliation_kakao_reregistered/migration.sql
     title: 소속 추가 확인 요청 알림톡 · 메일 첫 줄 근무지만, 알림톡 [요청 확인하기] 버튼 · 카카오 코드 TALK_STAFF_AFFILIATION_V2 (WHALEERP-745 · 738)
@@ -64,19 +68,19 @@ sources:
     last_modified: 2026-10-30T06:18:28Z
   - id: controller
     resource: ../../src/notification-templates/notification-templates.controller.ts
-    title: /notification-templates (플랫폼 관리자만)
-    last_modified: 2026-10-29T05:17:36Z
+    title: /notification-templates (플랫폼 관리자 · 메뉴 권한)
+    last_modified: 2026-12-01T06:00:00Z
   - id: plan
     resource: ../../docs/plans/2026-10-13-notification-templates.md
     title: 알림 템플릿 관리 API 계획
-    last_modified: 2026-10-13T07:30:00Z
+    last_modified: 2026-12-01T06:00:00Z
 ---
 
 # 알림 템플릿 관리
 
 문구의 운영 원본은 `notification_templates` 다. 메일 · 알림톡 · 운영 알림은 발송할 때마다 `findSendableTemplate` 으로 이 표를
 읽고 `renderTemplate` 으로 채운다. 이 API 는 그 표를 플랫폼 마스터 · 플랫폼 관리자가 관리자 웹에서 고치게 한다
-(WHALEERP-572 · 573 · 581). 다른 관리자는 403. 지우는 길은 없고 사용 여부로 끈다(운영 정책 NTF-21).
+(WHALEERP-572 · 573 · 581). 다른 관리자는 403. 플랫폼 계정도 메뉴 「알림 템플릿 관리」(`/notification-templates`, 시스템관리 · 공통코드 관리 다음) 권한으로 `@MenuPermission(…, { platformOnly: true })` 가 판정한다 — 목록 · 상세 read, 등록 create, 수정 · 되돌리기 · 사용 여부 update(WHALEERP-737, 2026-12-01). 예전에는 PM · PA 인지만 봐 권한을 주지 않은 플랫폼 관리자에게도 열렸다. 지우는 길은 없고 사용 여부로 끈다(운영 정책 NTF-21).
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
