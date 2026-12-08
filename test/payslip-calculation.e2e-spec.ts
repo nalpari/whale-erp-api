@@ -38,6 +38,11 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     HOLIDAY_WORK_PAY: '휴일근로수당',
     EXTRA_WORK_PAY: '추가근로수당',
   };
+  /** 「기간 중 계약 변경」 사유의 옛 글자 — 2026-11-10 뒤 문구와 그 전(WHALEERP-662) 문구. 사유는 명세서마다 종류 하나라 따로 둔다 */
+  const oldReason =
+    '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
+  const olderReason =
+    '급여 기간에 고용형태가 다른 근로계약이 걸쳐 있어 기본급 · 주휴수당 · 연장수당을 계산하지 않았습니다. 직접 입력해 주세요.';
   let bpCodeId: number;
   let storeId: number;
   let bmId: number;
@@ -1039,13 +1044,42 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       },
     });
     const statuses = ['DRAFTING', 'REVIEWING', 'CONFIRMED', 'SENT'] as const;
-    const oldReason =
-      '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
-    // 2026-11-10(WHALEERP-662) 전에 저장된 옛 문구 — 사유는 명세서마다 종류 하나라 따로 명세서를 둔다
-    const olderReason =
-      '급여 기간에 고용형태가 다른 근로계약이 걸쳐 있어 기본급 · 주휴수당 · 연장수당을 계산하지 않았습니다. 직접 입력해 주세요.';
-    // DB 전체를 고치므로 트랜잭션 안에서 마이그레이션 전 상태를 만들고 돌려 본 뒤 되돌린다 — 다른 테스트의 행을 건드리지 않게
-    // DB 전체의 작성 중 · 검토 중 줄을 잠그고 되돌린다 — 병렬 e2e 와 잠금 대기가 생길 수 있음
+    // 마이그레이션 전 모양의 명세서를 먼저 만든다 — 트랜잭션 밖이라 남지만 afterAll 이 이 직원의 명세서를 모두 지운다
+    const ids: Record<string, number> = {};
+    const olderIds: Record<string, number> = {};
+    for (const [v, detail] of [oldReason, olderReason].entries())
+      for (const [i, status] of statuses.entries()) {
+        const start = day(
+          `2025-${String(v * statuses.length + i + 1).padStart(2, '0')}-01`,
+        );
+        const { payslipId: id } = await prisma.payslip.create({
+          data: {
+            staffMemberId,
+            storeId,
+            contractId,
+            periodStartDate: start,
+            periodEndDate: addDays(start, 27),
+            employmentType: 'PART_TIME',
+            attendanceStartDate: start,
+            attendanceEndDate: addDays(start, 27),
+            status,
+          },
+        });
+        (v === 0 ? ids : olderIds)[status] = id;
+        await prisma.payslipItem.createMany({
+          data: masters.map((m) => ({
+            payslipId: id,
+            itemCategory: m.category,
+            payslipItemMasterId: m.payslipItemMasterId,
+            itemName: OLD_NAMES[m.itemCode] ?? m.name,
+          })),
+        });
+        await prisma.payslipReviewReason.create({
+          data: { payslipId: id, reviewReason: 'CONTRACT_CHANGED', detail },
+        });
+      }
+    // 마스터 이름은 DB 전체에 하나라 트랜잭션 안에서 옛 이름으로 되돌리고 마이그레이션을 돌려 읽은 뒤 되돌린다 — 다른 시험의
+    // 행을 남기지 않게. 그동안 DB 전체의 작성 중 · 검토 중 줄과 사유를 잠그므로 병렬 e2e 와 잠금 대기가 생길 수 있음
     const rollback = new Error('rollback');
     type Seen = {
       masters: Record<string, string>;
@@ -1061,43 +1095,6 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
               where: { itemCode },
               data: { name },
             });
-          const ids: Record<string, number> = {};
-          const olderIds: Record<string, number> = {};
-          for (const [v, detail] of [oldReason, olderReason].entries())
-            for (const [i, status] of statuses.entries()) {
-              const start = day(
-                `2025-${String(v * statuses.length + i + 1).padStart(2, '0')}-01`,
-              );
-              const { payslipId: id } = await tx.payslip.create({
-                data: {
-                  staffMemberId,
-                  storeId,
-                  contractId,
-                  periodStartDate: start,
-                  periodEndDate: addDays(start, 27),
-                  employmentType: 'PART_TIME',
-                  attendanceStartDate: start,
-                  attendanceEndDate: addDays(start, 27),
-                  status,
-                },
-              });
-              (v === 0 ? ids : olderIds)[status] = id;
-              await tx.payslipItem.createMany({
-                data: masters.map((m) => ({
-                  payslipId: id,
-                  itemCategory: m.category,
-                  payslipItemMasterId: m.payslipItemMasterId,
-                  itemName: OLD_NAMES[m.itemCode] ?? m.name,
-                })),
-              });
-              await tx.payslipReviewReason.create({
-                data: {
-                  payslipId: id,
-                  reviewReason: 'CONTRACT_CHANGED',
-                  detail,
-                },
-              });
-            }
           for (const st of statements) await tx.$executeRawUnsafe(st);
           const out: Seen = {
             masters: {},
@@ -1164,6 +1161,158 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       CONFIRMED: olderReason,
       SENT: olderReason,
     });
+  });
+
+  it('옛 이름으로 확정 · 발송된 명세서를 확정 취소하면 네 줄 이름과 「기간 중 계약 변경」 사유가 새 글자 — 다시 확정 · 발송하면 직원 앱도 새 이름, 처리 이력은 그대로 (WHALEERP-811)', async () => {
+    const { contractId } = await prisma.contract.findFirstOrThrow({
+      where: { staffMemberId },
+    });
+    // 지급 · 기본 공제 · 원천징수 줄 모두 — 공제는 0 을 넣어 두어 다시 확정이 공제 미입력으로 막히지 않게 한다
+    const masters = await prisma.payslipItemMaster.findMany({
+      where: { isActive: true, category: { not: 'ADDITIONAL' } },
+    });
+    const others = Object.fromEntries(
+      masters
+        .filter((m) => !(m.itemCode in OLD_NAMES))
+        .map((m) => [m.itemCode, m.name]),
+    );
+    const names = (items: { itemCode: string; itemName: string }[]) =>
+      Object.fromEntries(items.map((i) => [i.itemCode, i.itemName]));
+    const session = await app.get(AuthSessionService).issue({
+      accountId,
+      deviceIdentifier: `paycalc-e2e-cancel-${accountId}`,
+    });
+    const staffToken = await app.get(JwtService).signAsync({
+      sub: accountId,
+      type: 'account',
+      email: `paycalc-${n}@test.invalid`,
+      typ: 'access',
+      sid: session.authSessionId,
+    });
+    const cases = [
+      // 2026-11-10 뒤 문구는 지금 코드가 저장하는 글자로, 그 전 문구는 마이그레이션 3 과 같은 REPLACE 결과로
+      { start: '2025-09-01', from: oldReason, to: MIXED_EMPLOYMENT_DETAIL },
+      {
+        start: '2025-10-01',
+        from: olderReason,
+        to: '급여 기간에 고용형태가 다른 근로계약이 걸쳐 있어 기본급 · 주휴수당 · 연장근로수당을 계산하지 않았습니다. 직접 입력해 주세요.',
+      },
+    ];
+    for (const { start, from, to } of cases) {
+      const now = new Date();
+      const { payslipId: id } = await prisma.payslip.create({
+        data: {
+          staffMemberId,
+          storeId,
+          contractId,
+          periodStartDate: day(start),
+          periodEndDate: addDays(day(start), 27),
+          employmentType: 'PART_TIME',
+          attendanceStartDate: day(start),
+          attendanceEndDate: addDays(day(start), 27),
+          status: 'SENT',
+          confirmedAt: now,
+          confirmedBy: bmId,
+          payslipItems: {
+            createMany: {
+              data: masters.map((m) => ({
+                itemCategory: m.category,
+                payslipItemMasterId: m.payslipItemMasterId,
+                itemName: OLD_NAMES[m.itemCode] ?? m.name,
+                isTaxFree: m.isTaxFree,
+                ...(m.category === 'EARNING'
+                  ? {}
+                  : { adjustedAmount: 0, isEntered: true }),
+              })),
+            },
+          },
+          payslipReviewReasons: {
+            create: {
+              reviewReason: 'CONTRACT_CHANGED',
+              detail: from,
+              acknowledgedAt: now,
+            },
+          },
+          payslipLogs: {
+            createMany: {
+              data: [
+                {
+                  logType: 'EDIT',
+                  summary: '연장수당 미입력 → 0원',
+                  changedBy: bmId,
+                },
+                {
+                  logType: 'CONFIRM',
+                  fromStatus: 'REVIEWING',
+                  toStatus: 'CONFIRMED',
+                  summary: '확정 · 검토 사유 1건 확인',
+                  changedBy: bmId,
+                },
+                { logType: 'SEND', summary: '발송', changedBy: bmId },
+              ],
+            },
+          },
+        },
+      });
+      const admin = async (path: string, status: number, body?: object) => {
+        const req = request(app.getHttpServer())
+          [body ? 'post' : 'get'](path)
+          .set('Authorization', `Bearer ${await token()}`);
+        return (
+          (body ? req.send(body) : req).expect(status) as Promise<{
+            body: Detail;
+          }>
+        ).then((r) => r.body);
+      };
+      const before = await admin(`/payslips/${id}`, 200);
+      expect(names(before.items)).toEqual({ ...OLD_NAMES, ...others });
+
+      const cancelled = await admin(
+        `/payslips/${id}/cancel-confirmation`,
+        200,
+        {
+          updatedAt: before.updatedAt,
+        },
+      );
+      expect(cancelled.status).toBe('REVIEWING');
+      expect(names(cancelled.items)).toEqual({ ...NEW_NAMES, ...others });
+      expect(cancelled.reviewReasons).toEqual([
+        expect.objectContaining({
+          reviewReason: 'CONTRACT_CHANGED',
+          detail: to,
+          acknowledgedAt: null,
+        }),
+      ]);
+      // 처리 이력은 확정 취소 한 줄만 늘고, 앞서 남은 줄(옛 이름이 든 금액 변경 줄 포함)은 그대로
+      expect(cancelled.logs.map((l) => l.summary)).toEqual([
+        '확정 취소 · 검토 사유 1건 다시 검토 대기',
+        ...before.logs.map((l) => l.summary),
+      ]);
+      expect(await admin(`/payslips/${id}`, 200)).toMatchObject({
+        items: cancelled.items,
+        reviewReasons: cancelled.reviewReasons,
+      });
+
+      // 다시 확정하고 발송된 명세서로 두면 직원 앱도 새 이름
+      const confirmed = await admin(`/payslips/${id}/confirm`, 200, {
+        updatedAt: cancelled.updatedAt,
+      });
+      expect(names(confirmed.items)).toEqual({ ...NEW_NAMES, ...others });
+      await prisma.payslip.update({
+        where: { payslipId: id },
+        data: { status: 'SENT' },
+      });
+      const mine = await request(app.getHttpServer())
+        .get(`/me/payslips/${id}`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .expect(200);
+      expect(
+        names(
+          (mine.body as { items: { itemCode: string; itemName: string }[] })
+            .items,
+        ),
+      ).toEqual({ ...NEW_NAMES, ...others });
+    }
   });
 
   // 식대 · 자가운전보조금 · 육아수당(비과세)을 참조 근로계약의 금액으로 채운다(PAY-24, WHALEERP-815). 위 직원과 섞이지 않게 따로

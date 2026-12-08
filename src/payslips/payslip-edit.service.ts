@@ -717,6 +717,24 @@ export class PayslipEditService {
         { status: 'REVIEWING', confirmedAt: null, confirmedBy: null },
         { notSending: true },
       );
+      // 검토 중이 되었으니 지급 항목 이름을 지금 이름으로 맞춘다(PL-KMIP89 PAY-02 · WHALEERP-811) — 마이그레이션
+      // 20261208140607 때 확정 · 발송이던 명세서는 옛 이름으로 남아 있다. PAY-21 의 「붙일 때 이름 그대로」는
+      // 발송 상태로 남은 명세서의 보장이고, 검토 중에는 직원 앱이 항목을 가린다(PAY-20) — 다시 보내면 새 이름이 나간다.
+      // 줄은 이름 글자가 아니라 항목 코드로 고르고, 사유는 마이그레이션과 같은 두 REPLACE 다. 처리 이력은 남기지 않는다
+      await tx.$executeRaw`
+        UPDATE "payslip_items" i
+        SET "item_name" = m."name"
+        FROM "payslip_item_masters" m
+        WHERE i."payslip_id" = ${payslipId}
+          AND m."payslip_item_master_id" = i."payslip_item_master_id"
+          AND m."item_code" IN ('OVERTIME_PAY', 'NIGHT_WORK_PAY', 'HOLIDAY_WORK_PAY', 'EXTRA_WORK_PAY')`;
+      await tx.$executeRaw`
+        UPDATE "payslip_review_reasons"
+        SET "detail" = REPLACE(
+          REPLACE("detail", '기본급 · 주휴수당 · 연장수당은', '기본급 · 주휴수당 · 연장근로수당은'),
+          '연장수당을 계산하지', '연장근로수당을 계산하지')
+        WHERE "payslip_id" = ${payslipId}
+          AND "review_reason" = 'CONTRACT_CHANGED'`;
       // 확정이 찍은 확인 표시를 푼다(사유를 확인하는 것은 확정뿐이다) — 다시 검토 중이 된 명세서가 남은 사유로 검토 대기에
       // 들게(운영 정책 v221 PAY-06)
       const { count } = await tx.payslipReviewReason.updateMany({

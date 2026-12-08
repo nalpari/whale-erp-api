@@ -145,6 +145,7 @@ describe('PayslipEditService', () => {
   let detail: { findOne: jest.Mock };
   let prisma: {
     $transaction: jest.Mock;
+    $executeRaw: jest.Mock;
     payslip: {
       findFirst: jest.Mock;
       findUnique: jest.Mock;
@@ -184,6 +185,7 @@ describe('PayslipEditService', () => {
     detail = { findOne: jest.fn().mockResolvedValue({ payslipId: 40 }) };
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       payslip: {
         findFirst: jest.fn().mockResolvedValue(located()),
         findUnique: jest.fn().mockResolvedValue({ status: 'DRAFTING' }),
@@ -1492,6 +1494,61 @@ describe('PayslipEditService', () => {
       await expect(cancel()).rejects.toMatchObject({
         response: { code: 'PAYSLIP_STATUS_CONFLICT' },
       });
+    });
+
+    // 마이그레이션 때 확정 · 발송이던 명세서의 옛 이름을 검토 중이 되며 맞춘다(PL-KMIP89 PAY-02, WHALEERP-811)
+    const raws = () =>
+      (
+        prisma.$executeRaw.mock.calls as [TemplateStringsArray, ...unknown[]][]
+      ).map(([sql, ...values]) => ({ sql: sql.join('?'), values }));
+    it('확정 · 발송 완료 모두 같은 트랜잭션에서 그 명세서의 네 항목 코드 줄 이름 · 「기간 중 계약 변경」 사유 글자를 고친다(확인 표시를 풀기 전)', async () => {
+      for (const status of ['CONFIRMED', 'SENT']) {
+        prisma.payslip.findFirst.mockResolvedValue(located({ status }));
+        prisma.$executeRaw.mockClear();
+        prisma.payslipReviewReason.updateMany.mockClear();
+        await expect(cancel()).resolves.toEqual({ payslipId: 40 });
+        const [items, reasons] = raws();
+        expect(raws()).toHaveLength(2);
+        expect(items.values).toEqual([40]);
+        expect(items.sql).toContain('UPDATE "payslip_items"');
+        expect(items.sql).toContain('SET "item_name" = m."name"');
+        expect(items.sql).toContain(
+          `m."item_code" IN ('OVERTIME_PAY', 'NIGHT_WORK_PAY', 'HOLIDAY_WORK_PAY', 'EXTRA_WORK_PAY')`,
+        );
+        expect(reasons.values).toEqual([40]);
+        expect(reasons.sql).toContain('UPDATE "payslip_review_reasons"');
+        expect(reasons.sql).toContain(`"review_reason" = 'CONTRACT_CHANGED'`);
+        expect(reasons.sql).toContain(
+          `'기본급 · 주휴수당 · 연장수당은', '기본급 · 주휴수당 · 연장근로수당은'`,
+        );
+        expect(reasons.sql).toContain(
+          `'연장수당을 계산하지', '연장근로수당을 계산하지'`,
+        );
+        const order = prisma.$executeRaw.mock.invocationCallOrder;
+        expect(order[1]).toBeLessThan(
+          prisma.payslipReviewReason.updateMany.mock.invocationCallOrder[0],
+        );
+        expect(
+          prisma.payslip.updateMany.mock.invocationCallOrder.at(-1),
+        ).toBeLessThan(order[0]);
+      }
+    });
+
+    it('잡지 못하면(그사이 고침 409) 이름 · 사유를 고치지 않는다', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(
+        located({ status: 'CONFIRMED' }),
+      );
+      prisma.payslip.updateMany.mockResolvedValueOnce({ count: 0 });
+      prisma.payslip.findUnique.mockResolvedValueOnce({
+        status: 'CONFIRMED',
+        updatedAt: new Date(),
+        sendingStartedAt: null,
+      });
+      await expect(cancel()).rejects.toMatchObject({
+        response: { code: 'PAYSLIP_STALE' },
+      });
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      expect(prisma.payslipLog.create).not.toHaveBeenCalled();
     });
     it('발송 중(발송 중 표시가 5분 안)이면 409 PAYSLIP_SENDING — 취소된 금액이 메일 첨부로 나가지 않게(WHALEERP-766)', async () => {
       prisma.payslip.findFirst.mockResolvedValue(located({ status: 'SENT' }));
