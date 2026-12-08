@@ -263,13 +263,13 @@ export class PayslipEditService {
    * 붙은 목록이다. 시스템 계산 항목(기본급 · 주휴 · 연장)은 고친 값을 adjustedAmount 에 두고, 계산값과 같거나 null 이면
    * 계산값으로 돌린다. 합계를 다시 셈하고, 바꾼 것이 있으면 처리 이력(수정)에 한 줄 남긴다.
    *
-   * 가산 적용을 바꾸면 연장수당만 그 값으로 다시 계산한다(PAY-05, WHALEERP-227, 목업 payrolls-detail) — 끄면 가산 없이 1배로
+   * 가산 적용을 바꾸면 연장근로수당만 그 값으로 다시 계산한다(PAY-05, WHALEERP-227, 목업 payrolls-detail) — 끄면 가산 없이 1배로
    * 계산한다(2026-10-26 재영). 화면이 보낸 값이 바꾸기 전 계산값과 같으면(고친 값이 없던 줄) 관리자가 고치지 않은 것으로 보고
    * 새 계산값을 따르고, 다르면 고친 값으로 남긴다. 앞서 고쳐 둔 값(adjustedAmount)은 그대로 돌려보내도 지키고 계산값 칸만 새로 둔다
    * (PR #159 리뷰).
    *
    * 시간 · 계산식(WHALEERP-755, 2026-11-20 김지영) — 계산 항목을 계산값과 다른 금액으로 고치면 시간은 계산 때 값 그대로 두고 식을
-   * 「직접 입력」(연장수당은 「8.0시간 · 직접 입력」)으로 바꾼다. 계산값으로 되돌리면 식을 다시 만든다. 야간 · 휴일근무수당은 받은
+   * 「직접 입력」(연장근로수당은 「8.0시간 · 직접 입력」)으로 바꾼다. 계산값으로 되돌리면 식을 다시 만든다. 야간 · 휴일근로수당은 받은
    * 시간(분)과 식 「2.0시간」을 남기고, 금액이 0보다 큰데 시간이 없으면 400 이다. 작성 중 · 검토 중만 고치므로 발송한 식은 바뀌지 않는다.
    */
   async save(
@@ -325,7 +325,7 @@ export class PayslipEditService {
       for (const l of lines) {
         const masterId = l.payslipItemMasterId;
         const code = calculatedCodeOf(l);
-        // 가산이 바꾸는 것은 연장수당뿐이다 — 기본급 · 주휴수당은 그대로 둔다(고친 값도, 그사이 바뀐 출퇴근도 「다시 계산」의 일)
+        // 가산이 바꾸는 것은 연장근로수당뿐이다 — 기본급 · 주휴수당은 그대로 둔다(고친 값도, 그사이 바뀐 출퇴근도 「다시 계산」의 일)
         const recalculated = fresh && code === 'OVERTIME_PAY';
         if (!wanted.has(masterId) && !recalculated) {
           (l.itemCategory === 'ADDITIONAL' ? removed : kept).push(l);
@@ -338,7 +338,7 @@ export class PayslipEditService {
         let base = l;
         if (recalculated) {
           // 바꾸기 전과 같은 계산값은 고치지 않은 것 — 새 계산값을 따른다. 관리자가 고친 값(adjustedAmount)은 가산을 바꿔도 지키고 새
-          // 계산값은 계산값 칸에만 둔다 — 덮으면 넣은 연장수당이 알림 없이 바뀌거나(새 계산값이 null 이면) 미입력이 된다(PR #159 리뷰)
+          // 계산값은 계산값 칸에만 둔다 — 덮으면 넣은 연장근로수당이 알림 없이 바뀌거나(새 계산값이 null 이면) 미입력이 된다(PR #159 리뷰)
           if (amount === amountOf(l) && l.adjustedAmount === null)
             amount = null;
           base = { ...l, calculatedAmount: fresh[code] };
@@ -374,17 +374,17 @@ export class PayslipEditService {
           // 야간 · 휴일 금액이 있는 명세서가 400 이 된다(최종 게이트). 시간이 빈 채로 남으면 확정이 막는다
           wantedMinutes.get(masterId) !== undefined
         ) {
-          // 야간 · 휴일근무수당 — 관리자가 넣은 시간, 식은 시간만(시급 · 배율은 관리자가 금액에 넣는다)
+          // 야간 · 휴일근로수당 — 관리자가 넣은 시간, 식은 시간만(시급 · 배율은 관리자가 금액에 넣는다)
           const minutes = wantedMinutes.get(masterId)!;
           // 0 시간도 없는 것으로 본다 — 금액이 있는데 「0.0시간」은 시간 수를 적지 않은 것과 같다(재영 리뷰)
           if (amount !== null && amount > 0 && !minutes)
             throw new BadRequestException(
-              '야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
+              '야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
             );
           // 30분 단위는 이 두 줄만 — DTO 에 두면 다른 줄에 실린 시간까지 막는다(PR #317 리뷰)
           if (minutes !== null && minutes % 30 !== 0)
             throw new BadRequestException(
-              '야간 · 휴일근무수당 근무시간은 30분 단위로 입력해 주세요.',
+              '야간 · 휴일근로수당 근무시간은 30분 단위로 입력해 주세요.',
             );
           basis = {
             minutes,
@@ -496,7 +496,7 @@ export class PayslipEditService {
 
   /**
    * 출퇴근으로 다시 계산(WHALEERP-227, 데모 「출퇴근으로 다시 계산」). 작성 중 · 검토 중만(아니면 409). 기본급 · 주휴수당 ·
-   * 연장수당을 지금 출퇴근 기록과 명세서의 가산 값으로 다시 계산하고(시간 · 계산식도, WHALEERP-755), 관리자가 고친 값은 버린다(계산값으로 돌린다). 합계를 다시
+   * 연장근로수당을 지금 출퇴근 기록과 명세서의 가산 값으로 다시 계산하고(시간 · 계산식도, WHALEERP-755), 관리자가 고친 값은 버린다(계산값으로 돌린다). 합계를 다시
    * 셈하고 바뀐 것을 처리 이력(수정)에 남긴다 — 바뀐 것이 없어도 「출퇴근으로 다시 계산」 한 줄은 남는다.
    * 검토 대기 사유(출퇴근 누락 · 기간 중 계약 변경 · 계약 만료 후 기록 · 확인 필요 기록 포함, WHALEERP-229)도 지금 데이터로 모두
    * 새로 판정한다 — 앞서 「확인」한 표시는 지우고 다시 붙인다(2026-10-26 재영). 보정한 뒤 다시
@@ -603,7 +603,7 @@ export class PayslipEditService {
   /**
    * 확정. 작성 중 · 검토 중만(아니면 409). 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세 대신
    * 원천징수, 4대보험은 근로계약에서 가입한 것만 — WHALEERP-756)가 하나라도 미입력이면 422 DEDUCTION_MISSING 과 그 항목. 금액이
-   * 있는 야간 · 휴일근무수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목(WHALEERP-755). 검토 사유가 있어도 확정하는 것이 「확인」이다 —
+   * 있는 야간 · 휴일근로수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목(WHALEERP-755). 검토 사유가 있어도 확정하는 것이 「확인」이다 —
    * 확인하지 않은 사유에 확정 시각을 확인 일시로 남긴다. 확정할 수 있는 날(`confirmableFrom` — 퇴직일 · 마지막 계약 종료일 · 급여
    * 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 한국. 그 계약의 보낸 갱신(임시저장 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전이면 422 PERIOD_NOT_ENDED — 남은 날의 근무가 빠진 명세서가 발송되지
    * 않게 막는다. 초안은 그 전에도 미리 보기로 만든다(운영 정책 PAY-06 v247 · v251).
@@ -655,7 +655,7 @@ export class PayslipEditService {
             itemName: l.itemName,
           })),
         });
-      // 야간 · 휴일근무수당은 금액이 있으면 근무시간이 있어야 확정한다 — 시간 수는 임금명세서 기재사항이다(근로기준법 시행령 제27조의2,
+      // 야간 · 휴일근로수당은 금액이 있으면 근무시간이 있어야 확정한다 — 시간 수는 임금명세서 기재사항이다(근로기준법 시행령 제27조의2,
       // WHALEERP-755). 임시저장도 막지만, 옛 관리자 화면 · 2026-11-24 전 명세서는 시간 없이 남아 있을 수 있다(최종 게이트)
       const noHours = lines.filter(
         (l) =>
@@ -670,7 +670,7 @@ export class PayslipEditService {
           statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
           error: 'Unprocessable Entity',
           code: 'WORK_HOURS_MISSING',
-          message: `근무시간이 없어 확정할 수 없습니다: ${noHours.map((l) => l.itemName).join(', ')}. 야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.`,
+          message: `근무시간이 없어 확정할 수 없습니다: ${noHours.map((l) => l.itemName).join(', ')}. 야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.`,
           items: noHours.map((l) => ({
             payslipItemId: l.payslipItemId,
             itemName: l.itemName,
@@ -717,6 +717,24 @@ export class PayslipEditService {
         { status: 'REVIEWING', confirmedAt: null, confirmedBy: null },
         { notSending: true },
       );
+      // 검토 중이 되었으니 지급 항목 이름을 지금 이름으로 맞춘다(PL-KMIP89 PAY-02 · WHALEERP-811) — 마이그레이션
+      // 20261208140607 때 확정 · 발송이던 명세서는 옛 이름으로 남아 있다. PAY-21 의 「붙일 때 이름 그대로」는
+      // 발송 상태로 남은 명세서의 보장이고, 검토 중에는 직원 앱이 항목을 가린다(PAY-20) — 다시 보내면 새 이름이 나간다.
+      // 줄은 이름 글자가 아니라 항목 코드로 고르고, 사유는 마이그레이션과 같은 두 REPLACE 다. 처리 이력은 남기지 않는다
+      await tx.$executeRaw`
+        UPDATE "payslip_items" i
+        SET "item_name" = m."name"
+        FROM "payslip_item_masters" m
+        WHERE i."payslip_id" = ${payslipId}
+          AND m."payslip_item_master_id" = i."payslip_item_master_id"
+          AND m."item_code" IN ('OVERTIME_PAY', 'NIGHT_WORK_PAY', 'HOLIDAY_WORK_PAY', 'EXTRA_WORK_PAY')`;
+      await tx.$executeRaw`
+        UPDATE "payslip_review_reasons"
+        SET "detail" = REPLACE(
+          REPLACE("detail", '기본급 · 주휴수당 · 연장수당은', '기본급 · 주휴수당 · 연장근로수당은'),
+          '연장수당을 계산하지', '연장근로수당을 계산하지')
+        WHERE "payslip_id" = ${payslipId}
+          AND "review_reason" = 'CONTRACT_CHANGED'`;
       // 확정이 찍은 확인 표시를 푼다(사유를 확인하는 것은 확정뿐이다) — 다시 검토 중이 된 명세서가 남은 사유로 검토 대기에
       // 들게(운영 정책 v221 PAY-06)
       const { count } = await tx.payslipReviewReason.updateMany({

@@ -97,7 +97,7 @@ const exists = (payslipId?: number) =>
 
 /**
  * 급여명세서 초안 작성 (WHALEERP-226). 근로계약과 출퇴근 기록을 참고해 작성 중 상태의 초안을 만든다 — 기본급 · 주휴수당 ·
- * 연장수당은 시스템이 계산해 넣고(WHALEERP-227, 계산할 수 없으면 미입력), 식대 · 자가운전보조금 · 육아수당은 참조 계약의
+ * 연장근로수당은 시스템이 계산해 넣고(WHALEERP-227, 계산할 수 없으면 미입력), 식대 · 자가운전보조금 · 육아수당은 참조 계약의
  * 금액을 넣고(PAY-24, WHALEERP-815 — 계약 칸이 비면 미입력), 나머지 항목은 금액 없이 미입력으로 선다.
  *
  * 범위는 목록과 같은 관리 범위이고, 본사 역할(BM · BA)에게 본사 제공 동의 없는 가맹 점포 직원은 작성 대상에서 빠진다
@@ -414,7 +414,7 @@ export class PayslipDraftService {
         (CALCULATED_ITEM_CODES as readonly string[]).includes(m.itemCode)
           ? calculated[m.itemCode as CalculatedItemCode]
           : null;
-      // 계산 항목의 시간 · 계산식(WHALEERP-755) — 나머지 줄은 비운다(야간 · 휴일근무수당 시간은 관리자가 넣는다)
+      // 계산 항목의 시간 · 계산식(WHALEERP-755) — 나머지 줄은 비운다(야간 · 휴일근로수당 시간은 관리자가 넣는다)
       const basisOfMaster = (m: Master) =>
         (CALCULATED_ITEM_CODES as readonly string[]).includes(m.itemCode)
           ? basisOf(pay)[m.itemCode as CalculatedItemCode]

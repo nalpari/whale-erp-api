@@ -114,7 +114,7 @@ function workHourBlocks(c: ContractTemplateInput): ContractBlock[] {
   if (c.workDays.length === 0) return [text('근무 요일이 정해지지 않았다.')];
   const weekly = weeklyMinutesOf(c.workDays) / 60;
   // 기본시간 중 휴일 · 월 추가 휴일은 관리자 작성 화면이 받지 않아 넣지 않는다(직원 앱도 이 조항을 그대로 그린다).
-  // 이름은 관리자 화면 · 급여명세서와 같다(WHALEERP-802, 2026-12-04) — 「고정」은 월급에 미리 넣는 시간(넣으면 고정 연장수당, 비우면
+  // 이름은 관리자 화면 · 급여명세서와 같다(WHALEERP-802, 2026-12-04) — 「고정」은 월급에 미리 넣는 시간(넣으면 고정 연장근로수당, 비우면
   // 비포괄), 「근로」는 휴게를 뺀 시간이다
   const monthly: [string, number | null][] = [
     ['월 기본시간', c.baseHours],

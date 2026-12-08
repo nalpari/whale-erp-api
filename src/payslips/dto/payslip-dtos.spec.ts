@@ -86,7 +86,7 @@ describe('SavePayslipDto (금액 저장)', () => {
   );
 
   it.each([undefined, null, 0, 30, 61, 44_640])(
-    '근무시간 %p 분은 받는다 — 30분 단위는 야간 · 휴일근무수당 줄만 서비스가 본다(WHALEERP-755, PR #317 리뷰)',
+    '근무시간 %p 분은 받는다 — 30분 단위는 야간 · 휴일근로수당 줄만 서비스가 본다(WHALEERP-755, PR #317 리뷰)',
     (workMinutes) =>
       expect(save({ amount: 0, workMinutes }).failed).toEqual([]),
   );

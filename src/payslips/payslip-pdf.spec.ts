@@ -110,7 +110,7 @@ describe('payslip PDF', () => {
     const model = payslipPdfModel(
       detail({
         items: [
-          item(1, 'EARNING', 'OVERTIME_PAY', '연장수당', {
+          item(1, 'EARNING', 'OVERTIME_PAY', '연장근로수당', {
             calculatedAmount: 123_840,
             workMinutes: 480,
             calculationText: '8.0시간 × 10,320원 × 1.5배',
