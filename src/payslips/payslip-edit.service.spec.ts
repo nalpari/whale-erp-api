@@ -544,7 +544,7 @@ describe('PayslipEditService', () => {
       const NIGHT = master(4, 'NIGHT_WORK_PAY');
       const HOLIDAY = master(5, 'HOLIDAY_WORK_PAY');
       const overtime = (over: object = {}) =>
-        line(103, 'EARNING', '연장수당', OVERTIME, {
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
           calculatedAmount: 123_840,
           isEntered: true,
           workMinutes: 480,
@@ -563,7 +563,7 @@ describe('PayslipEditService', () => {
             (c) => (c.where as { payslipItemId: number }).payslipItemId === id,
           )?.data;
 
-      it('계산값과 다른 금액으로 고치면 시간은 그대로, 식은 「직접 입력」 — 연장수당은 시간을 앞에, 기본급은 「직접 입력」만', async () => {
+      it('계산값과 다른 금액으로 고치면 시간은 그대로, 식은 「직접 입력」 — 연장근로수당은 시간을 앞에, 기본급은 「직접 입력」만', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
           line(101, 'EARNING', '기본급', BASE, {
             calculatedAmount: 1_000_000,
@@ -627,7 +627,7 @@ describe('PayslipEditService', () => {
         });
       });
 
-      it('가산을 끄면 연장수당 식도 새 계산의 「× 1배」로 — 고친 연장수당은 새 시간으로 「직접 입력」', async () => {
+      it('가산을 끄면 연장근로수당 식도 새 계산의 「× 1배」로 — 고친 연장근로수당은 새 시간으로 「직접 입력」', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([overtime()]);
         calculate.mockResolvedValue(
           pay({
@@ -658,10 +658,10 @@ describe('PayslipEditService', () => {
         });
       });
 
-      it('야간 · 휴일근무수당은 넣은 시간을 남기고 식은 「2.0시간」 — 금액이 있는데 시간이 없으면 400', async () => {
+      it('야간 · 휴일근로수당은 넣은 시간을 남기고 식은 「2.0시간」 — 금액이 있는데 시간이 없으면 400', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
-          line(104, 'EARNING', '야간수당', NIGHT),
-          line(105, 'EARNING', '휴일근무수당', HOLIDAY),
+          line(104, 'EARNING', '야간근로수당', NIGHT),
+          line(105, 'EARNING', '휴일근로수당', HOLIDAY),
         ]);
         await expect(
           save({
@@ -670,7 +670,7 @@ describe('PayslipEditService', () => {
             ],
           }),
         ).rejects.toThrow(
-          '야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
+          '야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
         );
         await expect(
           save({
@@ -685,7 +685,7 @@ describe('PayslipEditService', () => {
             items: [{ payslipItemMasterId: 4, amount: 30_000, workMinutes: 0 }],
           }),
         ).rejects.toThrow(
-          '야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
+          '야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
         );
 
         await save({
@@ -711,13 +711,13 @@ describe('PayslipEditService', () => {
 
       it('근무시간 키가 없으면(옛 관리자 화면) 저장된 시간을 그대로 두고 검사하지 않는다 — 금액만 고쳐도 저장된다(최종 게이트)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
-          line(104, 'EARNING', '야간수당', NIGHT, {
+          line(104, 'EARNING', '야간근로수당', NIGHT, {
             adjustedAmount: 30_000,
             isEntered: true,
             workMinutes: 120,
             calculationText: '2.0시간',
           }),
-          line(105, 'EARNING', '휴일근무수당', HOLIDAY, {
+          line(105, 'EARNING', '휴일근로수당', HOLIDAY, {
             adjustedAmount: 20_000,
             isEntered: true,
           }),
@@ -728,7 +728,7 @@ describe('PayslipEditService', () => {
             { payslipItemMasterId: 5, amount: 20_000 },
           ],
         });
-        // 금액만 바뀌고 시간 · 식은 쓰지 않는다. 시간 없는 휴일근무수당도 막지 않는다(확정이 막는다)
+        // 금액만 바뀌고 시간 · 식은 쓰지 않는다. 시간 없는 휴일근로수당도 막지 않는다(확정이 막는다)
         expect(dataOf(104)).toEqual({
           adjustedAmount: 40_000,
           isEntered: true,
@@ -736,10 +736,10 @@ describe('PayslipEditService', () => {
         expect(dataOf(105)).toBeUndefined();
       });
 
-      it('30분 단위는 야간 · 휴일근무수당만 본다 — 다른 줄에 실린 시간(연장수당 61분)은 무시하고 저장된다(PR #317 리뷰)', async () => {
+      it('30분 단위는 야간 · 휴일근로수당만 본다 — 다른 줄에 실린 시간(연장근로수당 61분)은 무시하고 저장된다(PR #317 리뷰)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
           overtime(),
-          line(104, 'EARNING', '야간수당', NIGHT),
+          line(104, 'EARNING', '야간근로수당', NIGHT),
         ]);
         await expect(
           save({
@@ -748,14 +748,14 @@ describe('PayslipEditService', () => {
             ],
           }),
         ).rejects.toThrow(
-          '야간 · 휴일근무수당 근무시간은 30분 단위로 입력해 주세요.',
+          '야간 · 휴일근로수당 근무시간은 30분 단위로 입력해 주세요.',
         );
 
         prisma.payslipItem.update.mockClear();
         await save({
           items: [{ payslipItemMasterId: 3, amount: 130_000, workMinutes: 61 }],
         });
-        // 연장수당의 시간은 계산 때 값(480분) 그대로 — 보낸 61분은 쓰지 않는다
+        // 연장근로수당의 시간은 계산 때 값(480분) 그대로 — 보낸 61분은 쓰지 않는다
         expect(dataOf(103)).toEqual({
           adjustedAmount: 130_000,
           isEntered: true,
@@ -773,7 +773,7 @@ describe('PayslipEditService', () => {
           adjustedAmount: 950_000,
           isEntered: true,
         }),
-        line(103, 'EARNING', '연장수당', OVERTIME, {
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
           calculatedAmount: 30_000,
           isEntered: true,
           ...over,
@@ -786,7 +786,7 @@ describe('PayslipEditService', () => {
             (c) => (c.where as { payslipItemId: number }).payslipItemId === id,
           );
 
-      it('연장수당만 그 값으로 다시 계산한다 — 고친 기본급은 그대로, 바꾸기 전과 같은 값을 보낸 연장수당은 새 계산값(WHALEERP-227)', async () => {
+      it('연장근로수당만 그 값으로 다시 계산한다 — 고친 기본급은 그대로, 바꾸기 전과 같은 값을 보낸 연장근로수당은 새 계산값(WHALEERP-227)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(withOvertime());
         calculate.mockResolvedValue(
           pay({ basePay: 1_100_000, overtimePay: 20_000 }),
@@ -818,11 +818,11 @@ describe('PayslipEditService', () => {
         });
         expect(updateOf(101)).toBeUndefined();
         expect(logSummary()).toBe(
-          '가산 적용 해제 · 연장수당 30,000원 → 20,000원',
+          '가산 적용 해제 · 연장근로수당 30,000원 → 20,000원',
         );
       });
 
-      it('관리자가 고친 연장수당은 남긴다', async () => {
+      it('관리자가 고친 연장근로수당은 남긴다', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(withOvertime());
         calculate.mockResolvedValue(pay({ overtimePay: 20_000 }));
         await save({
@@ -841,7 +841,7 @@ describe('PayslipEditService', () => {
         });
       });
 
-      it('앞서 고쳐 저장한 연장수당은 칸을 그대로 돌려보내도 지킨다 — 새 계산값이 없어도(고용형태 혼합) 미입력으로 돌아가지 않는다(PR #159 리뷰)', async () => {
+      it('앞서 고쳐 저장한 연장근로수당은 칸을 그대로 돌려보내도 지킨다 — 새 계산값이 없어도(고용형태 혼합) 미입력으로 돌아가지 않는다(PR #159 리뷰)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(
           withOvertime({ calculatedAmount: null, adjustedAmount: 50_000 }),
         );
@@ -1100,7 +1100,7 @@ describe('PayslipEditService', () => {
       });
     });
 
-    it('금액이 있는 야간 · 휴일근무수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목 — 0원 · 시간 있는 줄은 막지 않는다(WHALEERP-755)', async () => {
+    it('금액이 있는 야간 · 휴일근로수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목 — 0원 · 시간 있는 줄은 막지 않는다(WHALEERP-755)', async () => {
       const NIGHT = master(4, 'NIGHT_WORK_PAY');
       const HOLIDAY = master(5, 'HOLIDAY_WORK_PAY');
       const filled = lines().map((l) =>
@@ -1110,11 +1110,11 @@ describe('PayslipEditService', () => {
       );
       prisma.payslipItem.findMany.mockResolvedValue([
         ...filled,
-        line(104, 'EARNING', '야간수당', NIGHT, {
+        line(104, 'EARNING', '야간근로수당', NIGHT, {
           adjustedAmount: 30_000,
           isEntered: true,
         }),
-        line(105, 'EARNING', '휴일근무수당', HOLIDAY, {
+        line(105, 'EARNING', '휴일근로수당', HOLIDAY, {
           adjustedAmount: 0,
           isEntered: true,
         }),
@@ -1125,8 +1125,8 @@ describe('PayslipEditService', () => {
         response: {
           code: 'WORK_HOURS_MISSING',
           message:
-            '근무시간이 없어 확정할 수 없습니다: 야간수당. 야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
-          items: [{ payslipItemId: 104, itemName: '야간수당' }],
+            '근무시간이 없어 확정할 수 없습니다: 야간근로수당. 야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
+          items: [{ payslipItemId: 104, itemName: '야간근로수당' }],
         },
       });
       expect(prisma.payslipLog.create).not.toHaveBeenCalled();
@@ -1134,12 +1134,12 @@ describe('PayslipEditService', () => {
       // 0 시간도 막는다(재영 리뷰) — 0원 · 0 시간 줄은 막지 않는다
       prisma.payslipItem.findMany.mockResolvedValue([
         ...filled,
-        line(104, 'EARNING', '야간수당', NIGHT, {
+        line(104, 'EARNING', '야간근로수당', NIGHT, {
           adjustedAmount: 30_000,
           isEntered: true,
           workMinutes: 0,
         }),
-        line(105, 'EARNING', '휴일근무수당', HOLIDAY, {
+        line(105, 'EARNING', '휴일근로수당', HOLIDAY, {
           adjustedAmount: 0,
           isEntered: true,
           workMinutes: 0,
@@ -1148,13 +1148,13 @@ describe('PayslipEditService', () => {
       await expect(confirm()).rejects.toMatchObject({
         response: {
           code: 'WORK_HOURS_MISSING',
-          items: [{ payslipItemId: 104, itemName: '야간수당' }],
+          items: [{ payslipItemId: 104, itemName: '야간근로수당' }],
         },
       });
 
       prisma.payslipItem.findMany.mockResolvedValue([
         ...filled,
-        line(104, 'EARNING', '야간수당', NIGHT, {
+        line(104, 'EARNING', '야간근로수당', NIGHT, {
           adjustedAmount: 30_000,
           isEntered: true,
           workMinutes: 120,
