@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice and /contracts/templates (작성 템플릿 저장 · 불러오기); admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T02:26:54Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T07:03:24Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -17,7 +17,7 @@ sources:
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-12-08T02:26:54Z
+    last_modified: 2026-12-08T07:03:24Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -73,7 +73,7 @@ sources:
   - id: my-contract-views
     resource: ../../src/contracts/my-contract-views.service.ts
     title: 직원 앱 근로계약 목록 · 상세 (WHALEERP-610)
-    last_modified: 2026-12-07T01:35:11Z
+    last_modified: 2026-12-08T07:03:24Z
   - id: contracts-menu
     resource: ../../src/contracts/contracts-menu.ts
     title: 근로계약 관리 메뉴 상수(CONTRACTS_MENU) — 서비스의 권한 재확인과 직원 목록 · 상세의 workDays 판정이 같이 쓴다
@@ -1290,7 +1290,7 @@ apply to reading.
   본인 대조) — the 날인 요청 팝업 (WHALEERP-148) picks these. Order (user decision 2026-12-04), in four groups:
   awaiting by nearest deadline; 수정 요청; 서명 완료 (근무 중); then every finished row — 거부 · 만료 · 종료, a
   서명 대기 that can no longer be signed (deadline passed or 퇴직) and a 퇴직 record's 서명 완료 (not 재직 중 by
-  `employedOn`; 퇴직 never closes a signed contract) — latest first by `workEndDate` when set, else
+  `employedOn`; left only before 퇴직 확정 or on legacy data, since 퇴직 확정 ends it — WHALEERP-820) — latest first by `workEndDate` when set, else
   `endDate`, else the KST day of `processedAt` (`sentAt`). Ties, and the 수정 요청 · 서명 완료 groups, go by
   `processedAt` newest, then `contractId` desc.
   `workEndDate` (근무 종료일, WHALEERP-798) is set for contracts whose work ended — 종료 closed from 서명 완료 (the

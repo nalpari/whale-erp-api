@@ -21,6 +21,7 @@ import { HQ_SHARING_CONSENT_VERSION } from '../src/admin-scope/hq-sharing';
 import { createBp, deleteBps } from './hq-bp';
 import { SIGNED_ONCE } from '../src/contracts/signed-contract';
 import { validContractWhere } from '../src/payslips/payslip-attendance-reasons';
+import { contractCovers } from '../src/work-schedules/work-schedules.service';
 
 // 퇴직 처리(WHALEERP-584)를 실제 DB 로 확인한다. 계약 종료일은 바꾸지 않고, 퇴직일 다음 날 배치(retireDue)가
 // 상태를 바꾸며 스케줄 · 개인 TO-DO 배정 · 대기 계약 · 서명 완료 계약(WHALEERP-820)을 정리한다는 규칙이 여러 표에 걸쳐 있어 목으로는
@@ -741,6 +742,26 @@ describe('퇴직 처리 (e2e, DB)', () => {
         retirement.retire(adminId, 2_147_483_000, day(10)),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
+  });
+
+  it('체결 이력 없이 넣은 옛 서명 완료를 퇴직 확정이 닫아도 재직 중이던 날짜는 계속 덮는다 — 근무스케줄 · 출퇴근 보정의 계약 기간(WHALEERP-820)', async () => {
+    const staffId = await createStaff();
+    // 상태 이력이 없는 옛 계약 — contractOf 는 이력을 남기지 않는다
+    const legacy = await contractOf(staffId, 'SIGNED', day(-60), null);
+    await retirement.retire(adminId, staffId, day(-5));
+    expect(
+      (
+        await prisma.contract.findUniqueOrThrow({
+          where: { contractId: legacy.contractId },
+        })
+      ).status,
+    ).toBe('ENDED');
+    const covers = (date: Date) =>
+      prisma.contract.count({
+        where: { contractId: legacy.contractId, ...contractCovers(date) },
+      });
+    expect(await covers(day(-10))).toBe(1);
+    expect(await covers(day(-5))).toBe(1);
   });
 
   it('급여 효력 계약은 급여 기간 시작 전에 퇴직한 레코드를 뺀다 — 말일 퇴직의 계약을 다음 날 0시에 닫아도 다음 달에 잡히지 않고, 1일 · 기간 중 · 앞으로 퇴직은 남는다(WHALEERP-820)', async () => {

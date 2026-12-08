@@ -879,12 +879,13 @@ async function renewalOf(
       '재계약은 직전 계약과 같은 휴대전화번호로만 할 수 있습니다.',
     );
   // 직전 계약은 그 사람의 가장 최근 체결이어야 한다 — 더 늦게 시작한 체결 완료가 있는데 옛 계약에 이으면, 새 계약이 시작해도
-  // 하루 배치는 옛 계약만 닫아 지금 체결 완료와 새 계약이 함께 남는다(api #157 셀프 리뷰)
+  // 하루 배치는 옛 계약만 닫아 지금 체결 완료와 새 계약이 함께 남는다(api #157 셀프 리뷰). 기간이 끝나거나 퇴직 확정으로 닫힌
+  // 체결 계약(SIGNED_ONCE)도 본다 — 퇴직 레코드는 모든 체결 완료가 닫혀(WHALEERP-820) 이 검사가 늘 통과하지 않게
   const later = await db.contract.findFirst({
     where: {
       contractId: { notIn: [previousContractId, ...replacing] },
       staffMemberId: s.staffMemberId,
-      status: 'SIGNED',
+      ...SIGNED_ONCE,
       // 직전 계약의 시작일이 비었으면(옛 계약) 시작일이 있는 체결 완료만 늦은 것으로 본다 — 둘 다 비면 서로 때문에 막히지 않게
       startDate: previous.startDate
         ? { gt: previous.startDate }
