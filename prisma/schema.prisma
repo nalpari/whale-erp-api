@@ -14,7 +14,7 @@ datasource db {
 // admin_account_id, *_by)는 정수 컬럼만 있고, 제약은 SQL 쪽에만 있다.
 // DDL 마이그레이션은 prisma/migrations/20261007000000_team3_initial (같은 생성기가 쓴다).
 //
-// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 78, 1팀 외래키 39, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 1.
+// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 90, 1팀 외래키 43, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 1.
 // 기본키는 SQL 에서 GENERATED ALWAYS AS IDENTITY 다(여기서는 autoincrement 로 보인다).
 // 그 제약들의 원문은 docs/raw/2026-10-06-3팀-schema.sql 이다.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1193,6 +1193,89 @@ model ContractStatusHistory {
   @@index([contractId, changedAt], map: "contract_status_histories_contract_id_changed_at_idx")
   @@index([replacedByContractId], map: "contract_status_histories_replaced_by_contract_id_idx")
   @@map("contract_status_histories")
+}
+
+/// 근로계약서 작성 템플릿 — 작성 화면이 저장 · 불러오는 근로 조건 (WHALEERP-816). CHECK 8 · bp_codes · stores · admin_accounts 외래키는 마이그레이션 SQL 에만 있다
+model ContractTemplate {
+  /// 템플릿 ID
+  contractTemplateId         Int                       @id @default(autoincrement()) @map("contract_template_id")
+  /// BP — bp_codes FK. 탭 BP 단위로 둔다
+  bpCodeId                   Int                       @map("bp_code_id")
+  /// 템플릿 이름 — 50자, BP 안에서 고유
+  name                       String                    @db.VarChar(50)
+  /// 근무지 — stores FK. 비우면 근무지 없이 불러온다. 관리 범위 안 근무지의 템플릿만 보인다
+  storeId                    Int?                      @map("store_id")
+  /// 근무 장소 — 계약서 근무 장소 조항
+  workLocation               String?                   @map("work_location")
+  /// 고용 형태 — 정직원·파트타이머
+  employmentType             EmploymentType?           @map("employment_type")
+  /// 직무
+  jobTitle                   String?                   @map("job_title")
+  /// 주휴일
+  weeklyHoliday              Weekday?                  @map("weekly_holiday")
+  /// 시급 — 원
+  wageAmount                 Int?                      @map("wage_amount")
+  /// 식대 — 원
+  mealAllowanceAmount        Int?                      @map("meal_allowance_amount")
+  /// 자가운전보조금 — 원
+  carAllowanceAmount         Int?                      @map("car_allowance_amount")
+  /// 육아수당 — 원
+  childcareAllowanceAmount   Int?                      @map("childcare_allowance_amount")
+  /// 월 고정 연장근로 — 시간, 30분 단위
+  monthlyOvertimeHours       Decimal?                  @map("monthly_overtime_hours") @db.Decimal(5, 1)
+  /// 기본시간 중 야간근로 — 시간, 30분 단위
+  baseNightHours             Decimal?                  @map("base_night_hours") @db.Decimal(5, 1)
+  /// 임금지급 월 — 당월·익월
+  payMonth                   PayMonth?                 @map("pay_month")
+  /// 임금지급일 — 1~31, 31은 말일
+  payDay                     Int?                      @map("pay_day")
+  /// 급여 지급 방식 — 계좌·현금
+  payMethod                  PayMethod?                @map("pay_method")
+  /// 수습 기간 — 개월, 1~3. 비우면 수습 없음
+  probationMonths            Int?                      @map("probation_months")
+  /// 수습 임금 감액률 — %, 0~10. 수습 기간과 함께 둔다
+  probationWageReductionRate Int?                      @map("probation_wage_reduction_rate")
+  /// 연차휴가 조항
+  annualLeaveTerms           String?                   @map("annual_leave_terms")
+  /// 퇴직금 조항
+  severancePayTerms          String?                   @map("severance_pay_terms")
+  /// 건강보험·국민연금 가입
+  isHealthPensionInsured     Boolean?                  @map("is_health_pension_insured")
+  /// 고용보험·산재보험 가입
+  isEmploymentInjuryInsured  Boolean?                  @map("is_employment_injury_insured")
+  /// 등록 관리자 — admin_accounts FK
+  createdBy                  Int                       @map("created_by")
+  /// 등록 일시
+  createdAt                  DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 최종수정 관리자 — admin_accounts FK. 등록하면 등록 관리자
+  modifiedBy                 Int                       @map("modified_by")
+  /// 최종수정 일시 — 등록하면 등록 일시
+  modifiedAt                 DateTime                  @default(now()) @map("modified_at") @db.Timestamptz(6)
+  workDays                   ContractTemplateWorkDay[]
+
+  @@unique([bpCodeId, name], map: "contract_templates_bp_code_id_name_key")
+  @@index([storeId], map: "contract_templates_store_id_idx")
+  @@map("contract_templates")
+}
+
+/// 근로계약서 작성 템플릿 근무 요일 (WHALEERP-816). CHECK 4 는 마이그레이션 SQL 에만 있다
+model ContractTemplateWorkDay {
+  /// 템플릿 — contract_templates FK, 템플릿을 지우면 함께 지운다
+  contractTemplateId Int              @map("contract_template_id")
+  /// 요일 — 근무하는 요일만 행으로 둔다
+  weekday            Weekday
+  /// 시업 시각 — 30분 단위
+  startTime          DateTime         @map("start_time") @db.Time(6)
+  /// 종업 시각 — 시업보다 뒤, 같은 날 안
+  endTime            DateTime         @map("end_time") @db.Time(6)
+  /// 휴게 시작 — 휴게가 없으면 비움
+  breakStartTime     DateTime?        @map("break_start_time") @db.Time(6)
+  /// 휴게 종료
+  breakEndTime       DateTime?        @map("break_end_time") @db.Time(6)
+  contractTemplate   ContractTemplate @relation(fields: [contractTemplateId], references: [contractTemplateId], onDelete: Cascade, onUpdate: NoAction, map: "contract_template_work_days_contract_template_id_fkey")
+
+  @@id([contractTemplateId, weekday])
+  @@map("contract_template_work_days")
 }
 
 /// 근무스케줄

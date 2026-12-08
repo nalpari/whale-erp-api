@@ -1,0 +1,346 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  AdminScopeService,
+  hidesPersonalData,
+} from '../admin-scope/admin-scope.service';
+import { ACCOUNT_UNAVAILABLE_MESSAGE } from '../auth/access-messages';
+import type { TargetBpContext } from '../auth/menu-permission.guard';
+import { PrismaService } from '../prisma/prisma.service';
+import { hhmm } from './contract-terms';
+import { checkWorkDay, ContractsService } from './contracts.service';
+import type {
+  ContractTemplateDetailDto,
+  ContractTemplateListResponseDto,
+  ContractTemplateSummaryDto,
+  SaveContractTemplateDto,
+} from './dto/contract-template.dto';
+
+const TEMPLATE_NOT_FOUND = '근로계약서 템플릿을 찾을 수 없습니다.';
+const STORE_NOT_FOUND = '근무지 점포를 찾을 수 없습니다.';
+
+// time 컬럼은 1970-01-01 의 그 시각으로 넘긴다(근로계약과 같다)
+const toTime = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
+const hours = (d: Prisma.Decimal | null) => (d === null ? null : d.toNumber());
+
+type TemplateRow = Prisma.ContractTemplateGetPayload<{
+  include: { workDays: true };
+}>;
+
+/**
+ * 근로계약서 작성 템플릿(WHALEERP-816). 작성 화면이 근로 조건을 이름 붙여 저장하고 불러온다. 탭 BP 단위이고, 근무지가 없거나 근무지가
+ * 내 관리 범위 안인 템플릿만 보고 · 고치고 · 지운다 — 범위는 근무지 선택지(GET /contracts/store-options)와 같다(본사 역할에게 개인정보가
+ * 가려지는 가맹 점포는 뺀다). 운영 중인지는 보지 않는다 — 불러오는 화면이 선택지에 없는 근무지를 비운다.
+ * 저장은 형식 · 범위만 본다(임시저장과 같다). 최저임금 · 주휴일 · 수습 조건은 그 값으로 근로계약을 저장할 때 본다.
+ */
+@Injectable()
+export class ContractTemplatesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly scope: AdminScopeService,
+    private readonly contracts: ContractsService,
+  ) {}
+
+  async list(
+    adminAccountId: number,
+    bp: TargetBpContext,
+  ): Promise<ContractTemplateListResponseDto> {
+    const { where } = await this.visible(adminAccountId, bp);
+    const rows = await this.prisma.contractTemplate.findMany({
+      where,
+      orderBy: [{ name: 'asc' }, { contractTemplateId: 'asc' }],
+    });
+    const names = await this.namesOf(rows);
+    return { items: rows.map((r) => summaryOf(r, names)) };
+  }
+
+  async get(
+    adminAccountId: number,
+    contractTemplateId: number,
+    bp: TargetBpContext,
+  ): Promise<ContractTemplateDetailDto> {
+    const { where } = await this.visible(adminAccountId, bp);
+    return this.detailOf(await this.find(contractTemplateId, where));
+  }
+
+  async create(
+    dto: SaveContractTemplateDto,
+    adminAccountId: number,
+    bp: TargetBpContext,
+  ): Promise<ContractTemplateDetailDto> {
+    await this.checkSave(dto, adminAccountId, bp, null);
+    const row = await this.prisma.contractTemplate
+      .create({
+        data: {
+          ...fieldsOf(dto),
+          bpCodeId: bp.bpCodeId,
+          createdBy: adminAccountId,
+          modifiedBy: adminAccountId,
+          workDays: { create: workDayRows(dto) },
+        },
+        include: { workDays: true },
+      })
+      .catch(raceNameTaken);
+    return this.detailOf(row);
+  }
+
+  /** 덮어쓰기 — 칸을 모두 본문 값으로 바꾸고(빠진 칸은 비운다) 근무 요일을 갈아 끼운다 */
+  async update(
+    contractTemplateId: number,
+    dto: SaveContractTemplateDto,
+    adminAccountId: number,
+    bp: TargetBpContext,
+  ): Promise<ContractTemplateDetailDto> {
+    await this.checkSave(dto, adminAccountId, bp, contractTemplateId);
+    const row = await this.prisma
+      .$transaction(async (tx) => {
+        await tx.contractTemplateWorkDay.deleteMany({
+          where: { contractTemplateId },
+        });
+        return tx.contractTemplate.update({
+          where: { contractTemplateId },
+          data: {
+            ...fieldsOf(dto),
+            modifiedBy: adminAccountId,
+            modifiedAt: new Date(),
+            workDays: { create: workDayRows(dto) },
+          },
+          include: { workDays: true },
+        });
+      })
+      .catch(raceNameTaken);
+    return this.detailOf(row);
+  }
+
+  async remove(
+    contractTemplateId: number,
+    adminAccountId: number,
+    bp: TargetBpContext,
+  ): Promise<void> {
+    const { where } = await this.visible(adminAccountId, bp);
+    await this.find(contractTemplateId, where);
+    // 근무 요일은 외래키 ON DELETE CASCADE 로 함께 지워진다
+    await this.prisma.contractTemplate.delete({
+      where: { contractTemplateId },
+    });
+  }
+
+  /** 내가 보는 템플릿 조건(탭 BP 이고 근무지가 없거나 보이는 근무지)과 보이는 근무지 */
+  private async visible(
+    adminAccountId: number,
+    bp: TargetBpContext,
+  ): Promise<{ where: Prisma.ContractTemplateWhereInput; storeIds: number[] }> {
+    await this.contracts.checkTargetBp(bp);
+    const manageable = await this.scope.getManageableStores(adminAccountId, bp);
+    if (!manageable) throw new ForbiddenException(ACCOUNT_UNAVAILABLE_MESSAGE);
+    const storeIds = manageable.stores
+      // 근무지 선택지와 같다 — 직원이 아직 없어 동의 없음으로 점포 단위 판단
+      .filter((s) => !hidesPersonalData(manageable.roleTypeCode, s, false))
+      .map((s) => s.storeId);
+    return {
+      where: {
+        bpCodeId: bp.bpCodeId,
+        OR: [{ storeId: null }, { storeId: { in: storeIds } }],
+      },
+      storeIds,
+    };
+  }
+
+  private async find(
+    contractTemplateId: number,
+    where: Prisma.ContractTemplateWhereInput,
+  ): Promise<TemplateRow> {
+    const row = await this.prisma.contractTemplate.findFirst({
+      where: { contractTemplateId, ...where },
+      include: { workDays: true },
+    });
+    if (!row) throw new NotFoundException(TEMPLATE_NOT_FOUND);
+    return row;
+  }
+
+  /**
+   * 저장 · 덮어쓰기 검사 — 덮어쓸 템플릿이 보이는지(contractTemplateId, 새로 만들면 null), 근무지가 보이는 근무지인지, 근무 요일 ·
+   * 수습 짝, 이름이 탭 BP 의 다른 템플릿과 겹치는지
+   */
+  private async checkSave(
+    dto: SaveContractTemplateDto,
+    adminAccountId: number,
+    bp: TargetBpContext,
+    contractTemplateId: number | null,
+  ): Promise<void> {
+    const { where, storeIds } = await this.visible(adminAccountId, bp);
+    if (contractTemplateId !== null) await this.find(contractTemplateId, where);
+    if (dto.storeId != null && !storeIds.includes(dto.storeId))
+      throw new NotFoundException(STORE_NOT_FOUND);
+    const workDays = dto.workDays ?? [];
+    if (new Set(workDays.map((d) => d.weekday)).size !== workDays.length)
+      throw new BadRequestException('같은 요일을 두 번 넣었습니다.');
+    workDays.forEach(checkWorkDay);
+    if (
+      (dto.probationMonths == null) !==
+      (dto.probationWageReductionRate == null)
+    )
+      throw new BadRequestException('수습 기간과 임금 감액률은 함께 넣습니다.');
+    const taken = await this.prisma.contractTemplate.findFirst({
+      where: {
+        bpCodeId: bp.bpCodeId,
+        name: dto.name,
+        ...(contractTemplateId !== null && {
+          NOT: { contractTemplateId },
+        }),
+      },
+      select: { contractTemplateId: true, storeId: true },
+    });
+    if (taken)
+      throw nameTaken(
+        taken.storeId === null || storeIds.includes(taken.storeId)
+          ? taken.contractTemplateId
+          : null,
+      );
+  }
+
+  private async detailOf(row: TemplateRow): Promise<ContractTemplateDetailDto> {
+    const names = await this.namesOf([row]);
+    return {
+      ...summaryOf(row, names),
+      workLocation: row.workLocation,
+      jobTitle: row.jobTitle,
+      workDays: row.workDays.map((d) => ({
+        weekday: d.weekday,
+        startTime: hhmm(d.startTime),
+        endTime: hhmm(d.endTime),
+        breakStartTime: d.breakStartTime && hhmm(d.breakStartTime),
+        breakEndTime: d.breakEndTime && hhmm(d.breakEndTime),
+      })),
+      weeklyHoliday: row.weeklyHoliday,
+      mealAllowanceAmount: row.mealAllowanceAmount,
+      carAllowanceAmount: row.carAllowanceAmount,
+      childcareAllowanceAmount: row.childcareAllowanceAmount,
+      monthlyOvertimeHours: hours(row.monthlyOvertimeHours),
+      baseNightHours: hours(row.baseNightHours),
+      payMonth: row.payMonth,
+      payDay: row.payDay,
+      payMethod: row.payMethod,
+      probationMonths: row.probationMonths,
+      probationWageReductionRate: row.probationWageReductionRate,
+      annualLeaveTerms: row.annualLeaveTerms,
+      severancePayTerms: row.severancePayTerms,
+      isHealthPensionInsured: row.isHealthPensionInsured,
+      isEmploymentInjuryInsured: row.isEmploymentInjuryInsured,
+    };
+  }
+
+  /** 점포명 · 최종수정 관리자 이름(없으면 로그인 아이디) — 1팀 표라 관계 없이 따로 읽는다 */
+  private async namesOf(
+    rows: { storeId: number | null; modifiedBy: number }[],
+  ): Promise<Names> {
+    const storeIds = [
+      ...new Set(rows.flatMap((r) => (r.storeId === null ? [] : [r.storeId]))),
+    ];
+    const adminIds = [...new Set(rows.map((r) => r.modifiedBy))];
+    if (rows.length === 0) return { stores: new Map(), admins: new Map() };
+    const [stores, admins] = await Promise.all([
+      this.prisma.store.findMany({
+        where: { storeId: { in: storeIds } },
+        select: { storeId: true, name: true },
+      }),
+      this.prisma.adminAccount.findMany({
+        where: { adminAccountId: { in: adminIds } },
+        select: { adminAccountId: true, name: true, loginId: true },
+      }),
+    ]);
+    return {
+      stores: new Map(stores.map((s) => [s.storeId, s.name])),
+      admins: new Map(
+        admins.map((a) => [a.adminAccountId, a.name ?? a.loginId]),
+      ),
+    };
+  }
+}
+
+/**
+ * 이름이 겹친 저장 — 409 CONTRACT_TEMPLATE_NAME_TAKEN. 겹친 템플릿을 내가 볼 수 있으면 그 ID 를 실어 화면이 덮어쓸지 묻게 하고, 볼 수
+ * 없으면(다른 점포 범위) null 이라 다른 이름을 쓰게 한다.
+ */
+function nameTaken(contractTemplateId: number | null): ConflictException {
+  return new ConflictException({
+    statusCode: HttpStatus.CONFLICT,
+    error: 'Conflict',
+    code: 'CONTRACT_TEMPLATE_NAME_TAKEN',
+    message:
+      contractTemplateId === null
+        ? '같은 이름의 템플릿이 있습니다. 다른 이름을 입력해 주세요.'
+        : '같은 이름의 템플릿이 있습니다.',
+    contractTemplateId,
+  });
+}
+
+/**
+ * 검사와 저장 사이에 같은 이름이 먼저 저장됐다(BP 고유 인덱스) — 그 템플릿이 누구 것인지 다시 읽지 않고 ID 없이 409 로 답한다.
+ * 다시 저장하면 검사가 ID 를 싣는다.
+ */
+function raceNameTaken(e: unknown): never {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
+    throw nameTaken(null);
+  throw e;
+}
+
+type Names = { stores: Map<number, string>; admins: Map<number, string> };
+
+function summaryOf(
+  row: Omit<TemplateRow, 'workDays'>,
+  names: Names,
+): ContractTemplateSummaryDto {
+  return {
+    contractTemplateId: row.contractTemplateId,
+    name: row.name,
+    storeId: row.storeId,
+    storeName:
+      row.storeId === null ? null : (names.stores.get(row.storeId) ?? null),
+    employmentType: row.employmentType,
+    wageAmount: row.wageAmount,
+    modifiedAt: row.modifiedAt.toISOString(),
+    modifiedBy: names.admins.get(row.modifiedBy) ?? null,
+  };
+}
+
+/** 본문의 칸 — 빠진 칸은 비운다(덮어쓰기가 앞 값을 남기지 않게) */
+const fieldsOf = (dto: SaveContractTemplateDto) => ({
+  name: dto.name,
+  storeId: dto.storeId ?? null,
+  workLocation: dto.workLocation ?? null,
+  employmentType: dto.employmentType ?? null,
+  jobTitle: dto.jobTitle ?? null,
+  weeklyHoliday: dto.weeklyHoliday ?? null,
+  wageAmount: dto.wageAmount ?? null,
+  mealAllowanceAmount: dto.mealAllowanceAmount ?? null,
+  carAllowanceAmount: dto.carAllowanceAmount ?? null,
+  childcareAllowanceAmount: dto.childcareAllowanceAmount ?? null,
+  monthlyOvertimeHours: dto.monthlyOvertimeHours ?? null,
+  baseNightHours: dto.baseNightHours ?? null,
+  payMonth: dto.payMonth ?? null,
+  payDay: dto.payDay ?? null,
+  payMethod: dto.payMethod ?? null,
+  probationMonths: dto.probationMonths ?? null,
+  probationWageReductionRate: dto.probationWageReductionRate ?? null,
+  annualLeaveTerms: dto.annualLeaveTerms ?? null,
+  severancePayTerms: dto.severancePayTerms ?? null,
+  isHealthPensionInsured: dto.isHealthPensionInsured ?? null,
+  isEmploymentInjuryInsured: dto.isEmploymentInjuryInsured ?? null,
+});
+
+const workDayRows = (dto: SaveContractTemplateDto) =>
+  (dto.workDays ?? []).map((d) => ({
+    weekday: d.weekday,
+    startTime: toTime(d.startTime),
+    endTime: toTime(d.endTime),
+    breakStartTime: d.breakStartTime ? toTime(d.breakStartTime) : null,
+    breakEndTime: d.breakEndTime ? toTime(d.breakEndTime) : null,
+  }));

@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-08
+* **Update**: [Contracts API](/api/contracts-api.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) — 근로계약서 작성 템플릿(WHALEERP-816): `GET · POST /contracts/templates`, `GET · PUT · DELETE /contracts/templates/:id`(근로계약 작성 또는 수정 권한, 탭 BP). 근무지 · 근무 장소 · 고용 형태 · 직무 · 근무 요일과 시간 · 주휴일 · 시급 · 수당 · 월 고정 연장근로 · 야간근로 · 지급 · 수습 · 조항 문구 · 4대보험을 이름 붙여 저장하고 불러온다. 근무지가 없거나 근무지 선택지(운영 중 여부 제외) 안인 템플릿만 다룬다. 검사는 임시저장 수준, 이름은 BP 안에서 고유(409 `CONTRACT_TEMPLATE_NAME_TAKEN`, 볼 수 있으면 그 ID). 템플릿 컨트롤러를 근로계약 컨트롤러보다 먼저 등록해야 `/contracts/:contractId` 에 먹히지 않는다. 마이그레이션 `20261208110641_team3_contract_templates`(물리 생성기 밖, 손으로) — 머지 뒤 `db:deploy` 가 필요하다.
+
 ## 2026-12-07
 * **Update**: [Contracts API](/api/contracts-api.md) · [Payslips](/api/payslips.md) — 월 근로시간 칸 이름 통일(WHALEERP-802, 2026-12-04 사용자 지정): 계약서 제3조(소정근로시간) · DTO 설명을 「월 기본시간 · 월 고정 연장근로 · 기본시간 중 야간근로」로(전엔 월 기본 근로 · 월 연장 근로 · 기본 근로 중 야간 / 월간 연장근무 · 기본시간 중 야간근무). 값 · 계산은 그대로. DB 칼럼 주석은 그대로.
 * **Update**: [이용약관 관리](/api/terms-version-management.md) — 간주 동의의 id 순 잠금은 한 문장 안에서만 지켜진다고 적었다. 한 실행에서 여러 유형을 켜면 점포 폐점 · BP 마스터 탈퇴와 여전히 교착할 수 있고, 배치는 그 유형만 되돌려 다음 정각에 다시 하므로 받아들였다(적대적 재리뷰). 직원 항목으로 「마케팅 거부는 그대로」 문장을 되돌렸다.
