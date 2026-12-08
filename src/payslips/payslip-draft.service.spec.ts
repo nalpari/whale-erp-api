@@ -42,13 +42,20 @@ const NOTHING = {
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
+/** 근로계약의 식대 · 자가운전보조금 · 육아수당 칸이 빈 계약(ContractAllowances) */
+const NO_ALLOWANCES = {
+  mealAllowanceAmount: null,
+  carAllowanceAmount: null,
+  childcareAllowanceAmount: null,
+};
+
 const staff = (over: object = {}) => ({
   staffMemberId: 30,
   storeId: 5,
   name: '서지안',
   employmentType: 'FULL_TIME',
   retiredDate: null,
-  contracts: [{ contractId: 7, employmentType: 'PART_TIME' }],
+  contracts: [{ contractId: 7, employmentType: 'PART_TIME', ...NO_ALLOWANCES }],
   payslips: [],
   ...over,
 });
@@ -532,7 +539,11 @@ describe('PayslipDraftService', () => {
 
     it('정직원은 원천징수 항목을 만들지 않고 3.3% 를 끈 채로 시작한다', async () => {
       prisma.staffMember.findMany.mockResolvedValue([
-        staff({ contracts: [{ contractId: 7, employmentType: 'FULL_TIME' }] }),
+        staff({
+          contracts: [
+            { contractId: 7, employmentType: 'FULL_TIME', ...NO_ALLOWANCES },
+          ],
+        }),
       ]);
       await service.create(9, 30, '2026-10');
       const { data } = created();
@@ -544,7 +555,11 @@ describe('PayslipDraftService', () => {
 
     it('계약 유형이 비어 있으면 직원 레코드의 고용 형태를 쓴다', async () => {
       prisma.staffMember.findMany.mockResolvedValue([
-        staff({ contracts: [{ contractId: 7, employmentType: null }] }),
+        staff({
+          contracts: [
+            { contractId: 7, employmentType: null, ...NO_ALLOWANCES },
+          ],
+        }),
       ]);
       await service.create(9, 30, '2026-10');
       expect(created().data.employmentType).toBe('FULL_TIME');
@@ -618,8 +633,8 @@ describe('PayslipDraftService', () => {
       prisma.staffMember.findMany.mockResolvedValue([
         staff({
           contracts: [
-            { contractId: 8, employmentType: 'PART_TIME' },
-            { contractId: 7, employmentType: 'PART_TIME' },
+            { contractId: 8, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
+            { contractId: 7, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
           ],
         }),
       ]);
@@ -645,8 +660,8 @@ describe('PayslipDraftService', () => {
       prisma.staffMember.findMany.mockResolvedValue([
         staff({
           contracts: [
-            { contractId: 8, employmentType: 'PART_TIME' },
-            { contractId: 7, employmentType: 'PART_TIME' },
+            { contractId: 8, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
+            { contractId: 7, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
           ],
         }),
       ]);
