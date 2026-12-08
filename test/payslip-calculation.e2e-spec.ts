@@ -1018,12 +1018,16 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       ),
       'utf8',
     );
-    // 주석 줄을 빼고 문장마다 나눈다 — 이 마이그레이션은 UPDATE · COMMENT 뿐이고 글자 안에 「;」가 없다
+    // 주석 줄을 빼고 문장마다 나눈다 — UPDATE · COMMENT 는 글자 안에 「;」가 없고, 끝의 검사 DO $$ … $$ 블록은 안의 「;」로
+    // 나누지 않고 한 문장으로 둔다
     const statements = sql
       .split('\n')
       .filter((l) => !l.trimStart().startsWith('--'))
       .join('\n')
-      .split(/;\s*$/m)
+      .split(/(DO \$\$[\s\S]*?\$\$;)/)
+      .flatMap((part) =>
+        part.startsWith('DO $$') ? [part] : part.split(/;\s*$/m),
+      )
       .map((st) => st.trim())
       .filter(Boolean);
     const { contractId } = await prisma.contract.findFirstOrThrow({

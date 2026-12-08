@@ -52,3 +52,13 @@ WHERE p."payslip_id" = r."payslip_id"
 COMMENT ON COLUMN "payslip_item_masters"."is_system_calculated" IS '시스템 계산 여부 — 기본급·주휴수당·연장근로수당';
 COMMENT ON COLUMN "payslip_logs"."summary" IS '내용 — 저장할 때 시스템이 만든 한 줄. 예: 연장근로수당 96,000원 → 128,000원';
 COMMENT ON COLUMN "payslip_items"."work_minutes" IS '근무시간 — 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근로수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24) (물리에서 추가)';
+
+-- 손으로 쓴 기준 데이터 마이그레이션이라 행 수로 확인한다 — 잘리거나 고친 파일이면 배포에서 멈춘다.
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM "payslip_item_masters"
+       WHERE ("item_code", "name") IN (('OVERTIME_PAY', '연장근로수당'), ('NIGHT_WORK_PAY', '야간근로수당'),
+                                       ('HOLIDAY_WORK_PAY', '휴일근로수당'), ('EXTRA_WORK_PAY', '추가근로수당'))) <> 4 THEN
+    RAISE EXCEPTION '지급 항목 넷의 마스터 이름이 「~근로수당」으로 바뀌지 않았다';
+  END IF;
+END $$;
