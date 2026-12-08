@@ -1527,8 +1527,9 @@ Traps:
   outside that set is 404 for read, overwrite and delete; saving one with such a 근무지 is 404 `근무지 점포를 찾을 수 없습니다.`.
 - **Deleting a store deletes its templates** (2026-12-08 김민식): 점포 관리 `DELETE /stores/:id` `deleteMany`s the store's
   `contract_templates` in the same transaction, the 근무 요일 going by cascade; a BP 삭제 deletes **all** of the BP's templates,
-  근무지 or not (nobody can pick a deleted BP). Save and overwrite lock the 근무지 store row `FOR SHARE` first and 404 if it was
-  deleted meanwhile, so a save racing a store delete either waits and 404s or is seen and deleted by it. A deleted store drops out
+  근무지 or not (nobody can pick a deleted BP). Save and overwrite lock the tab BP row and then the 근무지 store row `FOR SHARE`
+  first (`lockLiveScope`; 근무지 left out or `null` locks only the BP) and 404 if either was deleted meanwhile, so a save racing
+  a BP or store delete either waits and 404s or is seen and deleted by it. A deleted store drops out
   of every scope (manageable stores exclude deleted ones), so a template left behind could be neither seen nor removed and its
   name would hold the BP's unique index for good — every save of that name a 409 with `null`. 폐점 (`CLOSED`, not deleted)
   keeps them.
@@ -1543,8 +1544,9 @@ Traps:
   same 409 with `null` and does not re-read: on the PGlite e2e database a read right after the failed insert came back
   empty, and re-reading only to fill an id is not worth that. Only a P2002 on `contract_templates_bp_code_id_name_key`
   (the pg adapter's `driverAdapterError.cause.constraint.index`, as `bp-admins` reads its email key) becomes that 409.
-- **Overwrite locks the template row before the 근무 요일**: store `FOR SHARE` → `contract_templates … FOR UPDATE` → delete
-  and re-insert the days. Two overwrites of one template then queue on the row; deleting the days first let the second miss
+- **Overwrite locks the template row before the 근무 요일**: BP · store `FOR SHARE` → `contract_templates … FOR UPDATE` →
+  re-read it under the caller's scope (moved out of scope meanwhile → 404) → delete and re-insert the days. Delete likewise
+  deletes by id **and** the scope, so a template moved out of scope meanwhile is a 404, not deleted. Two overwrites of one template then queue on the row; deleting the days first let the second miss
   the first's new rows and hit the `(contract_template_id, weekday)` key.[^contract-templates-service]
 - **`PayMethod`'s OpenAPI description** comes from the first DTO field that names the enum, and the template controller is
   now registered first — so the template DTOs carry the same `급여 지급 방식 — 계좌 · 현금` comment; without it the shared

@@ -12,7 +12,10 @@ import {
   hidesPersonalData,
 } from '../admin-scope/admin-scope.service';
 import { ACCOUNT_UNAVAILABLE_MESSAGE } from '../auth/access-messages';
-import type { TargetBpContext } from '../auth/menu-permission.guard';
+import {
+  BP_NOT_FOUND_MESSAGE,
+  type TargetBpContext,
+} from '../auth/menu-permission.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { hhmm } from './contract-terms';
 import { checkWorkDay, ContractsService } from './contracts.service';
@@ -90,7 +93,7 @@ export class ContractTemplatesService {
     await this.checkSave(dto, adminAccountId, bp, null);
     const row = await this.prisma
       .$transaction(async (tx) => {
-        await lockLiveStore(tx, dto.storeId);
+        await lockLiveScope(tx, bp.bpCodeId, dto.storeId);
         return tx.contractTemplate.create({
           data: {
             ...fieldsOf(dto),
@@ -113,14 +116,27 @@ export class ContractTemplatesService {
     adminAccountId: number,
     bp: TargetBpContext,
   ): Promise<ContractTemplateDetailDto> {
-    await this.checkSave(dto, adminAccountId, bp, contractTemplateId);
+    const where = await this.checkSave(
+      dto,
+      adminAccountId,
+      bp,
+      contractTemplateId,
+    );
     const row = await this.prisma
       .$transaction(async (tx) => {
-        await lockLiveStore(tx, dto.storeId);
+        await lockLiveScope(tx, bp.bpCodeId, dto.storeId);
         // 템플릿 행을 근무 요일보다 먼저 잠근다 — 같은 템플릿의 덮어쓰기 둘이 겹치면 뒤의 것이 여기서 기다렸다가
         // 앞의 것이 넣은 근무 요일까지 지운다(먼저 지우면 그 행을 못 보고 같은 요일을 또 넣어 기본키가 부딪친다)
         await tx.$queryRaw`
           SELECT 1 FROM contract_templates WHERE contract_template_id = ${contractTemplateId} FOR UPDATE`;
+        // 잠근 뒤 아직 내가 보는 템플릿인지 다시 본다 — 그사이 다른 관리자가 범위 밖 근무지로 옮겼을 수 있다
+        if (
+          !(await tx.contractTemplate.findFirst({
+            where: { contractTemplateId, ...where },
+            select: { contractTemplateId: true },
+          }))
+        )
+          throw new NotFoundException(TEMPLATE_NOT_FOUND);
         await tx.contractTemplateWorkDay.deleteMany({
           where: { contractTemplateId },
         });
@@ -147,9 +163,10 @@ export class ContractTemplatesService {
   ): Promise<void> {
     const { where } = await this.visible(adminAccountId, bp);
     await this.find(contractTemplateId, where);
-    // 근무 요일은 외래키 ON DELETE CASCADE 로 함께 지워진다. 확인 뒤 다른 요청이 먼저 지웠으면 404
+    // 근무 요일은 외래키 ON DELETE CASCADE 로 함께 지워진다. 확인 뒤 다른 요청이 먼저 지웠거나 범위 밖 근무지로
+    // 옮겼으면(같은 조건으로 지운다) 404
     const { count } = await this.prisma.contractTemplate.deleteMany({
-      where: { contractTemplateId },
+      where: { contractTemplateId, ...where },
     });
     if (count === 0) throw new NotFoundException(TEMPLATE_NOT_FOUND);
   }
@@ -196,7 +213,7 @@ export class ContractTemplatesService {
     adminAccountId: number,
     bp: TargetBpContext,
     contractTemplateId: number | null,
-  ): Promise<void> {
+  ): Promise<Prisma.ContractTemplateWhereInput> {
     const { where, storeIds } = await this.visible(adminAccountId, bp);
     if (contractTemplateId !== null) await this.find(contractTemplateId, where);
     if (dto.storeId != null && !storeIds.includes(dto.storeId))
@@ -226,6 +243,7 @@ export class ContractTemplatesService {
           ? taken.contractTemplateId
           : null,
       );
+    return where;
   }
 
   private async detailOf(row: TemplateRow): Promise<ContractTemplateDetailDto> {
@@ -332,14 +350,20 @@ function isNameKeyViolation(e: Prisma.PrismaClientKnownRequestError): boolean {
 }
 
 /**
- * 근무지 점포 행을 FOR SHARE 로 잠그고 그사이 지워지지 않았는지 다시 본다 — 점포 삭제(FOR UPDATE 뒤 그 점포 템플릿을
- * 지운다)와 겹쳐 지운 점포의 템플릿이 남지 않게. 쓰기 트랜잭션의 맨 앞(점포 → 템플릿, 점포 삭제와 같은 순서).
+ * 탭 BP 행과 근무지 점포 행을 FOR SHARE 로 잠그고 그사이 지워지지 않았는지 다시 본다 — BP 삭제 · 점포 삭제(FOR UPDATE
+ * 뒤 그 템플릿을 지운다)와 겹쳐 지운 BP · 점포의 템플릿이 남지 않게. 쓰기 트랜잭션의 맨 앞이고 순서는 BP → 점포 →
+ * 템플릿(BP 삭제 · 점포 삭제와 같은 순서).
  */
-async function lockLiveStore(
+async function lockLiveScope(
   tx: Prisma.TransactionClient,
-  storeId: number | undefined,
+  bpCodeId: number,
+  storeId: number | null | undefined,
 ): Promise<void> {
-  if (storeId === undefined) return;
+  const [bp] = await tx.$queryRaw<{ isDeleted: boolean }[]>`
+    SELECT is_deleted AS "isDeleted" FROM bp_codes WHERE bp_code_id = ${bpCodeId} FOR SHARE`;
+  if (!bp || bp.isDeleted) throw new NotFoundException(BP_NOT_FOUND_MESSAGE);
+  // 근무지 없는 템플릿(빠졌거나 null)은 점포를 잠그지 않는다
+  if (storeId == null) return;
   const [store] = await tx.$queryRaw<{ isDeleted: boolean }[]>`
     SELECT is_deleted AS "isDeleted" FROM stores WHERE store_id = ${storeId} FOR SHARE`;
   if (!store || store.isDeleted) throw new NotFoundException(STORE_NOT_FOUND);

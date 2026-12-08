@@ -304,6 +304,20 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
     });
   });
 
+  it('근무지를 null 로 보내도 근무지 없이 저장 · 덮어쓴다', async () => {
+    const created = await create({ storeId: null });
+    expect(created.storeId).toBeNull();
+
+    const withStore = await create({ name: '근무지 비우기' });
+    const res = await call(
+      'put',
+      `/contracts/templates/${withStore.contractTemplateId}`,
+    )
+      .send(body({ name: '근무지 비우기', storeId: null }))
+      .expect(200);
+    expect((res.body as ContractTemplateDetailDto).storeId).toBeNull();
+  });
+
   it('같은 이름이면(앞뒤 공백 · NFC 정규화 뒤) 409 CONTRACT_TEMPLATE_NAME_TAKEN 과 그 템플릿 ID', async () => {
     const { contractTemplateId } = await create();
 
