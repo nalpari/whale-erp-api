@@ -7,7 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T06:00:00Z }
 sources:
   - id: notification-templates-menu
-    resource: ../../prisma/migrations/20261201144038_team3_notification_templates_menu/migration.sql
+    resource: ../../prisma/migrations/20261208103701_team3_notification_templates_menu/migration.sql
     title: 플랫폼 메뉴 「알림 템플릿 관리」(/notification-templates) · PM 넷 모두 · PA 는 공통코드 관리 권한 복사 (WHALEERP-737)
     last_modified: 2026-12-01T06:00:00Z
   - id: staff-affiliation-kakao-reregistered
