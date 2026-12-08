@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
@@ -872,6 +873,39 @@ describe('PayslipDraftService', () => {
       });
     });
 
+    it('계산 항목 + 세 금액이 Int 범위를 넘으면 400 「금액 합계가 너무 큽니다.」 — 만들지 않는다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: 2_147_483_647 - 650_000 - 200_000 + 1,
+            }),
+          ],
+        }),
+      ]);
+      const result = service.create(9, 30, '2026-10');
+      await expect(result).rejects.toBeInstanceOf(BadRequestException);
+      await expect(result).rejects.toThrow('금액 합계가 너무 큽니다.');
+      expect(prisma.payslip.create).not.toHaveBeenCalled();
+    });
+
+    it('합계가 정확히 Int 최댓값이면 만든다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: 2_147_483_647 - 650_000 - 200_000,
+            }),
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-10');
+      expect(created().data).toMatchObject({
+        grossPayAmount: 2_147_483_647,
+        netPayAmount: 2_147_483_647,
+      });
+    });
+
     it('일괄 초안도 같은 값으로 만든다', async () => {
       await service.bulkCreate(9, '2026-10');
       expect(itemOf(9)).toMatchObject({
@@ -884,6 +918,22 @@ describe('PayslipDraftService', () => {
         grossPayAmount: 1_050_000,
         netPayAmount: 1_050_000,
       });
+    });
+
+    it('일괄 초안도 합계가 Int 범위를 넘으면 400 — 건너뛰지 않는다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: 2_147_483_647 - 650_000 - 200_000 + 1,
+            }),
+          ],
+        }),
+      ]);
+      const result = service.bulkCreate(9, '2026-10');
+      await expect(result).rejects.toBeInstanceOf(BadRequestException);
+      await expect(result).rejects.toThrow('금액 합계가 너무 큽니다.');
+      expect(prisma.payslip.create).not.toHaveBeenCalled();
     });
   });
 

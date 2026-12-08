@@ -153,7 +153,7 @@ export class PayslipsController {
   @Post()
   @MenuPermission('create')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({
     description: `없는 직원 · 관리 범위 밖 · 가려지는 직원(본사 제공 동의 없음) · ${BP_NOT_FOUND_DESCRIPTION}`,
@@ -185,7 +185,7 @@ export class PayslipsController {
   @HttpCode(HttpStatus.OK)
   @MenuPermission('create')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: BP_NOT_FOUND_DESCRIPTION })
   async bulkCreate(

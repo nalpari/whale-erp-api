@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   HttpStatus,
   Injectable,
@@ -45,6 +46,7 @@ import {
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { targetStores } from '../admin-scope/target-stores';
 import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
+import { MAX_INT } from './payslip-edit.service';
 
 /** 급여 기간 — 그 달 1일 ~ 말일. 근로계약의 임금지급 월 · 일은 언제 주는지일 뿐 셈하는 기간을 바꾸지 않는다. */
 function payPeriod(month: string) {
@@ -418,6 +420,9 @@ export class PayslipDraftService {
           ? basisOf(pay)[m.itemCode as CalculatedItemCode]
           : null;
       const gross = masters.reduce((sum, m) => sum + (calculatedOf(m) ?? 0), 0);
+      // 다시 계산(payslip-edit)과 같은 기준 — 넘으면 DB Int 범위 오류(500) 대신 400
+      if (gross + allowanceTotal > MAX_INT)
+        throw new BadRequestException('금액 합계가 너무 큽니다.');
       const { payslipId } = await tx.payslip.create({
         data: {
           staffMemberId: c.staffMemberId,

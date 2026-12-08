@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-08
+* **Update**: [Payslips](/api/payslips.md) — 초안(한 명 · 일괄)의 지급 총액(계산 항목 + 식대 · 자가운전보조금 · 육아수당)이 Int 범위를 넘으면 400 「금액 합계가 너무 큽니다.」(임시저장 · 다시 계산과 같은 기준, DB 범위 오류 500 대신). 일괄 작성은 건너뛰지 않아 그 직원에서 요청이 400 으로 끝난다(직원마다 트랜잭션이 따로라 앞서 만든 초안은 남고, 그 직원 계약 금액을 고치기 전에는 다시 돌려도 같은 자리에서 멈춘다). openapi 는 POST /payslips · /payslips/bulk 400 설명에 「합계 초과」(PR #348 리뷰).
 * **Update**: [Payslips](/api/payslips.md) — 초안(한 명 · 일괄)이 식대 · 자가운전보조금 · 육아수당(비과세)을 참조 근로계약 금액으로 채운다(WHALEERP-815, PAY-24): `adjustedAmount` 에 넣은 것으로(`calculatedAmount` null), 일할 · 계약 변경 분할 · 고용 형태 구분 없음, null 은 미입력 · 0 은 0, 지급 총액 · 실지급액에 더함. 「출퇴근으로 다시 계산」은 세 줄 중 미입력인 줄만 명세서의 `contract_id` 계약 금액으로 채우고 이력에 「식대 미입력 → 200,000원」. openapi 는 recalculate summary 한 줄만. 마이그레이션 · 백필 없음.
 
 ## 2026-12-07

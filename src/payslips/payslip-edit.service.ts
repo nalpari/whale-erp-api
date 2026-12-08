@@ -62,7 +62,7 @@ import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
 
 type Tx = Prisma.TransactionClient;
 
-const MAX_INT = 2_147_483_647;
+export const MAX_INT = 2_147_483_647;
 const EDITABLE: readonly PayslipStatus[] = ['DRAFTING', 'REVIEWING'];
 const CONFIRMED: readonly PayslipStatus[] = ['CONFIRMED', 'SENT'];
 
