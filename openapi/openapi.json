@@ -18486,7 +18486,7 @@
             "description": "관리자 토큰"
           },
           "409": {
-            "description": "이미 동의함(TERMS_ALREADY_AGREED — 앱은 팝업을 내린다, 버전 비교보다 먼저) · 보인 약관 버전이 시행 중인 것과 다름(TERMS_CHANGED — 「그사이 약관이 바뀌었습니다. …」, 화면은 다시 받는다)"
+            "description": "이미 동의함 · 다시 동의할 약관이 없음(TERMS_ALREADY_AGREED — 앱은 팝업을 내린다, 버전 비교보다 먼저) · 보인 약관 버전이 시행 중인 것과 다름(TERMS_CHANGED — 「그사이 약관이 바뀌었습니다. …」, 화면은 다시 받는다)"
           },
           "500": {
             "description": "필수 약관(STAFF_TERMS_SERVICE · STAFF_PRIVACY) 가운데 시행 중인 것이 없음(운영자가 끄거나 지움) — 「지금은 약관 동의를 받을 수 없습니다 …」"
@@ -18497,7 +18497,7 @@
             "bearer": []
           }
         ],
-        "summary": "약관 동의 — 약관 동의를 받기 전에 가입한 직원이 홈에서 한다(내 정보의 `needsTermsAgreement`, ACC-23). 필수 둘(서비스\n이용약관 · 개인정보 수집·이용)에 동의하고 마케팅 정보 수신은 고른 대로다. 이력(경로 FIRST_LOGIN · 접속 IP)을 남긴다. 본문의\n약관 버전 셋(동의 시트가 보인 것, 필수)이 시행 중인 것과 다르면 409(code TERMS_CHANGED) — 화면은 약관을 다시 받는다",
+        "summary": "약관 동의 — 약관 동의를 받기 전에 가입한 직원이 홈에서 한다(내 정보의 `needsTermsAgreement`, ACC-23). 필수 둘(서비스\n이용약관 · 개인정보 수집·이용)에 동의하고 마케팅 정보 수신은 고른 대로다. 이력(경로 FIRST_LOGIN · 접속 IP)을 남긴다. 본문의\n약관 버전 셋(동의 시트가 보인 것, 필수)이 시행 중인 것과 다르면 409(code TERMS_CHANGED) — 화면은 약관을 다시 받는다.\n동의한 적이 있는 계정은 다시 동의(WHALEERP-818)다 — 내 정보의 `reagreementTermsTypeCodes` 에 실린 약관만 이력(경로\nREAGREEMENT · 접속 IP)으로 남긴다. 본문은 같다(약관 버전 셋은 다시 동의할 약관이 아니어도 시행 중인 것을 모두 싣는다)",
         "tags": [
           "MyConsent"
         ]
@@ -38619,6 +38619,16 @@
             "type": "boolean",
             "description": "약관 동의가 필요한지(운영 정책 ACC-23, WHALEERP-774) — 필수 약관 둘(서비스 이용약관 · 개인정보 수집·이용)에 동의한 기록이\n없으면 true 다. 약관 동의를 받기 전에 가입한 직원이 그렇다. 앱은 홈에서 다른 팝업보다 먼저 약관 동의 팝업을 띄우고\n`POST /me/terms-agreement` 로 받는다."
           },
+          "reagreementTermsTypeCodes": {
+            "description": "다시 동의할 약관 유형(WHALEERP-818) — 동의한 적이 있는 계정에서, 마지막 동의 이력의 버전이 시행 중인 것과 다른 약관이다\n(재동의를 켠 버전이 시행됨). `STAFF_TERMS_SERVICE` · `STAFF_PRIVACY` 는 필수, `MARKETING` 은 이전 버전에 동의했던 직원에게만\n실린다. 비어 있지 않으면 앱은 홈에서 다른 팝업보다 먼저 약관 동의 팝업을 띄우고 `POST /me/terms-agreement` 로 받는다. 동의한\n적이 없는 계정(`needsTermsAgreement`)은 빈 배열이다.",
+            "example": [
+              "STAFF_PRIVACY"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "passwordChangedAt": {
             "format": "date-time",
             "type": "string",
@@ -38638,6 +38648,7 @@
           "hqSharingConsent",
           "locationConsent",
           "needsTermsAgreement",
+          "reagreementTermsTypeCodes",
           "passwordChangedAt"
         ]
       },
