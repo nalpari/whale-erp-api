@@ -20,9 +20,10 @@ import { RetirementService } from '../src/staff-members/retirement.service';
 import { HQ_SHARING_CONSENT_VERSION } from '../src/admin-scope/hq-sharing';
 import { createBp, deleteBps } from './hq-bp';
 import { SIGNED_ONCE } from '../src/contracts/signed-contract';
+import { validContractWhere } from '../src/payslips/payslip-attendance-reasons';
 
-// 퇴직 처리(WHALEERP-584)를 실제 DB 로 확인한다. 계약은 바꾸지 않고, 퇴직일 다음 날 배치(retireDue)가
-// 상태를 바꾸며 스케줄 · 개인 TO-DO 배정 · 대기 계약을 정리한다는 규칙이 여러 표에 걸쳐 있어 목으로는
+// 퇴직 처리(WHALEERP-584)를 실제 DB 로 확인한다. 계약 종료일은 바꾸지 않고, 퇴직일 다음 날 배치(retireDue)가
+// 상태를 바꾸며 스케줄 · 개인 TO-DO 배정 · 대기 계약 · 서명 완료 계약(WHALEERP-820)을 정리한다는 규칙이 여러 표에 걸쳐 있어 목으로는
 // 증명되지 않는다.
 describe('퇴직 처리 (e2e, DB)', () => {
   let app: INestApplication<App>;
@@ -740,6 +741,63 @@ describe('퇴직 처리 (e2e, DB)', () => {
         retirement.retire(adminId, 2_147_483_000, day(10)),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
+  });
+
+  it('급여 효력 계약은 급여 기간 시작 전에 퇴직한 레코드를 뺀다 — 말일 퇴직의 계약을 다음 날 0시에 닫아도 다음 달에 잡히지 않고, 1일 · 기간 중 · 앞으로 퇴직은 남는다(WHALEERP-820)', async () => {
+    const d = (ymd: string) => new Date(`${ymd}T00:00:00Z`);
+    /** 기간 정함 없는 계약 — 퇴직일이 있으면 퇴직 확정처럼 다음 날 한국 0시 조금 뒤에 SYSTEM 으로 닫는다 */
+    const recordRetiredOn = async (retired: string | null) => {
+      const staffId = await createStaff();
+      const c = await contractOf(staffId, 'SIGNED', d('2026-01-01'), null);
+      if (retired) {
+        const finalized = retired < '2026-12-01';
+        await prisma.staffMember.update({
+          where: { staffMemberId: staffId },
+          data: {
+            retiredDate: d(retired),
+            ...(finalized && { employmentStatus: 'RETIRED' as const }),
+          },
+        });
+        if (finalized) {
+          await prisma.contract.update({
+            where: { contractId: c.contractId },
+            data: { status: 'ENDED' },
+          });
+          await prisma.contractStatusHistory.create({
+            data: {
+              contractId: c.contractId,
+              fromStatus: 'SIGNED',
+              toStatus: 'ENDED',
+              actor: 'SYSTEM',
+              changedAt: new Date(
+                kstDayStart(addDays(d(retired), 1)).getTime() + 5_000,
+              ),
+            },
+          });
+        }
+      }
+      return c.contractId;
+    };
+    const monthEnd = await recordRetiredOn('2026-10-31');
+    const firstDay = await recordRetiredOn('2026-11-01');
+    const midMonth = await recordRetiredOn('2026-11-15');
+    const scheduled = await recordRetiredOn('2026-12-31');
+    const employed = await recordRetiredOn(null);
+
+    const valid = await prisma.contract.findMany({
+      where: {
+        contractId: { in: [monthEnd, firstDay, midMonth, scheduled, employed] },
+        ...validContractWhere(d('2026-11-01'), d('2026-11-30')),
+      },
+      select: { contractId: true },
+      orderBy: { contractId: 'asc' },
+    });
+    expect(valid.map((c) => c.contractId)).toEqual([
+      firstDay,
+      midMonth,
+      scheduled,
+      employed,
+    ]);
   });
 
   describe('취소와 퇴직일 변경', () => {
