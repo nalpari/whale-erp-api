@@ -23,7 +23,7 @@ describe('근로계약서 작성 템플릿', () => {
       findFirst: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
-      delete: jest.Mock;
+      deleteMany: jest.Mock;
     };
     contractTemplateWorkDay: { deleteMany: jest.Mock };
     store: { findMany: jest.Mock };
@@ -94,7 +94,7 @@ describe('근로계약서 작성 템플릿', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue(row()),
         update: jest.fn().mockResolvedValue(row()),
-        delete: jest.fn().mockResolvedValue(row()),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       contractTemplateWorkDay: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -506,20 +506,43 @@ describe('근로계약서 작성 템플릿', () => {
     });
   });
 
+  it('덮어쓰기 확인 뒤 다른 요청이 템플릿을 지웠으면(P2025) 404', async () => {
+    prisma.contractTemplate.findFirst.mockResolvedValueOnce(row());
+    prisma.contractTemplate.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('gone', {
+        code: 'P2025',
+        clientVersion: 'test',
+      }),
+    );
+
+    await expect(
+      service.update(7, { name: '주방 파트' }, 9, bp),
+    ).rejects.toThrow(NotFoundException);
+  });
+
   describe('삭제', () => {
     it('보이는 템플릿을 지운다(근무 요일은 DB 가 함께 지운다)', async () => {
       prisma.contractTemplate.findFirst.mockResolvedValue(row());
 
       await service.remove(7, 9, bp);
 
-      expect(prisma.contractTemplate.delete).toHaveBeenCalledWith({
+      expect(prisma.contractTemplate.deleteMany).toHaveBeenCalledWith({
         where: { contractTemplateId: 7 },
       });
     });
 
+    it('확인 뒤 다른 요청이 먼저 지웠으면 404', async () => {
+      prisma.contractTemplate.findFirst.mockResolvedValue(row());
+      prisma.contractTemplate.deleteMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.remove(7, 9, bp)).rejects.toThrow(
+        new NotFoundException('근로계약서 템플릿을 찾을 수 없습니다.'),
+      );
+    });
+
     it('보이지 않는 템플릿이면 404', async () => {
       await expect(service.remove(7, 9, bp)).rejects.toThrow(NotFoundException);
-      expect(prisma.contractTemplate.delete).not.toHaveBeenCalled();
+      expect(prisma.contractTemplate.deleteMany).not.toHaveBeenCalled();
     });
   });
 });

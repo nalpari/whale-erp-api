@@ -289,11 +289,15 @@ describe('근로계약서 작성 템플릿 (e2e, DB)', () => {
     });
   });
 
-  it('같은 이름이면 409 CONTRACT_TEMPLATE_NAME_TAKEN 과 그 템플릿 ID', async () => {
+  it('같은 이름이면(앞뒤 공백 · NFC 정규화 뒤) 409 CONTRACT_TEMPLATE_NAME_TAKEN 과 그 템플릿 ID', async () => {
     const { contractTemplateId } = await create();
 
     const res = await call('post', '/contracts/templates')
       .send(body({ name: ' 주방 파트 ' }))
+      .expect(409);
+    // 「주」를 자모로 나눈 NFD — 정규화하면 같은 이름이다
+    await call('post', '/contracts/templates')
+      .send(body({ name: '주방 파트'.normalize('NFD') }))
       .expect(409);
     expect(res.body).toMatchObject({
       code: 'CONTRACT_TEMPLATE_NAME_TAKEN',

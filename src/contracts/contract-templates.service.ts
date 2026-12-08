@@ -115,6 +115,7 @@ export class ContractTemplatesService {
           include: { workDays: true },
         });
       })
+      .catch(raceTemplateGone)
       .catch(raceNameTaken);
     return this.detailOf(row);
   }
@@ -126,10 +127,11 @@ export class ContractTemplatesService {
   ): Promise<void> {
     const { where } = await this.visible(adminAccountId, bp);
     await this.find(contractTemplateId, where);
-    // 근무 요일은 외래키 ON DELETE CASCADE 로 함께 지워진다
-    await this.prisma.contractTemplate.delete({
+    // 근무 요일은 외래키 ON DELETE CASCADE 로 함께 지워진다. 확인 뒤 다른 요청이 먼저 지웠으면 404
+    const { count } = await this.prisma.contractTemplate.deleteMany({
       where: { contractTemplateId },
     });
+    if (count === 0) throw new NotFoundException(TEMPLATE_NOT_FOUND);
   }
 
   /** 내가 보는 템플릿 조건(탭 BP 이고 근무지가 없거나 보이는 근무지)과 보이는 근무지 */
@@ -289,6 +291,13 @@ function nameTaken(contractTemplateId: number | null): ConflictException {
 function raceNameTaken(e: unknown): never {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
     throw nameTaken(null);
+  throw e;
+}
+
+/** 확인과 덮어쓰기 사이에 다른 요청이 템플릿을 지웠다(P2025) — 500 이 아니라 404 */
+function raceTemplateGone(e: unknown): never {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025')
+    throw new NotFoundException(TEMPLATE_NOT_FOUND);
   throw e;
 }
 

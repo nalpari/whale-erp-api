@@ -1195,6 +1195,7 @@ model ContractStatusHistory {
   @@map("contract_status_histories")
 }
 
+// 근로계약서 작성 템플릿 두 표(WHALEERP-816)는 물리 생성기 밖에서 손으로 썼다 — _build_prisma.py 를 다시 돌리면 이 두 블록이 빠진다.
 /// 근로계약서 작성 템플릿 — 작성 화면이 저장 · 불러오는 근로 조건 (WHALEERP-816). CHECK 8 · bp_codes · stores · admin_accounts 외래키는 마이그레이션 SQL 에만 있다
 model ContractTemplate {
   /// 템플릿 ID
