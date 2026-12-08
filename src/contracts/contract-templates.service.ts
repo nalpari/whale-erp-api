@@ -34,8 +34,13 @@ const STORE_NOT_FOUND = '근무지 점포를 찾을 수 없습니다.';
 const toTime = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
 const hours = (d: Prisma.Decimal | null) => (d === null ? null : d.toNumber());
 
+// 근무 요일은 요일 순서로(enum 선언 순서 MON → SUN) — 저장 응답과 상세가 같은 순서다
+const WITH_WORK_DAYS = {
+  workDays: { orderBy: { weekday: 'asc' } },
+} satisfies Prisma.ContractTemplateInclude;
+
 type TemplateRow = Prisma.ContractTemplateGetPayload<{
-  include: { workDays: true };
+  include: typeof WITH_WORK_DAYS;
 }>;
 
 /**
@@ -102,7 +107,7 @@ export class ContractTemplatesService {
             modifiedBy: adminAccountId,
             workDays: { create: workDayRows(dto) },
           },
-          include: { workDays: true },
+          include: WITH_WORK_DAYS,
         });
       })
       .catch(raceNameTaken);
@@ -148,7 +153,7 @@ export class ContractTemplatesService {
             modifiedAt: new Date(),
             workDays: { create: workDayRows(dto) },
           },
-          include: { workDays: true },
+          include: WITH_WORK_DAYS,
         });
       })
       .catch(raceTemplateGone)
@@ -198,7 +203,7 @@ export class ContractTemplatesService {
   ): Promise<TemplateRow> {
     const row = await this.prisma.contractTemplate.findFirst({
       where: { contractTemplateId, ...where },
-      include: { workDays: true },
+      include: WITH_WORK_DAYS,
     });
     if (!row) throw new NotFoundException(TEMPLATE_NOT_FOUND);
     return row;

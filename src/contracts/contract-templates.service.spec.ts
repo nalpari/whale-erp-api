@@ -386,6 +386,17 @@ describe('근로계약서 작성 템플릿', () => {
       expect(args.data.storeId).toBeNull();
     });
 
+    it('근무 요일은 요일 순서(MON → SUN)로 읽어 돌려준다', async () => {
+      await service.create(dto(), 9, bp);
+
+      const [args] = prisma.contractTemplate.create.mock.calls[0] as [
+        Prisma.ContractTemplateCreateArgs,
+      ];
+      expect(args.include).toEqual({
+        workDays: { orderBy: { weekday: 'asc' } },
+      });
+    });
+
     it('근무지가 관리 범위 밖이면 404 이고 만들지 않는다', async () => {
       await expect(service.create(dto({ storeId: 12 }), 9, bp)).rejects.toThrow(
         new NotFoundException('근무지 점포를 찾을 수 없습니다.'),
