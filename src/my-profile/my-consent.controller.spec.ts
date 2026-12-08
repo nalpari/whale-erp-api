@@ -102,13 +102,20 @@ describe('MyConsentController', () => {
       marketingVersion: 'v1.0',
     };
     await controller.agreeTerms(me, shown, '203.0.113.7');
-    expect(fn).toHaveBeenCalledWith(12, shown, false, '203.0.113.7');
+    expect(fn).toHaveBeenCalledWith(12, shown, false, '203.0.113.7', undefined);
+    // 다시 동의 팝업이 보인 약관 유형은 그대로 넘긴다(WHALEERP-818)
     await controller.agreeTerms(
       me,
-      { ...shown, marketingAgreed: true },
+      {
+        ...shown,
+        marketingAgreed: true,
+        reagreementTermsTypeCodes: ['STAFF_PRIVACY'],
+      },
       undefined,
     );
-    expect(fn).toHaveBeenLastCalledWith(12, shown, true, undefined);
+    expect(fn).toHaveBeenLastCalledWith(12, shown, true, undefined, [
+      'STAFF_PRIVACY',
+    ]);
   });
 
   it('위치정보 동의는 시행 중인 약관이 없을 때의 500 을 문서에 적는다', () => {

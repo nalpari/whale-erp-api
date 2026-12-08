@@ -21,6 +21,12 @@ const activeRow = (patch: Record<string, unknown> = {}) => ({
   ...patch,
 });
 
+const agreedLog = (
+  termsTypeCode: string,
+  termsVersionId: number,
+  isAgreed = true,
+) => ({ termsVersionId, isAgreed, termsVersion: { termsTypeCode } });
+
 describe('MyConsentService', () => {
   let tx: {
     $queryRaw: jest.Mock;
@@ -33,7 +39,7 @@ describe('MyConsentService', () => {
     termsVersion: { findFirst: jest.Mock; findMany: jest.Mock };
     codeItem: { findMany: jest.Mock };
     locationConsentHistory: { create: jest.Mock };
-    accountTermsAgreementLog: { createMany: jest.Mock };
+    accountTermsAgreementLog: { createMany: jest.Mock; findMany: jest.Mock };
   };
   /** 동의 이력 줄(ATT-26) — [동의 ID, 처리 구분, 시각] 차례로 */
   const histories = () =>
@@ -98,7 +104,17 @@ describe('MyConsentService', () => {
             ),
           ),
       },
-      accountTermsAgreementLog: { createMany: jest.fn() },
+      accountTermsAgreementLog: {
+        createMany: jest.fn(),
+        // 마지막 동의 이력 — 시행 중인 셋에 모두 동의해 있다(최근 것부터)
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            agreedLog('STAFF_TERMS_SERVICE', 3),
+            agreedLog('STAFF_PRIVACY', 4),
+            agreedLog('MARKETING', 5),
+          ]),
+      },
     };
     const prisma = {
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -518,6 +534,103 @@ describe('MyConsentService', () => {
         'TERMS_ALREADY_AGREED',
       );
       expect(tx.accountTermsAgreementLog.createMany).not.toHaveBeenCalled();
+    });
+
+    describe('다시 동의 (WHALEERP-818)', () => {
+      it('동의한 버전이 시행 중인 것과 다른 약관만 경로 REAGREEMENT · 접속 IP 로 남기고 동의 일시를 옮긴다', async () => {
+        const service = await build({ termsAgreedAt: AGREED_AT });
+        tx.accountTermsAgreementLog.findMany.mockResolvedValue([
+          agreedLog('STAFF_TERMS_SERVICE', 3),
+          agreedLog('STAFF_PRIVACY', 2),
+          agreedLog('MARKETING', 5),
+        ]);
+        await service.agreeTerms(12, shown, true, '203.0.113.7');
+        expect(tx.accountTermsAgreementLog.findMany).toHaveBeenCalledWith({
+          where: { accountId: 12 },
+          orderBy: { accountTermsAgreementLogId: 'desc' },
+          select: {
+            termsVersionId: true,
+            isAgreed: true,
+            termsVersion: { select: { termsTypeCode: true } },
+          },
+        });
+        const [{ data }] = tx.accountTermsAgreementLog.createMany.mock
+          .calls[0] as [{ data: { agreedAt: Date }[] }];
+        expect(data).toEqual([
+          {
+            accountId: 12,
+            termsVersionId: 4,
+            isAgreed: true,
+            agreedAt: data[0].agreedAt,
+            channel: 'REAGREEMENT',
+            clientAddress: '203.0.113.7',
+          },
+        ]);
+        expect(tx.account.update).toHaveBeenCalledWith({
+          where: { accountId: 12 },
+          data: { termsAgreedAt: data[0].agreedAt },
+        });
+      });
+
+      it('팝업이 보인 약관 유형이 저장하는 순간의 다시 동의할 약관과 다르면 409 TERMS_CHANGED — 보지 않은 약관에 이력을 남기지 않는다(#350 리뷰)', async () => {
+        const service = await build({ termsAgreedAt: AGREED_AT });
+        // 팝업은 개인정보만 보였는데 그사이 마케팅도 다시 동의할 약관이 됐다
+        tx.accountTermsAgreementLog.findMany.mockResolvedValue([
+          agreedLog('STAFF_TERMS_SERVICE', 3),
+          agreedLog('STAFF_PRIVACY', 2),
+          agreedLog('MARKETING', 1),
+        ]);
+        const e = (await service
+          .agreeTerms(12, shown, false, undefined, ['STAFF_PRIVACY'])
+          .catch((error: unknown) => error)) as ConflictException;
+        expect((e.getResponse() as { code?: string }).code).toBe(
+          'TERMS_CHANGED',
+        );
+        expect(tx.accountTermsAgreementLog.createMany).not.toHaveBeenCalled();
+        await service.agreeTerms(12, shown, false, undefined, [
+          'MARKETING',
+          'STAFF_PRIVACY',
+        ]);
+        expect(tx.accountTermsAgreementLog.createMany).toHaveBeenCalledTimes(1);
+      });
+
+      it('마케팅만 다시 받을 때 — 체크하지 않으면 동의 안 함 한 줄, 계정의 동의 일시는 그대로', async () => {
+        const service = await build({ termsAgreedAt: AGREED_AT });
+        tx.accountTermsAgreementLog.findMany.mockResolvedValue([
+          agreedLog('STAFF_TERMS_SERVICE', 3),
+          agreedLog('STAFF_PRIVACY', 4),
+          agreedLog('MARKETING', 1),
+        ]);
+        await service.agreeTerms(12, shown, false, undefined);
+        const [{ data }] = tx.accountTermsAgreementLog.createMany.mock
+          .calls[0] as [
+          { data: { termsVersionId: number; isAgreed: boolean }[] },
+        ];
+        expect(data.map((r) => [r.termsVersionId, r.isAgreed])).toEqual([
+          [5, false],
+        ]);
+        expect(tx.account.update).not.toHaveBeenCalled();
+      });
+
+      it('다시 동의할 약관이 있는데 보인 버전이 시행 중인 것과 다르면 409 TERMS_CHANGED — 이력을 남기지 않는다', async () => {
+        const service = await build({ termsAgreedAt: AGREED_AT });
+        tx.accountTermsAgreementLog.findMany.mockResolvedValue([
+          agreedLog('STAFF_TERMS_SERVICE', 3),
+          agreedLog('STAFF_PRIVACY', 2),
+        ]);
+        const e = (await service
+          .agreeTerms(
+            12,
+            { ...shown, privacyVersion: 'v1.0' },
+            false,
+            undefined,
+          )
+          .catch((error: unknown) => error)) as ConflictException;
+        expect((e.getResponse() as { code?: string }).code).toBe(
+          'TERMS_CHANGED',
+        );
+        expect(tx.accountTermsAgreementLog.createMany).not.toHaveBeenCalled();
+      });
     });
 
     it('필수 약관 가운데 시행 중인 것이 없으면 500', async () => {

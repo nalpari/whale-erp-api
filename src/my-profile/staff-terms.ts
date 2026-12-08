@@ -13,6 +13,12 @@ const STAFF_TERMS_TYPES = {
   marketing: 'MARKETING',
 } as const;
 
+export type StaffTermsKey = keyof typeof STAFF_TERMS_TYPES;
+const STAFF_TERMS_KEYS = Object.keys(STAFF_TERMS_TYPES) as StaffTermsKey[];
+/** 약관 칸 → 약관 유형 코드(STAFF_TERMS_SERVICE · STAFF_PRIVACY · MARKETING) */
+export const staffTermsTypeCode = (key: StaffTermsKey): string =>
+  STAFF_TERMS_TYPES[key];
+
 type TermsVersion = { termsVersionId: number; version: string };
 /** 시행 중인 약관 셋. 마케팅은 선택 약관이라 없을 수 있다(운영자가 끄거나 지움) — 그때는 그 줄만 남기지 않는다 */
 export type StaffTerms = {
@@ -73,6 +79,62 @@ export async function currentStaffTerms(db: {
   return { termsService, privacy, marketing: marketing ?? null };
 }
 
+/** 계정의 약관 동의 이력 한 줄 — 유형마다 마지막 것을 고르려고 최근 것부터 읽는다 */
+export type StaffTermsLog = {
+  termsVersionId: number;
+  isAgreed: boolean;
+  termsVersion: { termsTypeCode: string };
+};
+
+/**
+ * 계정의 약관 동의 이력, 늦게 남긴 것부터 — id 순이다. 동의 일시로 가르지 않는다: 앱이 남기는 줄(가입 · 첫 동의 · 다시 동의)은 앱 서버
+ * 시계(new Date())이고 전환 배치의 간주 동의 줄은 DB now()(트랜잭션 시작 시각)라, 둘이 겹친 순간에는 뒤에 남긴 간주 동의 줄의
+ * 일시가 더 이를 수 있다. 그러면 간주 동의된 버전을 한 번 더 묻게 된다(#350 리뷰). id 는 남긴 순서 그대로다.
+ */
+export function staffTermsLogs(
+  db: {
+    accountTermsAgreementLog: Pick<
+      Prisma.TransactionClient['accountTermsAgreementLog'],
+      'findMany'
+    >;
+  },
+  accountId: number,
+): Promise<StaffTermsLog[]> {
+  return db.accountTermsAgreementLog.findMany({
+    where: { accountId },
+    orderBy: { accountTermsAgreementLogId: 'desc' },
+    select: {
+      termsVersionId: true,
+      isAgreed: true,
+      termsVersion: { select: { termsTypeCode: true } },
+    },
+  });
+}
+
+/**
+ * 다시 동의할 약관(WHALEERP-818, 운영 정책 ACC-23) — 동의한 적이 있는 계정에서, 유형마다 마지막 동의 이력의 버전이 시행 중인 것과
+ * 다른 약관(약관 순서대로). 재동의를 켠 버전이 시행되면 전환 배치가 버전만 켜고 이력을 남기지 않아 여기에 걸린다. 재동의가 아닌
+ * 버전은 배치가 새 버전에 「약관변경」 한 줄을 남겨(간주 동의) 걸리지 않는다.
+ * - 필수 둘: 마지막 이력의 버전이 다르거나 이력이 없으면 다시 받는다.
+ * - 마케팅(선택): 이전 버전에 동의했던 직원에게만 다시 묻는다 — 마지막 이력이 동의 안 함이거나 이력이 없으면 묻지 않는다(2026-12-08 재영).
+ * `logs` 는 최근 것부터(staffTermsLogs).
+ */
+export function outdatedStaffTerms(
+  terms: StaffTerms,
+  logs: StaffTermsLog[],
+): StaffTermsKey[] {
+  return STAFF_TERMS_KEYS.filter((key) => {
+    const now = terms[key];
+    if (!now) return false;
+    const last = logs.find(
+      (log) => log.termsVersion.termsTypeCode === STAFF_TERMS_TYPES[key],
+    );
+    if (key === 'marketing')
+      return !!last?.isAgreed && last.termsVersionId !== now.termsVersionId;
+    return last?.termsVersionId !== now.termsVersionId;
+  });
+}
+
 /** 동의 화면(가입 · 홈 약관 동의 팝업)이 보인 직원 앱 약관 버전 셋 */
 export type ShownStaffTermsVersions = {
   termsServiceVersion: string;
@@ -98,18 +160,41 @@ export function assertShownStaffTerms(
     shown.privacyVersion !== terms.privacy.version ||
     shown.marketingVersion !== (terms.marketing?.version ?? null)
   )
-    throw new ConflictException({
-      statusCode: HttpStatus.CONFLICT,
-      error: 'Conflict',
-      code: 'TERMS_CHANGED',
-      message: TERMS_CHANGED,
-    });
+    throw termsChanged();
+}
+
+const termsChanged = () =>
+  new ConflictException({
+    statusCode: HttpStatus.CONFLICT,
+    error: 'Conflict',
+    code: 'TERMS_CHANGED',
+    message: TERMS_CHANGED,
+  });
+
+/** 직원 앱 약관 유형 코드 — 다시 동의 본문의 `reagreementTermsTypeCodes` 가 받는 값 */
+export const STAFF_TERMS_TYPE_CODES: string[] =
+  Object.values(STAFF_TERMS_TYPES);
+
+/**
+ * 다시 동의 팝업이 보인 약관 유형이 저장하는 순간의 다시 동의할 약관과 같아야 한다 — 다르면 409(code TERMS_CHANGED). 앱은 내 정보(대상)와
+ * 약관(버전)을 따로 받아, 그 사이 재동의를 켠 다른 약관이 시행되면 버전 비교는 통과하는데 대상이 늘어난다. 그대로 남기면 보지 않은 약관에
+ * 동의 줄(마케팅이면 묻지 않은 「동의 안 함」)이 남는다(#350 리뷰).
+ */
+export function assertShownReagreementTerms(
+  due: StaffTermsKey[],
+  shownTypeCodes: string[],
+): void {
+  const wanted = due.map(staffTermsTypeCode).sort().join(',');
+  if ([...new Set(shownTypeCodes)].sort().join(',') !== wanted)
+    throw termsChanged();
 }
 
 /** 약관 동의 이력(account_terms_agreement_logs) — 필수 둘은 동의, 마케팅은 고른 대로(시행 중인 마케팅 약관이 없으면 두 줄) */
 export function staffTermsAgreementRows(input: {
   accountId: number;
   terms: StaffTerms;
+  /** 다시 동의(REAGREEMENT)는 다시 동의할 약관만 남긴다 — 빼면 셋 다 */
+  only?: StaffTermsKey[];
   marketingAgreed: boolean;
   channel: TermsAgreementChannel;
   agreedAt: Date;
@@ -123,11 +208,14 @@ export function staffTermsAgreementRows(input: {
     channel: input.channel,
     clientAddress: input.clientAddress ?? null,
   });
-  return [
-    row(input.terms.termsService.termsVersionId, true),
-    row(input.terms.privacy.termsVersionId, true),
-    ...(input.terms.marketing
-      ? [row(input.terms.marketing.termsVersionId, input.marketingAgreed)]
-      : []),
-  ];
+  return STAFF_TERMS_KEYS.flatMap((key) => {
+    const version = input.terms[key];
+    if (!version || (input.only && !input.only.includes(key))) return [];
+    return [
+      row(
+        version.termsVersionId,
+        key === 'marketing' ? input.marketingAgreed : true,
+      ),
+    ];
+  });
 }

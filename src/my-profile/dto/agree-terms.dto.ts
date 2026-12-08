@@ -1,5 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
   IsBoolean,
   ValidateIf,
   IsNotEmpty,
@@ -7,6 +10,8 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
+
+import { STAFF_TERMS_TYPE_CODES } from '../staff-terms';
 
 const VERSION_MAX = 64; // terms_versions.version 은 길이 제한이 없다 — 위치정보 동의와 같게 넉넉히
 const shownVersion = (field: string) =>
@@ -52,4 +57,16 @@ export class AgreeTermsDto {
   @IsOptional()
   @IsBoolean()
   marketingAgreed?: boolean;
+
+  /**
+   * [선택] 다시 동의 팝업이 보인 약관 유형(WHALEERP-818) — 내 정보의 `reagreementTermsTypeCodes` 가운데 화면에 보인 것. 저장하는 순간의
+   * 다시 동의할 약관과 다르면 409 TERMS_CHANGED 로 거절해, 보지 않은 약관에 이력이 남지 않게 한다. 빼면 견주지 않는다(옛 앱). 첫 동의는
+   * 보지 않는다
+   * @example ["STAFF_PRIVACY"]
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(STAFF_TERMS_TYPE_CODES.length)
+  @IsIn(STAFF_TERMS_TYPE_CODES, { each: true })
+  reagreementTermsTypeCodes?: string[];
 }
