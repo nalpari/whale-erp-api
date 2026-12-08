@@ -8776,6 +8776,287 @@
         ]
       }
     },
+    "/contracts/templates": {
+      "get": {
+        "operationId": "ContractTemplatesController_list",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근로계약 관리 작성 · 수정 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "템플릿 목록 — 이름순",
+        "tags": [
+          "ContractTemplates"
+        ]
+      },
+      "post": {
+        "operationId": "ContractTemplatesController_create",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveContractTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 같은 요일 두 번 · 종업이 시업보다 앞 · 휴게가 근무 밖 · 수습 기간과 감액률 중 하나만 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근로계약 관리 작성 · 수정 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "근무지 점포가 관리 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "CONTRACT_TEMPLATE_NAME_TAKEN — 탭 BP 에 같은 이름의 템플릿이 있다. contractTemplateId 는 그 템플릿이 내가 볼 수 있는 것이면 그 ID(덮어쓰기 PUT 에 쓴다), 아니면 null(다른 이름을 써야 한다)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateNameTakenResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "템플릿 저장. 칸은 모두 비울 수 있다 — 형식 · 범위만 보고, 최저임금 · 주휴일 · 수습 조건은 근로계약을 저장할 때 본다",
+        "tags": [
+          "ContractTemplates"
+        ]
+      }
+    },
+    "/contracts/templates/{contractTemplateId}": {
+      "get": {
+        "operationId": "ContractTemplatesController_get",
+        "parameters": [
+          {
+            "name": "contractTemplateId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근로계약 관리 작성 · 수정 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 템플릿 · 다른 BP · 근무지가 관리 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "템플릿 하나 — 불러오기가 폼에 채우는 값",
+        "tags": [
+          "ContractTemplates"
+        ]
+      },
+      "put": {
+        "operationId": "ContractTemplatesController_update",
+        "parameters": [
+          {
+            "name": "contractTemplateId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveContractTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 같은 요일 두 번 · 종업이 시업보다 앞 · 휴게가 근무 밖 · 수습 기간과 감액률 중 하나만 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근로계약 관리 작성 · 수정 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 템플릿 · 다른 BP · 근무지가 관리 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드) · 근무지 점포가 관리 범위 밖"
+          },
+          "409": {
+            "description": "CONTRACT_TEMPLATE_NAME_TAKEN — 탭 BP 에 같은 이름의 템플릿이 있다. contractTemplateId 는 그 템플릿이 내가 볼 수 있는 것이면 그 ID(덮어쓰기 PUT 에 쓴다), 아니면 null(다른 이름을 써야 한다)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateNameTakenResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "덮어쓰기 — 칸을 모두 본문 값으로 바꾼다(빠진 칸은 비운다). 이름도 바꿀 수 있다",
+        "tags": [
+          "ContractTemplates"
+        ]
+      },
+      "delete": {
+        "operationId": "ContractTemplatesController_remove",
+        "parameters": [
+          {
+            "name": "contractTemplateId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "지웠다"
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "근로계약 관리 작성 · 수정 권한 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 템플릿 · 다른 BP · 근무지가 관리 범위 밖 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "템플릿 삭제",
+        "tags": [
+          "ContractTemplates"
+        ]
+      }
+    },
     "/contracts": {
       "get": {
         "operationId": "ContractsController_list",
@@ -28743,6 +29024,486 @@
           "items"
         ]
       },
+      "ContractTemplateSummaryDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true
+          },
+          "storeName": {
+            "type": "string",
+            "nullable": true,
+            "description": "근무지 점포명 — 근무지가 없으면 null"
+          },
+          "employmentType": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
+          "wageAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "시급 — 원"
+          },
+          "modifiedBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "최종수정 관리자 — 이름, 이름이 없으면 로그인 아이디"
+          },
+          "contractTemplateId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "description": "최종수정 일시(ISO 8601)"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeName",
+          "employmentType",
+          "wageAmount",
+          "modifiedBy",
+          "contractTemplateId",
+          "name",
+          "modifiedAt"
+        ]
+      },
+      "ContractTemplateGroupDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true,
+            "description": "근무지 점포 — 근무지 없는 템플릿 묶음이면 null"
+          },
+          "storeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "description": "이름순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractTemplateSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "storeId",
+          "storeName",
+          "items"
+        ]
+      },
+      "ContractTemplateListResponseDto": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "description": "근무지별 묶음 — 근무지 없는 묶음이 맨 앞, 그다음 점포 이름순. 근무지가 없거나 근무지가 내 관리 범위 안인 템플릿만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractTemplateGroupDto"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "PayMonth": {
+        "type": "string",
+        "enum": [
+          "CURRENT_MONTH",
+          "NEXT_MONTH"
+        ]
+      },
+      "PayMethod": {
+        "type": "string",
+        "enum": [
+          "ACCOUNT",
+          "CASH"
+        ],
+        "description": "급여 지급 방식 — 계좌 · 현금"
+      },
+      "ContractTemplateDetailDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true
+          },
+          "storeName": {
+            "type": "string",
+            "nullable": true,
+            "description": "근무지 점포명 — 근무지가 없으면 null"
+          },
+          "employmentType": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
+          "wageAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "시급 — 원"
+          },
+          "modifiedBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "최종수정 관리자 — 이름, 이름이 없으면 로그인 아이디"
+          },
+          "workLocation": {
+            "type": "string",
+            "nullable": true
+          },
+          "jobTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "workDays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractDetailWorkDayDto"
+            }
+          },
+          "weeklyHoliday": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "mealAllowanceAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "carAllowanceAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "childcareAllowanceAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "monthlyOvertimeHours": {
+            "type": "number",
+            "nullable": true
+          },
+          "baseNightHours": {
+            "type": "number",
+            "nullable": true
+          },
+          "payMonth": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayMonth"
+              }
+            ]
+          },
+          "payDay": {
+            "type": "number",
+            "nullable": true
+          },
+          "payMethod": {
+            "nullable": true,
+            "description": "급여 지급 방식 — 계좌 · 현금",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayMethod"
+              }
+            ]
+          },
+          "probationMonths": {
+            "type": "number",
+            "nullable": true
+          },
+          "probationWageReductionRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "annualLeaveTerms": {
+            "type": "string",
+            "nullable": true
+          },
+          "severancePayTerms": {
+            "type": "string",
+            "nullable": true
+          },
+          "isHealthPensionInsured": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "isEmploymentInjuryInsured": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "contractTemplateId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "description": "최종수정 일시(ISO 8601)"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeName",
+          "employmentType",
+          "wageAmount",
+          "modifiedBy",
+          "workLocation",
+          "jobTitle",
+          "workDays",
+          "weeklyHoliday",
+          "mealAllowanceAmount",
+          "carAllowanceAmount",
+          "childcareAllowanceAmount",
+          "monthlyOvertimeHours",
+          "baseNightHours",
+          "payMonth",
+          "payDay",
+          "payMethod",
+          "probationMonths",
+          "probationWageReductionRate",
+          "annualLeaveTerms",
+          "severancePayTerms",
+          "isHealthPensionInsured",
+          "isEmploymentInjuryInsured",
+          "contractTemplateId",
+          "name",
+          "modifiedAt"
+        ]
+      },
+      "ContractWorkDayDto": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "description": "시업 HH:mm"
+          },
+          "endTime": {
+            "type": "string",
+            "description": "종업 HH:mm. 시업보다 뒤, 같은 날 안"
+          },
+          "breakStartTime": {
+            "type": "string"
+          },
+          "breakEndTime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "weekday",
+          "startTime",
+          "endTime"
+        ]
+      },
+      "SaveContractTemplateDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true,
+            "description": "근무지 — 관리 범위 안 점포. 비우거나 null 이면 근무지 없이 불러온다",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "employmentType": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
+          "workDays": {
+            "nullable": true,
+            "description": "근무 요일 — 근무하는 요일만, 같은 요일은 한 번",
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractWorkDayDto"
+            }
+          },
+          "weeklyHoliday": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "payMonth": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayMonth"
+              }
+            ]
+          },
+          "payMethod": {
+            "nullable": true,
+            "description": "급여 지급 방식 — 계좌 · 현금",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayMethod"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "템플릿 이름 — 앞뒤 공백을 지운 1~50자(NFC). 탭 BP 안에서 겹치지 않는다",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "workLocation": {
+            "type": "string",
+            "nullable": true,
+            "description": "근무 장소 — 계약서 근무 장소 조항",
+            "maxLength": 200
+          },
+          "jobTitle": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50
+          },
+          "wageAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "시급 — 원",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "mealAllowanceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "식대 — 원",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "carAllowanceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "자가운전보조금 — 원",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "childcareAllowanceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "육아수당 — 원",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "monthlyOvertimeHours": {
+            "type": "number",
+            "nullable": true,
+            "description": "월 고정 연장근로 — 시간, 30분 단위"
+          },
+          "baseNightHours": {
+            "type": "number",
+            "nullable": true,
+            "description": "기본시간 중 야간근로 — 시간, 30분 단위"
+          },
+          "payDay": {
+            "type": "number",
+            "nullable": true,
+            "description": "1~31. 31 은 말일",
+            "minimum": 1,
+            "maximum": 31
+          },
+          "probationMonths": {
+            "type": "number",
+            "nullable": true,
+            "description": "수습 기간 — 개월, 1~3. 비우면 수습 없음. 감액률과 함께 넣는다",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "probationWageReductionRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "수습 중 임금 감액률 — %, 0~10. 수습 기간과 함께 넣는다",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "annualLeaveTerms": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          },
+          "severancePayTerms": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          },
+          "isHealthPensionInsured": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "isEmploymentInjuryInsured": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ContractTemplateNameTakenResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`CONTRACT_TEMPLATE_NAME_TAKEN`",
+            "enum": [
+              "CONTRACT_TEMPLATE_NAME_TAKEN"
+            ]
+          },
+          "contractTemplateId": {
+            "type": "number",
+            "nullable": true,
+            "description": "겹친 템플릿 — 내가 볼 수 있으면 그 ID(화면이 덮어쓸지 묻고 PUT 한다), 볼 수 없거나 동시 저장에서 고유 인덱스에 밀렸으면\nnull(다른 이름을 입력하게 한다)"
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "contractTemplateId",
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
       "ContractDraftAction": {
         "type": "string",
         "enum": [
@@ -29019,52 +29780,6 @@
           "FEMALE"
         ],
         "description": "성별 — 남 · 여. 가입 때 직원이 넣은 값과 본인 대조한다(WHALEERP-125). 임시저장은 비워도 된다"
-      },
-      "ContractWorkDayDto": {
-        "type": "object",
-        "properties": {
-          "weekday": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Weekday"
-              }
-            ]
-          },
-          "startTime": {
-            "type": "string",
-            "description": "시업 HH:mm"
-          },
-          "endTime": {
-            "type": "string",
-            "description": "종업 HH:mm. 시업보다 뒤, 같은 날 안"
-          },
-          "breakStartTime": {
-            "type": "string"
-          },
-          "breakEndTime": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "weekday",
-          "startTime",
-          "endTime"
-        ]
-      },
-      "PayMonth": {
-        "type": "string",
-        "enum": [
-          "CURRENT_MONTH",
-          "NEXT_MONTH"
-        ]
-      },
-      "PayMethod": {
-        "type": "string",
-        "enum": [
-          "ACCOUNT",
-          "CASH"
-        ],
-        "description": "급여 지급 방식 — 계좌 · 현금"
       },
       "CreateContractDto": {
         "type": "object",

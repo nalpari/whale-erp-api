@@ -4,8 +4,12 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:19:40Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T02:26:54Z }
 sources:
+  - id: contract-templates
+    resource: ../../prisma/migrations/20261208110641_team3_contract_templates/migration.sql
+    title: 근로계약서 작성 템플릿 contract_templates · contract_template_work_days (WHALEERP-816)
+    last_modified: 2026-12-08T02:26:54Z
   - id: contract-end-reason
     resource: ../../prisma/migrations/20261203104252_team3_contract_end_reason/migration.sql
     title: 근로계약 종료 이유 end_reason · 대체한 새 계약 replaced_by_contract_id (WHALEERP-786)
@@ -234,6 +238,17 @@ NULL means the app still asks — every account that existed before is NULL) and
 가입 · 강제 비밀번호 변경), so a separate table keeps the 1팀 table untouched and matches how 직원 consents already sit by
 `account_id` (`location_consents`). Written by hand into the migration and the 3팀 section of `schema.prisma`, like
 `bulk_exports` at first; `_model.py` · `docs/raw` · the front logical catalog have not caught up yet.
+
+**근로계약서 작성 템플릿 are two hand-written tables** (WHALEERP-816, 2026-12-08 김민식).
+`20261208110641_team3_contract_templates` adds `contract_templates` (`bp_code_id` → 1팀 `bp_codes`, `name` varchar(50) unique per
+BP, `store_id` → 1팀 `stores` nullable, the contract's 근로 조건 columns all nullable with the contracts' types and enums,
+`created_by` · `modified_by` → 1팀 `admin_accounts`, `created_at` · `modified_at`; no `is_deleted` — nothing points at a template,
+so deleting removes the row, and deleting a store deletes its templates in the app — WHALEERP-816 decision) and `contract_template_work_days` (same shape as `contract_work_days`, FK to the template
+**`ON DELETE CASCADE`** — the second non-`RESTRICT` foreign key, since the days are part of the template). Twelve CHECKs copy
+the contracts' ranges (wage, allowances, hours, 지급일, 수습 and its pair, the work-day time rules, plus a non-blank name).
+[^contract-templates] Written by hand into the migration and the 3팀 section of `schema.prisma` (the header counts became
+CHECK 90 · 1팀 외래키 43), like `bulk_exports`; `_model.py` · `docs/raw` · the front logical catalog have not caught up yet.
+Checked by applying every migration to a PGlite database and running the DB e2e (`contract-templates-db`).
 
 **After the freeze, 생년월일 정정 adds two enum values.** `20261026110852_team3_account_birth_date_correction` (WHALEERP-602) adds `BIRTH_DATE` to `account_change_field` and `ADMIN_CORRECTION` to `account_change_channel` (values appended, so the 화면 order is the order added) and rewrites their `COMMENT ON TYPE` plus four column comments. `schema.sql`, `_model.py` and `schema.prisma` were edited by hand to match; the generator was not run (it needs `whale-erp-front` beside this repository).
 
@@ -823,3 +838,4 @@ table where it has them; the rest (`invitation_channel`,
 [^account-status-migration]: 계정 상태에 탈퇴를 더하는 마이그레이션 (2026-10-07)
 [^bulk-exports]: 직원 자료 일괄 저장 테이블 (WHALEERP-336)
 [^account-terms-agreements]: 직원 계정 약관 동의 이력 (WHALEERP-774)
+[^contract-templates]: 근로계약서 작성 템플릿 (WHALEERP-816)
