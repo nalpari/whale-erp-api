@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T05:08:49Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T05:44:12Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
@@ -270,6 +270,7 @@ sources:
   `adjustedAmount` null, `isEntered` false) 선다. 추가 공제는 검토 화면에서 붙인다. 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액
   CHECK). 지급 총액(계산 항목 + 세 금액)이 Int 범위(2,147,483,647)를 넘으면 만들지 않고 400 「금액 합계가 너무 큽니다.」 — 임시저장 ·
   다시 계산과 같은 기준이다. 일괄 작성은 따로 건너뛰지 않아 그 직원에서 요청이 400 으로 끝난다 — 직원마다 트랜잭션이 따로라 앞서 만든 초안은 남고, 그 직원의 계약 금액을 고치기 전에는 다시 돌려도 같은 자리에서 멈춘다(PR #348 리뷰).
+  확정 · 발송 명세서의 줄 이름은 붙일 때 값 그대로, 작성 중 · 검토 중은 마이그레이션 `20261208140607_team3_payslip_item_labor_names` 이 새 이름으로 바꿨다(PAY-02 · PAY-21).
 * **가산 · 3.3%**: `isPremiumApplied` 는 같은 직원(레코드)의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것) 값, 없으면
   true(PAY-05). `isWithholdingApplied` 는 파트타이머만 — 지난 명세서도 파트타이머면 그 값, 아니면 true(PAY-03). 정직원은 false.
 

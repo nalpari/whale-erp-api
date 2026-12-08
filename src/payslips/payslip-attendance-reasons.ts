@@ -27,7 +27,10 @@ export const ATTENDANCE_REVIEW_REASONS = [
 
 export const NO_ATTENDANCE_DETAIL =
   '이번 급여 기간에 등록된 출퇴근 기록이 없습니다.';
-/** 고용형태가 섞인 기간의 「기간 중 계약 변경」 상세 — 마이그레이션(WHALEERP-811)이 남은 사유를 바꾼 글자와 같다 */
+/**
+ * 고용형태가 섞인 기간의 「기간 중 계약 변경」 상세 — WHALEERP-811 마이그레이션의 REPLACE 결과와 글자까지 같다 — 바꾸면 이미
+ * 저장된 사유와 갈리니 새 마이그레이션도 함께.
+ */
 export const MIXED_EMPLOYMENT_DETAIL =
   '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
 /** 상세에 날짜를 늘어놓는 최대 개수 — 넘으면 「외 N일」 */

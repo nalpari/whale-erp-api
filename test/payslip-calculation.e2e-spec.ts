@@ -854,7 +854,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     const changed = d.reviewReasons.find(
       (r) => r.reviewReason === 'CONTRACT_CHANGED',
     )?.detail;
-    // 마이그레이션(WHALEERP-811)이 남은 사유를 바꾼 글자와 같다
+    // 새로 저장하는 글자 = 마이그레이션이 바꾼 글자
     expect(changed).toBe(MIXED_EMPLOYMENT_DETAIL);
   });
 
@@ -1037,12 +1037,17 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     const statuses = ['DRAFTING', 'REVIEWING', 'CONFIRMED', 'SENT'] as const;
     const oldReason =
       '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
+    // 2026-11-10(WHALEERP-662) 전에 저장된 옛 문구 — 사유는 명세서마다 종류 하나라 따로 명세서를 둔다
+    const olderReason =
+      '급여 기간에 고용형태가 다른 근로계약이 걸쳐 있어 기본급 · 주휴수당 · 연장수당을 계산하지 않았습니다. 직접 입력해 주세요.';
     // DB 전체를 고치므로 트랜잭션 안에서 마이그레이션 전 상태를 만들고 돌려 본 뒤 되돌린다 — 다른 테스트의 행을 건드리지 않게
+    // DB 전체의 작성 중 · 검토 중 줄을 잠그고 되돌린다 — 병렬 e2e 와 잠금 대기가 생길 수 있음
     const rollback = new Error('rollback');
     type Seen = {
       masters: Record<string, string>;
       items: Record<string, Record<string, string>>;
       reasons: Record<string, string | null>;
+      olderReasons: Record<string, string | null>;
     };
     const seen = await prisma
       .$transaction(
@@ -1053,40 +1058,49 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
               data: { name },
             });
           const ids: Record<string, number> = {};
-          for (const [i, status] of statuses.entries()) {
-            const start = day(`2025-0${i + 1}-01`);
-            const { payslipId: id } = await tx.payslip.create({
-              data: {
-                staffMemberId,
-                storeId,
-                contractId,
-                periodStartDate: start,
-                periodEndDate: addDays(start, 27),
-                employmentType: 'PART_TIME',
-                attendanceStartDate: start,
-                attendanceEndDate: addDays(start, 27),
-                status,
-              },
-            });
-            ids[status] = id;
-            await tx.payslipItem.createMany({
-              data: masters.map((m) => ({
-                payslipId: id,
-                itemCategory: m.category,
-                payslipItemMasterId: m.payslipItemMasterId,
-                itemName: OLD_NAMES[m.itemCode] ?? m.name,
-              })),
-            });
-            await tx.payslipReviewReason.create({
-              data: {
-                payslipId: id,
-                reviewReason: 'CONTRACT_CHANGED',
-                detail: oldReason,
-              },
-            });
-          }
+          const olderIds: Record<string, number> = {};
+          for (const [v, detail] of [oldReason, olderReason].entries())
+            for (const [i, status] of statuses.entries()) {
+              const start = day(
+                `2025-${String(v * statuses.length + i + 1).padStart(2, '0')}-01`,
+              );
+              const { payslipId: id } = await tx.payslip.create({
+                data: {
+                  staffMemberId,
+                  storeId,
+                  contractId,
+                  periodStartDate: start,
+                  periodEndDate: addDays(start, 27),
+                  employmentType: 'PART_TIME',
+                  attendanceStartDate: start,
+                  attendanceEndDate: addDays(start, 27),
+                  status,
+                },
+              });
+              (v === 0 ? ids : olderIds)[status] = id;
+              await tx.payslipItem.createMany({
+                data: masters.map((m) => ({
+                  payslipId: id,
+                  itemCategory: m.category,
+                  payslipItemMasterId: m.payslipItemMasterId,
+                  itemName: OLD_NAMES[m.itemCode] ?? m.name,
+                })),
+              });
+              await tx.payslipReviewReason.create({
+                data: {
+                  payslipId: id,
+                  reviewReason: 'CONTRACT_CHANGED',
+                  detail,
+                },
+              });
+            }
           for (const st of statements) await tx.$executeRawUnsafe(st);
-          const out: Seen = { masters: {}, items: {}, reasons: {} };
+          const out: Seen = {
+            masters: {},
+            items: {},
+            reasons: {},
+            olderReasons: {},
+          };
           for (const m of await tx.payslipItemMaster.findMany({
             where: { itemCode: { in: Object.keys(OLD_NAMES) } },
           }))
@@ -1104,6 +1118,11 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
                 where: { payslipId: ids[status] },
               })
             ).detail;
+            out.olderReasons[status] = (
+              await tx.payslipReviewReason.findFirstOrThrow({
+                where: { payslipId: olderIds[status] },
+              })
+            ).detail;
           }
           throw Object.assign(rollback, { seen: out });
         },
@@ -1118,7 +1137,11 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
         .filter((m) => !(m.itemCode in OLD_NAMES))
         .map((m) => [m.itemCode, m.name]),
     );
-    const newReason = MIXED_EMPLOYMENT_DETAIL;
+    // 이미 끝난 마이그레이션의 결과라 글자로 둔다 — 이후 문구 변경에 묶이지 않게
+    const newReason =
+      '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
+    const newOlderReason =
+      '급여 기간에 고용형태가 다른 근로계약이 걸쳐 있어 기본급 · 주휴수당 · 연장근로수당을 계산하지 않았습니다. 직접 입력해 주세요.';
 
     expect(seen.masters).toEqual(NEW_NAMES);
     expect(seen.items.DRAFTING).toEqual({ ...NEW_NAMES, ...others });
@@ -1130,6 +1153,12 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       REVIEWING: newReason,
       CONFIRMED: oldReason,
       SENT: oldReason,
+    });
+    expect(seen.olderReasons).toEqual({
+      DRAFTING: newOlderReason,
+      REVIEWING: newOlderReason,
+      CONFIRMED: olderReason,
+      SENT: olderReason,
     });
   });
 
