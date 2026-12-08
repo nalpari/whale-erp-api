@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-30T04:47:17Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T07:24:43Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
@@ -271,14 +271,14 @@ sources:
 * **시급은 `wage_amount`**(고용 형태와 상관없이 시급, 2026-10-12). 없으면 셋 다 계산하지 않는다(null).
 * **정직원** — 기본급 = 시급 × 월 기본시간(`base_hours`, 없으면 null). 급여 기간 중간에 입사 · 퇴사하면(직원 레코드 `hired_date` ·
   `retired_date`) 기간 역일 가운데 재직 역일 비율로 일할한다(PAY-22, 2026-10-26 재영 — 나누는 기준은 노무사 질문에 더함). 주휴는
-  월급에 들어 있어 0. 연장 = 하루 8시간을 넘긴 분 + (하루 몫을 뺀) 주 40시간을 넘긴 분. 연장수당은 근로계약 월간 연장근무
+  월급에 들어 있어 0. 연장 = 하루 8시간을 넘긴 분 + (하루 몫을 뺀) 주 40시간을 넘긴 분. 연장수당은 근로계약 월 고정 연장근로
   (`monthly_overtime_hours`, 포괄 연장)를 뺀 나머지에만 준다(PAY-04, 2026-10-26 재영).
 * **파트타이머** — 기본급 = 연장을 뺀 근무 시간 × 시급. 연장 = 그 요일 계약 소정근로시간(8시간 이하로 본다)을 넘긴 분, 계약하지 않은
   요일은 전부 + 주 40시간 초과(같은 시간은 한 번만). 주휴 = 이 기간이 맡은 주 가운데 주 전체가 계약 기간 안이고 1주 소정근로시간이
   15시간 이상이며 그 주 계약 요일을 모두 출근한(지각 · 조퇴도 출근) 주마다 그 주 실근무 시간(출퇴근 기록, 이 기간이 맡은 날)에서
   연장을 뺀 시간 ÷ 5 × 시급, 40시간 상한(PAY-05 v234 · PAY-04 v237, 2026-10-28 · 29 재영 — WHALEERP-243 노무사 답 질문 1 「총근무시간 ÷
   5」). 연장(계약 소정근로시간 · 하루 8시간 · 주 40시간 초과)을 빼므로 계약 소정근로시간 안에서 일한 시간까지만 센다. 가산을 끈 명세서도
-  같다. 대상 판정은 계약 소정 15시간 그대로다. 결근한 주는 개근이 아니라 주휴가 없다(질문 15). 월간 연장은 빼지 않는다.
+  같다. 대상 판정은 계약 소정 15시간 그대로다. 결근한 주는 개근이 아니라 주휴가 없다(질문 15). 월 고정 연장근로는 빼지 않는다.
 * **가산(`isPremiumApplied`, PAY-05)** — 켜면 연장수당 = 연장 분 × 시급 × 1.5, 끄면 가산 없이 × 1(2026-10-26 재영).
 * **기간 중 계약 변경(2026-10-26 재영, 우리 판단 · 노무 확인 대기)** — `PayInput.contracts` 에 기간에 걸친 계약을 모두 두고 날마다
   그날 효력이 있는 계약(늦게 시작한 것 우선, 덮는 계약이 없는 날은 그 앞 계약)으로 셈한다. 파트타이머 기본급 · 연장은 그날 계약의

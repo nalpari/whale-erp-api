@@ -1,6 +1,9 @@
+import { ApiProperty } from '@nestjs/swagger';
+import type { StoreAmenityValue, Weekday } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -34,6 +37,12 @@ import {
   type StoreStatus,
   type StoreType,
 } from '../store-format';
+import {
+  STORE_AMENITIES,
+  STORE_SUB_IMAGE_MAX,
+  TEN_MINUTE_TIME,
+  WEEKDAYS,
+} from '../store-operation-info';
 
 const NUL_MESSAGE = '쓸 수 없는 문자가 있습니다.';
 
@@ -76,6 +85,67 @@ export class StoreFloorInputDto {
   @Min(0)
   @Max(INT4_MAX)
   seatCount?: number | null;
+}
+
+const TIME_MESSAGE = '시각은 10분 단위 HH:MM 입니다.';
+
+/**
+ * 요일 하나의 영업시간. 정기 휴무 요일도 시각을 받는다. 시작 · 끝은 함께 넣고, 끝은 시작보다 뒤(같은 날 안 — 자정을
+ * 넘기는 영업은 아직 받지 않는다)여야 한다. 일곱 요일을 함께 보내야 하는 것과 시각의 앞뒤는 서비스가 본다.
+ */
+export class StoreBusinessHourInputDto {
+  @ApiProperty({ enum: WEEKDAYS, enumName: 'Weekday' })
+  @IsIn(WEEKDAYS)
+  dayOfWeek: Weekday;
+
+  /** 정기 휴무 */
+  @IsBoolean()
+  isRegularHoliday: boolean;
+
+  /** 영업 시작 — 10분 단위 HH:MM. @example 09:00 */
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @Matches(TEN_MINUTE_TIME, { message: TIME_MESSAGE })
+  openTime?: string | null;
+
+  /** 영업 끝 — 10분 단위 HH:MM. @example 18:00 */
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @Matches(TEN_MINUTE_TIME, { message: TIME_MESSAGE })
+  closeTime?: string | null;
+}
+
+/** 브레이크 타임 하나 — 시작 · 끝을 함께 받는다. */
+export class StoreBreakTimeInputDto {
+  /** 10분 단위 HH:MM. @example 15:00 */
+  @Matches(TEN_MINUTE_TIME, { message: TIME_MESSAGE })
+  startTime: string;
+
+  /** 10분 단위 HH:MM, 시작보다 뒤. @example 16:30 */
+  @Matches(TEN_MINUTE_TIME, { message: TIME_MESSAGE })
+  endTime: string;
+}
+
+/**
+ * 브레이크 타임 — 평일(월~금) · 주말(토 · 일) 묶음마다 하나. 저장할 때 그 묶음 요일 행마다(휴무 요일 포함) 같은 값을 넣는다.
+ * 묶음에서 영업시간이 있는 요일마다 그 영업시간 안이어야 한다. 빼거나 null 이면 그 묶음은 브레이크 타임이 없다.
+ */
+export class StoreBreakTimesInputDto {
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => StoreBreakTimeInputDto)
+  weekday?: StoreBreakTimeInputDto | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => StoreBreakTimeInputDto)
+  weekend?: StoreBreakTimeInputDto | null;
 }
 
 /** 인증과 상관없이 직접 넣는 사업자정보. 빈 값은 지운다. */
@@ -246,6 +316,46 @@ export class SaveStoreDto {
   @Type(() => StoreBusinessInputDto)
   business: StoreBusinessInputDto = new StoreBusinessInputDto();
 
+  /** 점포 소개 — 500자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다). 운영 조건이 아니다. */
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500, { message: '점포 소개는 500자까지입니다.' })
+  @Matches(NO_NUL, { message: NUL_MESSAGE })
+  introduction?: string | null;
+
+  /**
+   * 영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).
+   * 저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.
+   */
+  @ValidateIf(notOmitted)
+  @IsArray()
+  @ArrayMaxSize(7)
+  @ValidateNested({ each: true })
+  @Type(() => StoreBusinessHourInputDto)
+  businessHours: StoreBusinessHourInputDto[] = [];
+
+  /** 브레이크 타임 — 평일 · 주말. 영업시간 행에 함께 저장한다. */
+  @ValidateIf(notOmitted)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => StoreBreakTimesInputDto)
+  breakTimes: StoreBreakTimesInputDto = new StoreBreakTimesInputDto();
+
+  /** 편의시설 — 고른 것 전체(바꿔치기). 한글은 GET /enums/StoreAmenity. 서로 맞지 않는 값도 막지 않는다. */
+  @ApiProperty({
+    enum: STORE_AMENITIES,
+    enumName: 'StoreAmenity',
+    isArray: true,
+  })
+  @ValidateIf(notOmitted)
+  @IsArray()
+  @ArrayMaxSize(STORE_AMENITIES.length)
+  @ArrayUnique({ message: '편의시설이 겹칩니다.' })
+  @IsIn(STORE_AMENITIES, { each: true })
+  amenities: StoreAmenityValue[] = [];
+
   /**
    * 사업자 인증. 인증한 화면에서만 보낸다 — 서버가 다시 확인하고 맞으면 사업자등록번호 · 대표자명 · 개업일자를
    * 저장한다. 이미 번호가 있는 점포는 재인증이라 번호 · 개업일자가 저장된 값과 같아야 한다.
@@ -282,6 +392,18 @@ export class UpdateStoreDto extends SaveStoreDto {
   /** 상세에서 받은 updatedAt 그대로 — 그 사이 누가 고쳤으면 409. */
   @IsUpdatedAt()
   updatedAt: string;
+}
+
+/** 서브 이미지 순서 바꾸기 — 지금 서브 이미지 전체를 새 순서로. 목록이 지금과 다르면(그 사이 올리거나 지움) 409. */
+export class ReorderStoreSubImagesDto {
+  /** 서브 이미지 fileId 를 보일 순서대로. @example [83, 81, 82] */
+  @IsArray()
+  @ArrayMaxSize(STORE_SUB_IMAGE_MAX)
+  @ArrayUnique({ message: '같은 이미지가 두 번 있습니다.' })
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(INT4_MAX, { each: true })
+  fileIds: number[];
 }
 
 /** 저장 전 인증 확인. 수정 화면이면 그 점포를 빼고 번호 중복을 본다. */

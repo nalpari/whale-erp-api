@@ -231,6 +231,8 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       await prisma.contract.deleteMany({ where: byStore });
       await prisma.staffMember.deleteMany({ where: byStore });
       await prisma.storeImageFile.deleteMany({ where: byStore });
+      await prisma.storeBusinessHour.deleteMany({ where: byStore });
+      await prisma.storeAmenity.deleteMany({ where: byStore });
       await prisma.storeFloor.deleteMany({ where: byStore });
       await prisma.storeBusinessProfile.deleteMany({ where: byStore });
       await prisma.storeChangeHistory.deleteMany({ where: byStore });
@@ -386,6 +388,9 @@ describe('점포 정보 관리 (e2e, DB)', () => {
         storeStatus: 'OPERATING',
         latitude: 37.491234,
         longitude: 127.012345,
+        // 점포 주소 · 연락처도 운영 조건이다(2026-12-02)
+        address: '서울특별시 서초구 서초대로 1',
+        phone: '0212345678',
         businessVerification: {
           bizRegistrationNumber: nextBizNumber(),
           ceoName: '김대표',
@@ -405,8 +410,11 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       .send({
         ...formOf(operating),
         storeStatus: 'CLOSED',
+        // 운영 중인 점포는 좌표 · 주소 · 연락처를 지울 수 없다 — 폐점으로 저장할 때도 다시 보낸다
         latitude: 37.491234,
         longitude: 127.012345,
+        address: '서울특별시 서초구 서초대로 1',
+        phone: '0212345678',
       })
       .expect(200);
     const kstToday = new Date(Date.now() + 9 * 3_600_000)
@@ -748,6 +756,176 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       ['첫 사진.png', '둘째 사진.png'],
       ['둘째 사진.png', null],
     ]);
+  });
+
+  // 운영정보(2026-12-02) — TIME 칸이 어댑터를 지나 HH:MM 으로 돌아오는지, 편의시설 enum 이 실제 타입에 들어가는지 본다.
+  it('점포 소개 · 영업시간 · 브레이크 타임 · 편의시설을 저장하고 상세로 그대로 돌려받는다', async () => {
+    const { storeId } = await create('운영정보');
+    const week = (
+      ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
+    ).map((dayOfWeek) => ({
+      dayOfWeek,
+      isRegularHoliday: dayOfWeek === 'SUN',
+      openTime: '09:00',
+      closeTime: dayOfWeek === 'SAT' ? '15:00' : '21:30',
+    }));
+    await call('put', `/stores/${storeId}`)
+      .send({
+        ...formOf(await detail(storeId)),
+        introduction: '첫 줄\n둘째 줄',
+        businessHours: week,
+        breakTimes: {
+          weekday: { startTime: '15:00', endTime: '16:30' },
+          weekend: { startTime: '12:00', endTime: '13:00' },
+        },
+        amenities: ['WIFI', 'NO_KIDS_ZONE', 'HIGH_CHAIR'],
+      })
+      .expect(200);
+    const saved = await detail(storeId);
+    expect(saved.introduction).toBe('첫 줄\n둘째 줄');
+    expect(saved.businessHours).toHaveLength(7);
+    expect(saved.businessHours[0]).toEqual({
+      dayOfWeek: 'MON',
+      isRegularHoliday: false,
+      openTime: '09:00',
+      closeTime: '21:30',
+      breakStartTime: '15:00',
+      breakEndTime: '16:30',
+    });
+    expect(saved.businessHours[6]).toMatchObject({
+      dayOfWeek: 'SUN',
+      isRegularHoliday: true,
+      breakStartTime: '12:00',
+    });
+    expect(saved.breakTimes).toEqual({
+      weekday: { startTime: '15:00', endTime: '16:30' },
+      weekend: { startTime: '12:00', endTime: '13:00' },
+    });
+    expect(saved.amenities).toEqual(['WIFI', 'HIGH_CHAIR', 'NO_KIDS_ZONE']);
+    const fields = (
+      await prisma.storeChangeHistory.findMany({
+        where: { storeId },
+        select: { field: true },
+      })
+    ).map((h) => h.field);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        '점포 소개',
+        '영업시간',
+        '브레이크 타임',
+        '편의시설',
+      ]),
+    );
+
+    // 그대로 돌려보내면 다시 쓰지 않는다 — 이력이 늘지 않는다
+    const count = await prisma.storeChangeHistory.count({ where: { storeId } });
+    await call('put', `/stores/${storeId}`)
+      .send({
+        ...formOf(saved),
+        introduction: saved.introduction,
+        businessHours: week,
+        breakTimes: saved.breakTimes,
+        amenities: saved.amenities,
+      })
+      .expect(200);
+    expect(await prisma.storeChangeHistory.count({ where: { storeId } })).toBe(
+      count,
+    );
+
+    // 브레이크 타임이 영업시간 밖이면 400 이고 아무것도 바뀌지 않는다
+    const latest = await detail(storeId);
+    const rejected = await call('put', `/stores/${storeId}`)
+      .send({
+        ...formOf(latest),
+        businessHours: week,
+        breakTimes: { weekend: { startTime: '14:00', endTime: '16:00' } },
+      })
+      .expect(400);
+    expect((rejected.body as { message: string }).message).toBe(
+      '주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.',
+    );
+    expect((await detail(storeId)).amenities).toHaveLength(3);
+  });
+
+  it('운영으로 바꾸려면 점포 주소 · 연락처도 있어야 한다 — 상세의 missingForOperation 에도 보인다', async () => {
+    const { storeId } = await create('주소 없는 점포');
+    const before = await detail(storeId);
+    expect(before.transitions.missingForOperation).toEqual(
+      expect.arrayContaining(['ADDRESS', 'PHONE']),
+    );
+    const rejected = await call('put', `/stores/${storeId}`)
+      .send({
+        ...formOf(before),
+        storeStatus: 'OPERATING',
+        latitude: 37.491234,
+        longitude: 127.012345,
+        businessVerification: {
+          bizRegistrationNumber: nextBizNumber(),
+          ceoName: '김대표',
+          openDate: '2020-03-02',
+        },
+      })
+      .expect(400);
+    expect((rejected.body as { message: string }).message).toBe(
+      '운영으로 바꾸려면 다음이 필요합니다 — 점포 주소, 점포 연락처.',
+    );
+    expect((await detail(storeId)).storeStatusCode).toBe('NOT_OPERATING');
+  });
+
+  // 순서 고유는 EXCLUDE … DEFERRABLE 이다 — 한 UPDATE 로 맞바꾸는 것이 실제 DB 에서 걸리지 않는지 본다.
+  it('서브 이미지는 맨 뒤에 붙고, 순서를 맞바꾸고, 지우면 당겨지며, 9장을 넘지 않는다', async () => {
+    const { storeId } = await create('서브 이미지');
+    const add = (name: string) =>
+      call('post', `/stores/${storeId}/sub-images`).attach('file', PNG, name);
+    const ids: number[] = [];
+    for (const name of ['a.png', 'b.png', 'c.png']) {
+      const res = await add(name).expect(201);
+      ids.push((res.body as { fileId: number }).fileId);
+    }
+    // 대표 이미지는 서브와 따로다
+    await call('put', `/stores/${storeId}/image`)
+      .attach('file', PNG, '대표.png')
+      .expect(200);
+
+    const reordered = await call('put', `/stores/${storeId}/sub-images/order`)
+      .send({ fileIds: [ids[2], ids[0], ids[1]] })
+      .expect(200);
+    expect(
+      (reordered.body as { fileName: string; displayOrder: number }[]).map(
+        (i) => [i.fileName, i.displayOrder],
+      ),
+    ).toEqual([
+      ['c.png', 1],
+      ['a.png', 2],
+      ['b.png', 3],
+    ]);
+    await call('put', `/stores/${storeId}/sub-images/order`)
+      .send({ fileIds: [ids[0], ids[1]] })
+      .expect(409);
+
+    await call('delete', `/stores/${storeId}/sub-images/${ids[0]}`).expect(204);
+    const after = await detail(storeId);
+    expect(after.image).toMatchObject({ fileName: '대표.png' });
+    expect(after.subImages.map((i) => [i.fileName, i.displayOrder])).toEqual([
+      ['c.png', 1],
+      ['b.png', 2],
+    ]);
+
+    for (let i = 0; i < 7; i++) await add(`more-${i}.png`).expect(201);
+    const full = await add('tenth.png').expect(409);
+    expect((full.body as { message: string }).message).toBe(
+      '서브 이미지는 9장까지 올릴 수 있습니다.',
+    );
+    expect(
+      await prisma.storeImageFile.count({
+        where: { storeId, isDeleted: false, imageKind: 'SUB' },
+      }),
+    ).toBe(9);
+    const history = await prisma.storeChangeHistory.count({
+      where: { storeId, field: '서브 이미지' },
+    });
+    // 올리기 3 + 순서 1 + 지우기 1 + 올리기 7
+    expect(history).toBe(12);
   });
 
   it('일부 점포만 맡은 관리자는 자기가 등록한 점포만 본다 — 매핑이 실제로 걸린다', async () => {

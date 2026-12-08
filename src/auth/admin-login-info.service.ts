@@ -9,6 +9,7 @@ import { HQ_TRADE_NAME_SELECT, tradeNameOf } from '../bp-codes/hq-profile';
 import { CodesService } from '../codes/codes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ACCOUNT_UNAVAILABLE_MESSAGE } from './access-messages';
+import { currentAdminTerms, outdatedAdminTerms } from './admin-terms';
 import { AdminLoginInfoResponseDto } from './dto/admin-login-info.response.dto';
 import { buildMenuTree } from './menu-tree';
 
@@ -49,6 +50,10 @@ export class AdminLoginInfoService {
    * 행마다 `updatedAt` · `isDeleted`, 메뉴는 위치(상위 · 순서 · 단계)도. 최근 시각 · 개수로 줄이지 않는 이유는 점포 목록 버전과 같다 — `@updatedAt` 은
    * 커밋이 아니라 쿼리를 만들 때 시각이라, 늦게 커밋된 수정이 먼저 커밋된 것보다 이른 시각을 가질 수 있다.
    *
+   * 다시 동의할 약관(login-info 의 `reagreementTerms` 와 같은 계산)의 id 도 담는다 — 전환 배치는 계정 · 메뉴를 건드리지 않고 약관만
+   * 켜므로, 이것이 없으면 로그인한 채로는 재동의 팝업이 뜨지 않는다(관리자 세션은 쓰는 동안 계속 늘어난다, front 리뷰 2026-12-07).
+   * 적용 중 버전이 아니라 다시 동의할 목록을 담아, 간주 동의로 시행된 버전(칸도 함께 옮김)은 값을 바꾸지 않는다.
+   *
    * 공통코드(`SERVICE` 사용중지로 빠지는 메뉴 포함)는 담지 않는다 — 늦어도 다음 로그인 때, 다른 이유로 버전이 바뀌면
    * 그때 함께 반영된다. 계정은 사용 중 · 지우지 않은 것만 읽어, 상태 확인과 해시에 쓰는 `updatedAt` 이 한 조회에서
    * 나온다. 읽은 뒤 바뀐 상태는 다음 호출에서 403 이다.
@@ -56,10 +61,17 @@ export class AdminLoginInfoService {
   async version(adminAccountId: number): Promise<{ version: string }> {
     const account = await this.prisma.adminAccount.findFirst({
       where: { adminAccountId, isDeleted: false, accountStatusCode: 'ACTIVE' },
-      select: { updatedAt: true, roleGroupId: true, bpCodeId: true },
+      select: {
+        updatedAt: true,
+        roleGroupId: true,
+        bpCodeId: true,
+        termsAgreedAt: true,
+        termsOfUseVersionId: true,
+        privacyVersionId: true,
+      },
     });
     if (!account) throw new ForbiddenException(ACCOUNT_UNAVAILABLE_MESSAGE);
-    const [group, groupMenus, menus, bp] = await Promise.all([
+    const [group, groupMenus, menus, bp, terms] = await Promise.all([
       this.prisma.roleGroup.findUnique({
         where: { roleGroupId: account.roleGroupId },
         select: { updatedAt: true, isDeleted: true },
@@ -77,6 +89,7 @@ export class AdminLoginInfoService {
         where: { bpCodeId: account.bpCodeId },
         select: { updatedAt: true },
       }),
+      currentAdminTerms(this.prisma),
     ]);
     const hash = createHash('sha256').update(
       [
@@ -85,6 +98,9 @@ export class AdminLoginInfoService {
         `groupMenus:${rowsKey(groupMenus)}`,
         `menus:${rowsKey(menus)}|positions:${menus.map((m) => `${m.parentMenuId ?? '-'}.${m.sortOrder}.${m.depth}`).join(',')}`,
         `bp:${bp?.updatedAt.getTime() ?? '-'}`,
+        `reagreement:${outdatedAdminTerms(account, terms)
+          .map((t) => t.termsVersionId)
+          .join(',')}`,
       ].join('|'),
     );
     // 내부 값(id · 시각)을 그대로 내보내지 않고 짧은 지문으로 — front 는 비교만 한다.
@@ -104,6 +120,8 @@ export class AdminLoginInfoService {
         isPasswordChangeRequired: true,
         joinPathCode: true,
         termsAgreedAt: true,
+        termsOfUseVersionId: true,
+        privacyVersionId: true,
         accountStatusCode: true,
         isDeleted: true,
         bpCode: {
@@ -194,6 +212,12 @@ export class AdminLoginInfoService {
         isTermsAgreementRequired:
           account.joinPathCode === 'PLATFORM_REGISTERED' &&
           account.termsAgreedAt === null,
+        // 동의한 버전이 적용 중 버전과 다른 약관 — 재동의 버전이 시행됐거나 미사용이던 계정이 간주 동의에서 빠졌다. 비어 있지 않으면
+        // 관리자 웹이 재동의 팝업을 띄우고 POST /auth/admin/me/terms-reagreements 로 보낸다(서버는 다른 경로를 막지 않는다).
+        reagreementTerms: outdatedAdminTerms(
+          account,
+          await currentAdminTerms(this.prisma),
+        ),
       },
       menus: buildMenuTree(menus, permissions),
       // 플랫폼 사용자는 점포 매핑 없이 BP 를 골라 일한다(front system.md). 고객 BP 점포 범위는 WHALEERP-301.

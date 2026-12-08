@@ -3,6 +3,7 @@ import {
   Gender,
   ContractDocumentKind,
   ContractDraftAction,
+  ContractEndReason,
   ContractMethod,
   ContractStatus,
   EmploymentType,
@@ -85,6 +86,16 @@ export class ContractListItemDto {
   /** 재계약이면 직전 계약 ID(WHALEERP-156) — 상태 칸에 「재계약」을 붙인다. 아니면 null */
   @ApiProperty({ nullable: true, type: Number })
   previousContractId: number | null;
+  /**
+   * 종료 이유(WHALEERP-786) — 계약 종료(ENDED)일 때 마지막 종료 이력의 이유. 새 계약으로 대체되면 REPLACED(상태 칸 「계약 종료 · 새 계약으로
+   * 대체」). 그 밖의 종료(퇴직 · 관리자 종료 · 재계약 시작 등) · 옛 종료 · 종료가 아닌 계약은 null. 한글은 `GET /enums/ContractEndReason`
+   */
+  @ApiProperty({
+    enum: ContractEndReason,
+    enumName: 'ContractEndReason',
+    nullable: true,
+  })
+  endReason: ContractEndReason | null;
 }
 
 /** 상태별 계약 수 */
@@ -126,6 +137,19 @@ export class ContractStatusHistoryDto {
   actor: StatusChangeActor;
   /** ISO 8601 */
   changedAt: string;
+  /**
+   * 종료 이유(WHALEERP-786) — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체되면 REPLACED(「계약 종료(새 계약으로 대체)」). 그 밖의 줄 ·
+   * 대체가 아닌 종료 · 옛 이력은 null
+   */
+  @ApiProperty({
+    enum: ContractEndReason,
+    enumName: 'ContractEndReason',
+    nullable: true,
+  })
+  endReason: ContractEndReason | null;
+  /** 대체한 새 계약 ID(WHALEERP-786) — 종료 이유가 대체일 때. 그 계약이 지워졌으면(임시저장 삭제 · 파기) null — 화면은 「새 계약 보기」를 두지 않는다 */
+  @ApiProperty({ nullable: true, type: Number })
+  replacedByContractId: number | null;
 }
 
 /** 근무 요일 한 줄. 시각은 HH:mm */
@@ -167,10 +191,10 @@ export class ContractTermsDto {
   /** 월 기본시간 — 시간(0.5 단위) */
   @ApiProperty({ nullable: true, type: Number })
   baseHours: number | null;
-  /** 월간 연장근무 — 시간 */
+  /** 월 고정 연장근로 — 시간. 정직원 월급에 미리 넣는 연장근로 시간 — 급여명세서 연장수당은 실제 연장에서 이 시간을 뺀 만큼만 준다 — 달 중간 입 · 퇴사나 계약 변경이면 그 계약이 효력인 재직 날만큼 일할한 시간을 뺀다(PAY-04) */
   @ApiProperty({ nullable: true, type: Number })
   monthlyOvertimeHours: number | null;
-  /** 기본시간 중 야간근무 — 시간 */
+  /** 기본시간 중 야간근로 — 시간 */
   @ApiProperty({ nullable: true, type: Number })
   baseNightHours: number | null;
   /** 기본시간 중 휴일근무 — 시간. 화면(front #15)에서는 받지 않는다. 칸은 남아 있다 */
@@ -357,8 +381,8 @@ export class ContractDetailDto extends ContractTermsDto {
   modifiedBy: string | null;
   /**
    * 재발송(POST …/send)을 정책상 할 수 있는가 — 서명 요청 전 · 서명 대기 · 서명 거절 · 계약 기간 만료(WHALEERP-153). 가입한 직원은 앱 알림, 가입 전
-   * 직원은 가입 초대이거나 그 번호에 계정이 있으면 소속 추가 확인 요청이다(WHALEERP-130). 서명 거절 · 계약 기간 만료는 되살릴 수 없거나
-   * (REOPEN_BLOCKED) 다른 점포 근무 시간과 겹치면(WORK_TIME_OVERLAP) false. 상세 화면이 재발송 버튼을 이 값으로 보인다. 정책만
+   * 직원은 가입 초대이거나 그 번호에 계정이 있으면 소속 추가 확인 요청이다(WHALEERP-130). 서명 거절 · 계약 기간 만료는 되살릴 수 없으면
+   * (REOPEN_BLOCKED) false. 상세 화면이 재발송 버튼을 이 값으로 보인다. 정책만
    * 본다 — 유선번호(409 SEND_PHONE_NOT_MOBILE) · 발송 설정 없음(503) · 그 계정이 이 점포에 재직 중(409)은 true 여도 보낼 때 막힌다
    */
   canResend: boolean;
@@ -370,6 +394,12 @@ export class ContractDetailDto extends ContractTermsDto {
   renewedBy: number | null;
   /** 직원이 가입을 마쳤는가 — 서명 거절 · 계약 기간 만료 재발송이 앱(서명 대기)으로 가는지 가입 초대(서명 요청 전)로 가는지 확인창 문구를 가른다 */
   staffJoined: boolean;
+  /**
+   * 가입 초대를 다시 보낼 수 있는가(POST …/invitation, WHALEERP-803) — 종이 계약 · 서명 완료이고 직원이 아직 가입하지 않았고 재직
+   * 중(퇴직일 없음)이다. 상세 화면이 [가입 초대 재발송] 버튼을 이 값으로 보인다. 정책만 본다 — 유선번호 · 발송 설정 없음 · 그 계정이
+   * 이 점포에 재직 중은 true 여도 보낼 때 막힌다(재발송과 같다)
+   */
+  canResendInvitation: boolean;
   /** 직원의 신고 정보(주민등록번호 · 급여 계좌) — 읽기만. 풀 수 없어도 상세는 열리고 이 칸만 UNAVAILABLE 이다 */
   taxProfile: ContractTaxProfileDto;
 }

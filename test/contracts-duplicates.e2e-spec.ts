@@ -17,8 +17,8 @@ import { RetirementService } from '../src/staff-members/retirement.service';
 import { StaffSignupService } from '../src/staff-signup/staff-signup.service';
 import { createBp } from './hq-bp';
 
-// 계약 중복 검사(WHALEERP-129)를 실제 DB 로 확인한다. 대체(지우기 · 종료) · 가입 전 레코드 재사용 · 다른 점포
-// 근무 시간 겹침이 여러 표와 관계 조건(staffMember.phone, contracts none)에 걸쳐 있어 목으로는 증명되지 않는다.
+// 계약 중복 검사(WHALEERP-129)를 실제 DB 로 확인한다. 대체(지우기 · 종료) · 가입 전 레코드 재사용이 여러 표와
+// 관계 조건(staffMember.phone, contracts none)에 걸쳐 있어 목으로는 증명되지 않는다. 다른 점포 근무 시간 겹침은 보지 않는다(WHALEERP-797).
 describe('계약 중복 검사 (e2e, DB)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -189,6 +189,68 @@ describe('계약 중복 검사 (e2e, DB)', () => {
     expect(await recordsOf(phone)).toHaveLength(1);
   });
 
+  it('대체로 닫은 계약의 종료 이력에 이유(REPLACED)와 새 계약을 남기고, 상세 · 목록이 싣는다(WHALEERP-786)', async () => {
+    const phone = nextPhone();
+    const first = await contracts.create(dto(phone), adminId);
+    const second = await contracts.create(
+      dto(phone, { replaceContractIds: [first.contractId] }),
+      adminId,
+    );
+
+    const ended = await prisma.contractStatusHistory.findFirstOrThrow({
+      where: { contractId: first.contractId, toStatus: 'ENDED' },
+    });
+    expect(ended).toMatchObject({
+      endReason: 'REPLACED',
+      replacedByContractId: second.contractId,
+    });
+    const detail = await contracts.findOne(adminId, first.contractId);
+    expect(detail.histories[0]).toMatchObject({
+      toStatus: 'ENDED',
+      endReason: 'REPLACED',
+      replacedByContractId: second.contractId,
+    });
+    // 새 계약의 첫 이력은 종료가 아니라 이유가 없다
+    const created = await contracts.findOne(adminId, second.contractId);
+    expect(created.histories.every((h) => h.endReason === null)).toBe(true);
+    const listed = await contracts.list(adminId, {
+      page: 1,
+      pageSize: 100,
+      staffMemberName: '남도현',
+    });
+    const row = (id: number) => listed.items.find((i) => i.contractId === id);
+    expect(row(first.contractId)?.endReason).toBe('REPLACED');
+    expect(row(second.contractId)?.endReason).toBeNull();
+  });
+
+  it('임시저장으로 대체한 뒤 그 임시저장을 지워도 외래키 오류 없이 링크만 비워지고 이유는 남는다(WHALEERP-786)', async () => {
+    const phone = nextPhone();
+    const first = await contracts.create(dto(phone), adminId);
+    const draft = await contracts.create(
+      dto(phone, {
+        isTemporarySave: true,
+        replaceContractIds: [first.contractId],
+      }),
+      adminId,
+    );
+    await expect(
+      prisma.contractStatusHistory.findFirstOrThrow({
+        where: { contractId: first.contractId, toStatus: 'ENDED' },
+      }),
+    ).resolves.toMatchObject({ replacedByContractId: draft.contractId });
+
+    await contracts.remove(adminId, draft.contractId);
+
+    await expect(
+      prisma.contractStatusHistory.findFirstOrThrow({
+        where: { contractId: first.contractId, toStatus: 'ENDED' },
+      }),
+    ).resolves.toMatchObject({
+      endReason: 'REPLACED',
+      replacedByContractId: null,
+    });
+  });
+
   it('진행 중 계약이 없어도(거부 뒤) 같은 번호의 가입 전 레코드를 다시 쓴다', async () => {
     const phone = nextPhone();
     const first = await contracts.create(dto(phone), adminId);
@@ -202,87 +264,57 @@ describe('계약 중복 검사 (e2e, DB)', () => {
     expect(await recordsOf(phone)).toHaveLength(1);
   });
 
-  it('다른 점포 계약과 근무 시간이 겹치면 초안 저장을 막고, 임시저장 · 겹치지 않는 시간은 받는다', async () => {
+  it('다른 점포 계약과 근무 시간이 겹쳐도 초안 저장 · 이어 쓰기 · 재발송을 막지 않는다(WHALEERP-797)', async () => {
     const phone = nextPhone();
     await contracts.create(dto(phone), adminId); // 월 10:00-16:00
+    const elsewhere = (over: Partial<CreateContractDto> = {}) =>
+      dto(phone, {
+        storeId: otherStoreId,
+        workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
+        ...over,
+      });
 
-    const elsewhere = (over: Partial<CreateContractDto>) =>
-      dto(phone, { storeId: otherStoreId, ...over });
-    const body = await conflictOf(
-      contracts.create(
-        elsewhere({
-          workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
-        }),
-        adminId,
-      ),
-    );
-    // 내 근무와 겹친 요일 · 시각만 — 점포는 드러내지 않는다(WHALEERP-744). 월 10-16 × 월 14-20 → 월 14-16
-    expect(body).toEqual({
-      statusCode: 409,
-      error: 'Conflict',
-      code: 'WORK_TIME_OVERLAP',
-      message: '월 14:00~16:00 근무가 다른 점포 근로계약과 겹칩니다.',
-      overlaps: [{ weekday: 'MON', startTime: '14:00', endTime: '16:00' }],
-    });
-    expect(await recordsOf(phone, otherStoreId)).toHaveLength(0);
+    // 초안 저장
+    const saved = await contracts.create(elsewhere(), adminId);
+    expect(saved.status).toBe('PENDING_SEND');
 
-    // 임시저장은 보지 않는다
+    // 임시저장을 이어 써서 초안 저장으로 넘길 때
     const draft = await contracts.create(
       elsewhere({
         isTemporarySave: true,
-        workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
+        replaceContractIds: [saved.contractId],
       }),
       adminId,
     );
-    // 이어 쓰기로 초안 저장에 넘길 때 다시 본다
-    await conflictOf(
-      contracts.update(
-        adminId,
-        draft.contractId,
-        elsewhere({
-          workDays: [{ weekday: 'MON', startTime: '14:00', endTime: '20:00' }],
-        }),
-      ),
-    );
-    // 맞닿는 시간(16:00 시업)이면 받는다
     await expect(
-      contracts.update(
-        adminId,
-        draft.contractId,
-        elsewhere({
-          workDays: [{ weekday: 'MON', startTime: '16:00', endTime: '20:00' }],
-        }),
-      ),
+      contracts.update(adminId, draft.contractId, elsewhere()),
     ).resolves.toMatchObject({ contractId: draft.contractId });
-  });
-
-  it('퇴직한 레코드의 계약은 퇴직일까지만 겹침을 본다', async () => {
-    const phone = nextPhone();
-    const { contractId, staffMemberId } = await contracts.create(
-      dto(phone),
-      adminId,
-    ); // 월 10:00-16:00, 11-01 부터 종료일 없음
-    await prisma.contract.update({
-      where: { contractId },
-      data: { status: 'SIGNED' },
-    });
-    // 퇴직 처리는 체결 완료 계약을 닫지 않는다
-    await prisma.staffMember.update({
-      where: { staffMemberId },
-      data: {
-        employmentStatus: 'RETIRED',
-        retiredDate: new Date('2026-12-31T00:00:00.000Z'),
-      },
-    });
-    const elsewhere = (startDate: string) =>
-      dto(phone, { storeId: otherStoreId, startDate });
-
-    // 퇴직일 전부터면 겹친다
-    await conflictOf(contracts.create(elsewhere('2026-12-01'), adminId));
-    // 퇴직일 뒤부터면 받는다
+    // 임시저장에서 초안 저장으로 넘어갔다 — 계정 없는 번호라 가입 초대(발송 대기)
     await expect(
-      contracts.create(elsewhere('2027-01-01'), adminId),
-    ).resolves.toMatchObject({ contractId: expect.any(Number) as number });
+      prisma.contract.findUniqueOrThrow({
+        where: { contractId: draft.contractId },
+        select: { status: true },
+      }),
+    ).resolves.toEqual({ status: 'PENDING_SEND' });
+
+    // 서명 거절을 다시 보낼 때 — 상세도 재발송 버튼을 보인다
+    await prisma.contract.update({
+      where: { contractId: draft.contractId },
+      data: { status: 'REJECTED' },
+    });
+    expect((await contracts.findOne(adminId, draft.contractId)).canResend).toBe(
+      true,
+    );
+    await expect(
+      sender.send(adminId, draft.contractId, new Date()),
+    ).resolves.toMatchObject({ status: 'PENDING_SEND' });
+    // 가입 초대로 다시 보내 발송 대기로 되살아났다
+    await expect(
+      prisma.contract.findUniqueOrThrow({
+        where: { contractId: draft.contractId },
+        select: { status: true },
+      }),
+    ).resolves.toEqual({ status: 'PENDING_SEND' });
   });
 
   it('같은 번호라도 이름이 다르면 가입 전 레코드를 다시 쓰지 않고 새로 만든다', async () => {
@@ -949,14 +981,76 @@ describe('계약 중복 검사 (e2e, DB)', () => {
       );
     });
 
-    it('날인 대기(서명 대기)는 종료하지 못한다 — 409', async () => {
+    it.each(['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] as const)(
+      '직원 서명 대기 · 직원 수정 요청(%s)도 종료로 닫는다 — 이력(관리자)을 남긴다(WHALEERP-800)',
+      async (status) => {
+        const { contractId } = await contracts.create(
+          dto(nextPhone()),
+          adminId,
+        );
+        await prisma.contract.update({
+          where: { contractId },
+          data: { status },
+        });
+        await expect(sender.end(adminId, contractId)).resolves.toEqual({
+          contractId,
+          status: 'ENDED',
+        });
+        await expect(
+          prisma.contractStatusHistory.findFirstOrThrow({
+            where: { contractId, toStatus: 'ENDED' },
+            select: { fromStatus: true, actor: true },
+          }),
+        ).resolves.toEqual({ fromStatus: status, actor: 'ADMIN' });
+      },
+    );
+
+    it('체결 완료는 종료하지 못한다 — 409(대체 · 퇴직으로 닫는다)', async () => {
       const { contractId } = await contracts.create(dto(nextPhone()), adminId);
       await prisma.contract.update({
         where: { contractId },
-        data: { status: 'PENDING_SIGNATURE' },
+        data: { status: 'SIGNED' },
       });
       const body = await conflictOf(sender.end(adminId, contractId));
-      expect(body).toMatchObject({ code: 'CONTRACT_STATUS_CONFLICT' });
+      expect(body).toMatchObject({
+        code: 'CONTRACT_STATUS_CONFLICT',
+        status: 'SIGNED',
+      });
+    });
+
+    it('가입한 직원의 서명 대기를 종료하면 같은 번호로 새로 작성할 수 있다 — 계약 없이 남은 그 레코드에 잇는다(WHALEERP-801)', async () => {
+      const phone = nextPhone();
+      const first = await contracts.create(dto(phone), adminId);
+      await prisma.contract.update({
+        where: { contractId: first.contractId },
+        data: { status: 'PENDING_SIGNATURE' },
+      });
+      await prisma.staffMember.update({
+        where: { staffMemberId: first.staffMemberId },
+        data: { joinStatus: 'JOINED' },
+      });
+      // 진행 중 계약이 있으면 막고 그 계약을 이어 쓰거나 종료하라고 알린다
+      const blocked = await conflictOf(contracts.create(dto(phone), adminId));
+      expect(blocked).toMatchObject({
+        message: expect.stringContaining(
+          '그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
+        ) as string,
+      });
+
+      await sender.end(adminId, first.contractId);
+      const second = await contracts.create(dto(phone), adminId);
+      expect(second.staffMemberId).toBe(first.staffMemberId);
+      expect(await recordsOf(phone)).toHaveLength(1);
+      // 가입한 직원이라 앱으로 받는다(서명 대기), 재계약이 아니다
+      await expect(
+        prisma.contract.findUniqueOrThrow({
+          where: { contractId: second.contractId },
+          select: { status: true, previousContractId: true },
+        }),
+      ).resolves.toEqual({
+        status: 'PENDING_SIGNATURE',
+        previousContractId: null,
+      });
     });
 
     it('가입한 직원 · 탈퇴 계정만 있는 번호는 재발송할 수 있다', async () => {
@@ -990,7 +1084,7 @@ describe('계약 중복 검사 (e2e, DB)', () => {
       );
     });
 
-    it('발송 대기가 아니면 종료하지 못한다 — 409 에 지금 상태를 싣는다', async () => {
+    it('임시저장은 종료하지 못한다 — 409 에 지금 상태를 싣는다(지운다)', async () => {
       const draft = await contracts.create(
         dto(nextPhone(), { isTemporarySave: true }),
         adminId,

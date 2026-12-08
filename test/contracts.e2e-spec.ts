@@ -38,6 +38,8 @@ describe('근로계약 목록 (e2e)', () => {
       count: jest.fn<Promise<number>, [Prisma.ContractCountArgs]>(),
       groupBy: jest.fn(),
       findUnique: jest.fn(),
+      // 종이 계약 가입 초대(WHALEERP-803)가 알릴 고용 형태 · 직무 — 계약을 쓰지 않고 읽기만 한다
+      findUniqueOrThrow: jest.fn(),
       // 같은 점포 가입 재직 직원의 최근 체결 계약(자동 재계약) — 없다
       findFirst: jest.fn().mockResolvedValue(null),
       update: jest.fn(),
@@ -49,6 +51,8 @@ describe('근로계약 목록 (e2e)', () => {
     contractStatusHistory: {
       create: jest.fn(),
       deleteMany: jest.fn(),
+      // 이어 쓰기가 앞서 대체한 계약의 「새 계약」 링크를 비운다(unlinkReplacement, WHALEERP-786)
+      updateMany: jest.fn(),
       findFirst: jest.fn(),
     },
     contractDocument: {
@@ -458,6 +462,7 @@ describe('근로계약 목록 (e2e)', () => {
       ['get', '/contracts/7/documents/3/download-url'],
       ['post', '/contracts/7/send'],
       ['post', '/contracts/7/end'],
+      ['post', '/contracts/7/invitation'],
     ])(
       '헤더 없이 %s %s — 400 「근로계약을 볼 BP 를 골라 주세요.」',
       async (method, path) => {
@@ -1002,7 +1007,8 @@ describe('근로계약 목록 (e2e)', () => {
         contractId: 7,
         staffMemberId: 3,
         status: 'SIGNED',
-        draftAction: null,
+        // 가입 전 직원이라 가입 초대를 보냈다(WHALEERP-803)
+        draftAction: 'SIGNUP_INVITE',
       });
       const [args] = prisma.staffMember.create.mock.calls[0];
       expect(args.data.contracts).toMatchObject({
@@ -1908,6 +1914,69 @@ describe('근로계약 목록 (e2e)', () => {
     it('경로 id 가 틀리면 DB 전에 404, 직원 앱 토큰이면 403', async () => {
       await send('/contracts/abc/send').expect(404);
       await send('/contracts/7/send', 'account').expect(403);
+      expect(alimtalk.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /contracts/:contractId/invitation (WHALEERP-803)', () => {
+    const invite = (
+      path = '/contracts/7/invitation',
+      type: UserType = 'admin',
+    ) =>
+      request(app.getHttpServer())
+        .post(path)
+        .set('Authorization', `Bearer ${token(type)}`);
+    const signedPaper = (staff: Record<string, unknown> = {}) => ({
+      status: 'SIGNED',
+      contractMethod: 'PAPER',
+      storeId: 11,
+      draftAction: 'SIGNUP_INVITE',
+      staffMemberId: 3,
+      staffMember: {
+        phone: '01090145563',
+        joinStatus: 'INVITED',
+        candidateAccountId: null,
+        employmentStatus: 'EMPLOYED',
+        retiredDate: null,
+        account: { isHqSharingConsented: false },
+        ...staff,
+      },
+    });
+
+    beforeEach(() => {
+      prisma.contract.findUnique.mockResolvedValue(signedPaper());
+      prisma.contract.findUniqueOrThrow.mockResolvedValue({
+        employmentType: 'PART_TIME',
+        jobTitle: '바리스타',
+      });
+    });
+
+    it('가입 전 직원의 서명 완료 종이 계약이면 가입 초대 알림톡을 새로 보낸다 — 200, 계약은 쓰지 않는다', async () => {
+      const res = await invite().expect(200);
+      expect(res.body).toEqual({
+        contractId: 7,
+        draftAction: 'SIGNUP_INVITE',
+        sentAt: expect.any(String) as string,
+      });
+      expect(prisma.contract.update).not.toHaveBeenCalled();
+      expect(prisma.invitation.create).toHaveBeenCalled();
+      expect(alimtalk.send).toHaveBeenCalledWith(
+        expect.objectContaining({ templateCode: 'TALK_STAFF_INVITATION' }),
+      );
+    });
+
+    it('직원이 이미 가입했으면 409 INVITATION_NOT_RESENDABLE — 보내지 않는다', async () => {
+      prisma.contract.findUnique.mockResolvedValue(
+        signedPaper({ joinStatus: 'JOINED' }),
+      );
+      const res = await invite().expect(409);
+      expect(res.body).toMatchObject({ code: 'INVITATION_NOT_RESENDABLE' });
+      expect(alimtalk.send).not.toHaveBeenCalled();
+    });
+
+    it('경로 id 가 틀리면 DB 전에 404, 직원 앱 토큰이면 403', async () => {
+      await invite('/contracts/abc/invitation').expect(404);
+      await invite('/contracts/7/invitation', 'account').expect(403);
       expect(alimtalk.send).not.toHaveBeenCalled();
     });
   });

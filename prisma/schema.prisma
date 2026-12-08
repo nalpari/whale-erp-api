@@ -14,7 +14,7 @@ datasource db {
 // admin_account_id, *_by)는 정수 컬럼만 있고, 제약은 SQL 쪽에만 있다.
 // DDL 마이그레이션은 prisma/migrations/20261007000000_team3_initial (같은 생성기가 쓴다).
 //
-// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 75, 1팀 외래키 39, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 1.
+// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 78, 1팀 외래키 39, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 1.
 // 기본키는 SQL 에서 GENERATED ALWAYS AS IDENTITY 다(여기서는 autoincrement 로 보인다).
 // 그 제약들의 원문은 docs/raw/2026-10-06-3팀-schema.sql 이다.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -240,7 +240,7 @@ enum ContractDraftAction {
   @@map("contract_draft_action")
 }
 
-/// 발송 원본 · 서명 완료본 · 종이 계약 근로계약서 · 임금계약서 · 서명 이미지
+/// 서명 요청본 · 서명 완료본 · 종이 계약 근로계약서 · 임금계약서 · 서명 이미지
 enum ContractDocumentKind {
   SENT_ORIGINAL
   SIGNED_COPY
@@ -258,6 +258,13 @@ enum StatusChangeActor {
   SYSTEM
 
   @@map("status_change_actor")
+}
+
+/// 새 계약으로 대체
+enum ContractEndReason {
+  REPLACED
+
+  @@map("contract_end_reason")
 }
 
 /// 등록 · 수정 · 삭제
@@ -968,97 +975,98 @@ model InvitationCodeAttempt {
 /// 근로계약
 model Contract {
   /// 근로계약 ID
-  contractId                 Int                        @id @default(autoincrement()) @map("contract_id")
+  contractId                          Int                        @id @default(autoincrement()) @map("contract_id")
   /// 직원 레코드
-  staffMemberId              Int                        @map("staff_member_id")
+  staffMemberId                       Int                        @map("staff_member_id")
   /// 근무지
-  storeId                    Int                        @map("store_id")
+  storeId                             Int                        @map("store_id")
   /// 근무 장소 — 계약서 근무 장소 조항. 관리자 웹이 소속 근무지를 고르면 근무지명으로 채우고 관리자가 고칠 수 있다 — 비어 있으면 발송 · 날인 때 그때 점포명 (2026-11-10)
-  workLocation               String?                    @map("work_location")
+  workLocation                        String?                    @map("work_location")
   /// 직전 계약 — 재계약일 때
-  previousContractId         Int?                       @map("previous_contract_id")
+  previousContractId                  Int?                       @map("previous_contract_id")
   /// 계약 유형 — 정직원·파트타이머
-  employmentType             EmploymentType?            @map("employment_type")
+  employmentType                      EmploymentType?            @map("employment_type")
   /// 직무 — 계약서에 적은 직무 — 그 계약이 시작하면 직원 레코드의 직무로 옮긴다(재계약을 저장만 해도 바뀌지 않게) (WHALEERP-156, 2026-10-27 김민식)
-  jobTitle                   String?                    @map("job_title")
+  jobTitle                            String?                    @map("job_title")
   /// 계약 방식 — ELECTRONIC·PAPER (CTR-23)
-  contractMethod             ContractMethod?            @map("contract_method")
+  contractMethod                      ContractMethod?            @map("contract_method")
   /// 계약 시작일 — 종료일 비우면 무기한
-  startDate                  DateTime?                  @map("start_date") @db.Date
+  startDate                           DateTime?                  @map("start_date") @db.Date
   /// 계약 종료일 — 종료일 비우면 무기한
-  endDate                    DateTime?                  @map("end_date") @db.Date
+  endDate                             DateTime?                  @map("end_date") @db.Date
   /// 주휴일 — 근무하지 않는 요일 하나를 관리자가 고른다. 주 소정근로시간 15시간 미만이면 NULL (노무사 확인 2026-10-14)
-  weeklyHoliday              Weekday?                   @map("weekly_holiday")
+  weeklyHoliday                       Weekday?                   @map("weekly_holiday")
   /// 건강보험·국민연금 가입
-  isHealthPensionInsured     Boolean?                   @default(false) @map("is_health_pension_insured")
+  isHealthPensionInsured              Boolean?                   @default(false) @map("is_health_pension_insured")
   /// 고용보험·산재보험 가입
-  isEmploymentInjuryInsured  Boolean?                   @default(false) @map("is_employment_injury_insured")
+  isEmploymentInjuryInsured           Boolean?                   @default(false) @map("is_employment_injury_insured")
   /// 급여액 — 시급 — 고용 형태와 상관없이 시급만 둔다. 월급은 근로시간으로 셈한다 (2026-10-12)
-  wageAmount                 Int?                       @map("wage_amount")
+  wageAmount                          Int?                       @map("wage_amount")
   /// 식대 — 원. 비과세 수당 — 계약서 임금 조항 (2026-10-12)
-  mealAllowanceAmount        Int?                       @map("meal_allowance_amount")
+  mealAllowanceAmount                 Int?                       @map("meal_allowance_amount")
   /// 자가운전보조금 — 원. 비과세 수당 — 계약서 임금 조항 (2026-10-12)
-  carAllowanceAmount         Int?                       @map("car_allowance_amount")
+  carAllowanceAmount                  Int?                       @map("car_allowance_amount")
   /// 육아수당 — 원. 비과세 수당 — 계약서 임금 조항 (2026-10-12)
-  childcareAllowanceAmount   Int?                       @map("childcare_allowance_amount")
+  childcareAllowanceAmount            Int?                       @map("childcare_allowance_amount")
   /// 기본시간 — 월 소정근로시간 — 월 단위 시간, 소수 한 자리 (2026-10-12)
-  baseHours                  Decimal?                   @map("base_hours") @db.Decimal(5, 1)
+  baseHours                           Decimal?                   @map("base_hours") @db.Decimal(5, 1)
   /// 월간 연장근무 — 기본시간 밖 연장근로 — 월 단위 시간, 소수 한 자리 (2026-10-12)
-  monthlyOvertimeHours       Decimal?                   @map("monthly_overtime_hours") @db.Decimal(5, 1)
+  monthlyOvertimeHours                Decimal?                   @map("monthly_overtime_hours") @db.Decimal(5, 1)
   /// 기본시간 중 야간근무 — 기본시간에 든 야간근로(22~06시) — 월 단위 시간, 소수 한 자리 (2026-10-12)
-  baseNightHours             Decimal?                   @map("base_night_hours") @db.Decimal(5, 1)
+  baseNightHours                      Decimal?                   @map("base_night_hours") @db.Decimal(5, 1)
   /// 기본시간 중 휴일근무 — 기본시간에 든 휴일근로 — 월 단위 시간, 소수 한 자리 (2026-10-12)
-  baseHolidayHours           Decimal?                   @map("base_holiday_hours") @db.Decimal(5, 1)
+  baseHolidayHours                    Decimal?                   @map("base_holiday_hours") @db.Decimal(5, 1)
   /// 월간 추가 휴일근무 — 기본시간 밖 휴일근로 — 월 단위 시간, 소수 한 자리 (2026-10-12)
-  monthlyExtraHolidayHours   Decimal?                   @map("monthly_extra_holiday_hours") @db.Decimal(5, 1)
+  monthlyExtraHolidayHours            Decimal?                   @map("monthly_extra_holiday_hours") @db.Decimal(5, 1)
   /// 임금지급 월 — 당월·익월
-  payMonth                   PayMonth?                  @map("pay_month")
+  payMonth                            PayMonth?                  @map("pay_month")
   /// 임금지급일 — 1~31, 31은 말일
-  payDay                     Int?                       @map("pay_day")
+  payDay                              Int?                       @map("pay_day")
   /// 연차휴가 조항 — 계약서 연차휴가 조항. 작성 화면이 기본 문구를 채우고 관리자가 고친다 (2026-10-12)
-  annualLeaveTerms           String?                    @map("annual_leave_terms")
+  annualLeaveTerms                    String?                    @map("annual_leave_terms")
   /// 퇴직금 조항 — 계약서 퇴직금 조항. 작성 화면이 기본 문구를 채우고 관리자가 고친다 (2026-10-12)
-  severancePayTerms          String?                    @map("severance_pay_terms")
+  severancePayTerms                   String?                    @map("severance_pay_terms")
   /// 급여 지급 방식 — 계좌 · 현금 — 계약서 임금 조항 (2026-10-15)
-  payMethod                  PayMethod?                 @map("pay_method")
+  payMethod                           PayMethod?                 @map("pay_method")
   /// 수습 기간 — 개월, 1~3. 비우면 수습 없음 — 정직원이고 계약 기간이 1년 이상이거나 기간의 정함이 없을 때만 (노무사 확인 2026-10-14)
-  probationMonths            Int?                       @map("probation_months")
+  probationMonths                     Int?                       @map("probation_months")
   /// 수습 임금 감액률 — %, 0~10. 수습 중 시급 = 시급 × (1 − 감액률) — 최저임금의 90% 이상 (노무사 확인 2026-10-14)
-  probationWageReductionRate Int?                       @map("probation_wage_reduction_rate")
+  probationWageReductionRate          Int?                       @map("probation_wage_reduction_rate")
   /// 계약 상태 — 작성 중·서명 요청 전·직원 서명 대기·직원 수정 요청·서명 완료·서명 거절·계약 기간 만료·계약 종료
-  status                     ContractStatus?            @default(PENDING_SEND)
+  status                              ContractStatus?            @default(PENDING_SEND)
   /// 초안 처리 유형 — 가입 초대·소속 추가 확인·복귀 확인·즉시 발송
-  draftAction                ContractDraftAction?       @map("draft_action")
+  draftAction                         ContractDraftAction?       @map("draft_action")
   /// 발송 일시
-  sentAt                     DateTime?                  @map("sent_at") @db.Timestamptz(6)
+  sentAt                              DateTime?                  @map("sent_at") @db.Timestamptz(6)
   /// 날인 기한 — 발송일부터 30일
-  signDeadlineAt             DateTime?                  @map("sign_deadline_at") @db.Timestamptz(6)
+  signDeadlineAt                      DateTime?                  @map("sign_deadline_at") @db.Timestamptz(6)
   /// 재발송 횟수
-  resendCount                Int?                       @default(0) @map("resend_count")
+  resendCount                         Int?                       @default(0) @map("resend_count")
   /// 갱신 예정 알림 일시 — 갱신 예정 알림 · 메일을 보낸 때 — 계약마다 한 번 (WHALEERP-152, 2026-10-26 김민식)
-  renewalNotifiedAt          DateTime?                  @map("renewal_notified_at") @db.Timestamptz(6)
+  renewalNotifiedAt                   DateTime?                  @map("renewal_notified_at") @db.Timestamptz(6)
   /// 수정 요청 사유 — 직원이 쓴 글, 100자
-  correctionReason           String?                    @map("correction_reason")
+  correctionReason                    String?                    @map("correction_reason")
   /// 작성 관리자
-  createdBy                  Int                        @map("created_by")
+  createdBy                           Int                        @map("created_by")
   /// 등록 일시
-  createdAt                  DateTime?                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdAt                           DateTime?                  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 최근 수정 일시
-  updatedAt                  DateTime?                  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedAt                           DateTime?                  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
   /// 최종수정 일시 — 관리자가 고치거나 보낸 때만 (직원 서명 · 배치는 바꾸지 않는다) (WHALEERP-699, 2026-11-13)
-  modifiedAt                 DateTime?                  @map("modified_at") @db.Timestamptz(6)
+  modifiedAt                          DateTime?                  @map("modified_at") @db.Timestamptz(6)
   /// 최종수정 관리자 — 관리자가 고치거나 보낸 때만 (직원 서명 · 배치는 바꾸지 않는다) (WHALEERP-699, 2026-11-13)
-  modifiedBy                 Int?                       @map("modified_by")
-  staffMember                StaffMember                @relation(fields: [staffMemberId], references: [staffMemberId], onDelete: Restrict, onUpdate: NoAction, map: "contracts_staff_member_id_fkey")
-  previousContract           Contract?                  @relation("Contract_previousContractId", fields: [previousContractId], references: [contractId], onDelete: Restrict, onUpdate: NoAction, map: "contracts_previous_contract_id_fkey")
-  staffMemberRetirementLogs  StaffMemberRetirementLog[]
-  contractsAsPrevious        Contract[]                 @relation("Contract_previousContractId")
-  contractWorkDays           ContractWorkDay[]
-  contractParty              ContractParty?
-  contractDocuments          ContractDocument[]
-  contractStatusHistories    ContractStatusHistory[]
-  workSchedulesAsSource      WorkSchedule[]
-  payslips                   Payslip[]
+  modifiedBy                          Int?                       @map("modified_by")
+  staffMember                         StaffMember                @relation(fields: [staffMemberId], references: [staffMemberId], onDelete: Restrict, onUpdate: NoAction, map: "contracts_staff_member_id_fkey")
+  previousContract                    Contract?                  @relation("Contract_previousContractId", fields: [previousContractId], references: [contractId], onDelete: Restrict, onUpdate: NoAction, map: "contracts_previous_contract_id_fkey")
+  staffMemberRetirementLogs           StaffMemberRetirementLog[]
+  contractsAsPrevious                 Contract[]                 @relation("Contract_previousContractId")
+  contractWorkDays                    ContractWorkDay[]
+  contractParty                       ContractParty?
+  contractDocuments                   ContractDocument[]
+  contractStatusHistories             ContractStatusHistory[]    @relation("ContractStatusHistory_contractId")
+  contractStatusHistoriesAsReplacedBy ContractStatusHistory[]    @relation("ContractStatusHistory_replacedByContractId")
+  workSchedulesAsSource               WorkSchedule[]
+  payslips                            Payslip[]
 
   @@index([staffMemberId], map: "contracts_staff_member_id_idx")
   @@index([storeId, status], map: "contracts_store_id_status_idx")
@@ -1143,7 +1151,7 @@ model ContractDocument {
   contractDocumentId Int                  @id @default(autoincrement()) @map("contract_document_id")
   /// 근로계약
   contractId         Int                  @map("contract_id")
-  /// 파일 구분 — 발송 원본·서명 완료본·종이 계약 근로계약서·임금계약서·서명 이미지
+  /// 파일 구분 — 서명 요청본·서명 완료본·종이 계약 근로계약서·임금계약서·서명 이미지
   kind               ContractDocumentKind
   /// 저장 위치
   storageKey         String               @map("storage_key")
@@ -1164,20 +1172,26 @@ model ContractDocument {
 /// 계약 상태 이력
 model ContractStatusHistory {
   /// 상태 이력 ID
-  contractStatusHistoryId Int               @id @default(autoincrement()) @map("contract_status_history_id")
+  contractStatusHistoryId Int                @id @default(autoincrement()) @map("contract_status_history_id")
   /// 근로계약
-  contractId              Int               @map("contract_id")
+  contractId              Int                @map("contract_id")
   /// 변경 전 상태
-  fromStatus              ContractStatus?   @map("from_status")
+  fromStatus              ContractStatus?    @map("from_status")
   /// 변경 후 상태
-  toStatus                ContractStatus    @map("to_status")
+  toStatus                ContractStatus     @map("to_status")
   /// 처리 주체 — 관리자·직원·시스템
   actor                   StatusChangeActor
   /// 변경 일시
-  changedAt               DateTime          @default(now()) @map("changed_at") @db.Timestamptz(6)
-  contract                Contract          @relation(fields: [contractId], references: [contractId], onDelete: Restrict, onUpdate: NoAction, map: "contract_status_histories_contract_id_fkey")
+  changedAt               DateTime           @default(now()) @map("changed_at") @db.Timestamptz(6)
+  /// 종료 이유 — 종료(ENDED)로 바꾼 줄에만. 새 계약으로 대체(REPLACED). 그 밖의 종료와 옛 이력은 NULL (WHALEERP-786)
+  endReason               ContractEndReason? @map("end_reason")
+  /// 대체한 새 계약 — contracts FK. 종료 이유가 대체일 때만. 작성 경로는 새 계약을 만든 뒤 채운다. 새 계약이 지워지면 NULL(ON DELETE SET NULL) (WHALEERP-786)
+  replacedByContractId    Int?               @map("replaced_by_contract_id")
+  contract                Contract           @relation("ContractStatusHistory_contractId", fields: [contractId], references: [contractId], onDelete: Restrict, onUpdate: NoAction, map: "contract_status_histories_contract_id_fkey")
+  replacedByContract      Contract?          @relation("ContractStatusHistory_replacedByContractId", fields: [replacedByContractId], references: [contractId], onDelete: SetNull, onUpdate: NoAction, map: "contract_status_histories_replaced_by_contract_id_fkey")
 
   @@index([contractId, changedAt], map: "contract_status_histories_contract_id_changed_at_idx")
+  @@index([replacedByContractId], map: "contract_status_histories_replaced_by_contract_id_idx")
   @@map("contract_status_histories")
 }
 
@@ -2199,6 +2213,38 @@ enum StoreImageFileType {
   @@map("store_image_file_type")
 }
 
+/// 대표 · 서브 — 20261202001826_team1_store_operation_info
+enum StoreImageKind {
+  MAIN
+  SUB
+
+  @@map("store_image_kind")
+}
+
+/// 주차 · 발렛파킹 · 무선 인터넷 · 화장실 · 남녀 화장실 구분 · 콘센트 · 단체석 · 야외 좌석 · 유아의자 · 반려동물 동반 · 노키즈존 · 휠체어 이용 · 배달 · 드라이브스루 · 예약 · 콜키지 · 대관
+/// — 20261202001826. Prisma 이름은 모델 StoreAmenity 와 겹쳐 …Value 다. GET /enums 의 이름은 타입 이름에서 나와 StoreAmenity 다.
+enum StoreAmenityValue {
+  PARKING
+  VALET_PARKING
+  WIFI
+  RESTROOM
+  SEPARATE_RESTROOMS
+  POWER_OUTLET
+  GROUP_SEATING
+  OUTDOOR_SEATING
+  HIGH_CHAIR
+  PET_FRIENDLY
+  NO_KIDS_ZONE
+  WHEELCHAIR_ACCESSIBLE
+  DELIVERY
+  DRIVE_THROUGH
+  RESERVATION
+  CORKAGE
+  PRIVATE_ROOM_RENTAL
+
+  @@map("store_amenity")
+}
+
 /// 규칙 계산 · 공식 API
 enum PublicHolidaySource {
   RULE
@@ -2242,6 +2288,8 @@ model TermsVersion {
   effectiveDate  DateTime @map("effective_date") @db.Date
   /// 사용 여부 — 현재 적용 중인 버전
   isActive       Boolean  @default(false) @map("is_active")
+  /// 재동의 여부 — 켜면 시행 뒤 다시 동의받고(관리자 웹은 다음 login-info, 직원 앱은 아직 없음), 끄면 시행일에 전환 배치가 이전 버전에 동의해 있던 계정(관리자는 사용 계정, 직원은 탈퇴 제외)을 동의로 본다(간주 동의). 위치정보 약관은 켜야 한다
+  isReagreementRequired Boolean @default(false) @map("is_reagreement_required")
   /// 삭제 여부
   isDeleted      Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
@@ -2650,6 +2698,8 @@ model Store {
   isDeleted         Boolean   @default(false) @map("is_deleted")
   /// 본사 점포 여부 — BP 마다 살아 있는 본사 하나(부분 유일, SQL 전용), 직영 고정(CHECK). 점포 관리에서 보이지 않는다
   isHq              Boolean   @default(false) @map("is_hq")
+  /// 점포 소개 — 선택, 500자(CHECK, SQL 전용), 줄바꿈 보존 — 20261202001826
+  introduction      String?
   /// 등록 일시
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자
@@ -2671,6 +2721,8 @@ model Store {
   holidayMappings   HolidayStoreMapping[]  @relation("HolidayStoreMappingsStore")
   holidayExclusions HolidayExcludedStore[] @relation("HolidayExcludedStoresStore")
   facilities        Facility[]             @relation("FacilitiesStore")
+  businessHours     StoreBusinessHour[]    @relation("StoreBusinessHoursStore")
+  amenities         StoreAmenity[]         @relation("StoreAmenitiesStore")
 
   @@unique([storeCode], map: "stores_store_code_key")
   @@index([bpCodeId], map: "stores_bp_code_id_idx")
@@ -2712,36 +2764,91 @@ model StoreFloor {
   @@map("store_floors")
 }
 
-/// 점포 대표 이미지 파일
+/// 점포 이미지 파일 — 대표 1장 · 서브 9장까지
+/// 고유는 SQL 에만 있다: 지우지 않은 대표 점포당 1개(부분 고유), 지우지 않은 서브의 (store_id, display_order)(EXCLUDE DEFERRABLE) — 20261202001826
 model StoreImageFile {
   /// 파일 ID
-  fileId     Int                @id @default(autoincrement()) @map("file_id")
-  /// 점포 — stores FK, 삭제되지 않은 행은 점포당 1개
-  storeId    Int                @map("store_id")
+  fileId       Int                @id @default(autoincrement()) @map("file_id")
+  /// 점포 — stores FK, 삭제되지 않은 대표는 점포당 1개
+  storeId      Int                @map("store_id")
+  /// 이미지 구분 — MAIN 대표 · SUB 서브, 기본 MAIN
+  imageKind    StoreImageKind     @default(MAIN) @map("image_kind")
+  /// 서브 순서 — SUB 만 1~9(CHECK), MAIN 은 NULL
+  displayOrder Int?               @map("display_order")
   /// 원본 파일명
-  fileName   String             @map("file_name")
+  fileName     String             @map("file_name")
   /// 파일 구분 — JPG·PNG
-  fileType   StoreImageFileType @map("file_type")
+  fileType     StoreImageFileType @map("file_type")
   /// 파일 크기 — 5MB 이하
-  sizeBytes  Int                @map("size_bytes")
+  sizeBytes    Int                @map("size_bytes")
   /// 저장 위치 — 파일 저장소 키
-  storageKey String             @map("storage_key")
+  storageKey   String             @map("storage_key")
   /// 삭제 여부 — 교체·삭제 시 true
-  isDeleted  Boolean            @default(false) @map("is_deleted")
+  isDeleted    Boolean            @default(false) @map("is_deleted")
   /// 등록 일시
-  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자 — admin_accounts FK
-  createdBy  Int?               @map("created_by")
+  createdBy    Int?               @map("created_by")
   /// 최근 수정 일시
-  updatedAt  DateTime           @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
   /// 수정자 — admin_accounts FK
-  updatedBy  Int?               @map("updated_by")
+  updatedBy    Int?               @map("updated_by")
 
   store   Store         @relation("StoreImageFilesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_image_files_store_id_fkey")
   creator AdminAccount? @relation("StoreImageFilesCreatedBy", fields: [createdBy], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "store_image_files_created_by_fkey")
   updater AdminAccount? @relation("StoreImageFilesUpdatedBy", fields: [updatedBy], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "store_image_files_updated_by_fkey")
 
   @@map("store_image_files")
+}
+
+/// 점포 영업시간 — 요일마다 한 행. 20261202001826, 손으로 맞춘 모델이다(1팀 ERD 생성기에 아직 없다).
+/// CHECK 2(시작 · 끝 함께 · 끝 > 시작, 브레이크도 같다)와 외래키 created_by · updated_by 는 SQL 에만 있다 — 관리자는 정수 칸으로 둔다.
+model StoreBusinessHour {
+  /// 점포 — stores FK
+  storeId          Int       @map("store_id")
+  /// 요일 — MON~SUN
+  dayOfWeek        Weekday   @map("day_of_week")
+  /// 정기 휴무 여부 — 휴무 요일도 시각을 둘 수 있다
+  isRegularHoliday Boolean   @default(false) @map("is_regular_holiday")
+  /// 영업 시작 — 10분 단위, 끝과 함께
+  openTime         DateTime? @map("open_time") @db.Time(6)
+  /// 영업 끝 — 시작보다 뒤, 같은 날 안
+  closeTime        DateTime? @map("close_time") @db.Time(6)
+  /// 브레이크 타임 시작 — 평일 · 주말 묶음 값을 요일마다 넣는다
+  breakStartTime   DateTime? @map("break_start_time") @db.Time(6)
+  /// 브레이크 타임 끝
+  breakEndTime     DateTime? @map("break_end_time") @db.Time(6)
+  /// 등록 일시
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK(SQL 전용)
+  createdBy        Int?      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt        DateTime  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK(SQL 전용)
+  updatedBy        Int?      @map("updated_by")
+
+  store Store @relation("StoreBusinessHoursStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_business_hours_store_id_fkey")
+
+  @@id([storeId, dayOfWeek], map: "store_business_hours_pkey")
+  @@map("store_business_hours")
+}
+
+/// 점포 편의시설 — 고칠 때 지우고 다시 넣는다(is_deleted 없음). 20261202001826, 손으로 맞춘 모델이다.
+/// 외래키 created_by 는 SQL 에만 있다.
+model StoreAmenity {
+  /// 점포 — stores FK
+  storeId   Int               @map("store_id")
+  /// 편의시설
+  amenity   StoreAmenityValue
+  /// 등록 일시
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK(SQL 전용)
+  createdBy Int?              @map("created_by")
+
+  store Store @relation("StoreAmenitiesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_amenities_store_id_fkey")
+
+  @@id([storeId, amenity], map: "store_amenities_pkey")
+  @@map("store_amenities")
 }
 
 /// 점포 사업자정보

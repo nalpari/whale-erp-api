@@ -184,7 +184,7 @@ describe('ContractSendService (재발송)', () => {
     expect(tx.contract.update).not.toHaveBeenCalled();
   });
 
-  describe('발송 대기 종료 (end)', () => {
+  describe('보낸 계약 종료 (end)', () => {
     it('종료로 바꾸는 전환에 최종수정(때 · 관리자)을 싣는다(WHALEERP-699)', async () => {
       await expect(service().end(9, 7, NOW)).resolves.toEqual({
         contractId: 7,
@@ -196,10 +196,69 @@ describe('ContractSendService (재발송)', () => {
       });
     });
 
-    it('발송 대기가 아니면 409 — 최종수정도 바꾸지 않는다', async () => {
+    it.each(['PENDING_SIGNATURE', 'CORRECTION_REQUESTED'] as const)(
+      '직원 서명 대기 · 직원 수정 요청(%s)도 종료로 닫는다(WHALEERP-800)',
+      async (status) => {
+        tx.contract.findUnique.mockResolvedValue(row({ status }));
+        await expect(service().end(9, 7, NOW)).resolves.toEqual({
+          contractId: 7,
+          status: 'ENDED',
+        });
+        expect(tx.contract.updateMany).toHaveBeenCalledWith({
+          where: { contractId: 7, status },
+          data: { modifiedAt: NOW, modifiedBy: 9, status: 'ENDED' },
+        });
+      },
+    );
+
+    it('화면이 본 상태(expectedStatus)가 지금과 다르면 409 — 그사이 가입해 서명 대기가 된 계약을 서명 요청 전 확인창으로 닫지 않는다', async () => {
       tx.contract.findUnique.mockResolvedValue(
         row({ status: 'PENDING_SIGNATURE' }),
       );
+      await expect(
+        service().end(9, 7, NOW, undefined, { status: 'PENDING_SEND' }),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('null 은 비운 것과 같다 — 종료할 수 있는 상태면 닫는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({ status: 'PENDING_SIGNATURE' }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, { status: null, sentAt: null }),
+      ).resolves.toEqual({ contractId: 7, status: 'ENDED' });
+    });
+
+    it('화면이 본 뒤 같은 상태로 다시 보냈으면(발송 시각이 다름) 409 — 확인창이 안내한 발송이 아니다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({
+          status: 'PENDING_SIGNATURE',
+          sentAt: new Date('2026-12-07T01:00:00Z'),
+        }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, {
+          status: 'PENDING_SIGNATURE',
+          sentAt: '2026-12-06T01:00:00Z',
+        }),
+      ).rejects.toThrow('다른 요청이 먼저 근로계약서를 다시 보냈습니다');
+      expect(tx.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('화면이 본 상태가 지금과 같으면 닫는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(
+        row({ status: 'CORRECTION_REQUESTED' }),
+      );
+      await expect(
+        service().end(9, 7, NOW, undefined, {
+          status: 'CORRECTION_REQUESTED',
+        }),
+      ).resolves.toEqual({ contractId: 7, status: 'ENDED' });
+    });
+
+    it('보낸 뒤 체결 전이 아니면(체결 완료) 409 — 최종수정도 바꾸지 않는다', async () => {
+      tx.contract.findUnique.mockResolvedValue(row({ status: 'SIGNED' }));
       await expect(service().end(9, 7, NOW)).rejects.toThrow(ConflictException);
       expect(tx.contract.updateMany).not.toHaveBeenCalled();
       expect(tx.contract.update).not.toHaveBeenCalled();
@@ -455,51 +514,6 @@ describe('ContractSendService (재발송)', () => {
       await expect(service().send(9, 7, NOW)).rejects.toThrow(
         '폐점했거나 지운 점포의 근로계약서는 다시 보낼 수 없습니다.',
       );
-      expect(tx.contract.updateMany).not.toHaveBeenCalled();
-    });
-
-    it('다른 점포 계약과 근무 시간이 겹치면 409 WORK_TIME_OVERLAP — 계약에 남은 근무 요일로 본다(api #158 리뷰)', async () => {
-      tx.contract.findUnique.mockResolvedValue(reopened('REJECTED'));
-      tx.contract.findUniqueOrThrow.mockResolvedValueOnce({
-        storeId: 11,
-        startDate: new Date('2026-11-01T00:00:00Z'),
-        endDate: null,
-        contractWorkDays: [
-          {
-            weekday: 'MON',
-            startTime: new Date('1970-01-01T10:00:00Z'),
-            endTime: new Date('1970-01-01T16:00:00Z'),
-          },
-        ],
-      });
-      tx.contract.findMany.mockResolvedValueOnce([
-        {
-          startDate: new Date('2026-10-01T00:00:00Z'),
-          endDate: null,
-          staffMember: { retiredDate: null },
-          contractWorkDays: [
-            {
-              weekday: 'MON',
-              startTime: new Date('1970-01-01T12:00:00Z'),
-              endTime: new Date('1970-01-01T18:00:00Z'),
-            },
-          ],
-          store: { name: '모리커피 성수점' },
-        },
-      ]);
-
-      const error = await service()
-        .send(9, 7, NOW)
-        .catch((e: unknown) => e);
-      expect((error as ConflictException).getResponse()).toMatchObject({
-        code: 'WORK_TIME_OVERLAP',
-        message: '월 12:00~16:00 근무가 다른 점포 근로계약과 겹칩니다.',
-        overlaps: [{ weekday: 'MON', startTime: '12:00', endTime: '16:00' }],
-      });
-      // 다른 점포 이름은 싣지 않는다(WHALEERP-744)
-      expect(
-        JSON.stringify((error as ConflictException).getResponse()),
-      ).not.toContain('성수점');
       expect(tx.contract.updateMany).not.toHaveBeenCalled();
     });
 

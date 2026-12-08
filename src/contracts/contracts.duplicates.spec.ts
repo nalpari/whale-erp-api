@@ -53,7 +53,11 @@ describe('ContractsService 계약 중복 검사', () => {
     };
     contractWorkDay: { deleteMany: jest.Mock; createMany: jest.Mock };
     contractParty: { deleteMany: jest.Mock; upsert: jest.Mock };
-    contractStatusHistory: { deleteMany: jest.Mock; create: jest.Mock };
+    contractStatusHistory: {
+      deleteMany: jest.Mock;
+      create: jest.Mock;
+      updateMany: jest.Mock;
+    };
     invitation: { updateMany: jest.Mock };
   };
 
@@ -75,13 +79,29 @@ describe('ContractsService 계약 중복 검사', () => {
     ...over,
   });
 
-  // 진행 중 계약 조회와 다른 점포 계약 조회가 같은 contract.findMany 라 where 로 가른다.
+  // 같은 점포 진행 중 계약 조회는 첫 인자로 받는다. 다른 점포 계약 조회(WHALEERP-797 에서 뺀 근무 시간 겹침 검사)가 되살아나면
+  // 겹치는 행(overlapping)을 받아 테스트가 실패하도록 두 번째 인자로 남긴다.
   const contractRows = (inProgress: unknown[], otherStores: unknown[] = []) =>
     db.contract.findMany.mockImplementation((args) =>
       Promise.resolve(
         typeof args.where?.storeId === 'number' ? inProgress : otherStores,
       ),
     );
+  // 다른 점포 계약 조회(예전 근무 시간 겹침 검사, WHALEERP-797 에서 뺌) — 점포를 숫자 하나로 좁히지 않은 contract.findMany.
+  // { not: … } · { notIn: … } · NOT 어느 모양으로 되살아나도 잡는다
+  const otherStoreQueries = () =>
+    (
+      db.contract.findMany.mock.calls as [
+        { where?: { storeId?: unknown; NOT?: unknown } },
+      ][]
+    )
+      .map(([args]) => args)
+      .filter(
+        (args) =>
+          args.where?.NOT !== undefined ||
+          (args.where?.storeId !== undefined &&
+            typeof args.where.storeId !== 'number'),
+      );
   const t = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
   const overlapping = {
     startDate: new Date('2026-09-01T00:00:00.000Z'),
@@ -146,7 +166,11 @@ describe('ContractsService 계약 중복 검사', () => {
       },
       contractWorkDay: { deleteMany: jest.fn(), createMany: jest.fn() },
       contractParty: { deleteMany: jest.fn(), upsert: jest.fn() },
-      contractStatusHistory: { deleteMany: jest.fn(), create: jest.fn() },
+      contractStatusHistory: {
+        deleteMany: jest.fn(),
+        create: jest.fn(),
+        updateMany: jest.fn(),
+      },
       invitation: { updateMany: jest.fn() },
     };
     service = await build(null);
@@ -419,6 +443,54 @@ describe('ContractsService 계약 중복 검사', () => {
       expect(db.staffMember.create).not.toHaveBeenCalled();
       // 새 계약이 쓰는 레코드라 지울 후보가 없다
       expect(db.staffMember.deleteMany).not.toHaveBeenCalled();
+      // 종료 이유는 대체 — 새 계약을 만들기 전에 닫아 링크는 비워 두고, 새 계약(20)을 만든 뒤 채운다(WHALEERP-786)
+      expect(db.contractStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          contractId: 5,
+          toStatus: 'ENDED',
+          endReason: 'REPLACED',
+          replacedByContractId: null,
+        }) as unknown,
+      });
+      expect(db.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+        where: {
+          contractId: { in: [5] },
+          toStatus: 'ENDED',
+          endReason: 'REPLACED',
+          replacedByContractId: null,
+        },
+        data: { replacedByContractId: 20 },
+      });
+      expect(
+        db.contractStatusHistory.updateMany.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(db.contract.create.mock.invocationCallOrder[0]);
+    });
+
+    it('새 레코드를 만들어 대체해도(이름이 다름) 그 새 계약을 종료 이력에 채운다(WHALEERP-786)', async () => {
+      contractRows([
+        {
+          contractId: 5,
+          status: 'PENDING_SIGNATURE',
+          staffMemberId: 2,
+          startDate: null,
+          endDate: null,
+          staffMember: { name: '남도현' },
+        },
+      ]);
+      db.contract.findUnique.mockResolvedValue({
+        status: 'PENDING_SIGNATURE',
+        storeId: 11,
+        staffMember: { phone: '01090145563' },
+      });
+
+      await service.create(dto({ name: '김새봄', replaceContractIds: [5] }), 1);
+
+      expect(db.staffMember.create).toHaveBeenCalled();
+      expect(db.contractStatusHistory.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { replacedByContractId: 7 },
+        }) as unknown,
+      );
     });
 
     it('진행 중 계약이 없어도 같은 번호 · 같은 이름의 가입 전 레코드가 있으면 다시 쓴다 (거부 · 만료 뒤 새 초안)', async () => {
@@ -487,13 +559,13 @@ describe('ContractsService 계약 중복 검사', () => {
       });
     });
 
-    it('초안 저장은 다른 점포 근무 시간과 겹치면 409 로 막는다', async () => {
+    it('초안 저장은 다른 점포 근무 시간을 보지 않는다 — 겹쳐도 막지 않는다(WHALEERP-797)', async () => {
       contractRows([], [overlapping]);
 
-      await expect(service.create(dto(), 1)).rejects.toMatchObject({
-        response: { code: 'WORK_TIME_OVERLAP' },
-      });
-      expect(db.staffMember.create).not.toHaveBeenCalled();
+      await service.create(dto(), 1);
+
+      expect(db.staffMember.create).toHaveBeenCalled();
+      expect(otherStoreQueries()).toEqual([]);
     });
 
     it('임시저장은 다른 점포 근무 시간을 보지 않는다', async () => {
@@ -532,6 +604,107 @@ describe('ContractsService 계약 중복 검사', () => {
         contractId: { not: 7 },
       });
       expect(db.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('이어 쓰는 계약이 대체한 계약이다 — 종료 이력에 이유와 이어 쓰는 계약을 바로 남긴다(WHALEERP-786)', async () => {
+      contractRows([
+        {
+          contractId: 5,
+          status: 'PENDING_SEND',
+          staffMemberId: 2,
+          startDate: null,
+          endDate: null,
+          staffMember: { name: '남도현' },
+        },
+      ]);
+      db.contract.findUnique.mockImplementation(
+        ({ where }: { where: { contractId: number } }) =>
+          Promise.resolve(
+            where.contractId === 5
+              ? {
+                  status: 'PENDING_SEND',
+                  storeId: 11,
+                  staffMember: { phone: '01090145563' },
+                }
+              : {
+                  status: 'DRAFT',
+                  staffMemberId: 3,
+                  storeId: 11,
+                  staffMember: { phone: '01090145563' },
+                },
+          ),
+      );
+
+      await service.update(
+        9,
+        7,
+        dto({ isTemporarySave: true, replaceContractIds: [5] }),
+      );
+
+      expect(db.contractStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          contractId: 5,
+          toStatus: 'ENDED',
+          endReason: 'REPLACED',
+          replacedByContractId: 7,
+        }) as unknown,
+      });
+      expect(db.contractStatusHistory.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('임시저장의 번호를 바꾸면 이 계약을 가리키던 대체 링크를 먼저 비운다 — 새 번호의 대체는 그 뒤에 남긴다(WHALEERP-786)', async () => {
+      contractRows([
+        {
+          contractId: 5,
+          status: 'PENDING_SEND',
+          staffMemberId: 2,
+          startDate: null,
+          endDate: null,
+          staffMember: { name: '남도현' },
+        },
+      ]);
+      db.contract.findUnique.mockImplementation(
+        ({ where }: { where: { contractId: number } }) =>
+          Promise.resolve(
+            where.contractId === 5
+              ? {
+                  status: 'PENDING_SEND',
+                  storeId: 11,
+                  staffMember: { phone: '01011112222' },
+                }
+              : {
+                  status: 'DRAFT',
+                  staffMemberId: 3,
+                  storeId: 11,
+                  staffMember: { phone: '01090145563' },
+                },
+          ),
+      );
+
+      await service.update(
+        9,
+        7,
+        dto({
+          phone: '01011112222',
+          isTemporarySave: true,
+          replaceContractIds: [5],
+        }),
+      );
+
+      expect(db.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+        where: { replacedByContractId: 7 },
+        data: { replacedByContractId: null },
+      });
+      expect(
+        db.contractStatusHistory.updateMany.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        db.contractStatusHistory.create.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('근무지 · 번호가 그대로면 대체 링크를 건드리지 않는다(WHALEERP-786)', async () => {
+      await service.update(9, 7, dto({ isTemporarySave: true }));
+      expect(db.contractStatusHistory.updateMany).not.toHaveBeenCalled();
     });
 
     it('대체를 확인하면 기존 임시저장을 지우고, 계약이 남지 않은 그 레코드도 지운다', async () => {
@@ -618,13 +791,13 @@ describe('ContractsService 계약 중복 검사', () => {
       expect(db.contract.updateMany).not.toHaveBeenCalled();
     });
 
-    it('초안 저장으로 넘길 때 다른 점포 근무 시간과 겹치면 409', async () => {
+    it('초안 저장으로 넘길 때도 다른 점포 근무 시간을 보지 않는다(WHALEERP-797)', async () => {
       contractRows([], [overlapping]);
 
-      await expect(
-        service.update(9, 7, dto({ isTemporarySave: false })),
-      ).rejects.toMatchObject({ response: { code: 'WORK_TIME_OVERLAP' } });
-      expect(db.contract.updateMany).not.toHaveBeenCalled();
+      await service.update(9, 7, dto({ isTemporarySave: false }));
+
+      expect(db.contract.updateMany).toHaveBeenCalled();
+      expect(otherStoreQueries()).toEqual([]);
     });
   });
 });

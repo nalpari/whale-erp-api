@@ -10,7 +10,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Weekday } from '@prisma/client';
 import {
   AdminScopeService,
   hidesPersonalData,
@@ -48,6 +48,9 @@ import {
   RANGE_MAX_ITEMS,
   RangeCreateWorkSchedulesDto,
   RangeCreateWorkSchedulesResponseDto,
+  RangeDeleteWorkSchedulesResponseDto,
+  RangeUpdateWorkSchedulesDto,
+  RangeUpdateWorkSchedulesResponseDto,
   RangeWorkScheduleFailureDto,
   UpdateWorkScheduleDto,
   WorkScheduleDefaultsDto,
@@ -57,16 +60,22 @@ import {
   WorkScheduleHistoryListResponseDto,
   WorkScheduleHistoryValueDto,
   WorkScheduleListResponseDto,
+  WorkScheduleRangeCountDto,
+  WorkScheduleRangeQueryDto,
+  WorkScheduleRangeSkipDto,
   WorkScheduleRosterItemDto,
   WorkScheduleStaffResponseDto,
 } from './dto/work-schedule.dto';
 import {
+  isUnchanged,
   noticeScheduleChange,
+  type ScheduleChange,
   type ScheduleMail,
   sendScheduleMail,
 } from './work-schedule-notice';
 import {
   breakFits,
+  contractSpans,
   coverageOf,
   defaultsOf,
   kstTimeOf,
@@ -85,10 +94,31 @@ const MEMBERSHIP_NOT_FOUND = '소속을 찾을 수 없습니다.';
 const toDate = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 일괄 · 기간 등록에서 예상 못 한 저장 오류가 연달아 이만큼 나면 남은 건은 시도하지 않는다(WHALEERP-731) */
-const SAVE_FAILURE_LIMIT = 3;
+export const SAVE_FAILURE_LIMIT = 3;
 /** 조회 기간의 최대 일수 — 월간 달력 6주 */
 const MAX_LIST_DAYS = 42;
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
+/** contract_work_days.weekday → 0(일) ~ 6(토) */
+const WEEKDAY_NUMBERS: Record<Weekday, number> = {
+  SUN: 0,
+  MON: 1,
+  TUE: 2,
+  WED: 3,
+  THU: 4,
+  FRI: 5,
+  SAT: 6,
+};
+
+/** 기간의 일수(둘 다 포함). 종료일이 앞서거나 92일을 넘으면 400 */
+function rangeDaysOf(from: Date, to: Date): number {
+  const days = Math.round((to.getTime() - from.getTime()) / DAY_MS) + 1;
+  if (days < 1) throw new BadRequestException('종료일이 시작일보다 앞섭니다.');
+  if (days > RANGE_MAX_DAYS)
+    throw new BadRequestException(
+      `기간은 최대 ${RANGE_MAX_DAYS}일까지 정할 수 있습니다.`,
+    );
+  return days;
+}
 
 type Tx = Prisma.TransactionClient;
 
@@ -228,7 +258,7 @@ class Tally {
 }
 
 /** HttpException 응답의 code — 없으면 null */
-function codeOf(error: HttpException): string | null {
+export function codeOf(error: HttpException): string | null {
   const body = error.getResponse();
   return typeof body === 'object' && body !== null && 'code' in body
     ? String(body.code)
@@ -247,6 +277,8 @@ const weekKey = (storeId: number, date: Date) =>
 
 /** 지난 주 복사 트랜잭션의 시간 제한 */
 const COPY_TIMEOUT_MS = 30_000;
+/** 기간 수정 · 삭제 트랜잭션의 시간 제한 — 최대 500건을 한 트랜잭션에서 차례로 본다 */
+const RANGE_TIMEOUT_MS = 30_000;
 
 const copyHiddenStaff = () =>
   new ConflictException({
@@ -590,31 +622,113 @@ export class WorkSchedulesService {
     };
   }
 
-  /** 등록의 직원 선택지. 그 근무일에 받을 수 있는 직원을 이름순으로. 본사 계정이 가맹 점포를 보면 동의한 직원만(ATT-30) */
+  /**
+   * 등록의 직원 선택지 — 그 근무일(종료일을 주면 기간 안 하루라도)에 받을 수 있는 직원을 이름순으로. 직원마다 날마다 덮는 체결
+   * 완료 계약의 구간과 그 계약 근무일을 싣는다 — 화면이 기간 등록 줄의 요일 · 시간을 채운다(WHALEERP-787). 본사 계정이 가맹
+   * 점포를 보면 동의한 직원만(ATT-30)
+   */
   async assignableStaff(
     adminAccountId: number,
     storeId: number,
     workDate: string,
     bp?: TargetBpContext,
+    toDateText: string = workDate,
   ): Promise<WorkScheduleStaffResponseDto> {
     const scope = await this.scopeOf(adminAccountId, bp);
+    const from = toDate(workDate);
+    const to = toDate(toDateText);
+    rangeDaysOf(from, to);
     const hidesStore = scope.storeHides(storeId);
     if (hidesStore === null) throw new NotFoundException(STORE_NOT_FOUND);
+    // 기간 안 어느 날을 덮을 수 있는 계약 — 날마다 덮는지는 contractSpans 가 contractCovers 와 같은 끝(종료일 · 종료 처리한 날)으로 본다
+    const signed = {
+      startDate: { lte: to },
+      OR: [
+        { status: 'SIGNED' },
+        {
+          status: 'ENDED',
+          contractStatusHistories: { some: { toStatus: 'SIGNED' } },
+        },
+      ],
+    } as const satisfies Prisma.ContractWhereInput;
     const rows = await this.prisma.staffMember.findMany({
       where: {
         storeId,
-        ...schedulable(toDate(workDate)),
+        joinStatus: 'JOINED',
+        contracts: { some: signed },
+        OR: [{ retiredDate: null }, { retiredDate: { gte: from } }],
         ...(hidesStore ? scope.hiddenWhere(storeId) : {}),
       },
-      select: { staffMemberId: true, name: true, phone: true, jobTitle: true },
+      select: {
+        staffMemberId: true,
+        name: true,
+        phone: true,
+        jobTitle: true,
+        retiredDate: true,
+        contracts: {
+          where: signed,
+          select: {
+            contractId: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+            contractStatusHistories: {
+              where: { toStatus: 'ENDED' },
+              select: { changedAt: true },
+              orderBy: { changedAt: 'desc' },
+              take: 1,
+            },
+            contractWorkDays: {
+              select: {
+                weekday: true,
+                startTime: true,
+                endTime: true,
+                breakStartTime: true,
+                breakEndTime: true,
+              },
+            },
+          },
+        },
+      },
       orderBy: [{ name: 'asc' }, { staffMemberId: 'asc' }],
     });
-    return {
-      items: rows.map(({ phone, ...r }) => ({
-        ...r,
-        phoneLast4: phone.slice(-4),
+    const items = rows.map(({ phone, retiredDate, contracts, ...r }) => ({
+      ...r,
+      phoneLast4: phone.slice(-4),
+      contracts: contractSpans(
+        contracts
+          // 종료일도 종료 이력도 없는 종료 계약은 아무 날도 덮지 않는다(contractCovers 와 같다)
+          .filter(
+            (c) =>
+              c.status !== 'ENDED' ||
+              c.endDate ||
+              c.contractStatusHistories.length,
+          )
+          .map((c) => ({
+            ...c,
+            startDate: c.startDate!,
+            // 종료일이 비면 체결 완료는 끝없음, 종료된 계약은 종료 처리한 날(한국 날짜)까지(contractCovers 와 같다)
+            endDate:
+              c.endDate ??
+              (c.status === 'ENDED' && c.contractStatusHistories[0]
+                ? workDateOf(c.contractStatusHistories[0].changedAt)
+                : null),
+          })),
+        from,
+        to,
+        retiredDate,
+      ).map((span) => ({
+        fromDate: span.fromDate,
+        toDate: span.toDate,
+        workDays: span.contract.contractWorkDays
+          .map((day) => ({
+            weekday: WEEKDAY_NUMBERS[day.weekday],
+            ...defaultsOf(day),
+          }))
+          .sort((x, y) => x.weekday - y.weekday),
       })),
-    };
+    }));
+    return { items: items.filter((item) => item.contracts.length > 0) };
   }
 
   /**
@@ -729,41 +843,59 @@ export class WorkSchedulesService {
     const scope = await this.scopeOf(adminAccountId, bp);
     const from = toDate(dto.fromDate);
     const to = toDate(dto.toDate);
-    const days = Math.round((to.getTime() - from.getTime()) / DAY_MS) + 1;
-    if (days < 1)
-      throw new BadRequestException('종료일이 시작일보다 앞섭니다.');
-    if (days > RANGE_MAX_DAYS)
-      throw new BadRequestException(
-        `기간은 최대 ${RANGE_MAX_DAYS}일까지 정할 수 있습니다.`,
-      );
-    const weekdays = new Set(dto.weekdays);
-    const dates: string[] = [];
-    for (let d = 0; d < days; d++) {
-      const day = new Date(from.getTime() + d * DAY_MS);
-      if (weekdays.has(day.getUTCDay()))
-        dates.push(day.toISOString().slice(0, 10));
+    rangeDaysOf(from, to);
+    // 줄마다 그 줄의 구간(없으면 기간 전체) 안에서 그 줄의 요일에 해당하는 날(WHALEERP-787)
+    const taken = new Map<number, Set<string>>();
+    const items: {
+      index: number;
+      workDate: string;
+      line: BulkWorkScheduleRowDto;
+    }[] = [];
+    for (const [index, line] of dto.rows.entries()) {
+      const lineFrom = line.fromDate ? toDate(line.fromDate) : from;
+      const lineTo = line.toDate ? toDate(line.toDate) : to;
+      if (lineFrom < from || lineTo > to || lineTo < lineFrom)
+        throw new BadRequestException('줄의 구간이 기간을 벗어납니다.');
+      const weekdays = new Set(line.weekdays);
+      const days = taken.get(line.staffMemberId) ?? new Set<string>();
+      taken.set(line.staffMemberId, days);
+      const before = items.length;
+      for (let t = lineFrom.getTime(); t <= lineTo.getTime(); t += DAY_MS) {
+        const day = new Date(t);
+        if (!weekdays.has(day.getUTCDay())) continue;
+        const workDate = isoDate(day);
+        if (days.has(workDate))
+          throw new BadRequestException(
+            '같은 직원의 줄끼리 같은 날이 겹칩니다.',
+          );
+        days.add(workDate);
+        items.push({ index, workDate, line });
+      }
+      // 날이 없는 줄은 조용히 빠지지 않게 막는다 — 줄이 하나 이상이라 0건도 여기서 막힌다
+      if (items.length === before)
+        throw new BadRequestException(
+          '기간 안에 고른 요일에 해당하는 날이 없는 줄이 있습니다.',
+        );
     }
-    if (dates.length === 0)
+    if (items.length > RANGE_MAX_ITEMS)
       throw new BadRequestException(
-        '기간 안에 고른 요일에 해당하는 날이 없습니다.',
+        `한 번에 근무스케줄 ${RANGE_MAX_ITEMS}건까지 등록할 수 있습니다(${items.length}건). 기간이나 직원을 나눠 주세요.`,
       );
-    if (dates.length * dto.rows.length > RANGE_MAX_ITEMS)
-      throw new BadRequestException(
-        `한 번에 근무스케줄 ${RANGE_MAX_ITEMS}건까지 등록할 수 있습니다(날 ${dates.length}일 × 줄 ${dto.rows.length}개). 기간이나 직원을 나눠 주세요.`,
-      );
+    // 근무일 순 · 줄 순으로 저장한다
+    items.sort(
+      (x, y) => x.workDate.localeCompare(y.workDate) || x.index - y.index,
+    );
     const started = Date.now();
     const { created, failed } = await this.insertEach(
       scope,
       adminAccountId,
-      dates.flatMap((workDate) =>
-        dto.rows.map((line, index) => ({ index, workDate, line })),
-      ),
+      items,
       'range',
     );
     await this.noticeEach(created, true);
     // 한 건마다 트랜잭션이라 건수가 많으면 오래 걸린다 — 상한(RANGE_MAX_ITEMS)을 맞추려고 걸린 시간을 남긴다
     this.logger.log(
-      `work schedule range ${dates.length} days x ${dto.rows.length} rows: created ${created.length}, failed ${failed.length} in ${Date.now() - started}ms`,
+      `work schedule range ${items.length} items, ${dto.rows.length} rows: created ${created.length}, failed ${failed.length} in ${Date.now() - started}ms`,
     );
     return { created: created.map(toDto), failed };
   }
@@ -1227,6 +1359,256 @@ export class WorkSchedulesService {
     return { workScheduleId };
   }
 
+  /** 기간 수정 · 삭제의 대상 건수(WHALEERP-791) — 패널 안내 · 삭제 확인창. 500건을 넘어도 그대로 센다(화면이 나눠 달라고 보인다) */
+  async rangeCount(
+    adminAccountId: number,
+    workScheduleId: number,
+    query: WorkScheduleRangeQueryDto,
+    bp?: TargetBpContext,
+  ): Promise<WorkScheduleRangeCountDto> {
+    const scope = await this.scopeOf(adminAccountId, bp);
+    const targets = await this.rangeTargets(
+      this.prisma,
+      scope,
+      workScheduleId,
+      query,
+    );
+    return { count: targets.length };
+  }
+
+  /**
+   * 기간 수정(WHALEERP-791, 2026-12-03 재영). 기준 근무스케줄의 직원에서 기간 · 요일에 드는 근무스케줄마다 근무일은 그대로 두고
+   * 시각 · 휴게를 새 값으로 바꾼다. 같은 날 대상이 2건 이상(쪼갠 근무)이면 어느 건인지 정할 수 없어 그날을 건너뛰고, 한 건
+   * 수정과 같은 판정(계약 기간 · 퇴직일 · 가입 · 겹침)에 걸린 날도 그날만 건너뛴다. 없는 날은 만들지 않는다. 트랜잭션 하나 —
+   * 겹침은 저장 전에 찾아 건너뛰므로 DB 제약에 걸려 깨지지 않는다. 알림은 한 번, 기간 · 건수로 묶는다(PAY-14).
+   */
+  async rangeUpdate(
+    adminAccountId: number,
+    workScheduleId: number,
+    dto: RangeUpdateWorkSchedulesDto,
+    bp?: TargetBpContext,
+  ): Promise<RangeUpdateWorkSchedulesResponseDto> {
+    // 시각 · 휴게는 날마다 같아 24시간 · 휴게 초과는 요청 전체의 400 이다
+    spanOf({ ...dto, workDate: dto.fromDate });
+    const scope = await this.scopeOf(adminAccountId, bp);
+    const { result, mail } = await this.save(
+      async (tx) => {
+        const targets = await this.rangeTargets(
+          tx,
+          scope,
+          workScheduleId,
+          dto,
+          true,
+        );
+        const byDay = new Map<string, ScheduleRow[]>();
+        for (const r of targets) {
+          const ymd = isoDate(workDateOf(r.startAt));
+          byDay.set(ymd, [...(byDay.get(ymd) ?? []), r]);
+        }
+        const updated: ScheduleRow[] = [];
+        const skipped: WorkScheduleRangeSkipDto[] = [];
+        const changes: ScheduleChange[] = [];
+        const skip = (workDate: string, error: HttpException) =>
+          skipped.push({
+            workDate,
+            statusCode: error.getStatus(),
+            code: codeOf(error),
+            message: error.message,
+          });
+        type Pending = {
+          workDate: string;
+          before: ScheduleRow;
+          span: ReturnType<typeof spanOf>['span'];
+        };
+        let pending: Pending[] = [];
+        for (const [workDate, rows] of byDay) {
+          if (rows.length > 1) {
+            skipped.push({
+              workDate,
+              statusCode: HttpStatus.CONFLICT,
+              code: 'WORK_SCHEDULE_SPLIT_DAY',
+              message: '같은 날 근무스케줄이 2건 이상인 날(쪼갠 근무)',
+            });
+            continue;
+          }
+          const { date, span } = spanOf({ ...dto, workDate });
+          try {
+            // 직원 행은 rangeTargets 가 이미 잠갔다
+            await this.staffFor(tx, scope, rows[0].staffMemberId, date);
+          } catch (error) {
+            if (!(error instanceof HttpException)) throw error;
+            skip(workDate, error);
+            continue;
+          }
+          pending.push({ workDate, before: rows[0], span });
+        }
+        // 밤샘으로 바꾸면 앞날의 새 시각이 아직 안 바뀐 다음 날과 겹칠 수 있다. 바뀐 것이 있는 동안 다시 돌아
+        // 다 바꾼 뒤의 모습으로 겹침을 본다. 더 바뀌지 않으면 남은 날만 겹침으로 건너뛴다.
+        const blocked = new Map<string, HttpException>();
+        const done: { before: ScheduleRow; after: ScheduleRow }[] = [];
+        // 바퀴마다 방향을 번갈아 돈다(내림차순 → 남은 것은 오름차순 → …). 밤샘으로 바꾸면 다음 날이 먼저 바뀌어야 하고(내림차순),
+        // 밤샘을 이른 아침으로 바꾸면 앞날이 먼저 바뀌어야 한다(오름차순). 한 방향만 쓰면 다른 쪽이 한 바퀴에 하루씩 풀려
+        // checkOverlap 이 제곱으로 늘어 92일이면 30초 제한에 닿는다 — 번갈아 돌면 두 경우 모두 두 바퀴 안에 끝난다(api #337 · #338 리뷰)
+        pending.sort((a, b) => b.workDate.localeCompare(a.workDate));
+        for (let progressed = true; progressed && pending.length;) {
+          progressed = false;
+          const left: Pending[] = [];
+          for (const p of pending) {
+            try {
+              await this.checkOverlap(
+                tx,
+                p.before.staffMemberId,
+                p.span,
+                p.before.workScheduleId,
+              );
+            } catch (error) {
+              if (!(error instanceof HttpException)) throw error;
+              blocked.set(p.workDate, error);
+              left.push(p);
+              continue;
+            }
+            const row = await tx.workSchedule.update({
+              where: { workScheduleId: p.before.workScheduleId },
+              data: { ...p.span, breakMinutes: dto.breakMinutes },
+              select: SCHEDULE_SELECT,
+            });
+            await tx.workScheduleHistory.create({
+              data: {
+                workScheduleId: row.workScheduleId,
+                changeType: 'UPDATED',
+                beforeValue: historyValue(p.before),
+                afterValue: historyValue(row),
+                changedBy: adminAccountId,
+              },
+            });
+            done.push({ before: p.before, after: row });
+            progressed = true;
+          }
+          pending = left.reverse();
+        }
+        for (const p of pending) skip(p.workDate, blocked.get(p.workDate)!);
+        skipped.sort((a, b) => a.workDate.localeCompare(b.workDate));
+        done.sort(
+          (a, b) => a.before.startAt.getTime() - b.before.startAt.getTime(),
+        );
+        for (const d of done) {
+          updated.push(d.after);
+          changes.push({ kind: 'UPDATED', ...d });
+        }
+        // 알림이 가리킬 근무스케줄은 실제로 바뀐 첫 건 — 바뀐 것이 없으면 알리지 않는다(api #337 리뷰)
+        const first = done.find((d) => !isUnchanged({ kind: 'UPDATED', ...d }));
+        const mail = first
+          ? await noticeScheduleChange(tx, this.logger, {
+              staffMemberId: first.after.staffMemberId,
+              workScheduleId: first.after.workScheduleId,
+              changes,
+              range: true,
+            })
+          : null;
+        return { result: { updated: updated.map(toDto), skipped }, mail };
+      },
+      { timeout: RANGE_TIMEOUT_MS },
+    );
+    await this.mailAfterCommit([mail]);
+    return result;
+  }
+
+  /**
+   * 기간 삭제(WHALEERP-791). 기준 근무스케줄의 직원에서 기간 · 요일에 드는 근무스케줄을 모두 지운다(쪼갠 근무 날도). 한 건
+   * 삭제처럼 계약 · 퇴직 조건은 보지 않는다. 이력은 근무스케줄마다 DELETED, 알림은 한 번 기간 · 건수로 묶는다(PAY-14).
+   */
+  async rangeRemove(
+    adminAccountId: number,
+    workScheduleId: number,
+    query: WorkScheduleRangeQueryDto,
+    bp?: TargetBpContext,
+  ): Promise<RangeDeleteWorkSchedulesResponseDto> {
+    const scope = await this.scopeOf(adminAccountId, bp);
+    const { deleted, mail } = await this.prisma.$transaction(
+      async (tx) => {
+        const targets = await this.rangeTargets(
+          tx,
+          scope,
+          workScheduleId,
+          query,
+          true,
+        );
+        const ids = targets.map((r) => r.workScheduleId);
+        await tx.workSchedule.updateMany({
+          where: { workScheduleId: { in: ids } },
+          data: { isDeleted: true },
+        });
+        await tx.workScheduleHistory.createMany({
+          data: targets.map((before) => ({
+            workScheduleId: before.workScheduleId,
+            changeType: 'DELETED' as const,
+            beforeValue: historyValue(before),
+            changedBy: adminAccountId,
+          })),
+        });
+        const mail = targets.length
+          ? await noticeScheduleChange(tx, this.logger, {
+              staffMemberId: targets[0].staffMemberId,
+              workScheduleId: targets[0].workScheduleId,
+              changes: targets.map((before) => ({
+                kind: 'DELETED' as const,
+                before,
+              })),
+              range: true,
+            })
+          : null;
+        return { deleted: ids, mail };
+      },
+      { timeout: RANGE_TIMEOUT_MS },
+    );
+    await this.mailAfterCommit([mail]);
+    return { deleted };
+  }
+
+  /**
+   * 기간 수정 · 삭제의 대상 — 기준 근무스케줄(범위 밖 · 본사에게 가려지면 404)의 직원 레코드에서, 근무일(시작 일시의 한국 날짜)이
+   * 기간 안이고 고른 요일인 지우지 않은 근무스케줄을 근무일 · 시작 순으로. 기간은 92일까지(400). `lock` 이면 직원 행을 잠그고
+   * 읽는다 — 한 건 수정 · 삭제 · 등록 · 퇴직 확정이 모두 이 행을 먼저 잡으므로 읽은 뒤 대상이 바뀌지 않는다. 그때 500건을 넘으면
+   * 아무것도 바꾸지 않고 400 이다.
+   */
+  private async rangeTargets(
+    db: Tx | PrismaService,
+    scope: Scope,
+    workScheduleId: number,
+    query: WorkScheduleRangeQueryDto,
+    lock = false,
+  ): Promise<ScheduleRow[]> {
+    const from = toDate(query.fromDate);
+    const to = toDate(query.toDate);
+    rangeDaysOf(from, to);
+    const anchor = await this.scheduleFor(db, scope, workScheduleId);
+    if (lock)
+      await db.$queryRaw`SELECT 1 FROM staff_members WHERE staff_member_id = ${anchor.staffMemberId} FOR NO KEY UPDATE`;
+    const weekdays = new Set(query.weekdays);
+    const targets = (
+      await db.workSchedule.findMany({
+        where: {
+          staffMemberId: anchor.staffMemberId,
+          isDeleted: false,
+          startAt: {
+            gte: kstDayStart(from),
+            lt: kstDayStart(addDays(to, 1)),
+          },
+        },
+        select: SCHEDULE_SELECT,
+        orderBy: [{ startAt: 'asc' }, { workScheduleId: 'asc' }],
+      })
+    ).filter((r) => weekdays.has(workDateOf(r.startAt).getUTCDay()));
+    if (lock && targets.length > RANGE_MAX_ITEMS)
+      throw new BadRequestException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        error: 'Bad Request',
+        code: 'WORK_SCHEDULE_RANGE_TOO_MANY',
+        message: `대상 근무스케줄이 ${targets.length}건이라 저장하지 않았습니다. 한 번에 ${RANGE_MAX_ITEMS}건까지 바꿀 수 있어 기간을 나누면 저장됩니다.`,
+      });
+    return targets;
+  }
+
   /** 저장 트랜잭션. 동시 저장이 DB 겹침 금지에 걸리면 서버가 먼저 찾은 것과 같은 409 다 */
   private async save<T>(
     work: (tx: Tx) => Promise<T>,
@@ -1330,7 +1712,7 @@ export class WorkSchedulesService {
 
   /** 범위 안의 지우지 않은 근무스케줄. 없거나 지웠거나 범위 밖이면 404. 본사에게 가려지는 직원 것도 404 다 */
   private async scheduleFor(
-    tx: Tx,
+    tx: Tx | PrismaService,
     scope: Scope,
     workScheduleId: number,
   ): Promise<ScheduleRow> {

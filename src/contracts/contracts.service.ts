@@ -48,7 +48,6 @@ import {
 import { StorageService } from '../storage/storage.service';
 import {
   checkReplace,
-  checkWorkTimeOverlap,
   dropOrphanRecords,
   correctionTargets,
   hasOverlappingSigned,
@@ -58,12 +57,14 @@ import {
   inProgressAtStore,
   InProgressContract,
   lockStaffForReplace,
+  linkReplacement,
   replaceContracts,
+  unlinkReplacement,
   signedOverlap,
 } from './contract-duplicates';
 import { renewalDateOf } from './contract-renewal';
-import { reopenBlockOf, reopenWorkTimeFree } from './contract-reopen';
-import { LIVE_RENEWAL, SIGNED_ONCE } from './signed-contract';
+import { reopenBlockOf } from './contract-reopen';
+import { IN_PROGRESS, LIVE_RENEWAL, SIGNED_ONCE } from './signed-contract';
 import {
   ContractDeliveryService,
   channelOf,
@@ -108,7 +109,6 @@ import { StoreOptionListResponseDto } from './dto/store-option.response.dto';
 import {
   CONTRACT_TERMS_SELECT,
   contractTermsOf,
-  hhmm,
   weeklyMinutesOf,
 } from './contract-terms';
 import { UpdateWorkerDto } from './dto/update-worker.dto';
@@ -159,7 +159,7 @@ const storeFieldsOf = (
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
- * 저장 응답의 draftAction — 시스템이 실제로 한 처리(WHALEERP-132). 보내지 않은 저장(임시저장 · 종이 계약 등록)은 null. 보냈으면 받는
+ * 저장 응답의 draftAction — 시스템이 실제로 한 처리(WHALEERP-132). 보내지 않은 저장(임시저장 · 가입한 직원의 종이 계약 등록)은 null — 가입 전 직원의 종이 계약 등록은 초대를 보낸다(WHALEERP-803). 보냈으면 받는
  * 길을 보내기와 같은 channelOf 로 가른다 — 가입 초대 알림톡이면 가입 초대, 앱으로 받는 길이면 가입한 직원은 즉시 발송, 그 밖은
  * 판별한 소속 추가 확인 · 복귀 확인(판별값이 없는 옛 계약이면 나간 것이 없어 null). 계약에 저장하는 draftAction(종이 계약도 판별값을 남기고, 가입한 직원은 처음
  * 값을 그대로 둔다)과 다를 수 있다.
@@ -197,6 +197,26 @@ const LIST_STAFF_SELECT = {
     },
   },
 } satisfies Prisma.StaffMemberSelect;
+/**
+ * 서명 완료 종이 계약 직원에게 가입 초대를 다시 보낼 수 있는가(WHALEERP-803, CTR-23) — 종이 계약 · 서명 완료이고 직원이 아직
+ * 가입하지 않았고 재직 중(퇴직일 없음)이다. 살아 있는 초대가 있어도 참이다 — 언제든 다시 보낼 수 있고 앞 초대는 무효가 된다(만료 ·
+ * 실패 · 직원이 못 받음). 상세의 canResendInvitation 과 재발송이 이 하나를 쓴다
+ */
+export const invitationResendable = (c: {
+  status: ContractStatus | null;
+  contractMethod: string | null;
+  staffMember: {
+    joinStatus: string;
+    employmentStatus: string;
+    retiredDate: Date | null;
+  };
+}): boolean =>
+  c.status === 'SIGNED' &&
+  c.contractMethod === 'PAPER' &&
+  c.staffMember.joinStatus !== 'JOINED' &&
+  c.staffMember.employmentStatus === 'EMPLOYED' &&
+  c.staffMember.retiredDate === null;
+
 /** 근로자 정보를 고칠 수 있는 상태 — 발송한 뒤 날인 전(WHALEERP-125 · 126). 임시저장은 이어 쓰기로 고친다 */
 const WORKER_EDITABLE: readonly ContractStatus[] = [
   'PENDING_SEND',
@@ -948,36 +968,108 @@ const renewalStartTooEarly = (previousStart: string) =>
   );
 
 /**
+ * 재직 직원 번호로 막혔을 때 할 일(WHALEERP-801, 2026-12-04 협의 · 2026-12-07 리뷰로 바꿈). 경로만이 아니라 막은 직원의 계약
+ * 상태로 고른다 — 안내대로 했는데 다시 막히면 안 된다(code-review #344).
+ * - fixed: 수정 요청 고쳐 쓰기 · 근로자 정보 수정 — 이미 보낸 계약이라 다른 직원 번호로 바꿀 수 없다
+ * - inProgress: 그 직원에게 진행 중 계약이 있다 — 새로 써도 다시 막히니 그 계약을 이어 쓰거나 종료(WHALEERP-800)하게 한다
+ *   (새 작성의 일감 문구 「상세에서 [새 계약]으로 작성」은 [새 계약]이 체결 계약을 요구해 따를 수 없어 바꿈, 2026-12-07 김민식)
+ * - draft: 임시저장 이어 쓰기이고 그 직원에게 진행 중 계약이 없고 퇴직일도 없다 — 새로 쓰면 재계약으로 잇거나(employedRenewalOf)
+ *   계약 없는 레코드에 잇는다(attachIdle). 지우고 [근로계약서 작성]에서 새로 쓴다
+ * - check: 그 밖(퇴직일을 정한 직원 · 바로잡기 · 다시 올리기 · 같은 번호 가입 레코드가 여럿) — 한 가지 할 일로 말할 수 없어
+ *   그 직원의 계약을 확인하게 한다
+ */
+const EMPLOYED_NEXT = {
+  fixed: '다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+  inProgress:
+    '그 직원에게 진행 중인 근로계약이 있으니 그 계약 상세에서 이어 쓰거나 종료해 주세요.',
+  draft: '이 임시저장을 삭제하고 [근로계약서 작성]에서 새로 작성해 주세요.',
+  check: '그 직원의 근로계약 상세를 확인해 주세요.',
+} as const;
+
+/**
  * 이 점포에 같은 번호로 가입한 재직 직원이 있으면 409. 가입 전 레코드(초안 · 초대)는 보지 않는다 — 재직 상태가
  * 기본값이라, 계약이 거부 · 만료로 끝나 레코드가 남으면 그 사람의 새 초안을 영영 막는다. 같은 사람의 진행 중인
  * 계약을 대체할지 묻는 것은 계약 중복 검사(WHALEERP-129)의 일이다.
+ * 문구는 어느 직원 번호인지와 할 일을 알린다(WHALEERP-801, 위 EMPLOYED_NEXT). 이름은 부르는 관리자가 그 직원을 볼 수 있을
+ * 때만 싣는다 — 점포 단위 범위(storeLevel)가 있거나 직원이 본사 제공에 동의했을 때. 본사 역할에게 가려진 미동의 가맹 직원은
+ * 이름 없이(ATT-30). 점포 단위 범위는 부르는 쪽이 트랜잭션 밖에서 미리 구한다 — AdminScopeService 는 자기 연결로 묻는다.
  */
 async function checkNotEmployed(
   db: Prisma.TransactionClient,
-  dto: CreateContractDto,
-  exceptStaffMemberId?: number,
-): Promise<void> {
+  dto: Pick<CreateContractDto, 'storeId' | 'phone'>,
+  exceptStaffMemberId: number | undefined,
+  how: {
+    path: 'create' | 'draft' | 'fixed';
+    storeLevel: boolean;
+    /** 새 작성만 — 계약 없이 남은 가입 재직 레코드면 막지 않고 그 레코드를 돌려준다(아래) */
+    attachIdle?: boolean;
+  },
+): Promise<RenewalRecord | null> {
+  const where = {
+    storeId: dto.storeId,
+    phone: dto.phone,
+    joinStatus: 'JOINED',
+    employmentStatus: 'EMPLOYED',
+    ...(exceptStaffMemberId !== undefined && {
+      staffMemberId: { not: exceptStaffMemberId },
+    }),
+  } satisfies Prisma.StaffMemberWhereInput;
   const employed = await db.staffMember.findFirst({
-    where: {
-      storeId: dto.storeId,
-      phone: dto.phone,
-      joinStatus: 'JOINED',
-      employmentStatus: 'EMPLOYED',
-      ...(exceptStaffMemberId !== undefined && {
-        staffMemberId: { not: exceptStaffMemberId },
-      }),
+    where,
+    orderBy: { staffMemberId: 'asc' },
+    select: {
+      staffMemberId: true,
+      name: true,
+      joinStatus: true,
+      candidateAccountId: true,
+      retiredDate: true,
+      ...HQ_SHARING_SELECT,
+      // 진행 중 · 체결 완료 계약(새 작성이 그 레코드에 이어도 되는지 · 할 일 문구)
+      contracts: {
+        where: { status: { in: [...IN_PROGRESS, 'SIGNED'] } },
+        select: { status: true },
+      },
     },
-    select: { staffMemberId: true },
   });
-  if (employed)
-    throw new ConflictException(
-      '이 점포에 같은 번호로 재직 중인 직원이 있습니다.',
-    );
+  if (!employed) return null;
+  const inProgress = employed.contracts.some((c) => c.status !== 'SIGNED');
+  // 같은 번호의 가입 재직 레코드가 하나 더 있으면 어느 쪽에 이을지 정할 수 없다 — 잇지 않고 막는다(code-review #344)
+  const another = async () =>
+    (await db.staffMember.findFirst({
+      where: { ...where, staffMemberId: { not: employed.staffMemberId } },
+      select: { staffMemberId: true },
+    })) !== null;
+  // 계약 없이 남은 가입 재직 레코드(WHALEERP-801, 2026-12-07 김민식 결정) — 가입한 직원의 계약이 서명 전에 모두 끝났다(관리자
+  // 종료 WHALEERP-800 · 거부 · 만료 · 대체). 체결 계약이 없어 재계약(employedRenewalOf)으로 잇지 못하고 진행 중 계약도 없어 이어 쓸
+  // 것이 없는데 막으면 새 계약을 쓸 길이 없다 — 새 작성을 그 레코드에 잇는다(재계약 아님, 앱으로 받는다). 퇴직일을 정한 레코드는
+  // 잇지 않는다(employedRenewalOf 와 같다)
+  const idle = employed.contracts.length === 0 && !employed.retiredDate;
+  if (how.attachIdle && idle && !(await another()))
+    return {
+      staffMemberId: employed.staffMemberId,
+      joinStatus: employed.joinStatus,
+      candidateAccountId: employed.candidateAccountId,
+    };
+  const next: keyof typeof EMPLOYED_NEXT =
+    how.path === 'fixed'
+      ? 'fixed'
+      : inProgress
+        ? 'inProgress'
+        : how.path === 'draft' && !employed.retiredDate
+          ? 'draft'
+          : 'check';
+  const named =
+    (how.storeLevel || hqSharingConsentedOf(employed)) && employed.name
+      ? ` ${employed.name}의`
+      : '의';
+  throw new ConflictException(
+    `이 번호는 이 점포 재직 직원${named} 번호입니다. ${EMPLOYED_NEXT[next]}`,
+  );
 }
 
 /**
  * 같은 번호의 근로계약 쓰기를 줄 세운다 — 재직 확인 · 중복 검사 · 초대 유형 판별과 쓰기 사이에 다른 요청이 끼지
- * 않게(저장 두 번 누름 · 요청 겹침). 다른 점포 근무 시간 겹침도 보므로 점포가 아니라 사람(번호) 단위다.
+ * 않게(저장 두 번 누름 · 요청 겹침). 초대 유형 판별이 그 번호의 계정(점포를 가리지 않음)을 보므로 점포가 아니라 사람(번호) 단위다.
  * 번호가 둘이면(이어 쓰기로 번호를 바꿈) 정한 순서(오름차순)로 잡는다 — 엇갈리면 교착이 된다.
  * 트랜잭션이 끝나면 풀린다. 계약 행 잠금보다 먼저 잡는다.
  */
@@ -1200,7 +1292,7 @@ export class ContractsService {
   /**
    * 근로계약서 초안 저장. 발송 대기(임시저장이면 임시저장) 계약을 만들고, 이 점포에 같은 번호의 가입 전 직원
    * 레코드가 있으면 그것에, 없으면 새 미가입 레코드에 잇는다. 같은 점포의 진행 중 계약은 대체를 확인받고 닫으며,
-   * 초안 저장이면 다른 점포 근무 시간 겹침을 막는다(WHALEERP-129). 한 트랜잭션이라 중간에 실패하면 아무것도
+   * 다른 점포 근무 시간 겹침은 보지 않는다(WHALEERP-797). 한 트랜잭션이라 중간에 실패하면 아무것도
    * 남지 않는다. 초안 저장(전자계약)이면 곧바로 보낸다(2026-10-19 재영) — 가입 초대면 발송 대기와 커밋 뒤 알림톡, 앱으로
    * 받는 직원이면 서명 대기(앱 알림은 아직 없어 보내지 않는다). ContractDeliveryService 참고.
    */
@@ -1279,13 +1371,12 @@ export class ContractsService {
       if (previousStart !== null && !reupload)
         throw renewalStartTooEarly(previousStart);
       const previousContractId = reupload ? undefined : found;
-      const sameRecord = reupload
+      const matchedRecord = reupload
         ? null
         : (foundRecord ??
           (correctionReplaced
             ? await correctedJoinedRecordOf(tx, correctionReplaced)
             : null));
-      const joined = sameRecord?.joinStatus === 'JOINED';
       // 종이 계약은 체결 완료 계약을 대체하지 않는다 — 재계약의 직전 계약은 새 계약 시작일에 하루 배치가 닫고, 그 밖의 체결 완료와
       // 기간이 겹치면 같은 계약서를 두 번 올린 것이라 막는다(WHALEERP-156). 잘못 올린 계약 바로잡기만 체결 완료도 곧바로 대체한다.
       // 재직 확인보다 먼저 본다 — 가입한 재직 직원이 같은 계약서를 다시 올리면 「재직 중」이 아니라 바로잡기를 묻는다
@@ -1298,8 +1389,22 @@ export class ContractsService {
           previousContractId === undefined ? [] : [previousContractId],
           previousContractId !== undefined,
         );
-      // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다.
-      await checkNotEmployed(tx, dto, sameRecord?.staffMemberId);
+      // 목업의 초대 유형 판별 「이 점포 재직 중 → 차단」. 계정 조회 전이라도 레코드로 막을 수 있다. 체결 계약이 있는 재직
+      // 직원은 위에서 재계약으로, 계약 없이 남은 레코드는 여기서 그 레코드에 잇는다(attachIdle)
+      // 새 작성은 checkStore 가 점포 단위 범위를 요구했다 — 재직 직원 이름을 실어도 된다. 계약 없이 남은 가입 재직 레코드면
+      // 막지 않고 그 레코드에 잇는다(바로잡기 · 다시 올리기는 잇지 않는다 — 대체할 · 겹치는 계약을 다룬다)
+      const idleRecord = await checkNotEmployed(
+        tx,
+        dto,
+        matchedRecord?.staffMemberId,
+        {
+          path: 'create',
+          storeLevel: true,
+          attachIdle: !correcting && !reupload,
+        },
+      );
+      const sameRecord = matchedRecord ?? idleRecord;
+      const joined = sameRecord?.joinStatus === 'JOINED';
       // 바로잡기는 새 계약 기간과 겹치는 체결 완료만 대체하고, 대체되는 재계약의 직전 계약은 이어받으니 뺀다(api #157 리뷰).
       // 직전 계약은 대체 대상을 정한 뒤에 뺀다 — 먼저 빼면 그 직전 계약이 잇는 앞 계약(C1 → C2 → C3 의 C1)이 남길 계약에서
       // 빠져 함께 닫힌다(api #157 재리뷰 5)
@@ -1313,8 +1418,6 @@ export class ContractsService {
       await requireReplaceActions(tx, adminAccountId, replaced, CONTINUE_DRAFT);
       checkReplace(replaced, dto.replaceContractIds);
       await replaceContracts(tx, replaced, dto);
-      // 다른 점포 근무 시간 겹침은 발송 전(초안 저장)에 본다. 임시저장은 근무 시간이 다 정해지지 않았을 수 있다.
-      if (fields.status !== 'DRAFT') await checkWorkTimeOverlap(tx, dto);
       // 임시저장은 판별하지 않는다 — 초안 저장(발송 대기)으로 넘어갈 때 한다. 가입한 직원의 재계약은 판별하지 않는다 — 자기
       // 레코드가 재직이라 판별이 늘 「이미 재직 중」이 된다. 앱으로 받는다(이어 쓰기의 가입한 직원과 같다).
       const invite: Invitation =
@@ -1328,6 +1431,12 @@ export class ContractsService {
             : await decideInvitation(tx, dto.storeId, dto.phone);
       // 초안 저장(전자계약)은 보낸 뒤의 상태로 만든다 — 가입 초대 · 소속 추가 확인 요청이면 발송 대기, 가입한 직원이면 서명 대기
       const sends = fields.status === 'PENDING_SEND';
+      // 종이 계약 등록도 가입 전 직원이면 가입 초대 · 소속 추가 확인 요청을 보낸다(WHALEERP-803, CTR-23) — 계약은 서명 완료 그대로,
+      // 서명 기한 없이. 가입한 직원은 보낼 것이 없다
+      const invites =
+        fields.status === 'SIGNED' &&
+        !joined &&
+        channelOf(false, invite.draftAction) !== 'APP';
       const status = sends
         ? deliveredStatusOf(joined, invite.draftAction)
         : fields.status;
@@ -1352,7 +1461,7 @@ export class ContractsService {
         staffMemberId: number,
         staffMember: { joinStatus: string; candidateAccountId: number | null },
       ) =>
-        sends
+        sends || invites
           ? this.delivery.prepare(
               tx,
               {
@@ -1362,16 +1471,18 @@ export class ContractsService {
                 joined,
                 draftAction: invite.draftAction,
                 before: {
+                  // 새 계약이다 — 종이 계약 등록도 null(되돌리기가 계약을 쓰지 않고, 실패 문구가 「등록했습니다」를 고른다)
                   status: null,
                   sentAt: null,
                   signDeadlineAt: null,
-                  draftAction: null,
+                  draftAction: sends ? null : invite.draftAction,
                   staffMemberId,
                   staffMember,
                 },
-                statusChanged: true,
+                statusChanged: sends,
                 phoneChanged: false,
                 replacedContracts: replaced.length > 0,
+                ...(!sends && { paper: true }),
               },
               now,
             )
@@ -1435,6 +1546,8 @@ export class ContractsService {
           data: { ...contract, staffMemberId },
           select: { contractId: true },
         });
+        // 대체로 닫은 계약의 종료 이력에 이 새 계약을 채운다 — 닫을 때는 아직 없었다(WHALEERP-786)
+        await linkReplacement(tx, replaced, contractId);
         await saveDocuments(contractId);
         // 종이 계약 등록은 곧바로 체결 완료라 빈 입사일을 채운다 — 다시 쓰는 레코드에 입사일이 있으면 그대로(WHALEERP-613). 이미
         // 시작한 계약이면 직무 · 고용 형태도 옮긴다
@@ -1458,7 +1571,11 @@ export class ContractsService {
             contractId,
             staffMemberId,
             status,
-            draftAction: sentActionOf(sends, joined, invite.draftAction),
+            draftAction: sentActionOf(
+              sends || invites,
+              joined,
+              invite.draftAction,
+            ),
           },
           pending,
         };
@@ -1478,6 +1595,7 @@ export class ContractsService {
           contracts: { select: { contractId: true } },
         },
       });
+      await linkReplacement(tx, replaced, created.contracts[0].contractId);
       await saveDocuments(created.contracts[0].contractId);
       if (status === 'SIGNED')
         await fillHiredDate(tx, created.staffMemberId, fields.startDate);
@@ -1499,7 +1617,11 @@ export class ContractsService {
           contractId,
           staffMemberId: created.staffMemberId,
           status,
-          draftAction: sentActionOf(sends, false, invite.draftAction),
+          draftAction: sentActionOf(
+            sends || invites,
+            false,
+            invite.draftAction,
+          ),
         },
         pending,
       };
@@ -1601,6 +1723,8 @@ export class ContractsService {
             toStatus: true,
             actor: true,
             changedAt: true,
+            endReason: true,
+            replacedByContractId: true,
           },
         },
         staffMember: {
@@ -1678,12 +1802,12 @@ export class ContractsService {
     // 재발송할 수 있는가 — 재발송(ContractSendService.send)과 같은 판정: 발송 대기 · 서명 대기 · 거부 · 만료. 가입한 직원은 앱 알림,
     // 가입 전 직원은 가입 초대이거나 그 번호에 계정이 있으면 소속 추가 확인 요청이다(WHALEERP-130, 2026-10-26 재영). 그 계정이 이
     // 점포에 재직 중이면 보낼 때 409 다. 거부 · 만료는 되살릴 수 없는 까닭(퇴직 · 다른 진행 중 · 기간 끝남 · 체결 완료 계약 · 다른
-    // 재계약 · 근무 시간 겹침)이 있으면 숨긴다(reopenBlockOf, WHALEERP-153)
+    // 재계약)이 있으면 숨긴다(reopenBlockOf, WHALEERP-153)
     const canResend =
       !!c.status &&
       RESENDABLE_STATUSES.includes(c.status) &&
       (!REOPENED_STATUSES.includes(c.status) ||
-        ((await reopenBlockOf(
+        (await reopenBlockOf(
           this.prisma,
           {
             contractId: c.contractId,
@@ -1694,12 +1818,7 @@ export class ContractsService {
             staffMember: c.staffMember,
           },
           false,
-        )) === null &&
-          (await reopenWorkTimeFree(
-            this.prisma,
-            c.contractId,
-            c.staffMember.phone,
-          ))));
+        )) === null);
     return {
       contractId: c.contractId,
       staffMemberId: c.staffMemberId,
@@ -1726,6 +1845,8 @@ export class ContractsService {
         toStatus: h.toStatus,
         actor: h.actor,
         changedAt: h.changedAt.toISOString(),
+        endReason: h.endReason,
+        replacedByContractId: h.replacedByContractId,
       })),
       firstSentAt: iso(firstSent?.changedAt),
       lastSentAt: iso(c.sentAt),
@@ -1738,6 +1859,16 @@ export class ContractsService {
       previousContractId: c.previousContractId,
       renewedBy: c.contractsAsPrevious[0]?.contractId ?? null,
       staffJoined: c.staffMember.joinStatus === 'JOINED',
+      // 가입 초대를 다시 보낼 수 있는가(WHALEERP-803) — 재발송(ContractSendService.resendInvitation)과 같은 판정
+      // 같은 직원에게 보낸 전자계약(발송 대기 · 서명 대기)이 있으면 재발송이 409 라 버튼을 보이지 않는다 — 그 계약에서 [재발송](PR-Agent)
+      canResendInvitation:
+        invitationResendable(c) &&
+        (await this.prisma.contract.count({
+          where: {
+            staffMemberId: c.staffMemberId,
+            status: { in: ['PENDING_SEND', 'PENDING_SIGNATURE'] },
+          },
+        })) === 0,
       registeredAt: iso(registered),
       registeredBy: registrar ? (registrar.name ?? registrar.loginId) : null,
       modifiedAt: iso(c.modifiedAt),
@@ -1970,7 +2101,10 @@ export class ContractsService {
         if (previousStart !== null) throw renewalStartTooEarly(previousStart);
       }
 
-      await checkNotEmployed(tx, dto, current.staffMemberId);
+      await checkNotEmployed(tx, dto, current.staffMemberId, {
+        path: current.status === 'DRAFT' ? 'draft' : 'fixed',
+        storeLevel,
+      });
       // 종이 계약은 체결 완료 계약을 대체하지 않는다 — 재계약 임시저장의 직전 계약은 새 계약 시작일에 하루 배치가 닫고, 그 밖의
       // 체결 완료와 기간이 겹치면 막는다. 잘못 올린 계약 바로잡기만 체결 완료도 곧바로 대체한다(WHALEERP-156).
       const paper = fields.status === 'SIGNED';
@@ -2049,7 +2183,14 @@ export class ContractsService {
         );
         if (previousStart !== null) throw renewalStartTooEarly(previousStart);
       }
-      await replaceContracts(tx, replaced, dto);
+      // 근무지 · 번호를 옮기면 이 계약이 전에 대체한 계약의 링크를 비운다 — 새 근무지 · 번호의 대체보다 먼저(WHALEERP-786)
+      if (
+        dto.storeId !== current.storeId ||
+        dto.phone !== current.staffMember.phone
+      )
+        await unlinkReplacement(tx, contractId);
+      // 이어 쓰는 이 계약이 대체한 계약이다 — 종료 이력에 바로 남긴다(WHALEERP-786)
+      await replaceContracts(tx, replaced, dto, contractId);
       // 바로잡기로 체결 완료를 닫은 레코드의 직무 · 고용 형태 · 입사일을 다시 맞춘다 — 이어받는 재계약은 레코드에 쓰지
       // 않아(renewing) 닫힌 계약의 값이 새 계약 시작일까지 남았다(api #157 재리뷰 4 참고)
       await resyncClosedRecords(tx, replaced, current.staffMemberId, dto, now);
@@ -2058,7 +2199,6 @@ export class ContractsService {
         replaced.map((r) => r.staffMemberId),
         current.staffMemberId,
       );
-      if (fields.status !== 'DRAFT') await checkWorkTimeOverlap(tx, dto);
 
       // 가입한 직원의 번호는 계정의 신원 기준이라 바꾸지 않는다(WHALEERP-125, 2026-10-16)
       if (joined && dto.phone !== current.staffMember.phone)
@@ -2091,6 +2231,13 @@ export class ContractsService {
       };
       // 초안 저장(전자계약)은 곧바로 보낸다 — 보낸 뒤의 상태로 넘긴다(가입 초대 발송 대기 · 앱으로 받으면 서명 대기)
       const sends = saved === 'PENDING_SEND';
+      // 종이 계약 등록도 가입 전 직원이면 초대를 보낸다(WHALEERP-803, CTR-23 — 새 작성과 같다)
+      // 퇴직일을 정한 직원에게는 보내지 않는다 — 재발송(invitationResendable)과 같은 기준(리뷰)
+      const invites =
+        saved === 'SIGNED' &&
+        !joined &&
+        !current.staffMember.retiredDate &&
+        channelOf(false, invite.draftAction) !== 'APP';
       const status = sends
         ? deliveredStatusOf(joined, invite.draftAction)
         : saved;
@@ -2160,36 +2307,49 @@ export class ContractsService {
         await tx.contractWorkDay.createMany({
           data: rows.map((r) => ({ contractId, ...r })),
         });
-      const pending = sends
-        ? await this.delivery.prepare(
-            tx,
-            {
-              contractId,
-              storeId: dto.storeId,
-              phone: dto.phone,
-              joined,
-              draftAction: invite.draftAction,
-              before: {
-                status: current.status,
-                sentAt: current.sentAt,
-                signDeadlineAt: current.signDeadlineAt,
-                draftAction: current.draftAction,
-                staffMemberId: current.staffMemberId,
-                staffMember: current.staffMember,
+      const pending =
+        sends || invites
+          ? await this.delivery.prepare(
+              tx,
+              {
+                contractId,
+                storeId: dto.storeId,
+                phone: dto.phone,
+                joined,
+                draftAction: invite.draftAction,
+                before: {
+                  status: current.status,
+                  sentAt: current.sentAt,
+                  signDeadlineAt: current.signDeadlineAt,
+                  draftAction: current.draftAction,
+                  staffMemberId: current.staffMemberId,
+                  // 종이 계약 초대가 되돌릴 후보 계정은 이번에 판별한 값이다(위에서 레코드에 썼다) — 임시저장 때 값을 되살리지 않게(PR-Agent,
+                  // 재발송과 같다). 보내기(sends)는 지금처럼 보내기 전 값이다
+                  staffMember: sends
+                    ? current.staffMember
+                    : {
+                        ...current.staffMember,
+                        candidateAccountId: invite.candidateAccountId,
+                      },
+                },
+                statusChanged: sends,
+                phoneChanged: dto.phone !== current.staffMember.phone,
+                replacedContracts: replaced.length > 0,
+                ...(!sends && { paper: true }),
               },
-              statusChanged: true,
-              phoneChanged: dto.phone !== current.staffMember.phone,
-              replacedContracts: replaced.length > 0,
-            },
-            now,
-          )
-        : null;
+              now,
+            )
+          : null;
       return {
         result: {
           contractId,
           staffMemberId: current.staffMemberId,
           status,
-          draftAction: sentActionOf(sends, joined, invite.draftAction),
+          draftAction: sentActionOf(
+            sends || invites,
+            joined,
+            invite.draftAction,
+          ),
         },
         pending,
       };
@@ -2204,7 +2364,7 @@ export class ContractsService {
    * 번호를 바로잡거나, 직원이 대조에 실패해 수정을 요청했을 때 쓴다.
    * - 저장하면 곧바로 다시 보낸다(2026-10-19 재영) — 새 서명 기한(30일), 앞서 나간 링크는 무효. 가입 초대면 발송 대기,
    *   앱으로 받는 직원이면 서명 대기다(수정 요청도 서명 대기로).
-   * - 번호가 바뀌면 새 번호로 재직 확인 · 같은 점포 진행 중 계약(대체 확인) · 다른 점포 근무 시간 겹침 · 초대 유형 판별을
+   * - 번호가 바뀌면 새 번호로 재직 확인 · 같은 점포 진행 중 계약(대체 확인) · 초대 유형 판별을
    *   다시 한다. 번호를 바꾸려면 점포 단위 범위가 있어야 한다(이어 쓰기와 같은 규칙). 번호가 같아도 가입 전 직원이면 초대
    *   유형만 다시 판별한다(재발송과 같다 — 그사이 생기거나 바뀐 계정으로 소속 추가 확인 요청을 건다).
    * - 가입한 직원 레코드(가입 완료)는 계정 값이라 레코드는 두고 계약 당사자 값만 고친다.
@@ -2274,9 +2434,6 @@ export class ContractsService {
               retiredDate: true,
             },
           },
-          contractWorkDays: {
-            select: { weekday: true, startTime: true, endTime: true },
-          },
         },
       });
       if (!current) throw new NotFoundException(CONTRACT_NOT_FOUND);
@@ -2288,17 +2445,11 @@ export class ContractsService {
       if (!current.status || !WORKER_EDITABLE.includes(current.status))
         throw statusConflict(current.status ?? 'PENDING_SEND');
 
-      // 검사들이 받는 모양(계약서 본문)으로 — 근무지 · 기간 · 근무 요일은 지금 계약 값
+      // 검사들이 받는 모양(계약서 본문)으로 — 근무지 · 시작일은 지금 계약 값
       const input = {
         ...dto,
         storeId: current.storeId,
         startDate: current.startDate ? isoDate(current.startDate) : undefined,
-        endDate: current.endDate ? isoDate(current.endDate) : undefined,
-        workDays: current.contractWorkDays.map((d) => ({
-          weekday: d.weekday,
-          startTime: hhmm(d.startTime),
-          endTime: hhmm(d.endTime),
-        })),
       } as CreateContractDto;
       // 운영 정책 ACC-22 — 계약 시작일 기준 만 19세 미만이면 받지 않는다(초안 저장과 같은 문장)
       if (
@@ -2323,7 +2474,10 @@ export class ContractsService {
       let candidateAccountId: number | null | undefined;
       let replacedContracts = false;
       if (phoneChanged) {
-        await checkNotEmployed(tx, input, current.staffMemberId);
+        await checkNotEmployed(tx, input, current.staffMemberId, {
+          path: 'fixed',
+          storeLevel,
+        });
         const replaced = await inProgressAtStore(
           tx,
           current.storeId,
@@ -2332,17 +2486,21 @@ export class ContractsService {
         );
         await requireReplaceActions(tx, adminAccountId, replaced, ASK_DELETER);
         checkReplace(replaced, dto.replaceContractIds);
-        await replaceContracts(tx, replaced, {
-          storeId: current.storeId,
-          phone: dto.phone,
-        });
+        // 번호를 옮기면 이 계약이 전에 대체한 계약의 링크를 비운다 — 새 번호의 대체보다 먼저(WHALEERP-786)
+        await unlinkReplacement(tx, contractId);
+        // 번호를 고친 이 계약이 대체한 계약이다 — 종료 이력에 바로 남긴다(WHALEERP-786)
+        await replaceContracts(
+          tx,
+          replaced,
+          { storeId: current.storeId, phone: dto.phone },
+          contractId,
+        );
         replacedContracts = replaced.length > 0;
         await dropOrphanRecords(
           tx,
           replaced.map((r) => r.staffMemberId),
           current.staffMemberId,
         );
-        await checkWorkTimeOverlap(tx, input);
         const invite = await decideInvitation(tx, current.storeId, dto.phone);
         draftAction = invite.draftAction;
         candidateAccountId = invite.candidateAccountId;
@@ -2610,6 +2768,16 @@ export class ContractsService {
             select: { contractId: true },
             take: 1,
           },
+          // 마지막 종료 이력의 이유(WHALEERP-786) — 상태 칸에 「계약 종료 · 새 계약으로 대체」를 보인다
+          contractStatusHistories: {
+            where: { toStatus: 'ENDED' },
+            orderBy: [
+              { changedAt: 'desc' },
+              { contractStatusHistoryId: 'desc' },
+            ],
+            take: 1,
+            select: { endReason: true },
+          },
         },
         // 등록 시각이 같은 계약끼리 페이지를 넘나들지 않게 id 를 마지막에 둔다.
         orderBy: [{ createdAt: 'desc' }, { contractId: 'desc' }],
@@ -2667,6 +2835,11 @@ export class ContractsService {
           ? null
           : dateOnly(renewalDateOf(r)),
         previousContractId: r.previousContractId,
+        // 종료된 계약만 — 종료 뒤 상태가 바뀌는 일은 없지만, 지금 종료가 아니면 지난 종료 이유를 싣지 않는다
+        endReason:
+          r.status === 'ENDED'
+            ? (r.contractStatusHistories[0]?.endReason ?? null)
+            : null,
       })),
     };
   }

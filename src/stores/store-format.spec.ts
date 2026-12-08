@@ -3,6 +3,7 @@ import {
   BUSINESS_VERIFICATION_RESULT_LABELS,
   canTransition,
   floorLabel,
+  missingForHqOperation,
   missingForOperation,
   OPERATION_REQUIREMENT_LABELS,
   regionOf,
@@ -55,10 +56,12 @@ describe('store-format', () => {
       bizRegistrationNumber: '1234567890',
       latitude: 37.5,
       longitude: 127.0,
+      address: '서울특별시 서초구 서초대로 1',
+      phone: '0212345678',
       bpAccountStatusCode: 'ACTIVE',
     };
 
-    it('인증 · 좌표 · 사용 중 BP 가 다 있으면 빈 목록', () => {
+    it('인증 · 좌표 · 주소 · 연락처 · 사용 중 BP 가 다 있으면 빈 목록', () => {
       expect(missingForOperation(ready)).toEqual([]);
     });
 
@@ -71,12 +74,55 @@ describe('store-format', () => {
       ]);
     });
 
-    it('모자란 것을 모두 준다', () => {
+    it('점포 주소(기본주소) · 점포 연락처가 비면 모자란다 — 공백만 있어도 빈 값이다', () => {
+      expect(missingForOperation({ ...ready, address: null })).toEqual([
+        'ADDRESS',
+      ]);
+      expect(missingForOperation({ ...ready, phone: '' })).toEqual(['PHONE']);
+      expect(missingForOperation({ ...ready, address: '  ' })).toEqual([
+        'ADDRESS',
+      ]);
+    });
+
+    it('모자란 것을 모두, 라벨 순서대로 준다', () => {
       expect(
         missingForOperation({
           bizRegistrationNumber: null,
           latitude: null,
           longitude: null,
+          address: null,
+          phone: null,
+          bpAccountStatusCode: 'INACTIVE',
+        }),
+      ).toEqual([
+        'BUSINESS_VERIFICATION',
+        'COORDINATES',
+        'ADDRESS',
+        'PHONE',
+        'BP_INACTIVE',
+      ]);
+      expect(OPERATION_REQUIREMENT_LABELS).toMatchObject({
+        ADDRESS: '점포 주소',
+        PHONE: '점포 연락처',
+      });
+    });
+  });
+
+  describe('missingForHqOperation — 본사는 주소 · 연락처를 보지 않는다(본사에 점포 연락처 칸이 없다)', () => {
+    it('인증 · 좌표 · BP 사용만 본다', () => {
+      expect(
+        missingForHqOperation({
+          bizRegistrationNumber: '1234567890',
+          latitude: 37.5,
+          longitude: 127,
+          bpAccountStatusCode: 'ACTIVE',
+        }),
+      ).toEqual([]);
+      expect(
+        missingForHqOperation({
+          bizRegistrationNumber: null,
+          latitude: null,
+          longitude: 127,
           bpAccountStatusCode: 'INACTIVE',
         }),
       ).toEqual(['BUSINESS_VERIFICATION', 'COORDINATES', 'BP_INACTIVE']);

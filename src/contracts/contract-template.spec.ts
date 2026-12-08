@@ -108,8 +108,23 @@ describe('contractArticles (근로계약서 조항 템플릿, WHALEERP-131)', ()
     );
   });
 
+  it('제3조 — 값이 없는 월 근로시간 칸은 줄을 두지 않는다(월 고정 연장근로를 비운 비포괄 계약)', () => {
+    const values = article(base, 3).blocks[2] as {
+      values: { label: string }[];
+    };
+    expect(values.values.map((v) => v.label)).toEqual([
+      '주 소정근로시간',
+      '월 기본시간',
+      '기본시간 중 야간근로',
+    ]);
+  });
+
   it('제3조 — 요일별 일곱 줄 표, 근무하지 않는 날은 휴무 · 주휴일, 주 · 월 근로시간 줄', () => {
-    const [body, table, values, tail] = article(base, 3).blocks;
+    // 월 고정 연장근로가 있는 계약 — 이름은 관리자 화면 · 급여명세서와 같다(WHALEERP-802). 값이 없는 칸은 줄을 두지 않는다(아래 야간 · 기본 줄만 있는 경우)
+    const [body, table, values, tail] = article(
+      { ...base, monthlyOvertimeHours: 10 },
+      3,
+    ).blocks;
     expect(body).toEqual({
       type: 'TEXT',
       text: '요일별 근로시간은 아래와 같다.',
@@ -134,8 +149,9 @@ describe('contractArticles (근로계약서 조항 템플릿, WHALEERP-131)', ()
       type: 'VALUES',
       values: [
         { label: '주 소정근로시간', value: '8.8시간' },
-        { label: '월 기본 근로', value: '87시간' },
-        { label: '기본 근로 중 야간', value: '4.5시간' },
+        { label: '월 기본시간', value: '87시간' },
+        { label: '월 고정 연장근로', value: '10시간' },
+        { label: '기본시간 중 야간근로', value: '4.5시간' },
       ],
     });
     expect(tail).toEqual({

@@ -12,6 +12,7 @@ import { isOperatingStore } from './contract-store-open';
 import { contractArticles } from './contract-template';
 import { CONTRACT_TERMS_SELECT, contractTermsOf } from './contract-terms';
 import { employedOn, signDeadlinePassed } from './contract-status';
+import { addDays, kstToday } from '../staff-members/kst-date';
 import type {
   MyContractDetailDto,
   MyContractListItemDto,
@@ -24,7 +25,7 @@ import {
 } from './identity-match';
 import {
   MY_CONTRACT_NOT_FOUND,
-  myContractWhere,
+  myVisibleContractWhere,
   myDocumentWhere,
 } from './my-contract-scope';
 
@@ -44,7 +45,7 @@ const ITEM_SELECT = {
   contractStatusHistories: {
     orderBy: [{ changedAt: 'desc' }, { contractStatusHistoryId: 'desc' }],
     take: 1,
-    select: { toStatus: true, changedAt: true },
+    select: { fromStatus: true, toStatus: true, changedAt: true },
   },
   staffMember: {
     select: { employmentStatus: true, retiredDate: true, employmentType: true },
@@ -52,6 +53,42 @@ const ITEM_SELECT = {
 } satisfies Prisma.ContractSelect;
 
 type ItemRow = Prisma.ContractGetPayload<{ select: typeof ITEM_SELECT }>;
+
+/**
+ * 목록만 더 읽는 칸 — 근무 종료일을 정한다. 이 계약을 이은 재계약(날인한 적 있는 것) 중 가장 먼저 시작하는 것과, 이 계약이
+ * 날인된 적이 있는지(종료 이력이 없는 옛 종료를 가린다)
+ */
+const LIST_SELECT = {
+  ...ITEM_SELECT,
+  // 날인한 적 있는 재계약 — 날인 뒤 관리자가 대체 · 종료한 것도 그 시작일까지 이 계약이 이어졌다(SIGNED_ONCE 는 배치 종료만 센다)
+  contractsAsPrevious: {
+    where: {
+      OR: [
+        { status: 'SIGNED' },
+        {
+          status: 'ENDED',
+          // 서명 완료에서 닫혔거나, 종료 이력 없이 되돌린 옛 계약이라도 서명 완료로 간 적이 있다
+          contractStatusHistories: {
+            some: { OR: [{ fromStatus: 'SIGNED' }, { toStatus: 'SIGNED' }] },
+          },
+        },
+      ],
+    },
+    orderBy: [{ startDate: 'asc' }, { contractId: 'asc' }],
+    take: 1,
+    select: { startDate: true },
+  },
+  // 서명 완료를 거친 이력 수 — 서명 완료로 넣은 옛 계약은 서명 완료로 간 줄이 없어 서명 완료에서 나간 줄도 센다(SIGNED_ONCE 와 같은 뜻)
+  _count: {
+    select: {
+      contractStatusHistories: {
+        where: { OR: [{ toStatus: 'SIGNED' }, { fromStatus: 'SIGNED' }] },
+      },
+    },
+  },
+} satisfies Prisma.ContractSelect;
+
+type ListRow = Prisma.ContractGetPayload<{ select: typeof LIST_SELECT }>;
 
 /**
  * 직원 앱의 근로계약 목록 · 상세(WHALEERP-610). 직원 토큰만 — 컨트롤러가 막는다. 날인 · 거부 · 수정 요청은
@@ -62,7 +99,10 @@ type ItemRow = Prisma.ContractGetPayload<{ select: typeof ITEM_SELECT }>;
 export class MyContractViewsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** 내 계약 전부(몇 건뿐이라 나누지 않는다). 날인을 기다리는 계약을 기한이 급한 순으로 먼저, 그다음 최근 것부터 */
+  /**
+   * 내 계약 전부(몇 건뿐이라 나누지 않는다). 서명 대기(기한이 급한 순) · 수정 요청 → 서명 완료(최근 것부터) → 끝난 계약
+   * (근무 종료일이 늦은 것부터)
+   */
   async list(
     accountId: number,
     now = new Date(),
@@ -70,8 +110,8 @@ export class MyContractViewsService {
     // 관계를 한 트랜잭션에서 차례로 읽는다 — 밖에서 읽으면 Prisma 가 동시에 보내 연결이 하나인 PGlite(e2e)가 끊는다
     const { rows, storeName } = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.contract.findMany({
-        where: myContractWhere(accountId),
-        select: ITEM_SELECT,
+        where: myVisibleContractWhere(accountId),
+        select: LIST_SELECT,
       });
       return {
         rows,
@@ -81,19 +121,31 @@ export class MyContractViewsService {
         ),
       };
     });
-    const items = rows.map((r) => itemOf(r, storeName(r.storeId), now));
+    const ranked = rows.map((r) => {
+      const base = itemOf(r, storeName(r.storeId), now);
+      const item = { ...base, workEndDate: workEndDateOf(r, base, now) };
+      return { item, group: groupOf(item, r, now) };
+    });
     // 기한이 없으면 뒤로(날인 대기). 처리 시각이 없으면(이력 없이 되돌린 계약) 발송 일시로 줄 세운다
     const deadline = (i: MyContractListItemDto) => i.signDeadlineAt ?? '9999';
     const recent = (i: MyContractListItemDto) =>
       i.processedAt ?? i.sentAt ?? '';
-    items.sort(
-      (a, b) =>
-        Number(b.awaitingSignature) - Number(a.awaitingSignature) ||
+    // 끝난 계약 — 근무가 끝난 계약은 근무 종료일, 나머지(거부 · 만료 · 날인할 수 없는 서명 대기 · 날인 전에 닫힌 종료)는
+    // 계약 종료일, 없으면 처리 일자
+    const ended = (i: MyContractListItemDto) =>
+      i.workEndDate ?? i.endDate ?? kstDateOf(recent(i)) ?? '';
+    ranked.sort(
+      ({ item: a, group }, { item: b, group: other }) =>
+        group - other ||
         (a.awaitingSignature
           ? deadline(a).localeCompare(deadline(b))
-          : recent(b).localeCompare(recent(a))) ||
+          : group === ENDED_GROUP
+            ? ended(b).localeCompare(ended(a))
+            : 0) ||
+        recent(b).localeCompare(recent(a)) ||
         b.contractId - a.contractId,
     );
+    const items = ranked.map(({ item }) => item);
     return { items, total: items.length };
   }
 
@@ -105,7 +157,7 @@ export class MyContractViewsService {
   ): Promise<MyContractDetailDto> {
     const read = await this.prisma.$transaction(async (tx) => {
       const c = await tx.contract.findFirst({
-        where: { contractId, ...myContractWhere(accountId) },
+        where: { contractId, ...myVisibleContractWhere(accountId) },
         select: {
           ...ITEM_SELECT,
           ...CONTRACT_TERMS_SELECT,
@@ -277,11 +329,68 @@ export class MyContractViewsService {
   }
 }
 
+/**
+ * 목록 묶음 — 서명 대기(날인할 수 있는 것) · 수정 요청, 서명 완료(근무 중), 끝난 계약 순. 거절 · 만료 · 종료와 기한이 지났거나
+ * 퇴직해 날인할 수 없는 서명 대기, 퇴직한 레코드의 서명 완료(퇴직은 서명 완료를 닫지 않는다)는 끝난 쪽이다
+ */
+const ENDED_GROUP = 3;
+function groupOf(i: MyContractListItemDto, r: ListRow, now: Date): number {
+  if (i.awaitingSignature) return 0;
+  if (i.status === 'CORRECTION_REQUESTED') return 1;
+  if (i.status === 'SIGNED' && employedOn(r.staffMember, now)) return 2;
+  return ENDED_GROUP;
+}
+
+/** ISO 시각의 한국 날짜 YYYY-MM-DD. 빈 값이면 null */
+function kstDateOf(iso: string | null): string | null {
+  return iso ? dateOnly(kstToday(new Date(iso))) : null;
+}
+
+/**
+ * 근무 종료일 — 근무가 끝난 계약만: 서명 완료에서 종료(ENDED)된 계약과 계약 시작 뒤에 퇴직한 레코드의 서명 완료. 계약 종료일 · 이은 재계약 시작
+ * 전날 · 퇴직일(계약 시작 뒤일 때) · 종료한 날(한국 날짜) 중 가장 이른 날이다. 저장된 계약 종료일은 날인한 합의라 고치지 않고
+ * (재계약 · 퇴직도 그대로 둔다) 목록에서만 계산한다. 넷 다 없으면 발송 일자, 그것도 없으면 시작일 — 근무가 끝난 계약은 시작일까지
+ * 없는 옛 계약이 아니면 근무 종료일이 비지 않는다. 그 밖(재직 중 서명 완료 · 거부 · 만료 · 날인 전 상태에서 닫힌 종료 · 시작 전
+ * 퇴직 · 시작 전에 끝난 계약)은 null
+ */
+function workEndDateOf(
+  r: ListRow,
+  item: Omit<MyContractListItemDto, 'workEndDate'>,
+  now: Date,
+): string | null {
+  const retired = dateOnly(r.staffMember.retiredDate);
+  const last = r.contractStatusHistories[0];
+  // 종료는 서명 완료에서 닫혔어야 근무한 것이다. 종료 이력이 없는 옛 종료는 서명 완료를 거친 적이 있는지로 본다
+  const endedFromSigned =
+    last?.toStatus === 'ENDED'
+      ? last.fromStatus === 'SIGNED'
+      : r._count.contractStatusHistories > 0;
+  // 퇴직한 레코드의 서명 완료는 퇴직일까지 근무했다 — 계약 시작 전에 퇴직했으면 근무하지 않았다
+  const retiredAfterStart =
+    !employedOn(r.staffMember, now) &&
+    !(retired && item.startDate && retired < item.startDate);
+  const worked =
+    (item.status === 'ENDED' && endedFromSigned) ||
+    (item.status === 'SIGNED' && retiredAfterStart);
+  if (!worked) return null;
+  const next = r.contractsAsPrevious[0];
+  const candidates = [
+    item.endDate,
+    next?.startDate ? dateOnly(addDays(next.startDate, -1)) : null,
+    retired && (!item.startDate || retired >= item.startDate) ? retired : null,
+    item.status === 'ENDED' ? kstDateOf(item.processedAt) : null,
+  ].filter((d): d is string => d !== null);
+  const end = candidates.sort()[0] ?? kstDateOf(item.sentAt) ?? item.startDate;
+  // 시작 전에 끝났으면(날인 뒤 시작 전 종료 · 시작 전 재계약 · 시작 전 발송 일자로 대신한 값) 시작일보다 앞선 근무 종료일을
+  // 내지 않는다
+  return item.startDate && end && end < item.startDate ? null : end;
+}
+
 function itemOf(
   r: ItemRow,
   storeName: string,
   now: Date,
-): MyContractListItemDto {
+): Omit<MyContractListItemDto, 'workEndDate'> {
   // where 가 VISIBLE 로 거른다 — status 가 비어 있는 행은 오지 않는다
   const status = r.status!;
   const last = r.contractStatusHistories[0];

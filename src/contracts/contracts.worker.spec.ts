@@ -63,6 +63,7 @@ describe('ContractsService.updateWorker', () => {
         Promise<unknown>,
         [Prisma.ContractStatusHistoryCreateArgs]
       >;
+      updateMany: jest.Mock;
     };
   };
   let prisma: { $transaction: jest.Mock; contract: { findUnique: jest.Mock } };
@@ -133,6 +134,7 @@ describe('ContractsService.updateWorker', () => {
           Promise<unknown>,
           [Prisma.ContractStatusHistoryCreateArgs]
         >(),
+        updateMany: jest.fn(),
       },
     };
     prisma = {
@@ -331,7 +333,21 @@ describe('ContractsService.updateWorker', () => {
     },
   );
 
-  it('번호를 바꾸면 새 번호로 재직 확인 · 진행 중 계약 · 근무 시간 겹침 · 초대 유형 판별을 다시 한다', async () => {
+  it('바꾼 번호가 이 점포 재직 직원 번호면 409 — 그 직원 이름과 「다른 직원 번호로 바꿀 수 없다」(WHALEERP-801)', async () => {
+    tx.staffMember.findFirst.mockResolvedValue({
+      staffMemberId: 9,
+      name: '김알바',
+      contracts: [],
+      account: null,
+    });
+    await expect(
+      service.updateWorker(9, 7, dto({ phone: '01011112222' })),
+    ).rejects.toThrow(
+      '이 번호는 이 점포 재직 직원 김알바의 번호입니다. 다른 직원의 번호로 바꿀 수 없으니 번호를 확인해 주세요.',
+    );
+  });
+
+  it('번호를 바꾸면 새 번호로 재직 확인 · 진행 중 계약 · 초대 유형 판별을 다시 한다 — 다른 점포 근무 시간은 보지 않는다(WHALEERP-797)', async () => {
     await service.updateWorker(9, 7, dto({ phone: '01011112222' }));
     expect(tx.staffMember.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -342,8 +358,8 @@ describe('ContractsService.updateWorker', () => {
         }) as object,
       }),
     );
-    // 같은 점포 진행 중 계약(자기 빼고) · 다른 점포 근무 시간 겹침
-    expect(tx.contract.findMany).toHaveBeenCalledTimes(2);
+    // 같은 점포 진행 중 계약(자기 빼고)뿐이다
+    expect(tx.contract.findMany).toHaveBeenCalledTimes(1);
     expect(tx.account.findMany).toHaveBeenCalled();
     // 새 번호에는 계정이 없다 → 가입 초대를 보내 발송 대기로. 옛 번호의 초대는 보내기(prepare)가 무효로 한다
     expect(tx.contract.updateMany).toHaveBeenCalledWith({
@@ -408,6 +424,60 @@ describe('ContractsService.updateWorker', () => {
       code: 'CONTRACT_IN_PROGRESS',
     });
     expect(tx.contractParty.upsert).not.toHaveBeenCalled();
+  });
+
+  it('새 번호의 같은 점포 진행 중 계약을 대체하면 종료 이력에 이유와 번호를 고친 이 계약을 남긴다(WHALEERP-786)', async () => {
+    const NEW_PHONE = '01011112222';
+    tx.contract.findMany.mockResolvedValueOnce([
+      {
+        contractId: 5,
+        status: 'PENDING_SEND',
+        staffMemberId: 8,
+        startDate: null,
+        endDate: null,
+        staffMember: { name: '다른사람' },
+      },
+    ]);
+    // 대체할 계약은 잠근 뒤 다시 읽는다 — 새 번호 · 같은 점포의 발송 대기
+    tx.contract.findUnique.mockImplementation(
+      ({ where }: { where: { contractId: number } }) =>
+        Promise.resolve(
+          where.contractId === 5
+            ? {
+                status: 'PENDING_SEND',
+                storeId: 11,
+                staffMember: { phone: NEW_PHONE },
+              }
+            : row(),
+        ),
+    );
+    const extra = tx as unknown as Record<string, unknown>;
+    extra.invitation = { updateMany: jest.fn() };
+    Object.assign(tx.staffMember, {
+      updateMany: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    });
+    await service.updateWorker(
+      9,
+      7,
+      dto({ phone: NEW_PHONE, replaceContractIds: [5] }),
+    );
+    expect(tx.contractStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        contractId: 5,
+        toStatus: 'ENDED',
+        endReason: 'REPLACED',
+        replacedByContractId: 7,
+      }) as unknown,
+    });
+    // 번호를 옮기면 이 계약이 전에 대체한 계약의 링크를 먼저 비운다 — 새 번호의 대체보다 앞서
+    expect(tx.contractStatusHistory.updateMany).toHaveBeenCalledWith({
+      where: { replacedByContractId: 7 },
+      data: { replacedByContractId: null },
+    });
+    expect(
+      tx.contractStatusHistory.updateMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(tx.contractStatusHistory.create.mock.invocationCallOrder[0]);
   });
 
   it('새 번호의 같은 점포 임시저장을 대체하려면 삭제 권한도 있어야 한다 — 없으면 409 전에 403(api #97 리뷰)', async () => {

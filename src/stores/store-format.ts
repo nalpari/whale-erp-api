@@ -92,6 +92,9 @@ export function canTransition(from: string, to: StoreStatus): boolean {
 export const OPERATION_REQUIREMENT_LABELS = {
   BUSINESS_VERIFICATION: '사업자정보 인증',
   COORDINATES: '좌표(위도 · 경도)',
+  // 점포 주소(기본주소) · 점포 연락처 — 일반 점포만(2026-12-02, STORE-2 변경). 본사는 missingForHqOperation.
+  ADDRESS: '점포 주소',
+  PHONE: '점포 연락처',
   BP_INACTIVE: '소속 BP 사용',
 } as const;
 export type OperationRequirement = keyof typeof OPERATION_REQUIREMENT_LABELS;
@@ -111,16 +114,40 @@ export const BUSINESS_VERIFICATION_RESULTS = Object.keys(
   BUSINESS_VERIFICATION_RESULT_LABELS,
 ) as readonly BusinessVerificationResult[];
 
-export function missingForOperation(store: {
+type CoreOperationInput = {
   bizRegistrationNumber: string | null;
   latitude: unknown;
   longitude: unknown;
   bpAccountStatusCode: string;
-}): OperationRequirement[] {
+};
+
+/** 일반 점포가 운영이 되는 데 모자란 것 — 사업자 인증 · 좌표 · 점포 주소 · 점포 연락처 · BP 사용(라벨 순서). */
+export function missingForOperation(
+  store: CoreOperationInput & { address: string | null; phone: string | null },
+): OperationRequirement[] {
+  return missingOf(store, store);
+}
+
+/**
+ * 본사 점포의 자동 판정(hqStatusOf)이 보는 것 — 사업자 인증 · 좌표 · BP 사용. 주소 · 연락처는 보지 않는다: 본사에는 점포
+ * 연락처를 넣는 곳이 없어, 보면 어떤 본사도 운영이 되지 못한다(2026-12-02 사용자 결정).
+ */
+export function missingForHqOperation(
+  store: CoreOperationInput,
+): OperationRequirement[] {
+  return missingOf(store, null);
+}
+
+function missingOf(
+  store: CoreOperationInput,
+  contact: { address: string | null; phone: string | null } | null,
+): OperationRequirement[] {
   const missing: OperationRequirement[] = [];
   if (!store.bizRegistrationNumber) missing.push('BUSINESS_VERIFICATION');
   if (store.latitude == null || store.longitude == null)
     missing.push('COORDINATES');
+  if (contact && !contact.address?.trim()) missing.push('ADDRESS');
+  if (contact && !contact.phone?.trim()) missing.push('PHONE');
   if (store.bpAccountStatusCode !== 'ACTIVE') missing.push('BP_INACTIVE');
   return missing;
 }

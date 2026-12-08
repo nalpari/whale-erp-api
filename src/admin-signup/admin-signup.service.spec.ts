@@ -37,12 +37,12 @@ describe('AdminSignupService', () => {
   let service: AdminSignupService;
   let prisma: {
     adminAccount: { findFirst: jest.Mock; findMany: jest.Mock };
-    termsVersion: { findFirst: jest.Mock };
     roleGroup: { findFirst: jest.Mock };
     $transaction: jest.Mock;
   };
   let tx: {
     $executeRaw: jest.Mock;
+    termsVersion: { findFirst: jest.Mock };
     bpCode: { findFirst: jest.Mock; create: jest.Mock };
     adminAccount: { create: jest.Mock };
     store: { findFirst: jest.Mock; create: jest.Mock };
@@ -85,6 +85,15 @@ describe('AdminSignupService', () => {
 
     tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
+      termsVersion: {
+        findFirst: jest.fn(({ where }: { where: { termsTypeCode: string } }) =>
+          Promise.resolve(
+            where.termsTypeCode === 'TERMS_SERVICE'
+              ? { termsVersionId: 11 }
+              : { termsVersionId: 12 },
+          ),
+        ),
+      },
       bpCode: {
         findFirst: jest.fn().mockResolvedValue({ bpCode: 'BP000003' }),
         create: jest.fn().mockResolvedValue({ bpCodeId: 40 }),
@@ -115,15 +124,6 @@ describe('AdminSignupService', () => {
           .mockResolvedValue([
             { adminAccountId: 1, email: 'master@whale.example' },
           ]),
-      },
-      termsVersion: {
-        findFirst: jest.fn(({ where }: { where: { termsTypeCode: string } }) =>
-          Promise.resolve(
-            where.termsTypeCode === 'TERMS_SERVICE'
-              ? { termsVersionId: 11 }
-              : { termsVersionId: 12 },
-          ),
-        ),
       },
       roleGroup: {
         findFirst: jest.fn().mockResolvedValue({ roleGroupId: 3 }),
@@ -368,7 +368,7 @@ describe('AdminSignupService', () => {
     it('약관은 지금 사용 중인 BP 회원가입용 두 가지의 버전에 동의한 것으로 남긴다', async () => {
       await service.signup(input());
       for (const termsTypeCode of ['TERMS_SERVICE', 'PRIVACY_COLLECT'])
-        expect(prisma.termsVersion.findFirst).toHaveBeenCalledWith(
+        expect(tx.termsVersion.findFirst).toHaveBeenCalledWith(
           expect.objectContaining({
             where: {
               termsTypeCode,
@@ -394,7 +394,7 @@ describe('AdminSignupService', () => {
       jest.setSystemTime(new Date('2026-10-11T18:00:00.000Z'));
       await service.signup(input());
       for (const termsTypeCode of ['TERMS_SERVICE', 'PRIVACY_COLLECT'])
-        expect(prisma.termsVersion.findFirst).toHaveBeenCalledWith(
+        expect(tx.termsVersion.findFirst).toHaveBeenCalledWith(
           expect.objectContaining({
             where: {
               termsTypeCode,
@@ -417,8 +417,8 @@ describe('AdminSignupService', () => {
         return Promise.resolve({ bpCode: 'BP000003' });
       });
       await service.signup(input());
-      // 뒤의 lock 은 본사 점포의 점포코드 채번 잠금이다(2026-11-17).
-      expect(order.slice(0, 2)).toEqual(['lock', 'max']);
+      // 앞의 lock 둘은 약관 유형 잠금, 뒤의 lock 은 본사 점포의 점포코드 채번 잠금이다(2026-11-17).
+      expect(order.slice(0, 4)).toEqual(['lock', 'lock', 'lock', 'max']);
       // 삭제·탈퇴한 BP 의 코드도 다시 쓰지 않으므로 거르지 않는다.
       expect(tx.bpCode.findFirst).toHaveBeenCalledWith({
         orderBy: { bpCode: 'desc' },
@@ -553,11 +553,33 @@ describe('AdminSignupService', () => {
     });
 
     it('사용 중인 약관 버전이 없으면 가입을 받지 않는다', async () => {
-      prisma.termsVersion.findFirst.mockResolvedValue(null);
+      tx.termsVersion.findFirst.mockResolvedValue(null);
       await expect(service.signup(input())).rejects.toThrow(
         '사용 중인 약관 TERMS_SERVICE 이(가) 없습니다',
       );
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(tx.adminAccount.create).not.toHaveBeenCalled();
+    });
+
+    // 약관 버전을 트랜잭션 밖에서 미리 읽으면 자정 전환과 겹칠 때 직전 버전으로 가입해, 전환 배치의 간주 동의에서 빠진다
+    it('약관 버전은 전환 배치 · 재동의와 같은 유형 잠금(유형 코드 순)을 잡은 뒤 가입 트랜잭션 안에서 읽는다', async () => {
+      const order: string[] = [];
+      tx.$executeRaw.mockImplementation((_s: unknown, key: unknown) => {
+        order.push(String(key));
+        return Promise.resolve(1);
+      });
+      tx.termsVersion.findFirst.mockImplementation(
+        ({ where }: { where: { termsTypeCode: string } }) => {
+          order.push(`read:${where.termsTypeCode}`);
+          return Promise.resolve({ termsVersionId: 11 });
+        },
+      );
+      await service.signup(input());
+      expect(order.slice(0, 4)).toEqual([
+        'terms_versions:PRIVACY_COLLECT',
+        'terms_versions:TERMS_SERVICE',
+        'read:TERMS_SERVICE',
+        'read:PRIVACY_COLLECT',
+      ]);
     });
 
     it('가입 완료 화면용 10분 토큰과 화면에 보일 값을 돌려준다', async () => {

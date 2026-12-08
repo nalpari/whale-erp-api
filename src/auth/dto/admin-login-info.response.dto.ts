@@ -24,6 +24,23 @@ export class AdminLoginInfoAccountDto {
   temporaryPasswordExpiresAt: Date | null;
   /** true 면 강제 변경 팝업 아래에 약관 동의를 붙인다(플랫폼등록 계정의 첫 로그인). */
   isTermsAgreementRequired: boolean;
+  /**
+   * 다시 동의할 약관(이용약관 · 개인정보 수집·이용 순) — 동의한 버전이 지금 적용 중인 버전과 다른 것. 재동의 버전이 시행됐거나, 미사용
+   * 이던 계정이 그사이 약관이 바뀐 채 다시 쓰게 된 경우다. 비어 있지 않으면 재동의 팝업을 띄우고 `POST /auth/admin/me/terms-reagreements`
+   * 에 이 `termsVersionId` 들을 보낸다. 첫 로그인 동의 대상(`isTermsAgreementRequired`)이면 늘 비어 있다.
+   */
+  reagreementTerms: AdminReagreementTermsDto[];
+}
+
+/** 다시 동의할 약관 한 건 — 본문은 공개 약관 API(`GET /public-terms-versions/{termsTypeCode}`)로 읽는다 */
+export class AdminReagreementTermsDto {
+  termsVersionId: number;
+  /** @example TERMS_SERVICE */
+  termsTypeCode: string;
+  /** @example v1.1 */
+  version: string;
+  /** @example 웨일ERP 서비스 이용약관 */
+  title: string;
 }
 
 export class MenuPermissionDto {

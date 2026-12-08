@@ -4,12 +4,16 @@ title: Attendance
 description: 직원 근무 앱 출퇴근(WHALEERP-207) — GET /me/attendance/records(내 기간 기록 · 보정 이력, 221 · 222) · GET /me/attendance(고른 근무지 좌표 · 반경 100m · 동의 · 출근을 막는 까닭 · 열린 출근 · 오늘 근무스케줄), POST /me/attendance/location-reads(출퇴근 탭 진입 · 버튼 때마다 위치 읽음 — 확인자료 수집 · 이용) · check-in · check-out(계정 행 잠금, 서버 수신 시각, 확인 필요 사유만, 위치 읽음을 기록에 연결), 확인 필요 사유 값, 3년 보존 뒤 파기 배치 attendance-purge.
 tags: [attendance, staff-app, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-24T05:07:10Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T09:07:16Z }
 sources:
   - id: records
     resource: ../../src/attendance/attendance-records.service.ts
     title: 관리자 웹 일별 출퇴근 GET /attendance-records/daily(WHALEERP-217)
     last_modified: 2026-11-24T05:07:10Z
+  - id: edit
+    resource: ../../src/attendance/attendance-edit.service.ts
+    title: 관리자 웹 보정 · 일괄 보정 · 이상 없음 · 대신 등록 · 이력(WHALEERP-218 · 792)
+    last_modified: 2026-12-04T09:07:16Z
   - id: open-check-ins
     resource: ../../src/attendance/open-check-ins.ts
     title: 점포의 열린 출근 조건 openCheckInsOf · checkOutExpired(644 · 647 · 650 공용)
@@ -21,7 +25,7 @@ sources:
   - id: service
     resource: ../../src/attendance/my-attendance.service.ts
     title: MyAttendanceService — 출퇴근 화면 · 출근 · 퇴근
-    last_modified: 2026-11-03T02:27:50Z
+    last_modified: 2026-12-01T01:42:24Z
   - id: rules
     resource: ../../src/attendance/attendance-rules.ts
     title: 반경 100m · 확인자료 수집 방법 · 받는 사유
@@ -87,8 +91,9 @@ sources:
   `LOCATION_CONSENT_REQUIRED` · `LOCATION_PAUSED`(ATT-06 · ATT-23 · ATT-26). 위치를 보지 않는 점포는 동의를 보지 않고, 사유가 오면 400,
   확인자료도 남기지 않는다(운영 정책 ATT-36, 2026-10-23 재영).
 - **계약(ATT-12, 2026-10-08 재영)**: 출근은 오늘(근무일)을 덮는 체결 완료 근로계약이 있어야 한다 — 근무스케줄과 같은
-  `contractCovers`(한 번이라도 체결된 계약의 기간). 없으면 422 — 서명 대기 계약이 있으면 `CONTRACT_PENDING_SIGNATURE` 와
-  `contractId`, 없거나 퇴직일이 지났으면 `NO_CONTRACT`. 퇴근은 계약을 보지 않는다 — 열린 출근을 닫지 못하면 기록이 더 망가진다.
+  `contractCovers`(한 번이라도 체결된 계약의 기간). 없으면 422 — 직원 서명 대기나 직원 수정 요청 계약(수정 요청만 있어도 같다,
+  ATT-08 · CTR-27 · WHALEERP-777)이 있으면 `CONTRACT_PENDING_SIGNATURE` 와 그중 가장 최근 `contractId`, 없거나 퇴직일이 지났으면
+  `NO_CONTRACT`. 까닭 값은 앱 호환으로 그대로다. 출퇴근 화면(`GET /me/attendance` 의 `checkInBlock`)도 같은 함수다. 퇴근은 계약을 보지 않는다 — 열린 출근을 닫지 못하면 기록이 더 망가진다.
 - **폐점(WHALEERP-643, 2026-11-03)**: 출근은 소속 확인 바로 뒤에 근무지가 폐점(STORE_STATUS `CLOSED`)이면 422 `STORE_CLOSED` 로
   막는다(기록을 남기지 않는다) — 폐점은 진행 중 계약(SIGNED 등)만 막는데 `contractCovers` 는 체결 뒤 종료(ENDED)된 계약도 치고, 폐점 ·
   계약 체결 사이 틈도 있어 계약 확인에 기대지 않는다. 퇴근은 보지 않는다 — 폐점 전에 연 출근을 닫아야 한다. 화면(`checkInBlock`)도 계약보다
@@ -161,6 +166,7 @@ sources:
 | 경로 | 권한 | 하는 일 |
 |---|---|---|
 | `POST /attendance-records/:id/correction` | 수정 | 출근 · 퇴근 HH:mm(퇴근이 출근보다 이르거나 같으면 다음 날 — 다만 출근 없는 퇴근에 출근을 채울 때는 퇴근이 그날 그대로이고 출근이 전날 밤이다, PR #159 리뷰), 사유 필수. 고친 짝이 그 직원의 다른 기록과 겹치면 409 `ATTENDANCE_OVERLAP`(자기 짝은 빼고 본다, 「일별 출퇴근에서 그날 기록의 [보정]으로 고쳐 주세요」). 이미 보정했거나 대신 등록한 짝 · 정상 · 지각 기록도 다시 고친다 — 고칠 때마다 보정 이력이 한 건씩 남고 등록 방식은 그대로(대신 등록은 대신 등록)다. 대신 등록한 짝의 빈 쪽(출근만 대신 등록한 짝의 퇴근 등)을 채우면 새 기록도 대신 등록으로 만들고 등록자 · 사유 · 받은 시각을 그 대신 등록에서 가져와, 이력에는 대신 등록 한 건과 보정 한 건만 남는다. 대신 등록 이력 줄의 값은 원래부터 등록 때 값이 아니라 지금 짝의 값이라, 채운 쪽도 그 줄에 함께 보인다(운영 정책 ATT-20 v283, 2026-11-16 재영, WHALEERP-687). 퇴근 날은 `checkOutNextDay`(출근이 있는 짝 — 다음 날 퇴근인가)로 받고 그대로 따른다. false 인데 퇴근이 출근보다 이르거나 같으면 400. 관리자 웹은 늘 보낸다(「다음 날 퇴근」 체크, PR #159 리뷰). 생략하면 짐작한다 — 24시간 넘는 짝(09:00 → 다음 날 10:00 — 퇴근을 출근 다음 날까지 받아 생긴다)은 시각만으로 나타낼 수 없어, 퇴근 시각을 그대로 두면 원래 퇴근 순간을 지킨다 — 다시 만들면 같은 날로 당겨진다(PR #159 리뷰). 24시간 안의 짝(보통 밤샘)과 퇴근 시각을 바꾼 보정은 늘 하던 대로 시각으로 다시 만든다. 이력(보정 · 대신 등록) · 비교 글자는 퇴근이 출근한 날 뒤면 「퇴근 10:00(다음날)」 · 「(+2일)」을 붙인다. 지금보다 뒤 시각은 400(「아직 오지 않은 시각」 — 오늘 출근의 다음 날 퇴근을 미리 넣는 것 포함). 비었던 쪽은 새로 만든다 — 대신 등록한 짝이 아니면 대신 등록이 아니라 이 보정 한 건이다(등록 방식 직원 등록, 이력 한 건, 2026-10-26 재영). 대신 등록한 짝이면 아래처럼 대신 등록으로 만든다. 보정 이력(`attendance_corrections`, 전후 값 JSON)을 짝의 원래 기록에 남기고 확인 필요 사유를 지운다(ATT-19). 화면이 본 시각(`expectedCheckInAt` · `expectedCheckOutAt`)과 다르면 409 `ATTENDANCE_CHANGED` |
+| `POST /attendance-records/corrections` | 수정 | 일괄 보정(WHALEERP-792) — `items`(1~100줄, `BULK_CORRECTION_MAX`, 넘으면 400 「한 번에 100건까지 보정할 수 있습니다.」 · 같은 `recordId` 두 번이면 400) 와 공통 `reason` 하나. 줄은 단건 보정 본문에서 `reason` 을 빼고 `recordId` 를 더한 것이고, 서버는 줄마다 **따로 트랜잭션**으로 단건과 같은 `correctPair` 를 요청 순서대로 탄다 — 3개월 · 미래 시각 · 날짜 넘김 · 24시간 넘는 짝 · 겹침 · 그사이 고침 · 대신 등록 유지 · 이력 한 건(같은 사유) · 확인 필요 해제가 단건과 같고, 같은 직원의 줄끼리도 앞 줄이 커밋된 뒤 뒷 줄의 겹침을 본다. 「비운 쪽은 원래 값 유지」 · 퇴근 날은 관리자 웹이 채워 보낸다. 퇴근 시각을 새로 넣은 줄은 퇴근 ≤ 출근일 때만 다음 날, 퇴근을 비운 줄은 원래 퇴근 날을 유지한다(서버는 짐작을 더하지 않는다). 되는 줄만 저장하고 200 에 세 묶음 — `corrected`(저장 뒤 짝 · 줄의 `isPayslipConfirmed`), `unchanged`(단건이면 「바뀐 값이 없습니다.」 400 인 줄 — 실패가 아니고 이력 · 연필 없음, `NothingChangedException` 으로 가른다), `failed`(단건 상태 · `code` · 문장 + 트랜잭션 밖에서 다시 읽은 지금 짝, 404 · 읽기 실패면 null). 예상 못 한 오류는 그 줄의 500 `ATTENDANCE_SAVE_FAILED` 이고 연달아 3건(근무스케줄 일괄 등록의 `SAVE_FAILURE_LIMIT`)이면 남은 줄은 시도하지 않고 같은 실패로 채운다. `index` 는 세 묶음을 통틀어 줄마다 한 번. 일괄 줄은 출근이 있는 짝에 퇴근 시각을 보내면 `checkOutNextDay` 가 필수다 — 빠지면 그 줄만 400 「퇴근이 출근한 날인지 다음 날인지 함께 보내 주세요.」(code null, `correctPair` 의 `bulk`, 단건은 예전처럼 짐작). 일괄 줄은 그사이 고침(409 `ATTENDANCE_CHANGED`) 비교를 「출근 · 퇴근 시각을 입력해 주세요.」 400 보다 먼저 본다 — 화면이 퇴근(출근) 미등록으로 본 짝에 그사이 퇴근(출근)이 생기면 400 이 아니라 409 와 지금 짝(계약 리뷰 판단 3 ⓐ). 단건은 필수 검사 뒤 비교 그대로. 요소가 객체가 아니면(`[[]]` · null · 숫자) 요청 전체 400, `expectedCheckInAt` · `expectedCheckOutAt` 는 단건 · 일괄 모두 날짜 · 시각 · 시간대(`Z` · `±HH:mm`)가 있는 ISO 만 받고 주차 · 연중일 · 날짜만 · 시간대 없음 · 없는 날짜(2월 30일)는 400(전엔 `@IsISO8601` 을 지나 500, PR #341 리뷰). 묶음 ID 같은 열은 없다(DB 변경 없음) |
 | `POST /attendance-records/:id/review` | 수정 | 「이상 없음」 — 값은 그대로, 사유만 지우고 검토자 · 시각. 사유가 없으면 409 |
 | `POST /attendance-records/proxy` | 등록 | 대신 등록(ATT-20 · 26) — 위치를 보는 점포에서 위치정보 동의가 없거나(미동의 · 철회 · 약관 바뀜 · 가입 전) 일시 중지한 직원. 그 밖의 직원(위치정보 동의함)은 그날 출근 · 퇴근을 모두 안 찍었을 때만 두 시각을 함께(퇴근 없으면 400) 넣어 **보정**으로 채운다 — 직원 등록 기록 둘과 「출근 없음 · 퇴근 없음 →」 보정 이력 한 건, 직원 앱 연필. 그날 기록이 있으면 409 `ATTENDANCE_EXISTS`(「일별 출퇴근에서 그날 기록의 [보정]으로 고쳐 주세요」 — 그 줄을 보정, 2026-10-26 재영 · ATT-20 v283). 공통으로 그날 체결 완료 계약 · 퇴직일 전(422 `NO_CONTRACT`), 최근 3개월 · 오늘까지. 퇴근이 출근보다 이르거나 같으면 다음 날 퇴근이고, 출근 · 퇴근이 지금보다 뒤면 400(아무것도 남기지 않는다). 퇴근 없이 열린 출근이 있으면 409 |
 | `GET /attendance-records/proxy-staff?date=` | 등록 | 대신 등록 선택지 — 점포 조건 안에서 그날 체결 완료 계약이 있는 직원, `isProxy`(false 면 기록 없는 날 보정). 그날이 확정 · 발송된 급여명세서 기간이면 `isPayslipConfirmed`(등록 전 경고) |

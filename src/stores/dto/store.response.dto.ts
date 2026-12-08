@@ -1,5 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { StoreImageFileType } from '@prisma/client';
+import {
+  type StoreAmenityValue,
+  StoreImageFileType,
+  type Weekday,
+} from '@prisma/client';
+import {
+  type BreakGroup,
+  STORE_AMENITIES,
+  WEEKDAYS,
+} from '../store-operation-info';
 import {
   StoreClosingCheckResponseDto,
   StoreClosingResultResponseDto,
@@ -68,6 +77,46 @@ export class StoreImageResponseDto {
   sizeBytes: number;
   /** 보여 줄 주소(서명, 5분 동안 유효). 저장소를 쓸 수 없으면 null. */
   url: string | null;
+}
+
+/** 점포 서브 이미지 — displayOrder 순서로 준다 */
+export class StoreSubImageResponseDto extends StoreImageResponseDto {
+  /** 순서 1~9 */
+  displayOrder: number;
+}
+
+/** 요일 하나의 영업시간. 시각은 HH:MM, 없으면 null. */
+export class StoreBusinessHourResponseDto {
+  @ApiProperty({ enum: WEEKDAYS, enumName: 'Weekday' })
+  dayOfWeek: Weekday;
+  /** 정기 휴무 — 휴무 요일도 시각을 가질 수 있다 */
+  isRegularHoliday: boolean;
+  openTime: string | null;
+  closeTime: string | null;
+  /** 이 요일에 저장된 브레이크 타임. 저장은 묶음(평일 · 주말) 값을 요일마다 넣은 것이다. */
+  breakStartTime: string | null;
+  breakEndTime: string | null;
+}
+
+export class StoreBreakTimeResponseDto {
+  /** HH:MM */
+  startTime: string;
+  /** HH:MM */
+  endTime: string;
+}
+
+/**
+ * 묶음 브레이크 타임. 묶음 요일이 모두 같은 값일 때 그 값, 아니면 null 이다 — api 는 늘 같은 값을 넣으므로 다른 것은 DB 를
+ * 직접 고친 경우뿐이고, 그때 요일마다의 값은 businessHours 의 breakStartTime · breakEndTime 에 있다.
+ */
+export class StoreBreakTimesResponseDto implements Record<
+  BreakGroup,
+  StoreBreakTimeResponseDto | null
+> {
+  /** 평일(월~금) */
+  weekday: StoreBreakTimeResponseDto | null;
+  /** 주말(토 · 일) */
+  weekend: StoreBreakTimeResponseDto | null;
 }
 
 /** 점포 사업자정보 */
@@ -146,6 +195,20 @@ export class StoreDetailResponseDto {
   business: StoreBusinessResponseDto;
   /** 대표 이미지. 없으면 null. */
   image: StoreImageResponseDto | null;
+  /** 서브 이미지 — 순서대로, 없으면 빈 목록 */
+  subImages: StoreSubImageResponseDto[];
+  /** 점포 소개(줄바꿈 그대로). 없으면 null. */
+  introduction: string | null;
+  /** 영업시간 — 월~일 7행, 영업시간이 없으면 빈 목록 */
+  businessHours: StoreBusinessHourResponseDto[];
+  breakTimes: StoreBreakTimesResponseDto;
+  /** 편의시설 — 목록 순서(GET /enums/StoreAmenity 의 순서) */
+  @ApiProperty({
+    enum: STORE_AMENITIES,
+    enumName: 'StoreAmenity',
+    isArray: true,
+  })
+  amenities: StoreAmenityValue[];
   floors: StoreFloorResponseDto[];
   transitions: StoreTransitionCheckResponseDto;
   createdAt: Date;

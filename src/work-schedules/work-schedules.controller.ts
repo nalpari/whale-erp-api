@@ -45,6 +45,9 @@ import {
   ListWorkSchedulesQueryDto,
   RangeCreateWorkSchedulesDto,
   RangeCreateWorkSchedulesResponseDto,
+  RangeDeleteWorkSchedulesResponseDto,
+  RangeUpdateWorkSchedulesDto,
+  RangeUpdateWorkSchedulesResponseDto,
   UpdateWorkScheduleDto,
   WorkScheduleDefaultsDto,
   WorkScheduleDefaultsQueryDto,
@@ -52,6 +55,8 @@ import {
   WorkScheduleDto,
   WorkScheduleHistoryListResponseDto,
   WorkScheduleListResponseDto,
+  WorkScheduleRangeCountDto,
+  WorkScheduleRangeQueryDto,
   WorkScheduleStaffQueryDto,
   WorkScheduleStaffResponseDto,
 } from './dto/work-schedule.dto';
@@ -155,6 +160,7 @@ export class WorkSchedulesController {
       query.storeId,
       query.workDate,
       bp,
+      query.toDate,
     );
   }
 
@@ -332,5 +338,65 @@ export class WorkSchedulesController {
     @TargetBp() bp: TargetBpContext,
   ): Promise<WorkScheduleDeleteResponseDto> {
     return this.schedules.remove(user.id, workScheduleId, bp);
+  }
+
+  /** 기간 수정 · 삭제의 대상 건수(WHALEERP-791) — 기준 근무스케줄의 직원에서 기간 · 요일에 드는 것. 500건을 넘어도 센다 */
+  @Get(':workScheduleId/range')
+  @MenuPermission(['update', 'delete'])
+  @ApiOkResponse({ type: WorkScheduleRangeCountDto })
+  @ApiBadRequestResponse({
+    description: `입력 오류 · 종료일이 시작일보다 앞섬 · 기간 92일 초과 · 요일 없음 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({
+    description: `없는 근무스케줄 · 지움 · 업무 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
+  })
+  rangeCount(
+    @Param('workScheduleId', WorkScheduleIdPipe) workScheduleId: number,
+    @Query() query: WorkScheduleRangeQueryDto,
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+  ): Promise<WorkScheduleRangeCountDto> {
+    return this.schedules.rangeCount(user.id, workScheduleId, query, bp);
+  }
+
+  /**
+   * 기간 수정(WHALEERP-791) — 대상마다 근무일은 그대로 두고 시각 · 휴게를 바꾼다. 쪼갠 근무 날 · 바꿀 수 없는 날은 건너뛰어
+   * `skipped` 로 돌려주고 나머지는 저장한다. 알림은 한 번(기간 · 건수)
+   */
+  @Patch(':workScheduleId/range')
+  @MenuPermission('update')
+  @ApiOkResponse({ type: RangeUpdateWorkSchedulesResponseDto })
+  @ApiBadRequestResponse({
+    description: `입력 오류 · 24시간짜리 · 휴게가 근무시간 이상 · 종료일이 시작일보다 앞섬 · 기간 92일 초과 · 요일 없음 · WORK_SCHEDULE_RANGE_TOO_MANY(대상 500건 초과) — 이때는 아무것도 저장하지 않는다 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({
+    description: `없는 근무스케줄 · 지움 · 업무 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
+  })
+  rangeUpdate(
+    @Param('workScheduleId', WorkScheduleIdPipe) workScheduleId: number,
+    @Body() body: RangeUpdateWorkSchedulesDto,
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+  ): Promise<RangeUpdateWorkSchedulesResponseDto> {
+    return this.schedules.rangeUpdate(user.id, workScheduleId, body, bp);
+  }
+
+  /** 기간 삭제(WHALEERP-791) — 대상을 모두 지운다(쪼갠 근무 날도). 알림은 한 번(기간 · 건수) */
+  @Delete(':workScheduleId/range')
+  @MenuPermission('delete')
+  @ApiOkResponse({ type: RangeDeleteWorkSchedulesResponseDto })
+  @ApiBadRequestResponse({
+    description: `입력 오류 · 종료일이 시작일보다 앞섬 · 기간 92일 초과 · 요일 없음 · WORK_SCHEDULE_RANGE_TOO_MANY(대상 500건 초과) — 이때는 아무것도 지우지 않는다 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({
+    description: `없는 근무스케줄 · 지움 · 업무 범위 밖 · ${BP_NOT_FOUND_DESCRIPTION}`,
+  })
+  rangeRemove(
+    @Param('workScheduleId', WorkScheduleIdPipe) workScheduleId: number,
+    @Query() query: WorkScheduleRangeQueryDto,
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+  ): Promise<RangeDeleteWorkSchedulesResponseDto> {
+    return this.schedules.rangeRemove(user.id, workScheduleId, query, bp);
   }
 }

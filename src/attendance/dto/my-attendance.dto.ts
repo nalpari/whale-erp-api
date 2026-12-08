@@ -103,7 +103,7 @@ export class CheckInBlockDto {
     enum: ['STORE_CLOSED', 'CONTRACT_PENDING_SIGNATURE', 'NO_CONTRACT'],
   })
   reason: 'STORE_CLOSED' | 'CONTRACT_PENDING_SIGNATURE' | 'NO_CONTRACT';
-  /** 서명 대기 계약 — 「계약서 보기」로 연다. 그 밖에는 null */
+  /** 체결할 계약(직원 서명 대기 · 직원 수정 요청 중 가장 최근, ATT-08 · CTR-27) — 「계약서 보기」로 연다. 그 밖에는 null */
   contractId: number | null;
 }
 

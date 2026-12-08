@@ -15,6 +15,7 @@ describe('AdminLoginInfoService', () => {
     temporaryPassword: { findFirst: jest.Mock };
     menu: { findMany: jest.Mock };
     roleGroupMenu: { findMany: jest.Mock };
+    termsVersion: { findMany: jest.Mock };
   };
   let scope: { listStores: jest.Mock };
   let codes: { forBp: jest.Mock };
@@ -42,6 +43,8 @@ describe('AdminLoginInfoService', () => {
     isPasswordChangeRequired: false,
     joinPathCode: 'SIGNUP',
     termsAgreedAt: new Date('2026-10-01T00:00:00Z'),
+    termsOfUseVersionId: 11,
+    privacyVersionId: 20,
     accountStatusCode: 'ACTIVE',
     bpCode: bpRow,
     ...over,
@@ -62,6 +65,22 @@ describe('AdminLoginInfoService', () => {
       },
       roleGroup: { findUnique: jest.fn() },
       bpCode: { findUnique: jest.fn() },
+      termsVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            termsVersionId: 11,
+            termsTypeCode: 'TERMS_SERVICE',
+            version: 'v1.1',
+            title: '이용약관',
+          },
+          {
+            termsVersionId: 20,
+            termsTypeCode: 'PRIVACY_COLLECT',
+            version: 'v1.0',
+            title: '개인정보',
+          },
+        ]),
+      },
       temporaryPassword: { findFirst: jest.fn().mockResolvedValue(null) },
       menu: {
         findMany: jest.fn().mockResolvedValue([
@@ -117,6 +136,7 @@ describe('AdminLoginInfoService', () => {
         isPasswordChangeRequired: false,
         temporaryPasswordExpiresAt: null,
         isTermsAgreementRequired: false,
+        reagreementTerms: [],
       },
       menus: [
         {
@@ -193,6 +213,33 @@ describe('AdminLoginInfoService', () => {
     );
     const info = await service.get(7);
     expect(info.account.isTermsAgreementRequired).toBe(true);
+  });
+
+  it('동의한 버전이 적용 중 버전과 다르면 다시 동의할 약관으로 준다 — 재동의 버전 시행 · 미사용이던 계정', async () => {
+    prisma.adminAccount.findUnique.mockResolvedValue(
+      account({ termsOfUseVersionId: 10 }),
+    );
+    const info = await service.get(7);
+    expect(info.account.reagreementTerms).toEqual([
+      {
+        termsVersionId: 11,
+        termsTypeCode: 'TERMS_SERVICE',
+        version: 'v1.1',
+        title: '이용약관',
+      },
+    ]);
+  });
+
+  it('첫 로그인 동의 대상(동의한 적 없음)은 다시 동의할 약관이 없다', async () => {
+    prisma.adminAccount.findUnique.mockResolvedValue(
+      account({
+        joinPathCode: 'PLATFORM_REGISTERED',
+        termsAgreedAt: null,
+        termsOfUseVersionId: null,
+        privacyVersionId: null,
+      }),
+    );
+    expect((await service.get(7)).account.reagreementTerms).toEqual([]);
   });
 
   it('임시 비밀번호로 들어온 강제 변경 대상은 그 만료 시각을 준다', async () => {
@@ -281,8 +328,22 @@ describe('AdminLoginInfoService', () => {
       depth: 1,
       ...position,
     });
+    const terms = (termsVersionId: number, termsTypeCode: string) => ({
+      termsVersionId,
+      termsTypeCode,
+      version: `v1.${termsVersionId}`,
+      title: termsTypeCode,
+    });
     const state = () => ({
-      account: { updatedAt: at(0), roleGroupId: 3, bpCodeId: 2 },
+      account: {
+        updatedAt: at(0),
+        roleGroupId: 3,
+        bpCodeId: 2,
+        termsAgreedAt: at(0) as Date | null,
+        termsOfUseVersionId: 11,
+        privacyVersionId: 20,
+      },
+      terms: [terms(11, 'TERMS_SERVICE'), terms(20, 'PRIVACY_COLLECT')],
       group: { updatedAt: at(0), isDeleted: false },
       groupMenus: [row(1), row(2)],
       menus: [menu(1), menu(2), menu(3)],
@@ -294,6 +355,7 @@ describe('AdminLoginInfoService', () => {
       prisma.roleGroupMenu.findMany.mockResolvedValue(s.groupMenus);
       prisma.menu.findMany.mockResolvedValue(s.menus);
       prisma.bpCode.findUnique.mockResolvedValue(s.bp);
+      prisma.termsVersion.findMany.mockResolvedValue(s.terms);
       return (await service.version(7)).version;
     };
 
@@ -368,6 +430,56 @@ describe('AdminLoginInfoService', () => {
       const s = state();
       change(s);
       expect(await versionOf(s)).not.toBe(before);
+    });
+
+    // 전환 배치는 계정 · 메뉴를 건드리지 않고 약관만 켠다 — 버전에 다시 동의할 약관이 없으면 로그인한 채로는 재동의 팝업이 뜨지 않는다
+    // (관리자 세션은 쓰는 동안 계속 늘어난다, front 리뷰 2026-12-07).
+    it('재동의 버전이 시행돼 다시 동의할 약관이 생기면 값이 바뀐다 — 계정 · 메뉴는 그대로', async () => {
+      const before = await versionOf(state());
+      const s = state();
+      s.terms[0] = terms(12, 'TERMS_SERVICE');
+      expect(await versionOf(s)).not.toBe(before);
+    });
+
+    it('재동의하면(동의 버전 칸이 적용 중 버전으로) 다시 바뀐다 — 다시 동의할 약관이 비었다', async () => {
+      const due = state();
+      due.terms[0] = terms(12, 'TERMS_SERVICE');
+      const pending = await versionOf(due);
+      const agreed = state();
+      agreed.terms[0] = terms(12, 'TERMS_SERVICE');
+      agreed.account.termsOfUseVersionId = 12;
+      expect(await versionOf(agreed)).not.toBe(pending);
+      expect(await versionOf(agreed)).toBe(await versionOf(state()));
+    });
+
+    it('간주 동의로 시행된 버전(칸도 함께 옮김)은 값을 바꾸지 않는다 — 다시 받을 것이 없다', async () => {
+      const before = await versionOf(state());
+      const s = state();
+      s.terms[0] = terms(12, 'TERMS_SERVICE');
+      s.account.termsOfUseVersionId = 12;
+      expect(await versionOf(s)).toBe(before);
+    });
+
+    it('약관은 login-info 와 같은 계산을 쓴다 — 계정의 동의 칸을 읽고, 적용 중 관리자 약관을 KST 오늘 기준으로 고른다', async () => {
+      await versionOf(state());
+      expect(prisma.adminAccount.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            termsAgreedAt: true,
+            termsOfUseVersionId: true,
+            privacyVersionId: true,
+          }) as unknown,
+        }),
+      );
+      expect(prisma.termsVersion.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            termsTypeCode: { in: ['TERMS_SERVICE', 'PRIVACY_COLLECT'] },
+            isActive: true,
+            isDeleted: false,
+          }) as unknown,
+        }),
+      );
     });
 
     // 최근 시각 · 개수만 보면 놓친다 — 늦게 커밋된 수정은 더 이른 updatedAt 을 가질 수 있다(점포 버전과 같은 이유).

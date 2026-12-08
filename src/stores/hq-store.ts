@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { claimStoreCode } from './next-store-code';
 import {
-  missingForOperation,
+  missingForHqOperation,
   retainEndDate,
   statusLabel,
 } from './store-format';
@@ -19,11 +19,14 @@ type Tx = Pick<
   '$executeRaw' | 'store' | 'storeBusinessProfile' | 'storeChangeHistory'
 >;
 
-/** 본사 점포 상태 — 일반 점포의 운영 전환 조건과 같은 함수로 판정한다. */
+/**
+ * 본사 점포 상태 — 일반 점포의 운영 전환 조건 중 사업자 인증 · 좌표 · BP 사용으로 판정한다. 일반 점포에 더한 점포 주소 ·
+ * 연락처(2026-12-02)는 보지 않는다 — 본사에는 점포 연락처를 넣는 곳이 없다(missingForHqOperation).
+ */
 export function hqStatusOf(
-  s: Parameters<typeof missingForOperation>[0],
+  s: Parameters<typeof missingForHqOperation>[0],
 ): 'OPERATING' | 'NOT_OPERATING' {
-  return missingForOperation(s).length ? 'NOT_OPERATING' : 'OPERATING';
+  return missingForHqOperation(s).length ? 'NOT_OPERATING' : 'OPERATING';
 }
 
 /** 본사 사업자정보 칸(store_business_profiles 의 biz_* 와 같은 이름). 상호명은 tradeName 으로 따로 받는다. */
