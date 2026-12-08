@@ -1553,6 +1553,56 @@ describe('계약 상태 전환 (e2e, DB)', () => {
         ).rejects.toThrow('더 최근에 체결한 근로계약이 있습니다');
       });
 
+      it('퇴직한 레코드도 퇴직 확정이 닫은 더 늦은 체결 계약이 있으면 옛 계약에서 재입사 재계약하면 409 — 닫힌 계약만 남아도 검사가 통하지 않게(WHALEERP-820)', async () => {
+        const { phone, contractId, staffMemberId } = await signedFrom();
+        const later = await prisma.contract.create({
+          data: {
+            staffMemberId,
+            storeId,
+            status: 'ENDED',
+            startDate: utc('2027-11-01'),
+            createdBy: adminId,
+          },
+        });
+        await prisma.contractStatusHistory.create({
+          data: {
+            contractId: later.contractId,
+            fromStatus: 'SIGNED',
+            toStatus: 'ENDED',
+            actor: 'SYSTEM',
+          },
+        });
+        await prisma.contract.update({
+          where: { contractId },
+          data: { status: 'ENDED' },
+        });
+        await prisma.contractStatusHistory.create({
+          data: {
+            contractId,
+            fromStatus: 'SIGNED',
+            toStatus: 'ENDED',
+            actor: 'SYSTEM',
+          },
+        });
+        await prisma.staffMember.update({
+          where: { staffMemberId },
+          data: {
+            employmentStatus: 'RETIRED',
+            retiredDate: utc('2027-12-31'),
+          },
+        });
+        await expect(
+          contracts.create(
+            {
+              ...dto(phone),
+              startDate: '2028-02-01',
+              previousContractId: contractId,
+            },
+            adminId,
+          ),
+        ).rejects.toThrow('더 최근에 체결한 근로계약이 있습니다');
+      });
+
       it('직전 계약이 아닌 체결 완료와 기간이 겹치면 막고, 겹치지 않으면 그대로 둔 채 등록한다', async () => {
         const { phone, contractId } = await signedFrom();
         // 이름이 달라 재계약으로 잇지 않는다 — 같은 번호의 다른 사람 계약

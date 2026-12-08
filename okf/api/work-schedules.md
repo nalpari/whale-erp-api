@@ -4,12 +4,12 @@ title: Work schedules
 description: 관리자 웹 근무스케줄 관리(/work-schedules, MN000010)의 주간 · 월간 조회, 등록 · 일괄 등록 · 지난 주 복사 · 수정 · 삭제 · 변경 이력, 3년 보존 뒤 파기 배치와 등록에 필요한 직원 선택지 · 계약 기본값 — 근무일 + 30분 단위 시각, 자정 넘김, 같은 직원 레코드 겹침 409(EXCLUDE), 근무일 기준 계약 기간 · 가입 · 퇴직일 판정, 변경 이력, 직원 근무 앱 월 달력 조회(/me/work-schedules).
 tags: [work-schedule, admin, staff-app]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T07:03:24Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T07:11:04Z }
 sources:
   - id: service
     resource: ../../src/work-schedules/work-schedules.service.ts
     title: WorkSchedulesService — 선택지 · 기본값 · 등록 · 수정 · 삭제
-    last_modified: 2026-12-08T07:03:24Z
+    last_modified: 2026-12-08T07:11:04Z
   - id: rules
     resource: ../../src/work-schedules/work-schedule-rules.ts
     title: 근무일 + 시각 → 순간, 근무일 계산, 계약 휴게 → 분, 기간 안 계약 구간(contractSpans)
@@ -77,7 +77,7 @@ every route — they all go through `scopeOf` — before the scope is read. 직�
 `schedulable(workDate)` — 선택지 · 등록 · 수정이 같은 판정을 쓴다:[^service]
 
 - 가입 완료(`join_status = JOINED`). 종이 계약으로 체결 완료여도 가입 전이면 400 `WORK_SCHEDULE_NOT_JOINED`(TO-DO 와 같다, 2026-10-21 재영).
-- 근무일을 덮는 체결 완료 계약(`start_date <= 근무일`, `end_date` 가 비었거나 `>=`). 「체결 완료」는 한 번이라도 체결된 계약이다 — 지금 `SIGNED` 이거나, `ENDED` 이면서 상태 이력에 `SIGNED` 로 가거나 `SIGNED` 에서 나온 줄이 있는 것(대체 · 만료 · 퇴직 확정으로 끝난 계약, 운영 정책 PAY-11 v181 · 2026-10-21 재영 A안). 「`SIGNED` 에서 나온 줄」은 체결 이력 없이 넣은 옛 체결 완료를 위한 것이다 — 퇴직 확정(WHALEERP-820)이 그런 계약을 닫아도 재직 중 날짜를 계속 덮는다(`SIGNED_ONCE` 와 같은 기준). 날인 전에 끝난 계약은 넣지 않는다. 종료일이 비면 체결 완료는 기간의 정함이 없고, 종료된 계약은 종료 처리한 날(`ENDED` 로 바뀐 이력 시각의 한국 날짜)이 끝이다(PAY-11 v182 — where 로는 「그 시각 ≥ 근무일 한국 0시」). 없으면 400 `WORK_SCHEDULE_NO_CONTRACT`. 그 계약이 `source_contract_id` 로 한 번 남는다(STAFF-14).
+- 근무일을 덮는 체결 완료 계약(`start_date <= 근무일`, `end_date` 가 비었거나 `>=`). 「체결 완료」는 한 번이라도 체결된 계약이다 — 지금 `SIGNED` 이거나, `ENDED` 이면서 상태 이력에 `SIGNED` 로 가거나 `SIGNED` 에서 나온 줄이 있는 것(대체 · 만료 · 퇴직 확정으로 끝난 계약, 운영 정책 PAY-11 v181 · 2026-10-21 재영 A안). 「`SIGNED` 에서 나온 줄」은 체결 이력 없이 넣은 옛 체결 완료를 위한 것이다 — 퇴직 확정(WHALEERP-820)이 그런 계약을 닫아도 재직 중 날짜를 계속 덮는다. `SIGNED_ONCE` 와 달리 처리 주체를 보지 않는다 — 대체 · 바로잡기로 닫힌 계약도 닫힌 날까지 덮는 기준 그대로다. 날인 전에 끝난 계약은 넣지 않는다. 종료일이 비면 체결 완료는 기간의 정함이 없고, 종료된 계약은 종료 처리한 날(`ENDED` 로 바뀐 이력 시각의 한국 날짜)이 끝이다(PAY-11 v182 — where 로는 「그 시각 ≥ 근무일 한국 0시」). 없으면 400 `WORK_SCHEDULE_NO_CONTRACT`. 그 계약이 `source_contract_id` 로 한 번 남는다(STAFF-14).
 - 퇴직일이 있으면 근무일 ≤ 퇴직일. 넘으면 400 `WORK_SCHEDULE_AFTER_RETIREMENT`(CTR-24). 이미 퇴직한 직원도 재직 중이던 지난 날짜는 받는다 — 지난 날짜도 경고 없이 고친다(결정 9).
 - 근무지 점포가 폐점(`CLOSED`)이면 400 `WORK_SCHEDULE_STORE_CLOSED`(WHALEERP-614), 미운영(`NOT_OPERATING`)이면 400
   `WORK_SCHEDULE_STORE_NOT_OPERATING` 「미운영 점포는 근무스케줄을 등록할 수 없습니다.」(WHALEERP-723, 2026-11-19 사용자 결정) — 등록 · 일괄 ·
