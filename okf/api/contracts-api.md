@@ -1533,7 +1533,9 @@ Traps:
   of every scope (manageable stores exclude deleted ones), so a template left behind could be neither seen nor removed and its
   name would hold the BP's unique index for good — every save of that name a 409 with `null`. 폐점 (`CLOSED`, not deleted)
   keeps them.
-- **Checks are the 임시저장's**: formats and ranges (30분 단위 · 정수 범위 · 1000자), plus the same-weekday / 시업 · 종업 · 휴게
+- **Checks are the 임시저장's**: formats and ranges (30분 단위 · 정수 범위 · 1000자; no NUL in the text fields — `NO_NUL`,
+  PostgreSQL refuses it; `workDays` items must be objects — `ValidateNested({ each })` walks into a nested array and passes
+  it, so `[[]]` was a 500), plus the same-weekday / 시업 · 종업 · 휴게
   checks (`checkWorkDay`, exported from the contract service) and 수습 기간 · 감액률 together. 최저임금, 주휴일 (15시간) and 수습
   (정직원 · 1년) are checked when a contract is saved with those values — a template outlives the 최저임금 it was saved under.
   The DB repeats the ranges as CHECKs (contracts' own, prefixed `contract_templates_`).

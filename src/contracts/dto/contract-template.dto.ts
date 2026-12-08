@@ -7,14 +7,17 @@ import {
   IsEnum,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { NO_NUL } from '../../common/no-nul';
 import { ContractDetailWorkDayDto } from './contract.response.dto';
 import { ContractWorkDayDto, HalfHours } from './create-contract.dto';
 
@@ -34,19 +37,22 @@ export class SaveContractTemplateDto {
   @IsString()
   @MinLength(1, { message: '템플릿 이름을 입력해 주세요.' })
   @MaxLength(50, { message: '템플릿 이름은 50자까지입니다.' })
+  @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
   name: string;
 
-  /** 근무지 — 관리 범위 안 점포. 비우면 근무지 없이 불러온다 */
+  /** 근무지 — 관리 범위 안 점포. 비우거나 null 이면 근무지 없이 불러온다 */
+  @ApiProperty({ type: Number, nullable: true, required: false })
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(MAX_INT)
-  storeId?: number;
+  storeId?: number | null;
 
   /** 근무 장소 — 계약서 근무 장소 조항 */
   @IsOptional()
   @IsString()
   @MaxLength(200)
+  @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
   workLocation?: string;
 
   @ApiProperty({
@@ -61,11 +67,14 @@ export class SaveContractTemplateDto {
   @IsOptional()
   @IsString()
   @MaxLength(50)
+  @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
   jobTitle?: string;
 
   /** 근무 요일 — 근무하는 요일만, 같은 요일은 한 번 */
   @ApiProperty({ type: [ContractWorkDayDto], required: false })
   @IsOptional()
+  // 원소가 배열이면 ValidateNested 가 그 안으로 들어가 통과시킨다 — 객체만 받는다
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => ContractWorkDayDto)
   @ArrayMaxSize(7)
@@ -151,11 +160,13 @@ export class SaveContractTemplateDto {
   @IsOptional()
   @IsString()
   @MaxLength(1000)
+  @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
   annualLeaveTerms?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(1000)
+  @Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' })
   severancePayTerms?: string;
 
   @IsOptional()

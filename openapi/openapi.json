@@ -29309,6 +29309,13 @@
       "SaveContractTemplateDto": {
         "type": "object",
         "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true,
+            "description": "근무지 — 관리 범위 안 점포. 비우거나 null 이면 근무지 없이 불러온다",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
           "employmentType": {
             "allOf": [
               {
@@ -29351,12 +29358,6 @@
             "description": "템플릿 이름 — 앞뒤 공백을 지운 1~50자(NFC). 탭 BP 안에서 겹치지 않는다",
             "minLength": 1,
             "maxLength": 50
-          },
-          "storeId": {
-            "type": "number",
-            "description": "근무지 — 관리 범위 안 점포. 비우면 근무지 없이 불러온다",
-            "minimum": 1,
-            "maximum": 2147483647
           },
           "workLocation": {
             "type": "string",
