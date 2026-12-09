@@ -259,10 +259,17 @@ describe('contractArticles (근로계약서 조항 템플릿, WHALEERP-131)', ()
     ).toBe('2,096,270원(기본급 2,096,270원)');
   });
 
-  it('제5조 — 파트타이머와 시급이 빈 정직원은 월급 줄이 없다', () => {
+  it('제5조 — 파트타이머 · 고용 형태가 빈 계약 · 시급이나 월 기본시간이 빈 정직원은 월급 줄이 없다', () => {
     expect(valueOf(base, '월급(세전)')).toBeUndefined();
     expect(
       valueOf({ ...fullTime, wageAmount: null }, '월급(세전)'),
+    ).toBeUndefined();
+    // 월 기본시간 필수 검사(2026-11-10) 전 옛 계약 — 「0원(기본급 0원)」을 적지 않는다
+    expect(
+      valueOf({ ...fullTime, baseHours: null }, '월급(세전)'),
+    ).toBeUndefined();
+    expect(
+      valueOf({ ...fullTime, employmentType: null }, '월급(세전)'),
     ).toBeUndefined();
   });
 

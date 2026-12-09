@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-09
-* **Update**: [Contracts API](/api/contracts-api.md) — 정직원 근로계약서 제5조(임금)에 「월급(세전) …원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」 줄(WHALEERP-817 1번, 2026-12-09 김민식): 관리자 작성 화면 `fullTimePay` 와 같은 셈, 저장하지 않고 계약 값으로 그린다(CTR-20). 0원인 구성은 빼고 기본급은 늘, 파트타이머 · 시급 없는 계약은 줄 없음. 직원 앱 `articles` 와 보낸 원본 · 처리 완료본 PDF 가 같이 바뀐다(이미 만든 PDF 는 그대로). 스키마 · 마이그레이션 없음.
+* **Update**: [Contracts API](/api/contracts-api.md) — 정직원 근로계약서 제5조(임금)에 「월급(세전) …원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」 줄(WHALEERP-817 1번, 2026-12-09 김민식): 관리자 작성 화면 `fullTimePay` 와 같은 셈, 저장하지 않고 계약 값으로 그린다(CTR-20). 0원인 구성은 빼고 기본급은 늘, 파트타이머 · 시급이나 월 기본시간이 빈 계약은 줄 없음. 직원 앱 `articles` 와 보낸 원본 · 처리 완료본 PDF 가 같이 바뀐다(이미 만든 PDF 는 그대로). 스키마 · 마이그레이션 없음.
 * **Update**: [Contracts API](/api/contracts-api.md) · [Payslips](/api/payslips.md) — 식대 · 자가운전보조금 월 비과세 상한(WHALEERP-817, 2026-12-09 김민식): 공통코드 `TAX_FREE_LIMIT`(플랫폼고정, 상세 `MEAL_ALLOWANCE` · `CAR_ALLOWANCE`, 코드명 200000)을 마이그레이션 `20261209103219_team3_tax_free_limit_code` 로 넣고, 근로계약 저장 · 템플릿 저장 · 급여명세서 저장(고친 줄만)이 넘는 값을 400 으로 막는다. 상세 코드를 쓸 수 없으면 그 항목에 값을 넣은 저장만 그 까닭으로 400(항목마다 따로, 근로계약 임시저장 · 템플릿은 저장). 육아수당은 상한 없음, 기존 초과 값은 그대로. 화면용 `GET /contracts/tax-free-limits` · `GET /payslips/tax-free-limits`. 머지 뒤 `db:deploy` 가 필요하다.
 
 ## 2026-12-08
