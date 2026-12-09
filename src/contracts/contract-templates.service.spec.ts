@@ -692,6 +692,21 @@ describe('근로계약서 작성 템플릿', () => {
     ).rejects.toThrow(NotFoundException);
   });
 
+  // 덮어쓰기도 저장과 같은 검사(checkSave)를 거친다 — 비과세 상한(WHALEERP-817)
+  it('덮어쓰기도 식대가 비과세 상한을 넘으면 400 이고 고치지 않는다', async () => {
+    prisma.contractTemplate.findFirst.mockResolvedValueOnce(row());
+
+    await expect(
+      service.update(
+        7,
+        { name: '주방 파트', mealAllowanceAmount: 200001 },
+        9,
+        bp,
+      ),
+    ).rejects.toThrow('식대는 월 200,000원 이하로 입력하세요.');
+    expect(prisma.contractTemplate.update).not.toHaveBeenCalled();
+  });
+
   describe('삭제', () => {
     it('보이는 템플릿을 지운다(근무 요일은 DB 가 함께 지운다)', async () => {
       prisma.contractTemplate.findFirst.mockResolvedValue(row());
