@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-09T04:58:17Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T04:59:28Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
@@ -413,7 +413,7 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
     없음)을 보내면 추가 공제와 같은 400 「붙일 수 없는 급여 항목이 있습니다. …」. 옛 관리자 화면은 남은 옛 줄을 (BONUS, 코드 없음)으로 보내므로
     api 를 먼저 배포해도 그 줄이 지워지지 않는다. 한 명세서 한 종류 한 줄은 DB 도 막는다 — 고유 인덱스
     `payslip_items_payslip_id_master_id_bonus_type_code_key`(명세서, 항목, 종류 코드) `NULLS NOT DISTINCT`(SQL 전용, `schema.prisma` 에 `@@unique` 없음).
-    배포 마이그레이션 `20261208170658_team3_payslip_bonus_types` 가 칸 · 인덱스를 바꾸고, 작성 중 · 검토 중 명세서의 종류 없는 옛 상여 줄 가운데
+    배포 마이그레이션 `20261209135920_team3_payslip_bonus_types` 가 칸 · 인덱스를 바꾸고, 작성 중 · 검토 중 명세서의 종류 없는 옛 상여 줄 가운데
     미입력만 지운다(금액 있는 옛 줄 · 확정 · 발송 명세서는 그대로, 미입력은 0 으로 세어 왔으니 합계 재계산 · 처리 이력 없음) — 머지 뒤
     `db:deploy` 가 필요하다. 배포 순서는 api → 관리자 웹(전역 `forbidNonWhitelisted` 라 옛 api 는 `bonusTypeCode` 를 400 으로 막는다).
   * 시스템 계산 항목(기본급 · 주휴 · 연장)에 계산값이 있으면 고친 값을 `adjustedAmount` 에 두고, 계산값과 같거나 null 이면 계산값으로

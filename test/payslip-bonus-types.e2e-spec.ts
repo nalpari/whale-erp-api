@@ -414,7 +414,7 @@ describe('급여명세서 상여 종류 (e2e, DB)', () => {
     const sql = readFileSync(
       join(
         __dirname,
-        '../prisma/migrations/20261208170658_team3_payslip_bonus_types/migration.sql',
+        '../prisma/migrations/20261209135920_team3_payslip_bonus_types/migration.sql',
       ),
       'utf8',
     );
