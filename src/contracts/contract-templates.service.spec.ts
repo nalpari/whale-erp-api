@@ -31,7 +31,7 @@ describe('근로계약서 작성 템플릿', () => {
     adminAccount: { findMany: jest.Mock };
   };
   let scope: { getManageableStores: jest.Mock };
-  let contracts: { checkTargetBp: jest.Mock };
+  let contracts: { checkTargetBp: jest.Mock; taxFreeLimits: jest.Mock };
   const bp = { bpCodeId: 3, isPlatformCaller: false };
   const modifiedAt = new Date('2026-12-08T02:00:00.000Z');
   const time = (hm: string) => new Date(`1970-01-01T${hm}:00.000Z`);
@@ -87,7 +87,14 @@ describe('근로계약서 작성 템플릿', () => {
     scope = {
       getManageableStores: jest.fn().mockResolvedValue(manageable()),
     };
-    contracts = { checkTargetBp: jest.fn().mockResolvedValue(undefined) };
+    contracts = {
+      checkTargetBp: jest.fn().mockResolvedValue(undefined),
+      // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
+      taxFreeLimits: jest.fn().mockResolvedValue({
+        mealAllowanceAmount: { limit: 200000 },
+        carAllowanceAmount: { limit: 200000 },
+      }),
+    };
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
       // 근무지 점포 잠금(지우지 않은 점포) · 템플릿 행 잠금
@@ -429,11 +436,26 @@ describe('근로계약서 작성 템플릿', () => {
         { probationMonths: 3 },
         '수습 기간과 임금 감액률은 함께 넣습니다.',
       ],
+      // 불러온 값이 작성 화면의 입력 상한을 넘지 않게 템플릿도 비과세 상한을 본다(WHALEERP-817)
+      [
+        '식대가 비과세 상한 초과',
+        { mealAllowanceAmount: 200001 },
+        '식대는 월 200,000원 이하로 입력하세요.',
+      ],
     ])('%s 이면 400', async (_, over, message) => {
       await expect(service.create(dto(over), 9, bp)).rejects.toThrow(
         new BadRequestException(message),
       );
       expect(prisma.contractTemplate.create).not.toHaveBeenCalled();
+    });
+
+    it('비과세 상한 공통코드를 쓸 수 없어도 저장한다 — 작성 중인 값처럼', async () => {
+      contracts.taxFreeLimits.mockResolvedValue({
+        mealAllowanceAmount: { problem: '없음.' },
+        carAllowanceAmount: { problem: '없음.' },
+      });
+      await service.create(dto({ mealAllowanceAmount: 1000 }), 9, bp);
+      expect(prisma.contractTemplate.create).toHaveBeenCalled();
     });
 
     it('같은 이름이 있으면 만들지 않고 409 CONTRACT_TEMPLATE_NAME_TAKEN 과 그 템플릿 ID 를 준다', async () => {
@@ -672,6 +694,21 @@ describe('근로계약서 작성 템플릿', () => {
     await expect(
       service.update(7, { name: '주방 파트' }, 9, bp),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  // 덮어쓰기도 저장과 같은 검사(checkSave)를 거친다 — 비과세 상한(WHALEERP-817)
+  it('덮어쓰기도 식대가 비과세 상한을 넘으면 400 이고 고치지 않는다', async () => {
+    prisma.contractTemplate.findFirst.mockResolvedValueOnce(row());
+
+    await expect(
+      service.update(
+        7,
+        { name: '주방 파트', mealAllowanceAmount: 200001 },
+        9,
+        bp,
+      ),
+    ).rejects.toThrow('식대는 월 200,000원 이하로 입력하세요.');
+    expect(prisma.contractTemplate.update).not.toHaveBeenCalled();
   });
 
   describe('삭제', () => {

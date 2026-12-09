@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { hhmm } from './contract-terms';
 import { checkWorkDay, ContractsService } from './contracts.service';
+import { checkTaxFreeLimits, needsTaxFreeLimitCheck } from './tax-free-limit';
 import type {
   ContractTemplateDetailDto,
   ContractTemplateGroupDto,
@@ -232,6 +233,10 @@ export class ContractTemplatesService {
       (dto.probationWageReductionRate == null)
     )
       throw new BadRequestException('수습 기간과 임금 감액률은 함께 넣습니다.');
+    // 불러온 값이 작성 화면의 입력 상한을 넘지 않게 식대 · 자가운전보조금 상한을 본다(WHALEERP-817). 템플릿은 작성 중인
+    // 값이라 임시저장처럼 상한 공통코드를 쓸 수 없어도 저장한다
+    if (needsTaxFreeLimitCheck(dto))
+      checkTaxFreeLimits(dto, await this.contracts.taxFreeLimits(), true);
     const taken = await this.prisma.contractTemplate.findFirst({
       where: {
         bpCodeId: bp.bpCodeId,

@@ -1,10 +1,10 @@
 ---
 type: API
 title: Payslip list, detail and draft creation
-description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
+description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-09T01:06:58Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T02:24:01Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
@@ -25,7 +25,7 @@ sources:
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
-    last_modified: 2026-12-09T01:01:26Z
+    last_modified: 2026-12-09T01:35:04Z
   - id: my-controller
     resource: ../../src/payslips/my-payslips.controller.ts
     title: GET /me/payslips · /me/payslips/:id (직원 근무 앱 토큰)
@@ -44,8 +44,8 @@ sources:
     last_modified: 2026-12-08T05:31:56Z
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
-    title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류)
-    last_modified: 2026-12-09T01:06:58Z
+    title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류 · 비과세 상한)
+    last_modified: 2026-12-09T01:35:04Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -419,6 +419,11 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
   * 시스템 계산 항목(기본급 · 주휴 · 연장)에 계산값이 있으면 고친 값을 `adjustedAmount` 에 두고, 계산값과 같거나 null 이면 계산값으로
     돌린다. 그 밖의 줄은 `adjustedAmount = amount`, `isEntered = amount !== null`.
   * 3.3% 는 파트타이머 명세서만(정직원이 true 면 400). 같은 항목 두 번 · 한 줄 1억 초과 · 합계가 integer 를 넘으면 400.
+  * 식대 · 자가운전보조금은 월 비과세 상한(공통코드 `TAX_FREE_LIMIT`, 근로계약과 같은 값 — [Contracts API](/api/contracts-api.md))
+    이하다(WHALEERP-817). **고친 줄만 본다** — 실은 금액이 지금 금액(`adjustedAmount ?? calculatedAmount`)과 다르고 null 이 아닐
+    때. 근로계약에서 옮겨 온 기존 초과 값(2026-12-09 김민식 — 무시)을 그대로 돌려보내면 다른 칸 저장을 막지 않는다. 넘으면 400
+    「식대는 월 200,000원 이하로 입력하세요.」, 공통코드를 쓸 수 없으면 그 까닭으로 400. 육아수당 · 상여 줄은 상한이 없다. 상한
+    검사는 상여 줄 새로 붙이기 · 추가 공제 붙이기 검증보다 먼저 한다.
   * 합계를 다시 셈한다 — 보이는 줄만(3.3% 를 켜면 소득세 · 지방소득세 대신 원천징수, 미가입 4대보험은 비었거나 0 원인 줄만 빼고), 미입력은 0. 실지급액 CHECK(지급 − 공제)를 지킨다.
   * 바꾼 것이 있으면 처리 이력 `EDIT` 한 줄(「가산 적용 해제 · 상여 미입력 → 128,000원 · 항목 추가 연말(중도)정산」 모양). 없으면 남기지 않는다.
 * `POST /payslips/:id/confirm { updatedAt }` → 200 상세 — 작성 중 · 검토 중에서 확정. 확정할 수 있는 날(`confirmableFrom` — 퇴직일 · 마지막 계약 종료일 ·
@@ -451,6 +456,9 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
   표시 순서 → 코드). 임시저장의 붙이기 검증은 저장 트랜잭션 안에서 같은 함수로 읽는다. 새 초안엔 상여 줄이 없어 붙일 때 쓸 BONUS
   급여 항목 id 를 함께 준다. 수정 권한 · 관리 범위 · 가림 404 는 `previous-values` 와 같고, 명세서 상태와 관계없이 준다. 종류가 없으면 빈 목록.
   BONUS 급여 항목이 사용 중지(`is_active = false`)면 추가 공제처럼 붙일 수 없어 `items: []`(`payslipItemMasterId` 는 그대로, PR #354 리뷰).
+* `GET /payslips/tax-free-limits` → `{ mealAllowanceAmount, carAllowanceAmount, problem }` — 작성 · 검토 화면이 두 칸의 입력
+  상한으로 쓴다(WHALEERP-817). 상한은 항목마다 따로다 — 상세 코드를 쓸 수 없는 항목만 null 이고 `problem` 에 그 항목의 저장 400
+  문장(둘이면 이어 붙임)이 들어가며, 다른 항목의 상한은 그대로 쓴다. 수정 권한.
 * `GET /payslips/additional-items` → `{ items: [{ payslipItemMasterId, itemCode, name }] }` — 「항목 추가」로 붙일 수 있는 사용 중인
   추가 공제, 순서대로.
 

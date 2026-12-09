@@ -29,6 +29,14 @@ import {
 import { PayslipDetailResponseDto } from './dto/payslip.response.dto';
 import { PayslipListService } from './payslip-list.service';
 import {
+  checkTaxFreeLimits,
+  needsTaxFreeLimitCheck,
+  readTaxFreeLimits,
+  taxFreeFieldOf,
+  type TaxFreeAmounts,
+  type TaxFreeLimits,
+} from '../contracts/tax-free-limit';
+import {
   ATTENDANCE_REVIEW_REASONS,
   attendanceReviewReasons,
   confirmableFrom,
@@ -220,6 +228,11 @@ export class PayslipEditService {
     private readonly codes: CodesService,
   ) {}
 
+  /** 지금 식대 · 자가운전보조금 비과세 상한 — 작성 · 검토 화면이 입력 상한으로 쓴다(WHALEERP-817) */
+  taxFreeLimits(): Promise<TaxFreeLimits> {
+    return readTaxFreeLimits(this.prisma);
+  }
+
   /** 「항목 추가」로 붙일 수 있는 추가 공제. */
   async additionalItems(): Promise<PayslipAdditionalItemsResponseDto> {
     const items = await this.prisma.payslipItemMaster.findMany({
@@ -381,6 +394,8 @@ export class PayslipEditService {
 
       const kept: Line[] = [];
       const removed: Line[] = [];
+      // 고친 식대 · 자가운전보조금 — 비과세 상한(WHALEERP-817)과 견준다
+      const taxFree: TaxFreeAmounts = {};
       for (const l of lines) {
         const key = lineKey(l.payslipItemMasterId, l.bonusTypeCode);
         const code = calculatedCodeOf(l);
@@ -396,6 +411,15 @@ export class PayslipEditService {
         let amount = wanted.has(key)
           ? wanted.get(key)!.amount
           : l.adjustedAmount;
+        // 고친 값만 본다 — 근로계약에서 옮겨 온 기존 초과 값을 그대로 돌려보내면 다른 칸 저장을 막지 않는다(2026-12-09 김민식)
+        const taxFreeField = taxFreeFieldOf(l.payslipItemMaster.itemCode);
+        if (
+          taxFreeField &&
+          wanted.has(key) &&
+          amount !== null &&
+          amount !== amountOf(l)
+        )
+          taxFree[taxFreeField] = amount;
         wanted.delete(key);
         let base = l;
         if (recalculated) {
@@ -481,6 +505,9 @@ export class PayslipEditService {
           kept.push(after);
         } else kept.push(l);
       }
+
+      if (needsTaxFreeLimitCheck(taxFree))
+        checkTaxFreeLimits(taxFree, await readTaxFreeLimits(tx));
 
       // 남은 것은 새로 붙일 상여 종류(종류 코드가 있는 것)와 추가 공제(없는 것)여야 한다
       const rest = [...wanted.values()];

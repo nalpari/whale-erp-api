@@ -24,6 +24,7 @@ describe('근로계약 api 메뉴 권한', () => {
     ['create', 'create'],
     ['createPaper', 'create'],
     ['minimumWage', ['create', 'update']],
+    ['taxFreeLimits', ['create', 'update']],
     ['findOne', 'read'],
     ['update', ['create', 'update']],
     ['updateWorker', 'update'],
