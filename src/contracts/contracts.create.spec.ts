@@ -61,7 +61,7 @@ describe('ContractsService.create', () => {
       create: jest.Mock;
     };
     contractDocument: { createMany: jest.Mock; findFirst: jest.Mock };
-    codeItem: { findUnique: jest.Mock };
+    codeItem: { findUnique: jest.Mock; findMany: jest.Mock };
   };
   let storage: {
     put: jest.Mock<Promise<void>, [string, Buffer, string]>;
@@ -159,6 +159,16 @@ describe('ContractsService.create', () => {
           isDeleted: false,
           codeGroup: { status: 'ACTIVE', isDeleted: false },
         }),
+        // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
+        findMany: jest.fn().mockResolvedValue(
+          ['MEAL_ALLOWANCE', 'CAR_ALLOWANCE'].map((itemCode) => ({
+            itemCode,
+            label: '200000',
+            status: 'ACTIVE',
+            isDeleted: false,
+            codeGroup: { status: 'ACTIVE', isDeleted: false },
+          })),
+        ),
       },
     };
     storage = {
@@ -657,6 +667,53 @@ describe('ContractsService.create', () => {
           ),
         ).rejects.toThrow('최저임금의 90%');
       });
+    });
+  });
+
+  // 식대 · 자가운전보조금은 월 상한(공통코드 TAX_FREE_LIMIT, 200,000원) 이하(WHALEERP-817). 육아수당은 상한이 없다
+  describe('비과세 상한', () => {
+    it('상한과 같으면 저장하고, 육아수당은 넘어도 저장한다', async () => {
+      await service.create(
+        dto({
+          mealAllowanceAmount: 200000,
+          carAllowanceAmount: 200000,
+          childcareAllowanceAmount: 400000,
+        }),
+        1,
+      );
+      expect(prisma.staffMember.create).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['mealAllowanceAmount', '식대는 월 200,000원 이하로 입력하세요.'],
+      [
+        'carAllowanceAmount',
+        '자가운전보조금은 월 200,000원 이하로 입력하세요.',
+      ],
+    ])('%s 가 1원 넘으면 400 이고 저장하지 않는다', async (field, message) => {
+      await expect(service.create(dto({ [field]: 200001 }), 1)).rejects.toThrow(
+        message,
+      );
+      expect(prisma.staffMember.create).not.toHaveBeenCalled();
+    });
+
+    it('식대 · 자가운전보조금이 없으면 공통코드를 읽지 않는다', async () => {
+      await service.create(dto({ childcareAllowanceAmount: 100000 }), 1);
+      expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+    });
+
+    it('상한 공통코드를 쓸 수 없으면 400, 임시저장은 저장한다', async () => {
+      prisma.codeItem.findMany.mockResolvedValue([]);
+      await expect(
+        service.create(dto({ mealAllowanceAmount: 1000 }), 1),
+      ).rejects.toThrow(
+        '비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)',
+      );
+      await service.create(
+        dto({ mealAllowanceAmount: 1000, isTemporarySave: true }),
+        1,
+      );
+      expect(prisma.staffMember.create).toHaveBeenCalled();
     });
   });
 

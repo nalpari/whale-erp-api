@@ -25,6 +25,7 @@ describe('PayslipsController · MyPayslipsController', () => {
   let mine: { list: jest.Mock; findOne: jest.Mock; document: jest.Mock };
   let edit: Record<
     | 'additionalItems'
+    | 'taxFreeLimits'
     | 'previousValues'
     | 'save'
     | 'confirm'
@@ -54,6 +55,7 @@ describe('PayslipsController · MyPayslipsController', () => {
     sends = { send: jest.fn(), resend: jest.fn(), sendMany: jest.fn() };
     edit = {
       additionalItems: jest.fn(),
+      taxFreeLimits: jest.fn(),
       previousValues: jest.fn(),
       save: jest.fn(),
       confirm: jest.fn(),
@@ -206,9 +208,31 @@ describe('PayslipsController · MyPayslipsController', () => {
     expect(draft.bulkCreate).toHaveBeenCalledWith(9, '2026-10', bp);
   });
 
-  it('임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목은 급여명세서 관리 수정(update) 권한을 본다', () => {
+  it('비과세 상한은 공통코드 값을 응답 모양으로 준다 — 쓸 수 없는 항목은 null 과 까닭(WHALEERP-817)', async () => {
+    edit.taxFreeLimits.mockResolvedValue({
+      mealAllowanceAmount: { limit: 200000 },
+      carAllowanceAmount: { limit: 150000 },
+    });
+    await expect(admin.taxFreeLimits()).resolves.toEqual({
+      mealAllowanceAmount: 200000,
+      carAllowanceAmount: 150000,
+      problem: null,
+    });
+    edit.taxFreeLimits.mockResolvedValue({
+      mealAllowanceAmount: { problem: '없음.' },
+      carAllowanceAmount: { limit: 150000 },
+    });
+    await expect(admin.taxFreeLimits()).resolves.toEqual({
+      mealAllowanceAmount: null,
+      carAllowanceAmount: 150000,
+      problem: '없음.',
+    });
+  });
+
+  it('임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 비과세 상한은 급여명세서 관리 수정(update) 권한을 본다', () => {
     for (const name of [
       'additionalItems',
+      'taxFreeLimits',
       'previousValues',
       'save',
       'confirm',

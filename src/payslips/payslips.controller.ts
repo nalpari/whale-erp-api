@@ -17,6 +17,7 @@ import {
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
+  ApiOkResponse,
   ApiServiceUnavailableResponse,
   ApiBadGatewayResponse,
   ApiUnprocessableEntityResponse,
@@ -63,6 +64,8 @@ import { PayslipEditService } from './payslip-edit.service';
 import { PayslipListService } from './payslip-list.service';
 import { PayslipSendService } from './payslip-send.service';
 import { PAYSLIP_NOT_FOUND_MESSAGE } from './payslip-menu';
+import { TaxFreeLimitsResponseDto } from '../contracts/dto/tax-free-limits.response.dto';
+import { taxFreeLimitsResponse } from '../contracts/tax-free-limit';
 
 const NOT_FOUND_DESCRIPTION = `없는 명세서 · 관리 범위 밖 · 가려지는 명세서 · ID 형식 오류 · ${BP_NOT_FOUND_DESCRIPTION}`;
 const SEND_CONFLICT =
@@ -223,6 +226,17 @@ export class PayslipsController {
   @MenuPermission('update')
   additionalItems(): Promise<PayslipAdditionalItemsResponseDto> {
     return this.edits.additionalItems();
+  }
+
+  /**
+   * 지금 식대 · 자가운전보조금 월 비과세 상한(공통코드 TAX_FREE_LIMIT) — 작성 · 검토 화면이 두 칸의 입력 상한으로 쓴다
+   * (WHALEERP-817). 저장도 같은 값으로 다시 본다. `:id` 보다 먼저 선언해야 한다.
+   */
+  @Get('tax-free-limits')
+  @MenuPermission('update')
+  @ApiOkResponse({ type: TaxFreeLimitsResponseDto })
+  async taxFreeLimits(): Promise<TaxFreeLimitsResponseDto> {
+    return taxFreeLimitsResponse(await this.edits.taxFreeLimits());
   }
 
   /** 없는 명세서 · 관리 범위 밖 · 가려지는 명세서(본사 제공 동의 없는 가맹 점포 직원)는 모두 같은 404 다. */

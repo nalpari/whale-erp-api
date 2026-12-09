@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-09
+* **Update**: [Contracts API](/api/contracts-api.md) · [Payslips](/api/payslips.md) — 식대 · 자가운전보조금 월 비과세 상한(WHALEERP-817, 2026-12-09 김민식): 공통코드 `TAX_FREE_LIMIT`(플랫폼고정, 상세 `MEAL_ALLOWANCE` · `CAR_ALLOWANCE`, 코드명 200000)을 마이그레이션 `20261209103219_team3_tax_free_limit_code` 로 넣고, 근로계약 저장 · 템플릿 저장 · 급여명세서 저장(고친 줄만)이 넘는 값을 400 으로 막는다. 상세 코드를 쓸 수 없으면 그 항목에 값을 넣은 저장만 그 까닭으로 400(항목마다 따로, 근로계약 임시저장 · 템플릿은 저장). 육아수당은 상한 없음, 기존 초과 값은 그대로. 화면용 `GET /contracts/tax-free-limits` · `GET /payslips/tax-free-limits`. 머지 뒤 `db:deploy` 가 필요하다.
+
 ## 2026-12-08
 * **Update**: [Staff retirement](/api/staff-retirement.md) · [Contracts API](/api/contracts-api.md) · [Employment contract batch](/api/employment-contract-batch.md) — 퇴직 확정이 서명 완료 계약도 종료로 닫는다(WHALEERP-820, 2026-12-08 김민식 방안 ①): 기간 정함 없는 계약이 퇴사 뒤에도 「서명 완료」로 남던 것. 퇴직일까지의 계약과 퇴직일 뒤 시작 계약 모두, 이력 `SIGNED → ENDED` 처리 주체는 지난 날짜를 관리자가 확정해도 `SYSTEM`(그래야 `SIGNED_ONCE` · 급여 효력 계약 · 근무스케줄 기간이 그대로 센다). 계약 종료일 · 원본은 그대로. 폐점의 「시작일이 폐점일 뒤인 체결 완료는 그대로」는 폐점 순간만이고 다음 날 퇴직 확정이 닫는다. 직원 앱 근무 종료일은 계약 시작 전에 퇴직한 레코드면 종료여도 null. 마이그레이션 `20261208153200_team3_retired_signed_contracts_end` 가 이미 퇴직한 레코드의 서명 완료를 같은 모양으로 한 번 닫는다(이력 시각 = 배포 시각) — 머지 뒤 `db:deploy` 가 필요하다.
 * **Update**: [Work schedules](/api/work-schedules.md) · [Contracts API](/api/contracts-api.md) — PR #352 code-review 반영(WHALEERP-820): 근무일을 덮는 계약(`contractCovers` · 직원 선택지)이 종료 계약의 체결 여부를 「SIGNED 로 간 이력」에 더해 「SIGNED 에서 나온 이력」으로도 본다 — 체결 이력 없는 옛 체결 완료를 퇴직 확정이 닫으면 재직 중 날짜의 근무스케줄 · 출퇴근 보정이 422 가 되던 틈. 재계약의 「더 최근 체결」 검사가 퇴직한 레코드에서는 퇴직 확정 때 체결 완료였던 계약(퇴직일 다음 날 한국 0시 뒤에 시스템이 체결 완료에서 닫은 것)도 본다 — 퇴직 레코드는 체결 완료가 모두 닫혀 늘 통과하던 것. 그보다 먼저 기간이 끝나 닫힌 계약과 재직 레코드는 지금처럼 체결 완료만 본다(델타 리뷰 · PR-Agent — 직전 계약 시작일이 빈 옛 계약도 같다).
