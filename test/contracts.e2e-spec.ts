@@ -630,12 +630,20 @@ describe('근로계약 목록 (e2e)', () => {
     });
   });
 
-  it('GET /contracts/tax-free-limits — 공통코드를 쓸 수 없으면 둘 다 null 과 저장 400 문장', async () => {
-    prisma.codeItem.findMany.mockResolvedValue([]);
+  it('GET /contracts/tax-free-limits — 쓸 수 없는 항목은 null 과 저장 400 문장, 다른 항목은 상한 그대로', async () => {
+    prisma.codeItem.findMany.mockResolvedValue([
+      {
+        itemCode: 'CAR_ALLOWANCE',
+        label: '200000',
+        status: 'ACTIVE',
+        isDeleted: false,
+        codeGroup: { status: 'ACTIVE', isDeleted: false },
+      },
+    ]);
     const res = await get('/contracts/tax-free-limits', 'admin').expect(200);
     expect(res.body).toEqual({
       mealAllowanceAmount: null,
-      carAllowanceAmount: null,
+      carAllowanceAmount: 200000,
       problem:
         '비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)가 없어 비과세 금액을 확인할 수 없습니다. 플랫폼 관리자에게 문의해 주세요.',
     });

@@ -523,14 +523,14 @@ check never turns off silently. Without 수습 or 시급 the code is not read; i
 `MEAL_ALLOWANCE` · `CAR_ALLOWANCE` (플랫폼고정, BP000000 원본, 상세 코드 = 급여 항목 코드), 코드명 = 원, digits only (`200000`;
 `src/contracts/tax-free-limit.ts`). 육아수당 has no 상한 — it is 자녀 1명당, so the 작성 화면 only explains it in a help tip.
 `POST` · `PUT` (임시저장 too) answer 400 「식대는 월 200,000원 이하로 입력하세요.」 / 「자가운전보조금은 …」 above it; the
-관리자 웹 does not accept a larger value, so this is the last line. A missing / 사용 중지 / non-numeric code is 400 with that cause
+관리자 웹 does not accept a larger value, so this is the last line. Each item is judged on its own (code-review): a missing / 사용 중지 / non-numeric code blocks only a save that puts a value in **that** item, with that cause
 (「비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)가 없어 / 사용 중지되어 / 의 코드명이 숫자가 아니어서 비과세 금액을 확인할 수
 없습니다. 플랫폼 관리자에게 문의해 주세요.」) — 임시저장 is still saved, as for 최저임금. With neither amount (0 or empty) the code is
 not read. Template saves (`/contracts/templates`) check the same 상한 so a loaded template never fills more than the form accepts;
 a broken code does not block them. Contracts already above the 상한 are not migrated (2026-12-09 김민식 — 무시); saving one again
 needs the value lowered. Migration `20261209103219_team3_tax_free_limit_code` seeds 200,000원 each. `GET /contracts/tax-free-limits`
-(작성 or 수정 권한) returns `{ mealAllowanceAmount, carAllowanceAmount, problem }` — both null with the 400 sentence when the code
-cannot be used — for the 작성 화면's input limit. 급여명세서 has its own `GET /payslips/tax-free-limits` ([Payslips](/api/payslips.md)).
+(작성 or 수정 권한) returns `{ mealAllowanceAmount, carAllowanceAmount, problem }` — an item whose code cannot be used is null, and
+`problem` joins those items' 400 sentences — for the 작성 화면's input limit. 급여명세서 has its own `GET /payslips/tax-free-limits` ([Payslips](/api/payslips.md)).
 
 **초대 유형 is decided, not sent.** On 초안 저장 (a new `POST`, or a `PUT` that
 leaves 임시저장) the newest account with that phone decides it: none → 가입 초대

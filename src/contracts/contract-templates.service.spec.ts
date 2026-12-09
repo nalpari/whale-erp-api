@@ -91,7 +91,8 @@ describe('근로계약서 작성 템플릿', () => {
       checkTargetBp: jest.fn().mockResolvedValue(undefined),
       // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
       taxFreeLimits: jest.fn().mockResolvedValue({
-        limits: { mealAllowanceAmount: 200000, carAllowanceAmount: 200000 },
+        mealAllowanceAmount: { limit: 200000 },
+        carAllowanceAmount: { limit: 200000 },
       }),
     };
     prisma = {
@@ -449,7 +450,10 @@ describe('근로계약서 작성 템플릿', () => {
     });
 
     it('비과세 상한 공통코드를 쓸 수 없어도 저장한다 — 작성 중인 값처럼', async () => {
-      contracts.taxFreeLimits.mockResolvedValue({ problem: '없음.' });
+      contracts.taxFreeLimits.mockResolvedValue({
+        mealAllowanceAmount: { problem: '없음.' },
+        carAllowanceAmount: { problem: '없음.' },
+      });
       await service.create(dto({ mealAllowanceAmount: 1000 }), 9, bp);
       expect(prisma.contractTemplate.create).toHaveBeenCalled();
     });

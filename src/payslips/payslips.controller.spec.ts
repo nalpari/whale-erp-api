@@ -208,19 +208,23 @@ describe('PayslipsController · MyPayslipsController', () => {
     expect(draft.bulkCreate).toHaveBeenCalledWith(9, '2026-10', bp);
   });
 
-  it('비과세 상한은 공통코드 값을 응답 모양으로 준다 — 쓸 수 없으면 둘 다 null 과 까닭(WHALEERP-817)', async () => {
+  it('비과세 상한은 공통코드 값을 응답 모양으로 준다 — 쓸 수 없는 항목은 null 과 까닭(WHALEERP-817)', async () => {
     edit.taxFreeLimits.mockResolvedValue({
-      limits: { mealAllowanceAmount: 200000, carAllowanceAmount: 150000 },
+      mealAllowanceAmount: { limit: 200000 },
+      carAllowanceAmount: { limit: 150000 },
     });
     await expect(admin.taxFreeLimits()).resolves.toEqual({
       mealAllowanceAmount: 200000,
       carAllowanceAmount: 150000,
       problem: null,
     });
-    edit.taxFreeLimits.mockResolvedValue({ problem: '없음.' });
+    edit.taxFreeLimits.mockResolvedValue({
+      mealAllowanceAmount: { problem: '없음.' },
+      carAllowanceAmount: { limit: 150000 },
+    });
     await expect(admin.taxFreeLimits()).resolves.toEqual({
       mealAllowanceAmount: null,
-      carAllowanceAmount: null,
+      carAllowanceAmount: 150000,
       problem: '없음.',
     });
   });
