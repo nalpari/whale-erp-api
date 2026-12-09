@@ -1,23 +1,23 @@
 ---
 type: API
 title: Payslip list, detail and draft creation
-description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
+description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T06:11:52Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T08:30:00Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
-    title: pickedStores — 목록 · 발송의 점포 조건(storeIds · storeTypes, 본사 HQ 포함) · 보이는 줄 isShown(3.3% · 4대보험 가입)
-    last_modified: 2026-11-24T04:14:26Z
+    title: pickedStores — 목록 · 발송의 점포 조건(storeIds · storeTypes, 본사 HQ 포함) · 보이는 줄 isShown(3.3% · 4대보험 가입) · 금액 미입력 판정 isAmountMissing(공제 · 상여 줄)
+    last_modified: 2026-12-08T08:30:00Z
   - id: payslip-list-query
     resource: ../../src/payslips/dto/payslip-list.query.dto.ts
     title: 목록 쿼리 — storeTypes 는 StoreScopeType(DIRECT · FRANCHISE · HQ)
-    last_modified: 2026-11-17T08:19:43Z
+    last_modified: 2026-12-08T08:30:00Z
   - id: payslip-list-service
     resource: ../../src/payslips/payslip-list.service.ts
     title: PayslipListService (관리자 목록 · 상세, 가림 · 상태 건수)
-    last_modified: 2026-11-30T04:43:01Z
+    last_modified: 2026-12-08T08:30:00Z
   - id: my-payslips-service
     resource: ../../src/payslips/my-payslips.service.ts
     title: MyPayslipsService (직원 앱 — 발송 완료 · 본인 · 3년). DETAIL_SELECT · toSummary 는 직원 자료 일괄 저장도 쓴다
@@ -25,7 +25,7 @@ sources:
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
-    last_modified: 2026-12-08T05:08:49Z
+    last_modified: 2026-12-08T08:30:00Z
   - id: my-controller
     resource: ../../src/payslips/my-payslips.controller.ts
     title: GET /me/payslips · /me/payslips/:id (직원 근무 앱 토큰)
@@ -33,7 +33,7 @@ sources:
   - id: draft-service
     resource: ../../src/payslips/payslip-draft.service.ts
     title: PayslipDraftService (작성 대상 · 초안 · 일괄 작성)
-    last_modified: 2026-12-08T05:08:49Z
+    last_modified: 2026-12-08T08:30:00Z
   - id: draft-response-dto
     resource: ../../src/payslips/dto/payslip-draft.response.dto.ts
     title: 작성 대상 응답 DTO — 직원 · 점포 · 계약 · 출퇴근 · 명세서 · 퇴직일(retiredDate)
@@ -44,8 +44,8 @@ sources:
     last_modified: 2026-12-08T05:31:56Z
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
-    title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목)
-    last_modified: 2026-12-08T06:11:52Z
+    title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류)
+    last_modified: 2026-12-08T08:30:00Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -61,7 +61,7 @@ sources:
   - id: dto
     resource: ../../src/payslips/dto/payslip.response.dto.ts
     title: 관리자 응답 · 쿼리(payslip-list.query.dto.ts) · 직원 앱 응답 · 쿼리(my-payslip.response.dto.ts · my-payslip-list.query.dto.ts)
-    last_modified: 2026-12-08T05:08:49Z
+    last_modified: 2026-12-08T08:30:00Z
   - id: payslip-insurance
     resource: ../../src/payslips/payslip-insurance.ts
     title: 4대보험 가입 여부 — 급여 기간 계약(validContractWhere)의 체크 하나라도(WHALEERP-756)
@@ -100,13 +100,15 @@ sources:
 
 **검토 대기**(WHALEERP-234)는 상태가 아니라 분류다(2026-10-26 — 목업 「작성 중 60(검토 대기 8)」, 데모 「검토 대기」 배지 ·
 「분류 · 검토 대기만」 필터. 따로 목록을 두지 않는다). 확인(`acknowledged_at`)하지 않은 검토 사유 넷 — 출퇴근 누락 ·
-계약 만료 후 기록 · 기간 중 계약 변경 · 확인 필요 기록 포함 — 중 하나라도 남았거나 **공제 미입력**(`DEDUCTION_MISSING`)인 명세서다.
-공제 미입력은 사유 행으로 남기지 않고 공제 칸으로 판정한다 — 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세
-대신 원천징수, 4대보험은 계약에서 가입한 것만 — 아래 「4대보험 가입 여부」) 중 넣지 않은(`is_entered = false`) 줄이 있으면이고, 확정이 422 로 막는 조건과 같다(운영 정책 v221 PAY-06, 2026-10-27 재영).
-확정하면 사유를 모두 확인하고 공제 미입력을 막지만, 그 규칙에 기대지 않고 작성 중 · 검토 중만
-검토 대기로 본다(필터 · 건수 · 줄의 사유 모두 — 확정 · 발송된 명세서는 남은 사유가 있어도 `pendingReviewReasons` 가 빈 배열). 줄마다 `pendingReviewReasons`(사유 다섯 `REVIEW_PENDING_REASONS` — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함 — 의 순서로 한 번씩, 가린 줄은 null)를 싣고, `reviewPending=true`
+계약 만료 후 기록 · 기간 중 계약 변경 · 확인 필요 기록 포함 — 중 하나라도 남았거나 **금액 미입력**(`DEDUCTION_MISSING` — WHALEERP-796 전 표시 이름 「공제 미입력」)인 명세서다.
+금액 미입력은 사유 행으로 남기지 않고 칸으로 판정한다 — 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세
+대신 원천징수, 4대보험은 계약에서 가입한 것만 — 아래 「4대보험 가입 여부」)나 **상여 줄**(종류 있는 줄 · 남은 옛 「상여」 줄, WHALEERP-796) 중 넣지 않은(`is_entered = false`) 줄이 있으면이고, 확정이 422 로 막는 조건과 같다(운영 정책 PAY-06, 2026-10-27 재영 · 2026-12-08 사용자 결정).
+판정은 `isAmountMissing`(payslip-shared.ts) 한 함수이고 확정 · 목록 줄이 쓰며, 목록의 필터 · 건수는 같은 조건을 where(`deductionMissing`)로 쓴다.
+enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹이 값 글자로 비교하고, 사유 행이 저장되지 않아 DB 에 쌓인 값도 없다.
+확정하면 사유를 모두 확인하고 금액 미입력을 막지만, 그 규칙에 기대지 않고 작성 중 · 검토 중만
+검토 대기로 본다(필터 · 건수 · 줄의 사유 모두 — 확정 · 발송된 명세서는 남은 사유가 있어도 `pendingReviewReasons` 가 빈 배열). 줄마다 `pendingReviewReasons`(사유 다섯 `REVIEW_PENDING_REASONS` — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함 — 의 순서로 한 번씩, 가린 줄은 null)를 싣고, `reviewPending=true`
 면 그런 명세서만 남긴다 — 개인 칸 필터라 상태 필터처럼 가려지는 점포에서는 동의한 직원 명세서만 남긴다. `reviewPendingCount` 는
-그 달 · 고른 점포(직원명으로 거르면 그 이름)에서 센 검토 대기 수다 — 「검토 대기만」 목록처럼 본사 역할에게 가린 줄(본사 제공 동의 없는 가맹 직원)은 세지 않는다. 둘의 차이로 가린 직원의 검토 대기(근태 이상 · 공제 미입력) 여부가 드러나지 않게 한다(ATT-30, 운영 정책 v218, PR #169 리뷰).
+그 달 · 고른 점포(직원명으로 거르면 그 이름)에서 센 검토 대기 수다 — 「검토 대기만」 목록처럼 본사 역할에게 가린 줄(본사 제공 동의 없는 가맹 직원)은 세지 않는다. 둘의 차이로 가린 직원의 검토 대기(근태 이상 · 금액 미입력) 여부가 드러나지 않게 한다(ATT-30, 운영 정책 v218, PR #169 리뷰).
 확정을 취소하면 확정이 확인한 사유가 다시 확인 전이 되어, 사유가 남은 명세서는 다시 검토 대기다(아래 확정 취소).
 
 # 권한 점검 (WHALEERP-242)
@@ -158,7 +160,7 @@ sources:
 그래도 0 아닌 금액 줄은 늘 보이므로 보이는 줄 합과 저장된 합계는 어긋나지 않고, 바뀌는 것은 비었거나 0 원인 4대보험 줄이 보이는지뿐이다.
 바로잡기로 닫힌 이전 계약(ENDED)도 급여 기간에 걸리면(`validContractWhere` 의 종료 조건) 그 체크가 가입으로 남는다.
 
-보이는 줄 규칙은 한 곳(`isItemCodeShown` · `isShown`, payslip-shared.ts)이고 합계(임시저장 · 다시 계산), 확정의 공제 미입력, 목록 줄의
+보이는 줄 규칙은 한 곳(`isItemCodeShown` · `isShown`, payslip-shared.ts)이고 합계(임시저장 · 다시 계산), 확정의 금액 미입력(공제 쪽), 목록 줄의
 `pendingReviewReasons`, 직원 앱 · 메일 첨부 · 일괄 저장 PDF 가 같이 쓴다. 가입 여부는 `payslipInsurance` · `payslipInsuranceMany`
 (payslip-insurance.ts)가 계약을 읽어 센다 — 목록 · 일괄 저장은 급여 기간마다 한 번(명세서는 늘 1일 ~ 말일이라 한 쪽이면 한 번). 목록의
 「검토 대기만」 · 건수는 where 라 명세서 행의 기간을 쓸 수 없어 그 달의 1일 ~ 말일로 같은 계약 조건을 건다(`insuredWhere` —
@@ -248,18 +250,20 @@ sources:
     기록은 급여 기간 안의 날만 본다.
   * **계약 만료 후 기록**(`AFTER_CONTRACT_END`): 급여 기간에 걸친 계약 가운데 가장 늦은 종료일 뒤에 출근한 날(무기한 계약이 있으면
     없음) — 「근로계약 종료일(2026년 9월 25일) 이후의 출퇴근 기록이 2일 있습니다(9월 28일, 9월 30일).」.
-  * 기간 중 계약 변경은 아래 「유효한 계약」, 공제 미입력은 확정이 422 로 막는다(230 — 사유 줄은 만들지 않고 상세는 빨간 띠로 알린다.
-    목록의 검토 대기는 공제 칸으로 판정한다 — 위 「검토 대기」).
+  * 기간 중 계약 변경은 아래 「유효한 계약」, 금액 미입력은 확정이 422 로 막는다(230 — 사유 줄은 만들지 않고 상세는 빨간 띠로 알린다.
+    목록의 검토 대기는 공제 칸 · 상여 줄로 판정한다 — 위 「검토 대기」).
   * 「출퇴근으로 다시 계산」은 누를 때마다 검토 사유를 지금 데이터로 모두 새로 판정한다(출퇴근 셋 · 기간 중 계약 변경, 초안과 같은
     `reviewReasonsOf`) — 앞서 「확인」한 표시도 지운다(2026-10-26 재영). 처리 이력에 「출퇴근 누락 해소」 · 「계약 만료 후 기록 추가」
-    모양으로 남긴다. 보정한 뒤 다시 계산하면 경고가 풀린다. 공제 미입력은 저장하지 않는 사유라 그대로 확정이 막는다.
+    모양으로 남긴다. 보정한 뒤 다시 계산하면 경고가 풀린다. 금액 미입력은 저장하지 않는 사유라 그대로 확정이 막는다.
 * **확인 필요 기록 포함**은 급여 기간(한국 시간)과 달을 걸친 첫 주의 앞 달 날(그 주 월요일 ~ 급여 기간 전날)에 확인 필요 사유가 남은(관리자가 아직 검토하지 않은) 그 직원 출퇴근 기록이 있을 때다(출근 없는 퇴근은 급여 기간 안의 것만) —
   검토 사유 `ATTENDANCE_NEEDS_REVIEW`(상세 「근무지 반경 밖 퇴근, 위치 조작 감지 등의 사유로 확인이 필요한 출퇴근 기록이 N건 있습니다.」 — 앞의 사유 예시는 고정 글자(WHALEERP-757, 2026-11-24 — 전에는 「확인 필요로 표시된 … (근무지 반경 밖 퇴근, 위치 조작 감지 등).」, 이미 저장된 행도 마이그레이션으로 고침). 앞 달 날에 그런 기록이 있으면 「이번 급여 기간과 첫 주에 포함된 지난달 날짜(9월 28일~9월 30일)에 확인이 필요한 …」, 앞 달 날이 하루면 「(9월 30일)」, ATT-11 · 2026-10-20 재영). 확인 필요
   기록도 급여 계산에는 넣는다. 짝 퇴근은 출근한 날(자정을 넘긴 퇴근도)로 센다 — 급여 계산과 같은 기준. 퇴근
   시각으로 세면 월말 밤샘 퇴근의 사유(근무 12시간 초과 등)가 그 근무를 지급하지 않는 다음 달에 붙었다(PR #159 리뷰). 앞 달 날 기록도
   세는 것은 그 날의 실근무가 이 달 주휴나 연장에 들어가서다(운영 정책 v247
   PAY-06, 2026-10-29 재영, WHALEERP-634). 같은 기록이 앞 달 명세서에도 세어진다. 출근 없는 퇴근은 급여 계산에 들어가지 않는 출근 누락의 신호라 자기 시각으로, 급여 기간 안의 것만 센다 — 앞 달 날의 것은 앞 달 명세서가 알린다(api #206 리뷰).
-* **항목**은 사용 중인 급여 항목의 지급(11) · 기본 공제(6), 파트타이머면 원천징수(2)까지 `sort_order` 순으로 만든다. 기본급 ·
+* **항목**은 사용 중인 급여 항목의 지급(상여를 뺀 10) · 기본 공제(6), 파트타이머면 원천징수(2)까지 `sort_order` 순으로 만든다. 상여(`BONUS`)
+  줄은 만들지 않는다 — 검토 화면의 [상여 추가]로 종류마다 붙인다(WHALEERP-796. 전에는 빈 「상여」 줄이 늘 서서, 빈 상여 줄이 확정을 막게 된 뒤
+  모든 명세서가 막혔을 것이다). 마스터 `is_active` 는 그대로다. 기본급 ·
   주휴수당 · 연장근로수당은 아래 「지급 항목 계산」의 값을 `calculatedAmount` 에 넣고 넣은 것(`isEntered` true)으로 본다 — 계산할 수
   없으면(null) 미입력이다. 식대 · 자가운전보조금 · 육아수당(비과세)은 참조 계약(명세서 `contractId` — 급여 기간에 걸친 유효 계약 중
   가장 늦게 시작한 것, 같으면 `contractId` 가 큰 것)의 `meal_allowance_amount` · `car_allowance_amount` · `childcare_allowance_amount` 를 `adjustedAmount` 에 넣고 넣은
@@ -269,7 +273,7 @@ sources:
   저장된 참조 계약(`contract_id`, 새로 고르지 않는다)의 그때 금액으로 채우고 「식대 미입력 → 200,000원」을 이력에 더한다 — 넣은 줄(계약에서
   왔든 관리자가 넣었든, 0 포함)은 덮지 않는다. 비과세 한도 · 요건은 보지 않는다(세무사 질문). 기존 명세서는 고치지 않는다(백필 없음 — 작성
   중 · 검토 중 초안은 다시 계산하면 채워진다). 지난 명세서 불러오기(`previous-values`)는 지금처럼 이 세 줄도 싣는다(화면이 덮는다). 나머지 줄은 금액 없이(`calculatedAmount` ·
-  `adjustedAmount` null, `isEntered` false) 선다. 추가 공제는 검토 화면에서 붙인다. 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액
+  `adjustedAmount` null, `isEntered` false) 선다. 추가 공제 · 상여는 검토 화면에서 붙인다. 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액
   CHECK). 지급 총액(계산 항목 + 세 금액)이 Int 범위(2,147,483,647)를 넘으면 만들지 않고 400 「금액 합계가 너무 큽니다.」 — 임시저장 ·
   다시 계산과 같은 기준이다. 일괄 작성은 따로 건너뛰지 않아 그 직원에서 요청이 400 으로 끝난다 — 직원마다 트랜잭션이 따로라 앞서 만든 초안은 남고, 그 직원의 계약 금액을 고치기 전에는 다시 돌려도 같은 자리에서 멈춘다(PR #348 리뷰).
   확정 · 발송 명세서의 줄 이름은 붙일 때 값 그대로, 작성 중 · 검토 중은 마이그레이션 `20261208140607_team3_payslip_item_labor_names` 이 새 이름으로 바꿨다(PAY-02 · PAY-21).
@@ -377,7 +381,7 @@ sources:
   공제만 고쳐도 400 이 된다. 키가 있고 null 이면 필수 검사를 한다(새 관리자 웹은 두 줄에 늘 키를 싣고 빈 칸은 null). 그렇게 시간 없이
   남은 줄(옛 화면 · 2026-11-24 전 명세서)은 **확정**이 막는다 — 금액이 있는 야간 · 휴일근로수당에 `work_minutes` 가 NULL 이거나 0 이면 422
   `WORK_HOURS_MISSING`(「근무시간이 없어 확정할 수 없습니다: 야간근로수당. 야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.」, 본문
-  `items: [{ payslipItemId, itemName }]` — 공제 미입력 `DEDUCTION_MISSING` 과 같은 모양, 그 검사 뒤에 본다).
+  `items: [{ payslipItemId, itemName }]` — 금액 미입력 `DEDUCTION_MISSING` 과 같은 모양, 그 검사 뒤에 본다).
 * **배포 순서** — api(+ `db:deploy`, 마이그레이션 `20261124152130_team3_payslip_item_calculation`) → 관리자 웹 · 직원 앱. 새 api 는 옛
   화면을 위처럼 받아 주고, 새 화면은 새 칸(`workMinutes` · `calculationText`)이 있는 api 를 기대한다(관리자 웹은 칸이 없어도 빈 칸 ·
   식 없음으로 그린다). 마이그레이션 전에 새 api 가 돌면 `payslip_items` 를 쓰는 요청이 500 이다(마이그레이션 머리말).
@@ -392,12 +396,25 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 누가 고친 것이라 409 `PAYSLIP_STALE`. 그 UPDATE 가 명세서 행을 잠가 같은 트랜잭션의 나머지 쓰기는 줄을 선다. 세 경로 모두 고친 뒤의
 상세(`GET /payslips/:id` 와 같은 모양)를 돌려준다.
 
-* `PUT /payslips/:id { updatedAt, isPremiumApplied, isWithholdingApplied, items: [{ payslipItemMasterId, amount: number|null, workMinutes?: number|null }] }` —
+* `PUT /payslips/:id { updatedAt, isPremiumApplied, isWithholdingApplied, items: [{ payslipItemMasterId, amount: number|null, workMinutes?: number|null, bonusTypeCode?: string|null }] }` —
   작성 중 · 검토 중만. **상태는 바꾸지 않는다**(작성 중은 작성 중, 검토 중은 검토 중 — 검토 중은 확정 취소로만 들어간다).
   * 공제는 요율이 해마다 바뀌어 시스템이 계산하지 않고 관리자가 넣는다. 3.3% 원천징수 두 줄도 관리자가 넣는다(비과세 포함 지급 총액
     기준은 화면이 알린다). `null` 은 미입력이고 0 과 다르다(`isEntered`).
   * 지급 · 기본 공제 · 원천징수 줄은 실은 것만 고치고 빠진 줄은 그대로다. **추가 공제는 실은 것이 곧 붙은 목록**이다 — 새 항목은
     사용 중인 `ADDITIONAL` 급여 항목이어야 하고(아니면 400) 이름 · 구분 · 비과세를 박아 붙이며, 빠진 것은 뗀다.
+  * **상여 줄**(WHALEERP-796, PAY-21) — 상여(`BONUS`)는 상여 종류(BP 공통코드 `BONUS_TYPE` 상세 코드)마다 한 줄이고 줄의 `bonus_type_code`
+    가 종류를 가른다. 그래서 줄 키는 (`payslipItemMasterId`, `bonusTypeCode ?? null`)이고 같은 키 두 번이면 400 「같은 항목을 두 번 보냈습니다.」,
+    상여가 아닌 항목에 `bonusTypeCode` 가 오면 400. 상여 줄도 **실은 것이 곧 붙은 목록**이다 — 이 명세서에 있는 줄(종류 있는 줄 · 종류
+    없는 옛 「상여」 줄)은 금액만 고치고(종류가 그사이 사용 중지 · 이름 변경돼도 허용, `itemName` 은 붙일 때 이름 그대로), 안 보낸 줄은 지운다
+    (이력 「상여 삭제 만근상여」 · 옛 줄은 「상여 삭제 상여」). 없는 종류 코드는 **명세서 점포 BP** 의 사용 중인 상여 종류(`bonus-types` 와 같은
+    함수)일 때만 지금 코드명을 `itemName` 에 박아 붙인다(`EARNING`, 비과세는 BONUS 마스터 값, 이력 「상여 추가 만근상여」 — 붙일 때 금액은
+    따로 적지 않는다). 아니면 400 「붙일 수 없는 상여 종류가 있습니다. …」. 종류 없는 줄은 새로 붙이지 못한다 — 옛 줄이 없는데 (BONUS, 코드
+    없음)을 보내면 추가 공제와 같은 400 「붙일 수 없는 급여 항목이 있습니다. …」. 옛 관리자 화면은 남은 옛 줄을 (BONUS, 코드 없음)으로 보내므로
+    api 를 먼저 배포해도 그 줄이 지워지지 않는다. 한 명세서 한 종류 한 줄은 DB 도 막는다 — 고유 인덱스
+    `payslip_items_payslip_id_master_id_bonus_type_code_key`(명세서, 항목, 종류 코드) `NULLS NOT DISTINCT`(SQL 전용, `schema.prisma` 에 `@@unique` 없음).
+    배포 마이그레이션 `20261208170658_team3_payslip_bonus_types` 가 칸 · 인덱스를 바꾸고, 작성 중 · 검토 중 명세서의 종류 없는 옛 상여 줄 가운데
+    미입력만 지운다(금액 있는 옛 줄 · 확정 · 발송 명세서는 그대로, 미입력은 0 으로 세어 왔으니 합계 재계산 · 처리 이력 없음) — 머지 뒤
+    `db:deploy` 가 필요하다. 배포 순서는 api → 관리자 웹(전역 `forbidNonWhitelisted` 라 옛 api 는 `bonusTypeCode` 를 400 으로 막는다).
   * 시스템 계산 항목(기본급 · 주휴 · 연장)에 계산값이 있으면 고친 값을 `adjustedAmount` 에 두고, 계산값과 같거나 null 이면 계산값으로
     돌린다. 그 밖의 줄은 `adjustedAmount = amount`, `isEntered = amount !== null`.
   * 3.3% 는 파트타이머 명세서만(정직원이 true 면 400). 같은 항목 두 번 · 한 줄 1억 초과 · 합계가 integer 를 넘으면 400.
@@ -409,7 +426,9 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
   확정할 수 있어 퇴직 후 14일 청산 기한(근로기준법 제36조)을 막지 않는다. 계약 종료일은 급여 기간 계약의 효력 끝(`effectiveEnd`) 중 가장
   늦은 날이고, 무기한 계약이 하나라도 있거나 계약이 없거나, 그 계약들의 보낸 갱신(발송 대기 · 서명 대기 · 수정 요청 — 체결 전, `previousContractId`. 임시저장은 보내지 않아 치지 않는다 — 「가장 최근 계약」과 같은 기준, 2026-10-30 재영)이 급여 기간 마지막 날까지 시작하면(시작일 없는 것 포함) 보지 않는다(계약이 끝나도 이어서 일할 수 있어서, api #206 리뷰). 퇴직일은 그래도 본다. 초안 작성 · 임시저장 · 다시 계산은 그 전에도 된다(미리 보기, 운영 정책 PAY-06 v247 ·
   v251, 2026-10-29 재영, WHALEERP-634). 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를
-  켜면 소득세 · 지방소득세 대신 원천징수, 4대보험은 계약에서 가입한 것만 — WHALEERP-756)가 하나라도 미입력이면 422 `DEDUCTION_MISSING`(본문 `items: [{ payslipItemId, itemName }]`).
+  켜면 소득세 · 지방소득세 대신 원천징수, 4대보험은 계약에서 가입한 것만 — WHALEERP-756)나 상여 줄(WHALEERP-796)이 하나라도 미입력이면 422 `DEDUCTION_MISSING`(본문 `items: [{ payslipItemId, itemName }]`,
+  「비어 있는 금액이 있어 확정할 수 없습니다: 국민연금, 만근상여. 공제 대상이 아니면 0 을 넣고, 상여 줄은 금액을 넣거나 빼 주세요.」 — 코드 · 모양은 그대로라 관리자 웹이 그대로 읽는다).
+  확정 취소로 검토 중이 된 명세서에 빈 옛 「상여」 줄이 남아 있으면 그 줄도 금액을 넣거나 빼야 다시 확정된다.
   검토 사유가 있어도 확정하는 것이 「확인」이다 — 확인하지 않은 사유의 `acknowledged_at` 에 확정 시각을 남긴다. `confirmed_at` ·
   `confirmed_by`, 처리 이력 `CONFIRM`(「확정 · 검토 사유 N건 확인」).
 * `POST /payslips/:id/cancel-confirmation { updatedAt }` → 200 상세 — 확정 · 발송 완료(보낸 뒤에도)에서 검토 중으로. 발송이 진행 중이면(발송 중 표시 `sending_started_at` 이 5분 `SENDING_STALE_MS` 안) 409 `PAYSLIP_SENDING` 「이 급여명세서를 보내는 중입니다. …」 — 취소된 금액이 메일 첨부 PDF 로 나가지 않게(WHALEERP-766). 확정 일시 ·
@@ -422,8 +441,14 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
   따로 남기지 않는다). 그래서 옛 이름으로 확정 · 발송된 명세서도 확정 취소하면 검토 중 화면이 새 이름이고, 다시 보내면 직원 앱 · PDF 도 새
   이름이다(PL-KMIP89 PAY-02 · PAY-19, WHALEERP-811).
 * `GET /payslips/:id/previous-values` → `{ previous: { payslipId, periodStartDate, periodEndDate, items: [{ payslipItemMasterId, itemCode,
-  itemName, itemCategory, amount }] } | null }` — 같은 직원(레코드)의 급여 기간이 앞선 명세서 중 가장 늦은 것의 공제(기본 · 추가 ·
-  원천징수)와 관리자가 넣는 지급(시스템 계산 항목 제외), 넣은 값만. 저장하지 않는다 — 화면이 칸을 채우고 임시저장한다.
+  itemName, itemCategory, amount, bonusTypeCode }] } | null }` — 같은 직원(레코드)의 급여 기간이 앞선 명세서 중 가장 늦은 것의 공제(기본 · 추가 ·
+  원천징수)와 관리자가 넣는 지급(시스템 계산 항목 제외), 넣은 값만. 저장하지 않는다 — 화면이 칸을 채우고 임시저장한다. 상여 줄은
+  `bonusTypeCode`(옛 줄 · 상여 아닌 줄은 null)를 싣고 걸러 내지 않는다 — 무엇을 가져올지는 화면이 `bonus-types` 로 가른다(WHALEERP-796).
+* `GET /payslips/:id/bonus-types` → `{ payslipItemMasterId, items: [{ bonusTypeCode, name }] }` — 「상여 추가」로 붙일 수 있는 상여 종류
+  (WHALEERP-796). **명세서 점포의 BP**(`stores.bp_code_id`, 탭 BP 가 아니다)의 사용 중인 `BONUS_TYPE` 상세 코드를 `CodesService.forBpId` 로
+  읽는다(그룹도 사용 중이어야 하고, 행이 복사되지 않은 BP 는 빈 목록 — 플랫폼제공 그룹이면 그 BP 행, BP전용 상세 포함, 사용 중 · 미삭제,
+  표시 순서 → 코드). 임시저장의 붙이기 검증은 저장 트랜잭션 안에서 같은 함수로 읽는다. 새 초안엔 상여 줄이 없어 붙일 때 쓸 BONUS
+  급여 항목 id 를 함께 준다. 수정 권한 · 관리 범위 · 가림 404 는 `previous-values` 와 같고, 명세서 상태와 관계없이 준다. 종류가 없으면 빈 목록.
 * `GET /payslips/additional-items` → `{ items: [{ payslipItemMasterId, itemCode, name }] }` — 「항목 추가」로 붙일 수 있는 사용 중인
   추가 공제, 순서대로.
 
