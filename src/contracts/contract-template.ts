@@ -151,6 +151,39 @@ function probationText(c: ContractTemplateInput): string | null {
   return `${months}개월 · 시급의 ${rate}% 감액${during}`;
 }
 
+/**
+ * 정직원 월급(세전) 줄 — 「2,626,811원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」(WHALEERP-817, 2026-12-09).
+ * 관리자 작성 화면(front fullTimePay)과 같은 셈이다: 시간 × 시급 × 배율(기본 1 · 연장 1.5 · 야간 가산 0.5)을 줄마다 원 미만 반올림하고
+ * 비과세 세 칸을 더한다. 저장하지 않고 계약 값으로 그린다(CTR-20) — 체결한 계약은 값이 바뀌지 않아 금액도 그대로다.
+ * 0원인 구성은 빼고 기본급은 늘 적는다. 파트타이머(근로시간이 달라 월급이 정해지지 않는다) · 시급이나 월 기본시간이 빈 계약은 줄을 두지 않는다.
+ */
+function monthlyPayText(c: ContractTemplateInput): string | null {
+  // 월 기본시간이 빈 옛 계약(2026-11-10 필수 검사 전)은 월급이 정해지지 않아 줄을 두지 않는다 — 「0원(기본급 0원)」을 적지 않게
+  if (
+    c.employmentType !== 'FULL_TIME' ||
+    c.wageAmount === null ||
+    c.baseHours === null
+  )
+    return null;
+  const wage = c.wageAmount;
+  // front fullTimePay 와 같은 식 — 0.5시간 단위 × 정수 시급 × 1 · 1.5 · 0.5 는 부동소수로 정확해 .5 도 그대로 올림된다
+  const pay = (hours: number | null, rate: number) =>
+    hours === null ? 0 : Math.round(hours * wage * rate);
+  const taxFree =
+    (c.mealAllowanceAmount ?? 0) +
+    (c.carAllowanceAmount ?? 0) +
+    (c.childcareAllowanceAmount ?? 0);
+  const parts: [string, number][] = [
+    ['기본급', pay(c.baseHours, 1)],
+    ['고정 연장근로수당', pay(c.monthlyOvertimeHours, 1.5)],
+    ['야간근로 가산수당', pay(c.baseNightHours, 0.5)],
+    ['비과세', taxFree],
+  ];
+  const total = parts.reduce((sum, [, amount]) => sum + amount, 0);
+  const shown = parts.filter(([l, amount]) => l === '기본급' || amount > 0);
+  return `${wonText(total)}(${shown.map(([l, amount]) => `${l} ${wonText(amount)}`).join(' + ')})`;
+}
+
 const insuredText = (v: boolean | null) =>
   v === null ? '-' : v ? '가입' : '가입하지 않음';
 
@@ -193,6 +226,7 @@ export function contractArticles(c: ContractTemplateInput): ContractArticle[] {
         text('임금은 아래와 같이 지급한다.'),
         values([
           ['시급', c.wageAmount === null ? null : wonText(c.wageAmount)],
+          ['월급(세전)', monthlyPayText(c)],
           ...allowances.map(([l, v]): [string, string | null] => [
             l,
             v ? `월 ${wonText(v)}` : null,

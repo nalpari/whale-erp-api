@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET /contracts/tax-free-limits (식대 · 자가운전보조금 비과세 상한), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice and /contracts/templates (작성 템플릿 저장 · 불러오기); admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-09T02:24:01Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T04:38:17Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -53,7 +53,7 @@ sources:
   - id: contract-template
     resource: ../../src/contracts/contract-template.ts
     title: 근로계약서 조항 템플릿 (WHALEERP-131)
-    last_modified: 2026-12-08T05:29:57Z
+    last_modified: 2026-12-09T04:38:17Z
   - id: contract-files
     resource: ../../src/contracts/contract-files.service.ts
     title: 보낸 원본 · 처리 완료본 만들기 · 채우기 배치 (WHALEERP-131)
@@ -1368,7 +1368,13 @@ apply to reading.
   교부한다」 (2026-11-19, the same term as the PDF 사업주 칸; it was 「사용자는 …」). One
   addition: an old contract with no 주휴일 but 주 15시간 이상 says 「주휴일이 정해지지 않았다.」 instead of the 15시간 미만
   sentence, which would contradict its own 제3조. 제3조's hours use `weeklyMinutesOf` / `dayMinutesOf`
-  (`contract-terms.ts`), the same calculation as the save check.
+  (`contract-terms.ts`), the same calculation as the save check. 제5조 of a 정직원 contract with a 시급 adds
+  「월급(세전)」 right after 시급 — 「2,626,811원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」
+  (WHALEERP-817, 2026-12-09 김민식). It is the 관리자 작성 화면's `fullTimePay` again: 시간 × 시급 × 배율 (기본 1 · 연장 1.5 ·
+  야간 가산 0.5) rounded per line, plus the three 비과세 칸. Nothing is stored (CTR-20) — a signed contract's values do not
+  change, so neither does the amount; but a change to this formula would re-render signed contracts in the app (not their
+  PDFs), like any wording change. Zero parts are left out, 기본급 always shown; 파트타이머 (hours vary) and contracts without
+  시급 or 월 기본시간 (old ones from before the 2026-11-10 required check) get no 월급 line.
 - Reads run in one transaction only so Prisma sends the relation queries one after another (PGlite e2e).
 - **`GET /me/contracts/:contractId/documents/:contractDocumentId/download-url`** (WHALEERP-146 종이 계약
   날인본 · 임금계약서, 149 처리 완료본 내보내기; `MyContractDocumentsController`, its own controller so the 날인
