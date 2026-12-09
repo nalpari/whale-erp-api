@@ -166,6 +166,7 @@ describe('PayslipEditService', () => {
       createMany: jest.Mock;
     };
     payslipLog: { create: jest.Mock };
+    codeItem: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -215,6 +216,18 @@ describe('PayslipEditService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       payslipLog: { create: jest.fn().mockResolvedValue({}) },
+      // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
+      codeItem: {
+        findMany: jest.fn().mockResolvedValue(
+          ['MEAL_ALLOWANCE', 'CAR_ALLOWANCE'].map((itemCode) => ({
+            itemCode,
+            label: '200000',
+            status: 'ACTIVE',
+            isDeleted: false,
+            codeGroup: { status: 'ACTIVE', isDeleted: false },
+          })),
+        ),
+      },
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -475,6 +488,57 @@ describe('PayslipEditService', () => {
       await expect(
         save({ items: [{ payslipItemMasterId: 99, amount: 1 }] }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    // 식대 · 자가운전보조금은 월 비과세 상한(공통코드 TAX_FREE_LIMIT, 200,000원) 이하(WHALEERP-817). 고친 값만 본다 —
+    // 근로계약에서 옮겨 온 기존 초과 값은 그대로 두고 다른 칸을 저장할 수 있다(2026-12-09 김민식, 기존 초과분 무시)
+    describe('비과세 상한', () => {
+      it('식대를 상한과 같게 고치면 저장한다', async () => {
+        await save({ items: [{ payslipItemMasterId: 9, amount: 200_000 }] });
+        expect(prisma.payslipItem.update).toHaveBeenCalledWith({
+          where: { payslipItemId: 109 },
+          data: { adjustedAmount: 200_000, isEntered: true },
+        });
+      });
+
+      it('식대를 1원 넘게 고치면 400 이고 고치지 않는다', async () => {
+        await expect(
+          save({ items: [{ payslipItemMasterId: 9, amount: 200_001 }] }),
+        ).rejects.toThrow('식대는 월 200,000원 이하로 입력하세요.');
+        expect(prisma.payslip.update).not.toHaveBeenCalled();
+      });
+
+      it('이미 상한을 넘은 식대를 그대로 돌려보내면 보지 않는다', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          lines().map((l) =>
+            l.payslipItemId === 109
+              ? { ...l, calculatedAmount: 250_000, isEntered: true }
+              : l,
+          ),
+        );
+        await save({
+          items: [
+            { payslipItemMasterId: 8, amount: 100_000 },
+            { payslipItemMasterId: 9, amount: 250_000 },
+          ],
+        });
+        expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+        expect(prisma.payslip.update).toHaveBeenCalled();
+      });
+
+      it('식대 · 자가운전보조금을 고치지 않으면 공통코드를 읽지 않는다', async () => {
+        await save({ items: [{ payslipItemMasterId: 8, amount: 100_000 }] });
+        expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+      });
+
+      it('상한 공통코드를 쓸 수 없으면 식대를 고친 저장은 400', async () => {
+        prisma.codeItem.findMany.mockResolvedValue([]);
+        await expect(
+          save({ items: [{ payslipItemMasterId: 9, amount: 1_000 }] }),
+        ).rejects.toThrow(
+          '비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)',
+        );
+      });
     });
 
     it('바꾼 것을 처리 이력(수정)에 한 줄로 남긴다 — 상태는 그대로', async () => {
