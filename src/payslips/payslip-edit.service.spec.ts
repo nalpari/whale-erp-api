@@ -508,11 +508,12 @@ describe('PayslipEditService', () => {
         expect(prisma.payslip.update).not.toHaveBeenCalled();
       });
 
+      // 계약에서 옮겨 온 금액은 adjustedAmount 에 들어 있다(PAY-24)
       it('이미 상한을 넘은 식대를 그대로 돌려보내면 보지 않는다', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(
           lines().map((l) =>
             l.payslipItemId === 109
-              ? { ...l, calculatedAmount: 250_000, isEntered: true }
+              ? { ...l, adjustedAmount: 250_000, isEntered: true }
               : l,
           ),
         );

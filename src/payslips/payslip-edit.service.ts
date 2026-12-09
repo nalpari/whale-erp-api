@@ -210,12 +210,12 @@ export class PayslipEditService {
     private readonly detail: PayslipListService,
   ) {}
 
-  /** 「항목 추가」로 붙일 수 있는 추가 공제. */
   /** 지금 식대 · 자가운전보조금 비과세 상한 — 작성 · 검토 화면이 입력 상한으로 쓴다(WHALEERP-817) */
   taxFreeLimits(): Promise<TaxFreeLimits> {
     return readTaxFreeLimits(this.prisma);
   }
 
+  /** 「항목 추가」로 붙일 수 있는 추가 공제. */
   async additionalItems(): Promise<PayslipAdditionalItemsResponseDto> {
     const items = await this.prisma.payslipItemMaster.findMany({
       where: { isActive: true, category: 'ADDITIONAL' },
