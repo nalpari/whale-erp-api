@@ -4,20 +4,20 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T08:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T01:06:58Z }
 sources:
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
     title: pickedStores — 목록 · 발송의 점포 조건(storeIds · storeTypes, 본사 HQ 포함) · 보이는 줄 isShown(3.3% · 4대보험 가입) · 금액 미입력 판정 isAmountMissing(공제 · 상여 줄)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: payslip-list-query
     resource: ../../src/payslips/dto/payslip-list.query.dto.ts
     title: 목록 쿼리 — storeTypes 는 StoreScopeType(DIRECT · FRANCHISE · HQ)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: payslip-list-service
     resource: ../../src/payslips/payslip-list.service.ts
     title: PayslipListService (관리자 목록 · 상세, 가림 · 상태 건수)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: my-payslips-service
     resource: ../../src/payslips/my-payslips.service.ts
     title: MyPayslipsService (직원 앱 — 발송 완료 · 본인 · 3년). DETAIL_SELECT · toSummary 는 직원 자료 일괄 저장도 쓴다
@@ -25,7 +25,7 @@ sources:
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: my-controller
     resource: ../../src/payslips/my-payslips.controller.ts
     title: GET /me/payslips · /me/payslips/:id (직원 근무 앱 토큰)
@@ -33,7 +33,7 @@ sources:
   - id: draft-service
     resource: ../../src/payslips/payslip-draft.service.ts
     title: PayslipDraftService (작성 대상 · 초안 · 일괄 작성)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: draft-response-dto
     resource: ../../src/payslips/dto/payslip-draft.response.dto.ts
     title: 작성 대상 응답 DTO — 직원 · 점포 · 계약 · 출퇴근 · 명세서 · 퇴직일(retiredDate)
@@ -45,7 +45,7 @@ sources:
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:06:58Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -61,7 +61,7 @@ sources:
   - id: dto
     resource: ../../src/payslips/dto/payslip.response.dto.ts
     title: 관리자 응답 · 쿼리(payslip-list.query.dto.ts) · 직원 앱 응답 · 쿼리(my-payslip.response.dto.ts · my-payslip-list.query.dto.ts)
-    last_modified: 2026-12-08T08:30:00Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: payslip-insurance
     resource: ../../src/payslips/payslip-insurance.ts
     title: 4대보험 가입 여부 — 급여 기간 계약(validContractWhere)의 체크 하나라도(WHALEERP-756)
@@ -408,7 +408,8 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
     없는 옛 「상여」 줄)은 금액만 고치고(종류가 그사이 사용 중지 · 이름 변경돼도 허용, `itemName` 은 붙일 때 이름 그대로), 안 보낸 줄은 지운다
     (이력 「상여 삭제 만근상여」 · 옛 줄은 「상여 삭제 상여」). 없는 종류 코드는 **명세서 점포 BP** 의 사용 중인 상여 종류(`bonus-types` 와 같은
     함수)일 때만 지금 코드명을 `itemName` 에 박아 붙인다(`EARNING`, 비과세는 BONUS 마스터 값, 이력 「상여 추가 만근상여」 — 붙일 때 금액은
-    따로 적지 않는다). 아니면 400 「붙일 수 없는 상여 종류가 있습니다. …」. 종류 없는 줄은 새로 붙이지 못한다 — 옛 줄이 없는데 (BONUS, 코드
+    따로 적지 않는다). 아니면 400 「붙일 수 없는 상여 종류가 있습니다. …」 — BONUS 급여 항목이 사용 중지여도 새로 붙이기는 같은 400(이미
+    붙은 줄의 금액 수정 · 빼기는 그대로 허용). 종류 없는 줄은 새로 붙이지 못한다 — 옛 줄이 없는데 (BONUS, 코드
     없음)을 보내면 추가 공제와 같은 400 「붙일 수 없는 급여 항목이 있습니다. …」. 옛 관리자 화면은 남은 옛 줄을 (BONUS, 코드 없음)으로 보내므로
     api 를 먼저 배포해도 그 줄이 지워지지 않는다. 한 명세서 한 종류 한 줄은 DB 도 막는다 — 고유 인덱스
     `payslip_items_payslip_id_master_id_bonus_type_code_key`(명세서, 항목, 종류 코드) `NULLS NOT DISTINCT`(SQL 전용, `schema.prisma` 에 `@@unique` 없음).
@@ -449,6 +450,7 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
   읽는다(그룹도 사용 중이어야 하고, 행이 복사되지 않은 BP 는 빈 목록 — 플랫폼제공 그룹이면 그 BP 행, BP전용 상세 포함, 사용 중 · 미삭제,
   표시 순서 → 코드). 임시저장의 붙이기 검증은 저장 트랜잭션 안에서 같은 함수로 읽는다. 새 초안엔 상여 줄이 없어 붙일 때 쓸 BONUS
   급여 항목 id 를 함께 준다. 수정 권한 · 관리 범위 · 가림 404 는 `previous-values` 와 같고, 명세서 상태와 관계없이 준다. 종류가 없으면 빈 목록.
+  BONUS 급여 항목이 사용 중지(`is_active = false`)면 추가 공제처럼 붙일 수 없어 `items: []`(`payslipItemMasterId` 는 그대로, PR #354 리뷰).
 * `GET /payslips/additional-items` → `{ items: [{ payslipItemMasterId, itemCode, name }] }` — 「항목 추가」로 붙일 수 있는 사용 중인
   추가 공제, 순서대로.
 

@@ -237,6 +237,7 @@ describe('PayslipEditService', () => {
         findUniqueOrThrow: jest.fn().mockResolvedValue({
           payslipItemMasterId: 8,
           isTaxFree: false,
+          isActive: true,
         }),
       },
       store: {
@@ -766,6 +767,63 @@ describe('PayslipEditService', () => {
           '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
         );
         expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+      });
+
+      describe('상여 급여 항목(BONUS)이 사용 중지면', () => {
+        beforeEach(() => {
+          prisma.payslipItemMaster.findUniqueOrThrow.mockResolvedValue({
+            payslipItemMasterId: 8,
+            isTaxFree: false,
+            isActive: false,
+          });
+        });
+
+        it('사용 중인 종류라도 새로 붙이면 400', async () => {
+          await expect(
+            save({
+              items: [
+                {
+                  payslipItemMasterId: 8,
+                  bonusTypeCode: 'INCENTIVE',
+                  amount: 1,
+                },
+              ],
+            }),
+          ).rejects.toThrow(
+            '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+          );
+          expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+        });
+
+        it('이미 붙은 상여 줄의 금액 수정 · 빼기는 허용한다', async () => {
+          prisma.payslipItem.findMany.mockResolvedValue(
+            withLines(
+              bonusLine(130, 'INCENTIVE', '인센티브'),
+              bonusLine(131, 'MANAGER_ALLOWANCE', '매니저수당', {
+                adjustedAmount: 10_000,
+                isEntered: true,
+              }),
+            ),
+          );
+          await save({
+            items: [
+              { payslipItemMasterId: 27, amount: 5_000 },
+              {
+                payslipItemMasterId: 8,
+                bonusTypeCode: 'INCENTIVE',
+                amount: 50_000,
+              },
+            ],
+          });
+          expect(call(prisma.payslipItem.update)).toEqual({
+            where: { payslipItemId: 130 },
+            data: { adjustedAmount: 50_000, isEntered: true },
+          });
+          expect(call(prisma.payslipItem.deleteMany)).toEqual({
+            where: { payslipItemId: { in: [131] } },
+          });
+          expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+        });
       });
 
       it('명세서의 BP 가 없거나 지워졌으면 붙일 수 있는 종류가 없다(400)', async () => {
@@ -2025,7 +2083,19 @@ describe('PayslipEditService', () => {
       expect(codes.forBpId).toHaveBeenCalledWith(2, ['BONUS_TYPE'], prisma);
       expect(prisma.payslipItemMaster.findUniqueOrThrow).toHaveBeenCalledWith({
         where: { itemCode: 'BONUS' },
-        select: { payslipItemMasterId: true, isTaxFree: true },
+        select: { payslipItemMasterId: true, isTaxFree: true, isActive: true },
+      });
+    });
+
+    it('상여 급여 항목(BONUS)이 사용 중지면 종류는 빈 목록 — 항목 id 는 그대로', async () => {
+      prisma.payslipItemMaster.findUniqueOrThrow.mockResolvedValue({
+        payslipItemMasterId: 8,
+        isTaxFree: false,
+        isActive: false,
+      });
+      expect(await service.bonusTypes(9, 40)).toEqual({
+        payslipItemMasterId: 8,
+        items: [],
       });
     });
 

@@ -233,7 +233,8 @@ export class PayslipEditService {
   /**
    * 「상여 추가」로 붙일 수 있는 상여 종류(WHALEERP-796) — 명세서 점포 BP 의 사용 중인 BONUS_TYPE 상세 코드, 표시 순서. 탭 BP 가
    * 아니라 명세서의 BP 다 — 임시저장의 붙이기 검증과 같은 함수(`bonusTypesOf`)를 쓴다. 범위 · 가림 404 는 다른 수정 경로와 같고, 명세서
-   * 상태와 관계없이 준다. 새 초안엔 상여 줄이 없어 붙일 때 쓸 상여 급여 항목 id 를 함께 준다
+   * 상태와 관계없이 준다. 새 초안엔 상여 줄이 없어 붙일 때 쓸 상여 급여 항목 id 를 함께 준다. 상여 급여 항목(BONUS)이 사용 중지면
+   * 추가 공제처럼 붙일 수 없으니 종류는 빈 목록이다(항목 id 는 그대로 싣는다)
    */
   async bonusTypes(
     adminAccountId: number,
@@ -245,7 +246,10 @@ export class PayslipEditService {
       this.bonusMaster(),
       this.bonusTypesOf(current.storeId),
     ]);
-    return { payslipItemMasterId: bonus.payslipItemMasterId, items };
+    return {
+      payslipItemMasterId: bonus.payslipItemMasterId,
+      items: bonus.isActive ? items : [],
+    };
   }
 
   /** 같은 직원(레코드)의 지난 명세서 — 급여 기간이 앞선 것 중 가장 늦은 것의 공제와 관리자가 넣는 지급 값. */
@@ -491,6 +495,11 @@ export class PayslipEditService {
         )
           throw new BadRequestException(
             '상여가 아닌 항목에는 상여 종류를 넣을 수 없습니다.',
+          );
+        // 사용 중지된 상여 항목은 새로 붙이지 않는다 — 이미 붙은 줄의 금액 수정 · 빼기는 위에서 처리했다
+        if (!bonus.isActive)
+          throw new BadRequestException(
+            '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
           );
         const names = new Map(
           (await this.bonusTypesOf(current.storeId, tx)).map((t) => [
@@ -1021,11 +1030,11 @@ export class PayslipEditService {
     throw stale();
   }
 
-  /** 상여(BONUS) 급여 항목 — 상여 줄을 붙일 때의 항목 id · 비과세 값 */
+  /** 상여(BONUS) 급여 항목 — 상여 줄을 붙일 때의 항목 id · 비과세 값 · 사용 여부(사용 중지면 새로 붙이지 않는다) */
   private bonusMaster(db: Tx | PrismaService = this.prisma) {
     return db.payslipItemMaster.findUniqueOrThrow({
       where: { itemCode: BONUS_ITEM_CODE },
-      select: { payslipItemMasterId: true, isTaxFree: true },
+      select: { payslipItemMasterId: true, isTaxFree: true, isActive: true },
     });
   }
 
