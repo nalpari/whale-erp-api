@@ -16,6 +16,10 @@
 --
 -- 배포 순서: api(이 마이그레이션 포함) → 관리자 웹. 옛 관리자 웹이 남은 동안 지워진 빈 옛 줄을 보내면 400 「붙일 수 없는 급여 항목이
 -- 있습니다. 화면을 새로 고친 뒤 …」이고 새로 고치면 풀린다.
+-- 검증이 실패하면 앞의 변경도 되돌리도록 한 트랜잭션으로 묶는다(Prisma 는 마이그레이션을 감싸지 않는다).
+
+BEGIN;
+
 ALTER TABLE "payslip_items" ADD COLUMN "bonus_type_code" VARCHAR(20);
 COMMENT ON COLUMN "payslip_items"."bonus_type_code" IS '상여 종류 코드 — BONUS_TYPE 상세 코드, 상여 줄만. 이름은 item_name 에 붙일 때 이름. 옛 상여 줄은 NULL. (명세서, 항목, 이 칸)은 SQL 전용 NULLS NOT DISTINCT 고유 인덱스 (WHALEERP-796, 2026-12-08) (물리에서 추가)';
 
@@ -54,3 +58,5 @@ BEGIN
     RAISE EXCEPTION '옛 명세서 · 항목 고유 인덱스가 남았다';
   END IF;
 END $$;
+
+COMMIT;
