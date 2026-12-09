@@ -217,7 +217,7 @@ export const DB_ENUMS: EnumSource = {
     ['MISSING_ATTENDANCE', '출퇴근 누락'],
     ['AFTER_CONTRACT_END', '계약 만료 후 기록'],
     ['CONTRACT_CHANGED', '기간 중 계약 변경'],
-    ['DEDUCTION_MISSING', '공제 미입력'],
+    ['DEDUCTION_MISSING', '금액 미입력'],
     ['ATTENDANCE_NEEDS_REVIEW', '확인 필요 기록 포함'],
   ],
   PayslipStatus: [

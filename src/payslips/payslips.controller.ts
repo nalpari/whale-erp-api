@@ -45,6 +45,7 @@ import {
 import { PayslipStatusChangeDto, SavePayslipDto } from './dto/payslip-edit.dto';
 import {
   PayslipAdditionalItemsResponseDto,
+  PayslipBonusTypesResponseDto,
   PayslipPreviousResponseDto,
 } from './dto/payslip-edit.response.dto';
 import {
@@ -74,7 +75,7 @@ const SEND_UNAVAILABLE =
  * 급여명세서 관리 목록 · 상세 (WHALEERP-330), 점포 · 월 요약 (WHALEERP-621), 초안 작성 (WHALEERP-226), 임시저장 · 지난 명세서 불러오기 (WHALEERP-228),
  * 확정 · 확정 취소 (WHALEERP-230), 발송 · 재발송 (WHALEERP-231). 관리자 웹만 쓴다. 권한은 메서드마다 경로 /payslips 의
  * 메뉴(MN000009)로 판정한다 — 목록 · 상세 · 요약은 조회, 작성 대상 · 초안 · 일괄 작성은 등록, 그 밖(임시저장 · 확정 · 확정 취소 ·
- * 발송 · 재발송 · 불러오기 · 추가 공제 항목)은 수정 권한. 직원 앱 토큰 · 권한 없는 관리자는 403. 다루는 명세서의 BP 는 가드가
+ * 발송 · 재발송 · 불러오기 · 추가 공제 항목 · 상여 종류)은 수정 권한. 직원 앱 토큰 · 권한 없는 관리자는 403. 다루는 명세서의 BP 는 가드가
  * X-Bp-Code-Id 로 정한다(`@TargetBp()`, WHALEERP-637) — BP · 가맹 계정은 소속 BP, 플랫폼 계정은 헤더로 고른 고객 BP 의 점포
  * 전부다(헤더가 없으면 서비스가 400, 근로계약과 같다). 추가 공제 항목(additional-items)은 BP 와 무관한 공통 목록이라 BP 를 받지 않는다 —
  * 클래스의 400(BP 누락) 설명이 붙지만 그 경로는 내지 않는다. 자기 400 을 적은 경로는 BP 설명을 함께 다시 적는다(메서드의 설명이 클래스의 것을 덮는다).
@@ -254,11 +255,26 @@ export class PayslipsController {
     return this.edits.previousValues(user.id, routeId(rawId), bp);
   }
 
-  /** 임시저장 — 금액 · 가산 · 3.3% · 추가 공제 붙이기 · 떼기. 상태는 그대로이고 상세를 돌려준다. */
+  /**
+   * 「상여 추가」로 붙일 수 있는 상여 종류(WHALEERP-796) — 명세서 점포 BP(탭 BP 가 아니다)의 사용 중인 BP 공통코드 BONUS_TYPE, 표시
+   * 순서. 붙일 때 쓸 상여 급여 항목 id 를 함께 준다. 명세서 상태와 관계없이 준다. 사용 중인 종류가 없으면 빈 목록.
+   */
+  @Get(':id/bonus-types')
+  @MenuPermission('update')
+  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  async bonusTypes(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+  ): Promise<PayslipBonusTypesResponseDto> {
+    return this.edits.bonusTypes(user.id, routeId(rawId), bp);
+  }
+
+  /** 임시저장 — 금액 · 가산 · 3.3% · 추가 공제 · 상여 줄 붙이기 · 떼기. 상태는 그대로이고 상세를 돌려준다. */
   @Put(':id')
   @MenuPermission('update')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · 정직원 3.3% · 같은 항목 두 번 · 붙일 수 없는 항목 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 정직원 3.3% · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({
@@ -294,7 +310,7 @@ export class PayslipsController {
     );
   }
 
-  /** 확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터), 보이는 공제가 모두 있어야 한다. 검토 사유는 확인한 것으로 남는다. */
+  /** 확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터), 보이는 공제와 상여 줄 금액이 모두 있어야 한다. 검토 사유는 확인한 것으로 남는다. */
   @Post(':id/confirm')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
@@ -305,7 +321,7 @@ export class PayslipsController {
   })
   @ApiUnprocessableEntityResponse({
     description:
-      'PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전 · DEDUCTION_MISSING — 비어 있는 공제(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)',
+      'PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전 · DEDUCTION_MISSING — 금액 미입력: 비어 있는 공제 · 상여 줄(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)',
   })
   async confirm(
     @CurrentUser() user: AuthUser,

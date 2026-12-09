@@ -106,6 +106,37 @@ describe('payslip PDF', () => {
     ]);
   });
 
+  it('상여 줄은 줄마다 저장된 종류 이름 · 금액 — 옛 줄은 「상여」, 받은 순서(연차수당 다음 · 식대 앞) 그대로(WHALEERP-796)', () => {
+    const model = payslipPdfModel(
+      detail({
+        items: [
+          item(1, 'EARNING', 'BASE_PAY', '기본급', {
+            calculatedAmount: 1_000_000,
+          }),
+          item(2, 'EARNING', 'ANNUAL_LEAVE_PAY', '연차수당', {
+            adjustedAmount: 80_000,
+          }),
+          item(3, 'EARNING', 'BONUS', '상여', { adjustedAmount: 50_000 }),
+          item(4, 'EARNING', 'BONUS', '만근상여', { adjustedAmount: 30_000 }),
+          item(5, 'EARNING', 'BONUS', '인센티브', { adjustedAmount: 0 }),
+          item(6, 'EARNING', 'MEAL_ALLOWANCE', '식대', {
+            isTaxFree: true,
+            adjustedAmount: 200_000,
+          }),
+        ],
+      }),
+      '유하람',
+    );
+    expect(model.earnings).toEqual([
+      { name: '기본급', note: null, amount: '1,000,000원' },
+      { name: '연차수당', note: null, amount: '80,000원' },
+      { name: '상여', note: null, amount: '50,000원' },
+      { name: '만근상여', note: null, amount: '30,000원' },
+      { name: '인센티브', note: null, amount: '0원' },
+      { name: '식대', note: '비과세', amount: '200,000원' },
+    ]);
+  });
+
   it('안내가 없는 지급 줄은 계산식을 작은 글자로 — 비과세 줄은 그대로 「비과세」, 공제 줄은 쓰지 않는다(WHALEERP-755)', () => {
     const model = payslipPdfModel(
       detail({

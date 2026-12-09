@@ -25,6 +25,7 @@ describe('PayslipsController · MyPayslipsController', () => {
   let mine: { list: jest.Mock; findOne: jest.Mock; document: jest.Mock };
   let edit: Record<
     | 'additionalItems'
+    | 'bonusTypes'
     | 'previousValues'
     | 'save'
     | 'confirm'
@@ -54,6 +55,7 @@ describe('PayslipsController · MyPayslipsController', () => {
     sends = { send: jest.fn(), resend: jest.fn(), sendMany: jest.fn() };
     edit = {
       additionalItems: jest.fn(),
+      bonusTypes: jest.fn(),
       previousValues: jest.fn(),
       save: jest.fn(),
       confirm: jest.fn(),
@@ -206,9 +208,10 @@ describe('PayslipsController · MyPayslipsController', () => {
     expect(draft.bulkCreate).toHaveBeenCalledWith(9, '2026-10', bp);
   });
 
-  it('임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목은 급여명세서 관리 수정(update) 권한을 본다', () => {
+  it('임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류는 급여명세서 관리 수정(update) 권한을 본다', () => {
     for (const name of [
       'additionalItems',
+      'bonusTypes',
       'previousValues',
       'save',
       'confirm',
@@ -253,6 +256,17 @@ describe('PayslipsController · MyPayslipsController', () => {
     await expect(admin.previousValues(adminUser, bp, '40')).resolves.toEqual({
       previous: null,
     });
+  });
+
+  it('상여 종류(WHALEERP-796): ID 형식 오류는 서비스를 부르지 않고 404, 아니면 로그인한 관리자 · 대상 BP 로 서비스를 부른다', async () => {
+    await expect(
+      admin.bonusTypes(adminUser, bp, '2147483648'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(edit.bonusTypes).not.toHaveBeenCalled();
+    const body = { payslipItemMasterId: 8, items: [] };
+    edit.bonusTypes.mockResolvedValue(body);
+    await expect(admin.bonusTypes(adminUser, bp, '40')).resolves.toEqual(body);
+    expect(edit.bonusTypes).toHaveBeenCalledWith(9, 40, bp);
   });
 
   it('발송 · 재발송 · 일괄 발송은 수정(update) 권한, 일괄은 계정을 쓸 수 없으면 403', async () => {

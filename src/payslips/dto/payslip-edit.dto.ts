@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsInt,
   IsOptional,
+  Matches,
   Max,
   Min,
   ValidateIf,
@@ -57,11 +58,26 @@ export class PayslipItemAmountDto {
   @Min(0)
   @Max(PAYSLIP_WORK_MINUTES_MAX)
   workMinutes?: number | null;
+
+  /**
+   * 상여(BONUS) 줄만. BONUS_TYPE 상세 코드 — /^[A-Z][A-Z0-9_]{0,19}$/. 생략 · null 이면 종류 없는 옛 「상여」 줄 — 이미 있는 옛 줄의
+   * 금액만 고칠 수 있고 새로 붙이지는 못한다(400). 상여가 아닌 항목에 값이 오면 400(서비스가 본다, WHALEERP-796). 줄은
+   * (payslipItemMasterId, bonusTypeCode) 로 가른다
+   */
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    pattern: '^[A-Z][A-Z0-9_]{0,19}$',
+  })
+  @IsOptional()
+  @Matches(/^[A-Z][A-Z0-9_]{0,19}$/)
+  bonusTypeCode?: string | null;
 }
 
 /**
- * 임시저장 (WHALEERP-228). 지급 · 기본 공제 · 원천징수 줄은 실은 것만 고치고(빠진 줄은 그대로), 추가 공제는 실은 것이
- * 곧 붙은 목록이다 — 새 항목은 붙이고, 빠진 것은 뗀다.
+ * 임시저장 (WHALEERP-228). 지급 · 기본 공제 · 원천징수 줄은 실은 것만 고치고(빠진 줄은 그대로), 추가 공제와 상여 줄(WHALEERP-796)은
+ * 실은 것이 곧 붙은 목록이다 — 새 항목 · 종류는 붙이고, 빠진 것은 뗀다.
  */
 export class SavePayslipDto {
   /** 상세 응답의 updatedAt 그대로 — 그사이 누가 고쳤으면 409 */

@@ -181,6 +181,34 @@ describe('CodesService', () => {
       expect(where.bpCode).toEqual({ in: [PLATFORM_BP_CODE, 'BP000123'] });
     });
 
+    it('db 를 넘기면 BP · 그룹 · 항목을 모두 그 클라이언트로 읽는다(트랜잭션 안)', async () => {
+      const tx = {
+        bpCode: {
+          findFirst: jest.fn().mockResolvedValue({ bpCode: 'BP000123' }),
+        },
+        codeGroup: { findMany: jest.fn().mockResolvedValue([group('BANK')]) },
+        codeItem: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([item('BANK', 'KB', 'BP000000')]),
+        },
+      };
+
+      await expect(
+        service.forBpId(
+          1,
+          ['BANK'],
+          tx as unknown as Parameters<CodesService['forBpId']>[2],
+        ),
+      ).resolves.toEqual({ BANK: [{ value: 'KB', label: 'KB', order: 1 }] });
+      expect(tx.bpCode.findFirst).toHaveBeenCalled();
+      expect(tx.codeGroup.findMany).toHaveBeenCalled();
+      expect(tx.codeItem.findMany).toHaveBeenCalled();
+      expect(prisma.bpCode.findFirst).not.toHaveBeenCalled();
+      expect(prisma.codeGroup.findMany).not.toHaveBeenCalled();
+      expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+    });
+
     it('없거나 삭제된 BP 면 null 이고 공통코드를 읽지 않는다', async () => {
       prisma.bpCode.findFirst.mockResolvedValue(null);
       await expect(service.forBpId(1)).resolves.toBeNull();

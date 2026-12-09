@@ -14,7 +14,7 @@ datasource db {
 // admin_account_id, *_by)는 정수 컬럼만 있고, 제약은 SQL 쪽에만 있다.
 // DDL 마이그레이션은 prisma/migrations/20261007000000_team3_initial (같은 생성기가 쓴다).
 //
-// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 90, 1팀 외래키 43, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 1.
+// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 90, 1팀 외래키 43, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 2.
 // 기본키는 SQL 에서 GENERATED ALWAYS AS IDENTITY 다(여기서는 autoincrement 로 보인다).
 // 그 제약들의 원문은 docs/raw/2026-10-06-3팀-schema.sql 이다.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -348,7 +348,7 @@ enum PayslipItemCategory {
   @@map("payslip_item_category")
 }
 
-/// 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함
+/// 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함
 enum PayslipReviewReasonValue {
   MISSING_ATTENDANCE
   AFTER_CONTRACT_END
@@ -1631,10 +1631,11 @@ model PayslipItem {
   workMinutes         Int?                @map("work_minutes")
   /// 계산식 — 한 줄 계산식 — 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」. 계산하지 않으면 NULL (WHALEERP-755, 2026-11-24)
   calculationText     String?             @map("calculation_text") @db.VarChar(200)
+  /// 상여 종류 코드 — BONUS_TYPE 상세 코드, 상여 줄만. 이름은 item_name 에 붙일 때 이름. 옛 상여 줄은 NULL. (명세서, 항목, 이 칸)은 SQL 전용 NULLS NOT DISTINCT 고유 인덱스 (WHALEERP-796, 2026-12-08)
+  bonusTypeCode       String?             @map("bonus_type_code") @db.VarChar(20)
   payslip             Payslip             @relation(fields: [payslipId], references: [payslipId], onDelete: Restrict, onUpdate: NoAction, map: "payslip_items_payslip_id_fkey")
   payslipItemMaster   PayslipItemMaster   @relation(fields: [payslipItemMasterId], references: [payslipItemMasterId], onDelete: Restrict, onUpdate: NoAction, map: "payslip_items_payslip_item_master_id_fkey")
 
-  @@unique([payslipId, payslipItemMasterId], map: "payslip_items_payslip_id_payslip_item_master_id_key")
   @@map("payslip_items")
 }
 
@@ -1668,7 +1669,7 @@ model PayslipReviewReason {
   payslipReviewReasonId Int                      @id @default(autoincrement()) @map("payslip_review_reason_id")
   /// 급여명세서
   payslipId             Int                      @map("payslip_id")
-  /// 사유 — 출퇴근 누락·계약 만료 후 기록·기간 중 계약 변경·공제 미입력·확인 필요 기록 포함
+  /// 사유 — 출퇴근 누락·계약 만료 후 기록·기간 중 계약 변경·금액 미입력·확인 필요 기록 포함
   reviewReason          PayslipReviewReasonValue @map("review_reason")
   /// 상세 — 누락 일수 등
   detail                String?
