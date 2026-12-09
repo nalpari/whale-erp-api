@@ -151,6 +151,35 @@ function probationText(c: ContractTemplateInput): string | null {
   return `${months}개월 · 시급의 ${rate}% 감액${during}`;
 }
 
+/**
+ * 정직원 월급(세전) 줄 — 「2,626,811원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」(WHALEERP-817, 2026-12-09).
+ * 관리자 작성 화면(front fullTimePay)과 같은 셈이다: 시간 × 시급 × 배율(기본 1 · 연장 1.5 · 야간 가산 0.5)을 줄마다 원 미만 반올림하고
+ * 비과세 세 칸을 더한다. 저장하지 않고 계약 값으로 그린다(CTR-20) — 체결한 계약은 값이 바뀌지 않아 금액도 그대로다.
+ * 0원인 구성은 빼고 기본급은 늘 적는다. 파트타이머 · 시급이 빈 계약은 줄을 두지 않는다(근로시간이 달라 월급이 정해지지 않는다).
+ */
+function monthlyPayText(c: ContractTemplateInput): string | null {
+  if (c.employmentType !== 'FULL_TIME' || c.wageAmount === null) return null;
+  const wage = c.wageAmount;
+  // 시간은 30분 단위라 ×2 · 배율 ×2 로 정수 셈을 한 뒤 4 로 나눠 반올림한다(부동소수 오차로 .5 가 내려가지 않게)
+  const pay = (hours: number | null, rateTimesTwo: number) =>
+    hours === null
+      ? 0
+      : Math.round((Math.round(hours * 2) * wage * rateTimesTwo) / 4);
+  const taxFree =
+    (c.mealAllowanceAmount ?? 0) +
+    (c.carAllowanceAmount ?? 0) +
+    (c.childcareAllowanceAmount ?? 0);
+  const parts: [string, number][] = [
+    ['기본급', pay(c.baseHours, 2)],
+    ['고정 연장근로수당', pay(c.monthlyOvertimeHours, 3)],
+    ['야간근로 가산수당', pay(c.baseNightHours, 1)],
+    ['비과세', taxFree],
+  ];
+  const total = parts.reduce((sum, [, amount]) => sum + amount, 0);
+  const shown = parts.filter(([l, amount]) => l === '기본급' || amount > 0);
+  return `${wonText(total)}(${shown.map(([l, amount]) => `${l} ${wonText(amount)}`).join(' + ')})`;
+}
+
 const insuredText = (v: boolean | null) =>
   v === null ? '-' : v ? '가입' : '가입하지 않음';
 
@@ -193,6 +222,7 @@ export function contractArticles(c: ContractTemplateInput): ContractArticle[] {
         text('임금은 아래와 같이 지급한다.'),
         values([
           ['시급', c.wageAmount === null ? null : wonText(c.wageAmount)],
+          ['월급(세전)', monthlyPayText(c)],
           ...allowances.map(([l, v]): [string, string | null] => [
             l,
             v ? `월 ${wonText(v)}` : null,

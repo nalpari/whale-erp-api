@@ -210,6 +210,62 @@ describe('contractArticles (근로계약서 조항 템플릿, WHALEERP-131)', ()
     ]);
   });
 
+  // 정직원 월급(WHALEERP-817, 2026-12-09) — 관리자 작성 화면 fullTimePay 와 같은 셈: 시간 × 시급 × 배율(기본 1 · 연장 1.5 · 야간 가산 0.5)을
+  // 줄마다 원 미만 반올림하고 비과세 세 칸을 더한다. 저장하지 않고 계약 값으로 그린다(CTR-20)
+  const fullTime: ContractTemplateInput = {
+    ...base,
+    employmentType: 'FULL_TIME',
+    wageAmount: 10030,
+    baseHours: 209,
+    monthlyOvertimeHours: 10.5,
+    baseNightHours: 4.5,
+    mealAllowanceAmount: 200000,
+    carAllowanceAmount: 100000,
+    childcareAllowanceAmount: 50000,
+  };
+  const valueOf = (input: ContractTemplateInput, label: string) =>
+    (
+      article(input, 5).blocks[1] as {
+        values: { label: string; value: string }[];
+      }
+    ).values.find((v) => v.label === label)?.value;
+
+  it('제5조 — 정직원은 시급 다음 줄에 월급(세전)과 그 구성을 적는다', () => {
+    // 기본급 209 × 10,030 = 2,096,270 · 연장 10.5 × 10,030 × 1.5 = 157,972.5 → 157,973 · 야간 가산 4.5 × 10,030 × 0.5 = 22,567.5 → 22,568
+    // 비과세 200,000 + 100,000 + 50,000 = 350,000 → 합 2,626,811
+    expect(
+      (article(fullTime, 5).blocks[1] as { values: { label: string }[] })
+        .values[1],
+    ).toEqual({
+      label: '월급(세전)',
+      value:
+        '2,626,811원(기본급 2,096,270원 + 고정 연장근로수당 157,973원 + 야간근로 가산수당 22,568원 + 비과세 350,000원)',
+    });
+  });
+
+  it('제5조 — 0원인 구성은 빼고 기본급은 늘 적는다(비포괄 · 비과세 없음)', () => {
+    expect(
+      valueOf(
+        {
+          ...fullTime,
+          monthlyOvertimeHours: null,
+          baseNightHours: 0,
+          mealAllowanceAmount: null,
+          carAllowanceAmount: 0,
+          childcareAllowanceAmount: null,
+        },
+        '월급(세전)',
+      ),
+    ).toBe('2,096,270원(기본급 2,096,270원)');
+  });
+
+  it('제5조 — 파트타이머와 시급이 빈 정직원은 월급 줄이 없다', () => {
+    expect(valueOf(base, '월급(세전)')).toBeUndefined();
+    expect(
+      valueOf({ ...fullTime, wageAmount: null }, '월급(세전)'),
+    ).toBeUndefined();
+  });
+
   it('제5조 — 수습은 감액률과 수습 중 시급, 감액 0 이면 감액 없음', () => {
     const values = (rate: number) =>
       article(
