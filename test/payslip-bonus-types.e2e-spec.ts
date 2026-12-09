@@ -141,9 +141,11 @@ describe('급여명세서 상여 종류 (e2e, DB)', () => {
     }
     if (storeId !== undefined)
       await prisma.store.deleteMany({ where: { storeId } });
-    await prisma.codeItem.deleteMany({ where: { bpCode } });
-    if (bpCodeId !== undefined)
+    // createBp 가 실패했으면(무작위 bpCode 가 기존 BP 와 겹침 등) 그 bpCode 의 코드는 남의 것이다
+    if (bpCodeId !== undefined) {
+      await prisma.codeItem.deleteMany({ where: { bpCode } });
       await deleteBps(prisma, { where: { bpCodeId } });
+    }
     await app.close();
   });
 
