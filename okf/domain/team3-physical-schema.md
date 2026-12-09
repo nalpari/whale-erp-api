@@ -4,7 +4,7 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T02:26:54Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T01:06:58Z }
 sources:
   - id: contract-templates
     resource: ../../prisma/migrations/20261208110641_team3_contract_templates/migration.sql
@@ -101,19 +101,19 @@ sources:
   - id: physical-erd
     resource: ../../docs/raw/2026-10-06-3팀-물리-ERD.md
     title: 3팀 물리 ERD 테이블 정의서
-    last_modified: 2026-11-11T00:17:00Z
+    last_modified: 2026-12-09T01:01:27Z
   - id: physical-sql
     resource: ../../docs/raw/2026-10-06-3팀-schema.sql
     title: 3팀 물리 스키마 DDL
-    last_modified: 2026-12-03T05:19:40Z
+    last_modified: 2026-12-09T01:01:27Z
   - id: physical-model
     resource: ../../docs/erd-physical/_model.py
     title: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-    last_modified: 2026-12-03T05:19:40Z
+    last_modified: 2026-12-09T01:01:27Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 48개 + 1팀 27개)
-    last_modified: 2026-12-03T05:19:40Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -322,7 +322,7 @@ defaults, enums, keys, internal relations, uniques, and indexes matched (checked
 **Never run `pnpm db:migrate` (`prisma migrate dev`) against this schema.**
 Diffing a database built from all migration SQL plus the 3팀 DDL against
 `schema.prisma`, Prisma wants to drop the 28 foreign keys into 1팀 tables and the
-`NULLS NOT DISTINCT` unique — all deliberately SQL-only, so a generated
+two `NULLS NOT DISTINCT` uniques — all deliberately SQL-only, so a generated
 migration would remove real constraints. Migrations here are written from the
 DDL and applied with `pnpm db:deploy`.
 
@@ -332,7 +332,7 @@ and queries filtering or writing them failed with
 had no `@@map` while its migration named the types `use_status`, … (an
 unfiltered `findMany` worked, which is why it went unnoticed). 3팀 added the
 eight `@@map` lines (재영's approval, 1팀 전달 사항 16); after that the diff is the
-29 intentional items only and those queries pass — plus, since 2026-10-15, the
+30 intentional items only and those queries pass — plus, since 2026-10-15, the
 no-op `SET DEFAULT now()` on `leads.created_at` (see 「`leads.created_at` is filled
 by the database」). The 3팀 Prisma generator
 rewrites only its own section, so the lines survive a re-run.
@@ -357,7 +357,7 @@ operating data uses it, so `20261027145718_team3_attendance_review_reasons` only
 
 # What Prisma will not carry
 
-98 constraints exist only in SQL and live in the migration SQL — the generator
+99 constraints exist only in SQL and live in the migration SQL — the generator
 writes them there, and `db:pull` would lose them. The
 34 foreign keys to 1팀 tables are the largest group; the rest:
 
@@ -365,8 +365,9 @@ writes them there, and `db:pull` would lose them. The
   `payslips.net_pay_amount = gross_pay_amount - total_deduction_amount`.
 - **Partial unique indexes** (3) — e.g. one active location consent per account
   (`WHERE withdrawn_at IS NULL`), invitation tokens only where present.
-- **A `NULLS NOT DISTINCT` unique** (1) — `post_audiences`, so audiences without
-  an add-on product cannot repeat either.
+- **`NULLS NOT DISTINCT` uniques** (2) — `post_audiences`, so audiences without
+  an add-on product cannot repeat either; `payslip_items` (명세서, 항목, 상여 종류
+  코드, WHALEERP-796), so lines without a 상여 종류 stay one per item.
 - **The overlap exclusion on `work_schedules`** (1) — a staff member's schedules may
   not overlap unless deleted. It needs the `btree_gist` extension, which the DDL
   creates; a migration that forgets the extension fails on that one statement.
