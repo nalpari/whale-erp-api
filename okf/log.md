@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-10
+* **Update**: [Payslips](/api/payslips.md) · [Staff member list, detail and detail summary](/api/staff-members.md) — PR #354 재영 리뷰 반영(WHALEERP-796, PAY-06 · PAY-21): 금액 미입력(확정 422 `DEDUCTION_MISSING` · 목록 검토 대기 필터 · 건수 · 행 사유)에 세는 상여 줄을 종류 있는 줄(`bonusTypeCode !== null`)만으로 — 종류 없는 옛 「상여」 줄은 비어도 확정을 막지 않는다(확정 취소한 옛 확정 · 발송 명세서, 배포 틈에 옛 api 가 만든 초안). 엔드포인트 · 응답 모양 · 마이그레이션 변경 없음. Staff member 문서는 `payslip-shared.ts` 메타만 갱신.
+
 ## 2026-12-09
 * **Update**: [Payslips](/api/payslips.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) · [Admin authentication](/api/admin-auth.md) · [Staff member list, detail and detail summary](/api/staff-members.md) — PR #354 리뷰 반영(WHALEERP-796): BONUS 급여 항목이 사용 중지면 `GET /payslips/:id/bonus-types` 의 `items` 가 빈 목록(`payslipItemMasterId` 는 그대로)이고 임시저장의 상여 줄 새로 붙이기는 400 「붙일 수 없는 상여 종류가 있습니다. …」(이미 붙은 줄의 금액 수정 · 빼기는 허용) — 추가 공제의 `isActive` 와 맞춤. 3팀 물리 스키마의 SQL 전용 제약 수를 `payslip_items` `NULLS NOT DISTINCT` 고유 인덱스까지 넣어 99개(NND 2개)로. 나머지는 이 PR 이 바꾼 source(`codes.service.ts` · `payslip-shared.ts` · `schema.prisma` · `_model.py` · `docs/raw` 3팀 DDL · 물리 ERD)의 메타만 갱신. main #355(WHALEERP-817 비과세 상한)와 합침 — 임시저장에서 비과세 상한 검사를 상여 줄 · 추가 공제 붙이기보다 먼저 한다. main 마이그레이션보다 뒤로 가게 폴더 이름을 바꿈(`20261209135920_team3_payslip_bonus_types`).
 * **Update**: [Contracts API](/api/contracts-api.md) — 정직원 근로계약서 제5조(임금)에 「월급(세전) …원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」 줄(WHALEERP-817 1번, 2026-12-09 김민식): 관리자 작성 화면 `fullTimePay` 와 같은 셈, 저장하지 않고 계약 값으로 그린다(CTR-20). 0원인 구성은 빼고 기본급은 늘, 파트타이머 · 시급이나 월 기본시간이 빈 계약은 줄 없음. 직원 앱 `articles` 와 보낸 원본 · 처리 완료본 PDF 가 같이 바뀐다(이미 만든 PDF 는 그대로). 스키마 · 마이그레이션 없음.
