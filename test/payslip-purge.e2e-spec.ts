@@ -145,6 +145,28 @@ describe('급여명세서 보존 기간 파기 (e2e, DB)', () => {
     await prisma.payslipLog.create({
       data: { payslipId, logType: 'SEND', summary: '발송' },
     });
+    // 일자별 근무 내역(WHALEERP-794) — 급여 기간 첫날 5시간 · 그 주(월요일) 한 줄
+    await prisma.payslipWorkDay.create({
+      data: {
+        payslipId,
+        workDate: start,
+        workedMinutes: 300,
+        overtimeMinutes: 0,
+        hourlyWage: 10_000,
+        baseAmount: 50_000,
+        overtimeAmount: 0,
+        amount: 50_000,
+      },
+    });
+    const monday = addDays(start, -((start.getUTCDay() + 6) % 7));
+    await prisma.payslipWorkWeek.create({
+      data: {
+        payslipId,
+        weekStartDate: monday,
+        workedMinutes: 300,
+        weeklyHolidayStatus: 'UNDER_15_HOURS',
+      },
+    });
     const { notificationId } = await prisma.notification.create({
       data: {
         notificationTarget: 'STAFF',
@@ -165,7 +187,7 @@ describe('급여명세서 보존 기간 파기 (e2e, DB)', () => {
     return { payslipId, notificationId };
   };
 
-  it('명세서를 가리키는 외래키는 파기가 먼저 지우는 네 표뿐이다 — 새 표가 생기면 파기에 넣어야 한다(빠지면 배치가 날마다 같은 자리에서 실패한다)', async () => {
+  it('명세서를 가리키는 외래키는 파기가 먼저 지우는 여섯 표뿐이다 — 새 표가 생기면 파기에 넣어야 한다(빠지면 배치가 날마다 같은 자리에서 실패한다)', async () => {
     const rows = await prisma.$queryRaw<{ table: string }[]>`
       SELECT conrelid::regclass::text AS table FROM pg_constraint
       WHERE contype = 'f' AND confrelid = 'payslips'::regclass
@@ -176,6 +198,8 @@ describe('급여명세서 보존 기간 파기 (e2e, DB)', () => {
       'payslip_items',
       'payslip_logs',
       'payslip_review_reasons',
+      'payslip_work_days',
+      'payslip_work_weeks',
     ]);
   });
 
@@ -224,6 +248,8 @@ describe('급여명세서 보존 기간 파기 (e2e, DB)', () => {
       prisma.payslipReviewReason.count({ where: gone }),
       prisma.payslipDispatch.count({ where: gone }),
       prisma.payslipLog.count({ where: gone }),
+      prisma.payslipWorkDay.count({ where: gone }),
+      prisma.payslipWorkWeek.count({ where: gone }),
       prisma.notification.count({
         where: { notificationId: expired.notificationId },
       }),
@@ -240,6 +266,7 @@ describe('급여명세서 보존 기간 파기 (e2e, DB)', () => {
     const left = { payslipId: edge.payslipId };
     expect(await prisma.payslip.findUnique({ where: left })).not.toBeNull();
     expect(await prisma.payslipItem.count({ where: left })).toBe(1);
+    expect(await prisma.payslipWorkWeek.count({ where: left })).toBe(1);
     expect(
       await prisma.notification.count({
         where: { notificationId: { in: [edge.notificationId, otherKind] } },

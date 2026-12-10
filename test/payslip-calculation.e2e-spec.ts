@@ -179,6 +179,8 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     await prisma.payslipLog.deleteMany({ where: payslip });
     await prisma.payslipReviewReason.deleteMany({ where: payslip });
     await prisma.payslipItem.deleteMany({ where: payslip });
+    await prisma.payslipWorkDay.deleteMany({ where: payslip });
+    await prisma.payslipWorkWeek.deleteMany({ where: payslip });
     await prisma.payslip.deleteMany({ where: mine });
     await prisma.authSession.deleteMany({ where: { accountId } });
     await prisma.attendanceRecord.deleteMany({
@@ -224,6 +226,28 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     return (body ? req.send(body) : req).expect(status);
   };
 
+  type WorkBreakdown = {
+    weeks: {
+      weekStartDate: string;
+      days: {
+        workDate: string;
+        weekday: string;
+        workedMinutes: number;
+        overtimeMinutes: number;
+        baseAmount: number;
+        overtimeAmount: number;
+        amount: number;
+      }[];
+      priorMonthOvertimeAmount: number;
+      /** 주간 소계 금액 */
+      amount: number;
+      weeklyHolidayStatus: string;
+      weeklyHolidayAmount: number;
+      totalAmount: number;
+    }[];
+    totalAmount: number;
+    isDifferentFromItems: boolean;
+  };
   type Detail = {
     updatedAt: string;
     status: string;
@@ -242,6 +266,8 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       calculationText: string | null;
     }[];
     logs: { summary: string }[];
+    /** 일자별 근무 내역(WHALEERP-794) */
+    workBreakdown: WorkBreakdown | null;
     reviewReasons: {
       reviewReason: string;
       detail: string | null;
@@ -508,6 +534,528 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     expect(d.logs.map((l) => l.summary)).toContain(
       '출퇴근으로 다시 계산 · 기본급 600,000원 → 650,000원',
     );
+  });
+
+  it('일자별 근무 내역(WHALEERP-794) — 줄 합 = 지급 항목, 고치면 안내, 가산을 바꾸면 연장분이 바뀌고, 발송하면 직원 앱도 같은 표 · 검토 중이면 가림', async () => {
+    const calculated = (d: Detail, code: string) =>
+      d.items.find((i) => i.itemCode === code)!.calculatedAmount;
+    const sums = (b: WorkBreakdown) => {
+      const days = b.weeks.flatMap((w) => w.days);
+      const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+      return {
+        BASE_PAY: sum(days.map((x) => x.baseAmount)),
+        OVERTIME_PAY:
+          sum(days.map((x) => x.overtimeAmount)) +
+          sum(b.weeks.map((w) => w.priorMonthOvertimeAmount)),
+        WEEKLY_HOLIDAY_PAY: sum(b.weeks.map((w) => w.weeklyHolidayAmount)),
+      };
+    };
+    const day9 = (b: WorkBreakdown) =>
+      b.weeks.flatMap((w) => w.days).find((x) => x.workDate === '2026-09-09')!;
+
+    // 앞 시험에서 다시 계산했고 가산은 끈 채다 — 9/9 연장 2시간은 1배 20,000
+    let d = await detail();
+    expect(d.isPremiumApplied).toBe(false);
+    let b = d.workBreakdown!;
+    expect(sums(b)).toEqual({
+      BASE_PAY: calculated(d, 'BASE_PAY'),
+      OVERTIME_PAY: calculated(d, 'OVERTIME_PAY'),
+      WEEKLY_HOLIDAY_PAY: calculated(d, 'WEEKLY_HOLIDAY_PAY'),
+    });
+    expect(sums(b)).toEqual({
+      BASE_PAY: 650_000,
+      OVERTIME_PAY: 20_000,
+      WEEKLY_HOLIDAY_PAY: 120_000,
+    });
+    expect(b.isDifferentFromItems).toBe(false);
+    // 8/31 · 9/7 · 9/14 · 9/21 주는 지급, 9/28 주는 9월 몫(9/28 · 30)이 10시간이라 다음 달
+    expect(
+      b.weeks.map((w) => [w.weekStartDate, w.weeklyHolidayStatus]),
+    ).toEqual([
+      ['2026-08-31', 'PAID'],
+      ['2026-09-07', 'PAID'],
+      ['2026-09-14', 'PAID'],
+      ['2026-09-21', 'PAID'],
+      ['2026-09-28', 'COUNTED_IN_NEXT_MONTH'],
+    ]);
+    expect(b.weeks.flatMap((w) => w.days)).toHaveLength(13);
+    expect(day9(b)).toMatchObject({
+      weekday: 'WED',
+      workedMinutes: 420,
+      overtimeMinutes: 120,
+      baseAmount: 50_000,
+      overtimeAmount: 20_000,
+      amount: 70_000,
+    });
+    expect(b.totalAmount).toBe(790_000);
+
+    // 기본급을 고쳐 저장 — 표는 그대로, 안내만
+    const base = d.items.find((i) => i.itemCode === 'BASE_PAY')!;
+    await save(d, {
+      items: [
+        { payslipItemMasterId: base.payslipItemMasterId, amount: 640_000 },
+      ],
+    });
+    d = await detail();
+    expect(d.workBreakdown!.isDifferentFromItems).toBe(true);
+    expect(d.workBreakdown!.weeks).toEqual(b.weeks);
+
+    // 가산을 켜면 연장분이 1.5배로 — 표의 연장분만 고친다
+    await save(d, { isPremiumApplied: true });
+    d = await detail();
+    expect(day9(d.workBreakdown!).overtimeAmount).toBe(30_000);
+    expect(calculated(d, 'OVERTIME_PAY')).toBe(30_000);
+    // 고친 기본급은 그대로라 안내는 남는다
+    expect(d.workBreakdown!.isDifferentFromItems).toBe(true);
+
+    // 다시 계산으로 고친 값을 버리고 가산을 다시 끈다 — 다음 시험이 앞 상태를 그대로 쓴다
+    await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+      updatedAt: d.updatedAt,
+    });
+    await save(await detail(), { isPremiumApplied: false });
+    d = await detail();
+    b = d.workBreakdown!;
+    expect(b.isDifferentFromItems).toBe(false);
+    expect(day9(b).overtimeAmount).toBe(20_000);
+
+    // 발송된 명세서로 두면 직원 앱 상세가 관리자와 같은 표
+    await prisma.payslip.update({
+      where: { payslipId },
+      data: { status: 'SENT' },
+    });
+    const sendLog = await prisma.payslipLog.create({
+      data: { payslipId, logType: 'SEND', summary: '발송', changedBy: bmId },
+    });
+    const session = await app.get(AuthSessionService).issue({
+      accountId,
+      deviceIdentifier: `paycalc-e2e-794-${accountId}`,
+    });
+    const staffToken = await app.get(JwtService).signAsync({
+      sub: accountId,
+      type: 'account',
+      email: `paycalc-${n}@test.invalid`,
+      typ: 'access',
+      sid: session.authSessionId,
+    });
+    const mine = async () =>
+      (
+        await request(app.getHttpServer())
+          .get(`/me/payslips/${payslipId}`)
+          .set('Authorization', `Bearer ${staffToken}`)
+          .expect(200)
+      ).body as { workBreakdown: WorkBreakdown | null };
+    expect((await mine()).workBreakdown).toEqual(b);
+    await request(app.getHttpServer())
+      .get(`/me/payslips/${payslipId}/pdf`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+
+    // 발송 뒤 출퇴근을 고쳐도(9/16 퇴근 15시 → 16시) 표는 그대로 — 다시 계산할 때만 바뀐다
+    const out916 = await prisma.attendanceRecord.findFirstOrThrow({
+      where: {
+        staffMemberId,
+        kind: 'CHECK_OUT',
+        recordedAt: at('2026-09-16', 15),
+      },
+    });
+    await prisma.attendanceRecord.update({
+      where: { attendanceRecordId: out916.attendanceRecordId },
+      data: { recordedAt: at('2026-09-16', 16) },
+    });
+    expect((await mine()).workBreakdown).toEqual(b);
+    expect((await detail()).workBreakdown).toEqual(b);
+    await prisma.attendanceRecord.update({
+      where: { attendanceRecordId: out916.attendanceRecordId },
+      data: { recordedAt: at('2026-09-16', 15) },
+    });
+
+    // 확정 취소로 검토 중이면 직원 앱은 가린다(PAY-20)
+    await prisma.payslip.update({
+      where: { payslipId },
+      data: { status: 'REVIEWING' },
+    });
+    expect((await mine()).workBreakdown).toBeNull();
+    expect((await detail()).workBreakdown).toEqual(b);
+
+    // 정직원 명세서는 표가 없다 — 다시 계산하면 지운다(두 응답 모두 null)
+    await prisma.payslip.update({
+      where: { payslipId },
+      data: { employmentType: 'FULL_TIME' },
+    });
+    await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+      updatedAt: (await detail()).updatedAt,
+    });
+    expect((await detail()).workBreakdown).toBeNull();
+    await prisma.payslip.update({
+      where: { payslipId },
+      data: { status: 'SENT' },
+    });
+    expect((await mine()).workBreakdown).toBeNull();
+    expect(await prisma.payslipWorkWeek.count({ where: { payslipId } })).toBe(
+      0,
+    );
+
+    // 되돌린다 — 파트타이머 · 작성 중으로 다시 계산
+    await prisma.payslipLog.delete({
+      where: { payslipLogId: sendLog.payslipLogId },
+    });
+    await prisma.payslip.update({
+      where: { payslipId },
+      data: { status: 'DRAFTING', employmentType: 'PART_TIME' },
+    });
+    await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+      updatedAt: (await detail()).updatedAt,
+    });
+    expect((await detail()).workBreakdown).toEqual(b);
+  });
+
+  it('출퇴근 보정 뒤 「다시 계산」 없이 가산만 바꾸면 표 · 기본급 · 주휴는 보정 전 그대로, 연장분만 새 배율 — 세 계산값 = 표 합, 안내 없음 · 다시 계산하면 보정이 들어간다(WHALEERP-794 리뷰 ⑦)', async () => {
+    type Day = WorkBreakdown['weeks'][number]['days'][number];
+    const calculated = (d: Detail, code: string) =>
+      d.items.find((i) => i.itemCode === code)!.calculatedAmount;
+    const sums = (b: WorkBreakdown) => {
+      const days = b.weeks.flatMap((w) => w.days);
+      const sum = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
+      return {
+        BASE_PAY: sum(days.map((x) => x.baseAmount)),
+        OVERTIME_PAY:
+          sum(days.map((x) => x.overtimeAmount)) +
+          sum(b.weeks.map((w) => w.priorMonthOvertimeAmount)),
+        WEEKLY_HOLIDAY_PAY: sum(b.weeks.map((w) => w.weeklyHolidayAmount)),
+      };
+    };
+    const itemsMatchTable = (d: Detail) =>
+      expect(sums(d.workBreakdown!)).toEqual({
+        BASE_PAY: calculated(d, 'BASE_PAY'),
+        OVERTIME_PAY: calculated(d, 'OVERTIME_PAY'),
+        WEEKLY_HOLIDAY_PAY: calculated(d, 'WEEKLY_HOLIDAY_PAY'),
+      });
+    const dayOf = (b: WorkBreakdown, ymd: string) =>
+      b.weeks.flatMap((w) => w.days).find((x) => x.workDate === ymd)!;
+
+    // 앞 시험 끝 상태 — 작성 중 · 가산 끔 · 다시 계산한 표
+    let d = await detail();
+    expect(d.isPremiumApplied).toBe(false);
+    const before = d.workBreakdown!;
+    const logCount = d.logs.length;
+
+    // 출퇴근 보정 — 9/16 퇴근 15시 → 14시(근무 300 → 240분)
+    const out916 = await prisma.attendanceRecord.findFirstOrThrow({
+      where: {
+        staffMemberId,
+        kind: 'CHECK_OUT',
+        recordedAt: at('2026-09-16', 15),
+      },
+    });
+    await prisma.attendanceRecord.update({
+      where: { attendanceRecordId: out916.attendanceRecordId },
+      data: { recordedAt: at('2026-09-16', 14) },
+    });
+
+    // 「다시 계산」 없이 가산만 켠다 — 표는 보정 전 그대로, 9/9 연장 2시간만 1.5배(30,000)
+    await save(d, { isPremiumApplied: true });
+    d = await detail();
+    const b = d.workBreakdown!;
+    expect(b.weeks).toEqual(
+      before.weeks.map((w) => ({
+        ...w,
+        days: w.days.map((x): Day =>
+          x.workDate === '2026-09-09'
+            ? { ...x, overtimeAmount: 30_000, amount: 80_000 }
+            : x,
+        ),
+        ...(w.weekStartDate === '2026-09-07' && {
+          amount: w.amount + 10_000,
+          totalAmount: w.totalAmount + 10_000,
+        }),
+      })),
+    );
+    expect(dayOf(b, '2026-09-16')).toMatchObject({
+      workedMinutes: 300,
+      baseAmount: 50_000,
+    });
+    expect(amounts(d)).toEqual({
+      BASE_PAY: 650_000,
+      WEEKLY_HOLIDAY_PAY: 120_000,
+      OVERTIME_PAY: 30_000,
+    });
+    itemsMatchTable(d);
+    expect(b.isDifferentFromItems).toBe(false);
+    expect(basis(d).OVERTIME_PAY).toEqual([120, '2.0시간 × 10,000원 × 1.5배']);
+    const newLogs = d.logs.slice(0, d.logs.length - logCount);
+    expect(newLogs.map((l) => l.summary)).toContain(
+      '가산 적용 켬 · 연장근로수당 20,000원 → 30,000원',
+    );
+    expect(d.logs.some((l) => l.summary.includes('옛 명세서'))).toBe(false);
+
+    // 다시 계산하면 보정이 표 · 기본급 · 주휴에 들어간다 — 9/16 240분 · 40,000, 9/14 주 주휴 (900 − 60) × 10,000 ÷ 300 = 28,000
+    await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+      updatedAt: d.updatedAt,
+    });
+    d = await detail();
+    expect(dayOf(d.workBreakdown!, '2026-09-16')).toMatchObject({
+      workedMinutes: 240,
+      baseAmount: 40_000,
+    });
+    expect(amounts(d)).toEqual({
+      BASE_PAY: 640_000,
+      WEEKLY_HOLIDAY_PAY: 118_000,
+      OVERTIME_PAY: 30_000,
+    });
+    itemsMatchTable(d);
+    expect(d.workBreakdown!.isDifferentFromItems).toBe(false);
+
+    // 되돌린다 — 다음 시험이 앞 상태를 그대로 쓴다
+    await prisma.attendanceRecord.update({
+      where: { attendanceRecordId: out916.attendanceRecordId },
+      data: { recordedAt: at('2026-09-16', 15) },
+    });
+    await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+      updatedAt: d.updatedAt,
+    });
+    await save(await detail(), { isPremiumApplied: false });
+    expect((await detail()).workBreakdown).toEqual(before);
+  });
+
+  it('앞 달 근무 연장 가산(PAY-23) — 11월이 맡은 10/26 주의 40시간 초과가 10/31 에 매겨지면 가산분만 연장근로수당, 표 합 = 지급 항목 · 가산을 끄면 앞 달 가산 0, 다시 켜면 처음 값 · 주 줄 없는 옛 명세서는 가산을 바꾸면 세 계산값 모두 새 계산(PAY-05, 2026-12-10)', async () => {
+    // 11/1 이 일요일. 앞 계약(10,030원, 월 ~ 토 8시간)이 10/30 에 끝나고 새 계약(10,320원, 월 · 수 · 금 5시간)이 11/1 에 시작 — 10/31 이
+    // 어느 계약에도 들지 않아 앞 달 몫으로 못 채우고 11월이 주 전체로 맡는다(pay-calculation.spec 「앞 달 근무 연장 가산」과 같은 입력)
+    const { staffMemberId: other } = await prisma.staffMember.create({
+      data: {
+        storeId,
+        name: '나가산',
+        phone: `0108${n}`,
+        employmentType: 'PART_TIME',
+        jobTitle: '홀',
+      },
+    });
+    try {
+      const contract = (
+        startDate: string,
+        endDate: string | null,
+        wageAmount: number,
+        weekdays: readonly ('MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT')[],
+        [from, to]: [number, number],
+      ) =>
+        prisma.contract.create({
+          data: {
+            staffMemberId: other,
+            storeId,
+            employmentType: 'PART_TIME',
+            contractMethod: 'PAPER',
+            startDate: day(startDate),
+            endDate: endDate === null ? null : day(endDate),
+            isHealthPensionInsured: false,
+            isEmploymentInjuryInsured: false,
+            wageAmount,
+            weeklyHoliday: 'SUN',
+            status: 'SIGNED',
+            createdBy: bmId,
+            contractWorkDays: {
+              create: weekdays.map((weekday) => ({
+                weekday,
+                startTime: time(from),
+                endTime: time(to),
+              })),
+            },
+          },
+        });
+      await contract(
+        '2026-01-01',
+        '2026-10-30',
+        10_030,
+        ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+        [9, 17],
+      );
+      await contract(
+        '2026-11-01',
+        null,
+        10_320,
+        ['MON', 'WED', 'FRI'],
+        [10, 15],
+      );
+      for (
+        let d = day('2026-10-26');
+        d <= day('2026-11-30');
+        d = new Date(d.getTime() + 86_400_000)
+      ) {
+        const ymd = d.toISOString().slice(0, 10);
+        const wd = d.getUTCDay();
+        const shift: [number, number] | null =
+          ymd <= '2026-10-31'
+            ? wd === 0
+              ? null
+              : [9, 17]
+            : [1, 3, 5].includes(wd)
+              ? [10, 15]
+              : null;
+        if (!shift) continue;
+        const { attendanceRecordId } = await prisma.attendanceRecord.create({
+          data: {
+            staffMemberId: other,
+            storeId,
+            kind: 'CHECK_IN',
+            recordedAt: at(ymd, shift[0]),
+            receivedAt: at(ymd, shift[0]),
+          },
+        });
+        await prisma.attendanceRecord.create({
+          data: {
+            staffMemberId: other,
+            storeId,
+            kind: 'CHECK_OUT',
+            recordedAt: at(ymd, shift[1]),
+            receivedAt: at(ymd, shift[1]),
+            checkInAttendanceRecordId: attendanceRecordId,
+          },
+        });
+      }
+
+      const { payslipId: otherPayslipId } = (
+        await send('post', '/payslips', 201, {
+          staffMemberId: other,
+          month: '2026-11',
+        })
+      ).body as { payslipId: number };
+      const d = (await send('get', `/payslips/${otherPayslipId}`, 200))
+        .body as Detail;
+      const calculated = (code: string) =>
+        d.items.find((i) => i.itemCode === code)!.calculatedAmount;
+      const b = d.workBreakdown!;
+      const days = b.weeks.flatMap((w) => w.days);
+      const sum = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
+      expect(d.isPremiumApplied).toBe(true);
+      // 480 × 10,030 × 0.5 ÷ 60 = 40,120
+      expect(b.weeks[0]).toMatchObject({
+        weekStartDate: '2026-10-26',
+        days: [],
+        priorMonthOvertimeAmount: 40_120,
+        weeklyHolidayStatus: 'OUTSIDE_CONTRACT',
+      });
+      expect(b.isDifferentFromItems).toBe(false);
+      // 기본급 = Σ 기본분 — 앞 달 날 연장을 기본급에서 빼지 않는다(13일 × 300 × 10,320 ÷ 60)
+      expect(calculated('BASE_PAY')).toBe(sum(days.map((x) => x.baseAmount)));
+      expect(calculated('BASE_PAY')).toBe(670_800);
+      expect(calculated('OVERTIME_PAY')).toBe(
+        sum(days.map((x) => x.overtimeAmount)) + 40_120,
+      );
+
+      // 주 줄 있는 명세서의 가산 변경(리뷰 ⑦) — 끄면 표의 앞 달 가산만 0, 다시 켜면 줄 하나로 HALF_UP(480 × 10,030 × 1 ÷ 120) = 40,120
+      const toggle = async (isPremiumApplied: boolean) => {
+        const cur = (await send('get', `/payslips/${otherPayslipId}`, 200))
+          .body as Detail;
+        await send('put', `/payslips/${otherPayslipId}`, 200, {
+          updatedAt: cur.updatedAt,
+          isPremiumApplied,
+          isWithholdingApplied: cur.isWithholdingApplied,
+          items: cur.items.map((i) => ({
+            payslipItemMasterId: i.payslipItemMasterId,
+            amount: i.isEntered
+              ? (i.adjustedAmount ?? i.calculatedAmount)
+              : null,
+          })),
+        });
+        return (await send('get', `/payslips/${otherPayslipId}`, 200))
+          .body as Detail;
+      };
+      const off = await toggle(false);
+      const ob = off.workBreakdown!;
+      const offCalculated = (code: string) =>
+        off.items.find((i) => i.itemCode === code)!.calculatedAmount;
+      expect(ob.weeks[0].priorMonthOvertimeAmount).toBe(0);
+      expect(offCalculated('OVERTIME_PAY')).toBe(
+        sum(ob.weeks.flatMap((w) => w.days).map((x) => x.overtimeAmount)),
+      );
+      expect(offCalculated('BASE_PAY')).toBe(670_800);
+      expect(ob.isDifferentFromItems).toBe(false);
+      const on = await toggle(true);
+      expect(on.workBreakdown).toEqual(b);
+      expect(on.items.find((i) => i.itemCode === 'OVERTIME_PAY')).toMatchObject(
+        {
+          calculatedAmount: calculated('OVERTIME_PAY'),
+          workMinutes: d.items.find((i) => i.itemCode === 'OVERTIME_PAY')!
+            .workMinutes,
+          calculationText: d.items.find((i) => i.itemCode === 'OVERTIME_PAY')!
+            .calculationText,
+        },
+      );
+
+      // 옛 명세서(일자별 근무 내역 전에 만든 초안)를 흉내 낸다 — 두 표를 지우고 기본급 · 연장근로수당을 옛 방식 값으로 둔다. 옛 방식은
+      // 앞 달 날 연장을 기본급에서 1배(480 × 10,030 ÷ 60 = 80,240) 빼고 연장근로수당에 배율 전부(× 1.5 = 120,360)로 넣었다
+      await prisma.$executeRaw`DELETE FROM "payslip_work_days" WHERE "payslip_id" = ${otherPayslipId}`;
+      await prisma.$executeRaw`DELETE FROM "payslip_work_weeks" WHERE "payslip_id" = ${otherPayslipId}`;
+      const itemOf = (code: string) =>
+        d.items.find((i) => i.itemCode === code)!.payslipItemId;
+      await prisma.payslipItem.update({
+        where: { payslipItemId: itemOf('BASE_PAY') },
+        data: { calculatedAmount: 670_800 - 80_240 },
+      });
+      await prisma.payslipItem.update({
+        where: { payslipItemId: itemOf('OVERTIME_PAY') },
+        data: {
+          calculatedAmount: sum(days.map((x) => x.overtimeAmount)) + 120_360,
+        },
+      });
+      const old = (await send('get', `/payslips/${otherPayslipId}`, 200))
+        .body as Detail;
+      expect(old.workBreakdown).toBeNull();
+      // 화면이 하는 저장 — 보이는 값을 그대로 보내고 가산만 끈다
+      await send('put', `/payslips/${otherPayslipId}`, 200, {
+        updatedAt: old.updatedAt,
+        isPremiumApplied: false,
+        isWithholdingApplied: old.isWithholdingApplied,
+        items: old.items.map((i) => ({
+          payslipItemMasterId: i.payslipItemMasterId,
+          amount: i.isEntered ? (i.adjustedAmount ?? i.calculatedAmount) : null,
+        })),
+      });
+      const after = (await send('get', `/payslips/${otherPayslipId}`, 200))
+        .body as Detail;
+      const nb = after.workBreakdown!;
+      expect(nb).not.toBeNull();
+      expect(nb.isDifferentFromItems).toBe(false);
+      const nowCalculated = (code: string) =>
+        after.items.find((i) => i.itemCode === code)!.calculatedAmount;
+      const nbDays = nb.weeks.flatMap((w) => w.days);
+      // 가산 끔 — 앞 달 연장 가산분은 0, 기본급은 앞 달 연장을 빼지 않은 새 값 그대로
+      expect(nb.weeks[0].priorMonthOvertimeAmount).toBe(0);
+      expect(nowCalculated('BASE_PAY')).toBe(
+        sum(nbDays.map((x) => x.baseAmount)),
+      );
+      expect(nowCalculated('BASE_PAY')).toBe(670_800);
+      expect(nowCalculated('OVERTIME_PAY')).toBe(
+        sum(nbDays.map((x) => x.overtimeAmount)),
+      );
+      expect(nowCalculated('WEEKLY_HOLIDAY_PAY')).toBe(
+        sum(nb.weeks.map((w) => w.weeklyHolidayAmount)),
+      );
+      expect(
+        ['BASE_PAY', 'WEEKLY_HOLIDAY_PAY', 'OVERTIME_PAY']
+          .map((c) => nowCalculated(c)!)
+          .reduce((t, x) => t + x, 0),
+      ).toBe(nb.totalAmount);
+      const overtimeBefore = sum(days.map((x) => x.overtimeAmount)) + 120_360;
+      const overtimeAfter = nowCalculated('OVERTIME_PAY')!;
+      expect(after.logs.map((l) => l.summary)).toContain(
+        `가산 적용 해제 · 옛 명세서라 기본급 · 주휴수당도 새로 계산 · 기본급 590,560원 → 670,800원 · 연장근로수당 ${overtimeBefore.toLocaleString('ko-KR')}원 → ${overtimeAfter.toLocaleString('ko-KR')}원`,
+      );
+    } finally {
+      const mine = { staffMemberId: other };
+      const payslip = { payslip: mine };
+      await prisma.payslipLog.deleteMany({ where: payslip });
+      await prisma.payslipReviewReason.deleteMany({ where: payslip });
+      await prisma.payslipItem.deleteMany({ where: payslip });
+      await prisma.payslipWorkDay.deleteMany({ where: payslip });
+      await prisma.payslipWorkWeek.deleteMany({ where: payslip });
+      await prisma.payslip.deleteMany({ where: mine });
+      await prisma.attendanceRecord.deleteMany({
+        where: { ...mine, kind: 'CHECK_OUT' },
+      });
+      await prisma.attendanceRecord.deleteMany({ where: mine });
+      await prisma.contractWorkDay.deleteMany({ where: { contract: mine } });
+      await prisma.contract.deleteMany({ where: mine });
+      await prisma.staffMember.deleteMany({ where: mine });
+    }
   });
 
   it('목록 — 상단 점포 범위의 점포 유형(storeTypes)으로 거른다, 모르는 유형은 400', async () => {
@@ -860,6 +1408,8 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       null,
       null,
     ]);
+    // 세 금액을 계산하지 않으면 일자별 근무 내역도 없다(WHALEERP-794)
+    expect(d.workBreakdown).toBeNull();
     const changed = d.reviewReasons.find(
       (r) => r.reviewReason === 'CONTRACT_CHANGED',
     )?.detail;
@@ -1476,6 +2026,8 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       await prisma.payslipLog.deleteMany({ where: payslip });
       await prisma.payslipReviewReason.deleteMany({ where: payslip });
       await prisma.payslipItem.deleteMany({ where: payslip });
+      await prisma.payslipWorkDay.deleteMany({ where: payslip });
+      await prisma.payslipWorkWeek.deleteMany({ where: payslip });
       await prisma.payslip.deleteMany({ where: mine });
       await prisma.contractWorkDay.deleteMany({ where: { contract: mine } });
       await prisma.contract.deleteMany({ where: mine });

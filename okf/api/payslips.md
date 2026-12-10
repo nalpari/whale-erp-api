@@ -1,15 +1,19 @@
 ---
 type: API
 title: Payslip list, detail and draft creation
-description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649)
+description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-10T01:02:03Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:17:35Z }
 sources:
+  - id: pay-calculation
+    resource: ../../src/payslips/pay-calculation.ts
+    title: calculatePay — 기본급 · 주휴수당 · 연장근로수당과 파트타이머 일자별 근무 내역(breakdown, PAY-23) · repriceOvertime(가산만 바꾼 저장 — 저장된 표의 연장만 다시 셈)
+    last_modified: 2026-12-10T07:17:35Z
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
     title: pickedStores — 목록 · 발송의 점포 조건(storeIds · storeTypes, 본사 HQ 포함) · 보이는 줄 isShown(3.3% · 4대보험 가입) · 금액 미입력 판정 isAmountMissing(공제 · 종류 있는 상여 줄, 옛 「상여」 줄 제외)
-    last_modified: 2026-12-10T01:02:03Z
+    last_modified: 2026-12-10T07:08:59Z
   - id: payslip-list-query
     resource: ../../src/payslips/dto/payslip-list.query.dto.ts
     title: 목록 쿼리 — storeTypes 는 StoreScopeType(DIRECT · FRANCHISE · HQ)
@@ -17,11 +21,11 @@ sources:
   - id: payslip-list-service
     resource: ../../src/payslips/payslip-list.service.ts
     title: PayslipListService (관리자 목록 · 상세, 가림 · 상태 건수)
-    last_modified: 2026-12-10T01:02:03Z
+    last_modified: 2026-12-10T02:58:15Z
   - id: my-payslips-service
     resource: ../../src/payslips/my-payslips.service.ts
     title: MyPayslipsService (직원 앱 — 발송 완료 · 본인 · 3년). DETAIL_SELECT · toSummary 는 직원 자료 일괄 저장도 쓴다
-    last_modified: 2026-12-08T06:57:36Z
+    last_modified: 2026-12-10T02:58:15Z
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
@@ -33,7 +37,7 @@ sources:
   - id: draft-service
     resource: ../../src/payslips/payslip-draft.service.ts
     title: PayslipDraftService (작성 대상 · 초안 · 일괄 작성)
-    last_modified: 2026-12-09T01:01:26Z
+    last_modified: 2026-12-10T04:34:06Z
   - id: draft-response-dto
     resource: ../../src/payslips/dto/payslip-draft.response.dto.ts
     title: 작성 대상 응답 DTO — 직원 · 점포 · 계약 · 출퇴근 · 명세서 · 퇴직일(retiredDate)
@@ -45,23 +49,23 @@ sources:
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류 · 비과세 상한)
-    last_modified: 2026-12-10T01:02:03Z
+    last_modified: 2026-12-10T07:17:35Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
-    last_modified: 2026-12-08T06:57:36Z
+    last_modified: 2026-12-10T02:58:15Z
   - id: pdf
     resource: ../../src/payslips/payslip-pdf.ts
     title: 직원 앱 명세서 PDF(칸 모델 · pdfkit 렌더 · 파일 이름)
-    last_modified: 2026-12-08T06:57:36Z
+    last_modified: 2026-12-10T05:22:05Z
   - id: purge
     resource: ../../src/payslips/payslip-purge.ts
     title: 급여명세서 보존 기간 파기 payslip-purge (WHALEERP-649)
-    last_modified: 2026-11-03T07:54:27Z
+    last_modified: 2026-12-10T02:41:05Z
   - id: dto
     resource: ../../src/payslips/dto/payslip.response.dto.ts
     title: 관리자 응답 · 쿼리(payslip-list.query.dto.ts) · 직원 앱 응답 · 쿼리(my-payslip.response.dto.ts · my-payslip-list.query.dto.ts)
-    last_modified: 2026-12-09T01:01:26Z
+    last_modified: 2026-12-10T07:08:59Z
   - id: payslip-insurance
     resource: ../../src/payslips/payslip-insurance.ts
     title: 4대보험 가입 여부 — 급여 기간 계약(validContractWhere)의 체크 하나라도(WHALEERP-756)
@@ -141,7 +145,7 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
 읽지도 않는다), 그 명세서 직원의 급여 계좌 `canViewPayrollAccount` · `payrollAccount`(`{ bankName, accountNumber } | null`) · `payrollAccountUnavailable`
 (2026-11-30 — 관리자웹이 급여를 보내는 화면에서 바로 복사하게. 근로계약 관리(`/contracts`) 조회 권한이 있어야 한다 — 급여명세서 권한만으로는 보지 않아 계좌를 보는 사람 범위가 넓어지지 않는다(사용자 결정). 직원 상세 근로계약 요약과 같은 판정 `AdminScopeService.canManageStaffAccount` ·
 같은 읽기 `readPayrollAccount`(`src/staff-members/payroll-account.ts`): 본사 역할이 가맹 점포 직원을 보면 false 이고 신고 정보를 읽지도 풀지도
-않는다, 키가 없거나 풀 수 없으면 계좌만 null · unavailable true. 가린 명세서(404)에는 묻지도 않는다). 임시저장 · 다시 계산 · 확정 · 확정 취소 · 발송 · 재발송은 모두 이 상세(`PayslipListService.findOne`)를 다시 읽어 돌려준다.
+않는다, 키가 없거나 풀 수 없으면 계좌만 null · unavailable true. 가린 명세서(404)에는 묻지도 않는다), 파트타이머 일자별 근무 내역 `workBreakdown`(아래 「일자별 근무 내역」, 없으면 null). 임시저장 · 다시 계산 · 확정 · 확정 취소 · 발송 · 재발송은 모두 이 상세(`PayslipListService.findOne`)를 다시 읽어 돌려준다.
 
 # 4대보험 가입 여부 (WHALEERP-756)
 
@@ -186,7 +190,7 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
 한 번이라도 보낸(상태 `SENT`, 또는 `SEND` 처리 이력이 있는) 명세서이고, 만든 지 3년이 안 된 것만이다(PAY-4). **재직 상태는 보지 않는다** — 퇴직해도 보인다(퇴직이
 `staff_members.account_id` 를 비우지 않는다). 퇴직한 직원의 로그인 → 목록 · 상세 · 3년 지난 것 404 · 두 점포 모두 퇴직은
 `test/account-status-policy.e2e-spec.ts` 의 PAY-4 블록이 실제 DB 로 고정한다. 발송 뒤 확정을 취소한 명세서는 목록에 남기고 `correcting: true`(「검토 중」)로 준다 —
-금액(`grossPayAmount` · `totalDeductionAmount` · `netPayAmount`)은 null, 상세 `items` 는 빈 목록, PDF 는 409 `PAYSLIP_CORRECTING` 이다.
+금액(`grossPayAmount` · `totalDeductionAmount` · `netPayAmount`)은 null, 상세 `items` 는 빈 목록, `workBreakdown` 은 null(PAY-20), PDF 는 409 `PAYSLIP_CORRECTING` 이다.
 이전 발송 값을 남기는 칸이 없어, 실으면 관리자가 고치는 중인 값을 보이게 된다(2026-10-21 사용자 결정 — 빠지게 하지 않고 표시만).
 이번 달 합계(`thisMonth`)에서도 뺀다. 다시 보내면 지금 값으로 보이고 그 달에 받은 것으로 센다. 상세의 404 도 같은 조건이다.
 
@@ -202,7 +206,7 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
 * `stores` — 받은 적이 있는 점포 모두(필터 전, 퇴직한 곳 포함), 이름순. 필터 칩이 쓴다.
 
 한 사람 몫은 3년치라 한 번에 읽어 메모리에서 거른다. 상세는 목록 줄에 `isWithholdingApplied` · `isPremiumApplied` · `isHealthPensionInsured` ·
-`isEmploymentInjuryInsured`(「4대보험 가입 여부」) · `items` 를 더한다. `isPremiumApplied`(가산 적용, PAY-05)는 그 명세서에 저장된 값이고
+`isEmploymentInjuryInsured`(「4대보험 가입 여부」) · `items` · `workBreakdown`(관리자 상세와 같은 모양 · 같은 저장값, S-LISIJZ) 를 더한다. `isPremiumApplied`(가산 적용, PAY-05)는 그 명세서에 저장된 값이고
 검토 중이면 금액처럼 키는 두고 null 이다(PAY-20, WHALEERP-813) — false 면 앱이 지급 표 아래 가산 미적용 안내 문장을 보인다. 목록 줄에는 싣지 않는다.
 처리 이력은 발송 · 확정 취소만(PAY-1), 관리자 이름 없이, 최근 것이 위다. 앱은 가장 최근 발송 한 줄만 「발송」으로 보이고
 「재발송」을 따로 적지 않는다(PAY-20).
@@ -317,8 +321,9 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   없이 정해진다. 주휴 금액도 그 명세서가 판정에 쓴 날로 센다 — 앞 달이 맡으면 앞 달 날의 실근무만 넣고 다음 달이 보충하지 않는다
   (PAY-04 v237, 2026-10-29 재영 — 예: 월 ~ 금 8시간이면 9월 명세서 9/28 주 24시간 ÷ 5, 10/1 · 2 는 어느 주휴에도 들지 않는다).
   주 40시간 연장도 그 주를 맡은 달이 센다. 앞 달이 맡은 주는 다음 달이 주 전체 초과에서 앞 달 몫 초과를 뺀 만큼을
-  센다(같은 시간을 두 번 세지도, 빠뜨리지도 않는다). 원 단위 반올림은 항목마다 한 번.
-* **금액은 정수로 셈한다**(최종 게이트, 2026-11-24) — 항목마다 정수 분자(분 × 시급 × 배율 분자, 정직원 기본급은 시급 × 월 기본시간 × 10 × 재직일,
+  센다(같은 시간을 두 번 세지도, 빠뜨리지도 않는다). 원 단위 반올림은 정직원은 항목마다 한 번, 파트타이머는 날마다 · 주마다다(아래
+  「일자별 근무 내역」, PAY-23).
+* **금액은 정수로 셈한다**(최종 게이트, 2026-11-24) — 정직원은 항목마다, 파트타이머는 날마다 · 주마다(PAY-23) 정수 분자(분 × 시급 × 배율 분자, 정직원 기본급은 시급 × 월 기본시간 × 10 × 재직일,
   정직원 연장은 지급 대상 분 × 기간 일수 × 시급 × 배율 분자)를 분모(60 × 배율 분모, 주휴는 300, 정직원은 × 기간 일수 · × 10)로 나눠
   `roundDiv`(정확히 .5 원은 올림 — 전의 `Math.round` 와 같은 규칙)로 반올림한다. 전에는 부동소수로 셈해 정확히 X.5 원인 금액이 X.4999… 가
   되어 **1원 내려가는 경우가 있었다** — 주휴(시급 10,320 ~ 15,000원 × 주 900 ~ 2,400분 가운데 2,749건, 예: 시급 10,330원 · 주 915분 31,506 →
@@ -326,12 +331,60 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   금액은 다시 계산하기 전까지 그대로다.
 * 야간 · 휴일근로수당은 관리자가 넣는다 — 금액과 근무시간(아래 「시간 · 계산식」).
 * **다시 계산** — `PUT /payslips/:id` 에서 가산 값을 바꾸면 연장근로수당만 그 값으로 다시 계산한다(목업 payrolls-detail — 기본급 · 주휴수당은
-  고친 값도 그대로 둔다, 출퇴근이 바뀐 것은 「출퇴근으로 다시 계산」의 일). 화면이 보낸 시스템 계산 줄 값이 바꾸기 전 값과
+  고친 값도 그대로 둔다, 출퇴근이 바뀐 것은 「출퇴근으로 다시 계산」의 일). 먼저 두 표를 읽는다. **저장된 주 줄이 있는 명세서**는 출퇴근을
+  읽지 않고(`calculatePayslip` · `replaceWorkBreakdown` 을 부르지 않는다) 저장된 표의 연장 금액만 새 배율로 다시 셈해 값이 바뀐 줄만
+  UPDATE 한다(`repriceOvertime`, WHALEERP-794 리뷰 ⑦ · 재영 api #357) — 날짜 줄 연장분 = HALF_UP(연장 분 × 시급 × 배율 ÷ 60) · 줄 금액 =
+  기본분 + 그 값, 주 줄 앞 달 근무 연장 가산 = HALF_UP(앞 달 분 × 그 줄 시급 × (배율 − 1) ÷ 60) **줄 하나로 한 번**(저장된 주 줄에 앞 달
+  날마다의 분 · 시급이 없다 — 앞 달 연장이 하루면 초안 · 다시 계산과 같고, 여러 날에 나뉘면 몇 원 다를 수 있다, 승인 때 볼 점 5).
+  연장근로수당 계산값 = 표의 연장 합, 시간 = Σ 날짜 줄 연장 분 + Σ 앞 달 분, 식은 `calculatePay` 와 같은 `overtimeText`(앞 달 줄 시급 먼저,
+  이어 날짜 순, 연장 0 분이면 기간 끝 계약 시급 0 분 한 구간 — 그때만 계약을 읽고, 기간 끝 계약이 없거나 시급이 null 이면 식 없이 「0.0시간」만 남기고 저장은 그대로 한다). 표 · 기본급 · 주휴수당은 그대로라 그사이 출퇴근이
+  바뀌었어도 표 합 = 지급 항목이고 가산만 바꾼 저장으로 안내가 뜨지 않는다(전에는 표만 지금 출퇴근으로 새로 써 표 합 ≠ 기본급이 되고
+  원래 표가 지워졌다). 고친 연장근로수당은 지키고 계산값 칸만, 식은 「N시간 · 직접 입력」. **저장된 주 줄이 없는 옛 파트타이머 명세서**
+  (일자별 근무 내역 전에 만든 작성 중 · 검토 중 — 새 계산에 내역이 있고 읽은 주 줄 수 0)는 기본급 · 주휴수당 · 연장근로수당 셋 모두 새 계산값 ·
+  시간 · 식으로 두고 표를 새로 쓴다(PAY-05, 2026-12-10 사용자 결정) — 옛 기본급(앞 달 날 연장 1배를 뺀 값)에 새 방식 연장(가산분만)을
+  섞으면 앞 달 연장 분 × 시급 × 1 만큼 덜 주어서다. 고친 값은 세 줄 모두 지키고, 처리 이력에 「옛 명세서라 기본급 · 주휴수당도 새로 계산」을
+  「가산 적용 켬/해제」 바로 뒤에 더한다. 정직원 · 섞임 · 시급 없음(내역 없음)은 지금처럼 연장근로수당만. 화면이 보낸 시스템 계산 줄 값이 바꾸기 전 값과
   같으면 고치지 않은 것으로 보고 새 계산값을 따르고, 다르면 고친 값으로 남긴다. `POST /payslips/:id/recalculate { updatedAt }` →
   200 상세 — 작성 중 · 검토 중만(아니면 409), 지금 출퇴근 기록으로 셋을 다시 계산하고 고친 값은 버린다. 합계를 다시 셈하고 처리 이력
   `EDIT` 「출퇴근으로 다시 계산 · 기본급 600,000원 → 670,000원」(바뀐 것이 없어도 앞 말은 남긴다). 동시 저장은 아래와 같다(409
   `PAYSLIP_STALE`).
-* e2e `test/payslip-calculation.e2e-spec.ts` — 초안 계산 · 가산 해제 · 다시 계산 · 시간 · 계산식(고침 · 되돌림 · 야간 시간 · 직원 앱 상세)을 실제 DB 로 본다. 끝의 「비과세 수당 — 참조 계약 금액(WHALEERP-815)」 describe 가 세 줄의 초안 채움(일할 없음 · 계약 변경 · 같은 시작일 · 고용 형태 섞임 · 일괄) · 다시 계산(미입력만, 저장된 참조 계약, 계약 금액이 바뀌어도 넣은 줄은 그대로, 확정 · 발송 409) · 지난 명세서 불러오기를 본다.
+* e2e `test/payslip-calculation.e2e-spec.ts` — 초안 계산 · 가산 해제 · 다시 계산 · 시간 · 계산식(고침 · 되돌림 · 야간 시간 · 직원 앱 상세) ·
+  일자별 근무 내역(줄 합 = 계산값 · 고침 안내 · 가산 변경 · 직원 앱 같은 표 · 검토 중 가림 · 정직원 null) · 출퇴근 보정 뒤 「다시 계산」 없이
+  가산만 바꾼 저장(표 · 기본급 · 주휴는 보정 전 그대로, 연장분만 새 배율, 세 계산값 = 표 합, 안내 없음, 「옛 명세서」 한 마디 없음 → 다시
+  계산하면 보정이 들어감) · 앞 달 근무 연장 가산(가산 끔 → 앞 달 가산 0, 다시 켬 → 처음 값, 옛 명세서는 세 계산값 모두 새 계산)을 실제 DB 로 본다. 끝의 「비과세 수당 — 참조 계약 금액(WHALEERP-815)」 describe 가 세 줄의 초안 채움(일할 없음 · 계약 변경 · 같은 시작일 · 고용 형태 섞임 · 일괄) · 다시 계산(미입력만, 저장된 참조 계약, 계약 금액이 바뀌어도 넣은 줄은 그대로, 확정 · 발송 409) · 지난 명세서 불러오기를 본다.
+
+# 일자별 근무 내역 (WHALEERP-794, PAY-23 · S-DOVWAR)
+
+파트타이머 명세서에 날짜 줄 · 주 줄을 저장하고 관리자 상세 · 직원 앱 상세 · 명세서 PDF 가 같은 표를 보인다(2026-12-07 사용자 승인).
+
+* **반올림 단위만 바뀌었다(PAY-23)** — 날마다 기본분 = HALF_UP((근무 분 − 연장 분) × 그날 시급 ÷ 60), 연장분 = HALF_UP(연장 분 × 시급 ×
+  배율 ÷ 60), 주마다 주휴 = HALF_UP(min(그 주 근무 − 하루 연장, 2400) × 마지막 날 시급 ÷ 300), 모두 `roundDiv`. **세 금액은 표에서 만든다** —
+  기본급 = Σ 기본분, 연장근로수당 = Σ 연장분 + Σ 앞 달 근무 연장 가산, 주휴수당 = Σ 주휴(`partTimeBreakdown`, 계산 시점 불변식 — 단위 테스트가
+  모든 파트타이머 경우에서 단언한다). 분 단위 근무 · 연장 판정 · 주휴 판정 · 달 걸친 주 · 가산 스위치 · 3.3% · 정직원 계산은 그대로다.
+  한 번 반올림하던 값과 몇 원씩 다를 수 있다(예: 10,030원 × 7시간 50분 사흘 = 235,704원, 전엔 235,705원). 이미 만든 명세서는 다시 계산하기
+  전까지 그대로다.
+* **앞 달 근무 연장 가산** — 달 걸친 주를 이 달이 주 전체로 맡아 앞 달 날에 주 40시간 초과가 매겨지면, 그 날은 날짜 줄이 없어 날마다
+  HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 을 그 주에 모아 연장근로수당에 넣는다. 전에는 기본급에서 1배 빼고 연장근로수당에 1.5배를 넣었다 — 합은
+  같고 나눔만 그만큼 다르다. 가산 끔이면 0(분 · 시급은 남는다). 시급 칸은 그 앞 달 날 가운데 가장 늦은 날의 시급(승인 때 볼 점 3).
+* **주휴 까닭**(`payslip_weekly_holiday_status`) — 앞 달이 맡음 `PAID_IN_PREVIOUS_MONTH` → 다음 달이 셈 `COUNTED_IN_NEXT_MONTH` → 받음 `PAID` →
+  그 밖은 계약 밖 날 포함 `OUTSIDE_CONTRACT` → 1주 소정(마지막 날 계약) · 그 날들의 소정 합 15시간 미만 `UNDER_15_HOURS` → 결근 `ABSENT`
+  차례로 하나(`weekHolidaysOf`, 승인 때 볼 점 2). 앞 달이 맡은 주라도 앞 달 몫 마지막 날 계약의 1주 소정이 15시간 미만(계약 없음 포함)이면
+  `UNDER_15_HOURS` — 앞 달 명세서가 같은 날 계약으로 지급을 판정하므로 두 달의 까닭이 같다(리뷰 ⑤ A3, 금액은 어느 쪽이든 0).
+  `weekStats`(근태 요약)는 그대로다.
+* **한 줄 계산식** — `formula()` 그대로. 식으로 다시 셈한 원이 줄 합과 다르면 식을 비우고 시간만(「23.5시간」) 남긴다 — 파트타이머 기본급 ·
+  연장근로수당 · 주휴에서 잦아진다(승인 때 볼 점 1). 기본급 시간은 기간 안 날의 Σ(근무 − 연장)으로, 앞 달 날 연장을 더는 빼지 않는다.
+* **저장**(`payslip_work_days` · `payslip_work_weeks`, `workBreakdownRows`) — 초안 생성(`createDraft`, 명세서와 함께 중첩 `createMany`) ·
+  「출퇴근으로 다시 계산」 · 주 줄 없는 명세서의 가산 변경 `PUT` 에서 지우고 새로 쓴다(`replaceWorkBreakdown`, 내역이 없으면 지우기만). 주 줄 있는
+  명세서의 가산 변경은 지우지 않고 연장 칸(날짜 줄 `overtime_amount` · `amount`, 주 줄 `prior_month_overtime_amount`)만 UPDATE 한다(위 「다시 계산」). `PUT` 의 「고친 값을
+  계산값으로 되돌림」이 식을 다시 만들려고 셈하는 경우 · 금액 손수정 · 확정 · 확정 취소 · 발송 · 출퇴근 보정은 건드리지 않는다. 옛 명세서는
+  되채우지 않는다 — 다만 주 줄 없는 옛 파트타이머 명세서는 가산을 바꾸면 세 계산값과 함께 표가 생긴다(위 「다시 계산」). 주 줄 있는 명세서에서
+  가산만 바꾼 저장은 표의 연장분과 연장근로수당을 함께 고치므로 표 합 = 계산값이 그대로 선다(안내는 고친 값이 있을 때만).
+* **응답** `workBreakdown`(`workBreakdownOf`, 관리자 · 직원 같은 모양) — `weeks[]`(월요일 순, 날짜 줄은 `mondayOf(workDate)` 로 그 주에, `weekday` ·
+  주 소계 `amount` · `weeklyHolidayMinutes`(÷ 5, 소수 가능) · `totalAmount` 는 응답 때 셈) · `totalAmount` · `isDifferentFromItems`(기본급 · 주휴 ·
+  연장 줄 가운데 고친 값이 있거나 줄 합 ≠ 계산값, 줄이 없거나 계산값 null 도 true). 저장된 주 줄이 없으면(정직원 · 섞임 · 시급 없음 · 옛
+  명세서) null, 직원 앱은 검토 중이면 null. 발송 첨부 · 일괄 저장 PDF 도 같은 함수로 채운다. 화면은 더하거나 곱하지 않는다.
+  PDF 표는 주마다 맨 앞에 주 머리 줄 「11/30 – 12/6」(`weekStartDate` 의 월요일 – 일요일, 해 넘김 「12/28 – 1/3」, staff `weekLabel` 과 같은 글자)을 둔다 —
+  날짜 줄이 없는 주에도 두고, 쪽을 넘길 때 다음 줄과 함께 넘긴다(WHALEERP-794 리뷰 ⑥).
 
 # 시간 · 계산식 (WHALEERP-755)
 
@@ -357,14 +410,13 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   * **식이 금액과 맞지 않으면 식을 내지 않는다** — 시간이 있으면 식 대신 시간만 「57.0시간」(야간 · 휴일과 같은 모양, `withHours`)을 남기고,
     시간이 없는 정직원 기본급은 NULL(리뷰 2026-11-24 · PR #317). 시간 수(연장 · 야간 · 휴일근로)는 법정 기재사항이라 세 곳에서 빠지지 않게 한다. 구간마다 그 구간이 나타내는 금액(분 × 시급 ×
     배율, 정직원 기본급은 시급 × 월 기본시간 × 재직일 ÷ 기간 일)을 **식에 보이는 값**(보이는 분 · 시급 · 배율 · 일수)으로 다시 곱해 더하고,
-    정수 분자 ÷ 분모를 원 단위로 반올림한 값(`roundDiv`, 금액과 같은 셈)이 금액과 같을 때만 식을 낸다(`formula`) — 기본급 · 주휴 · 연장 모두.
+    정수 분자 ÷ 분모를 원 단위로 반올림한 값(`roundDiv` — 식은 한 번 roundDiv 한다. 파트타이머 금액은 줄마다 반올림한 합이라 다를 수 있고, 그때 식을 비운다(PAY-23))이 금액과 같을 때만 식을 낸다(`formula`) — 기본급 · 주휴 · 연장 모두.
     정직원 포괄 일할로 소수 분이 나와 분으로 반올림해 적어 어긋나면 식 대신 시간만 남고, 금액이 있는데 그 분이 0.5분 미만이면(「0.0시간」)
     시간 · 식을 모두 비운다(NULL — 「0 시간」은 시간이 없다는 뜻으로 읽힌다).
-    예: 11/1 이 일요일이고 앞 계약이 10/30 에 끝나면 10/26 주를 11월이 맡아 그 주 40시간 초과가 10/31(앞 계약 시급)에 매겨지는데, 기본급은
-    11월 날만 세어 앞 시급 구간이 음수가 된다 — 그 구간을 빼고 적으면 식(「52.0시간 × 10,320원」)이 금액과 달라져서 식을 비운다.
+    예: 앞 달 날 연장이 있는 주를 이 달이 맡으면 연장근로수당 식(앞 달 분을 배율 전부로 적음)이 금액(가산분만, PAY-23)과 달라 식을 비운다.
   * **200자(칸 길이)를 넘는 식도 같다**(시간만, 시간이 없으면 NULL) — 넘기면 저장이 Prisma P2000 → 500 이었다(초안 · 일괄 작성 · 다시 계산 · 가산 바꾸기). 한 달에
     계약 조건(시급 · 월 기본시간)이 6~7번 바뀌어야 넘친다(연장 여덟 구간이 197자).
-* **쓰는 때** — 초안 작성(`createMany`), 출퇴근으로 다시 계산(새 식), 가산 바꾸기(연장근로수당 새 식), 임시저장. 임시저장에서 계산 항목을
+* **쓰는 때** — 초안 작성(`createMany`), 출퇴근으로 다시 계산(새 식), 가산 바꾸기(연장근로수당 새 식 — 주 줄 있으면 저장된 표로 다시 셈한 식, 주 줄 없는 옛 명세서는 세 줄 모두), 임시저장. 임시저장에서 계산 항목을
   계산값과 다른 금액으로 고치면 시간은 계산 때 값 그대로 두고 식은 「직접 입력」(연장근로수당은 「8.0시간 · 직접 입력」) — 고친 금액과 맞지
   않는 식을 직원에게 보이지 않는다. 고친 값을 그대로 돌려보내면 식도 그대로다(2026-11-24 전 줄의 NULL 도). 계산값으로 되돌리면 지금
   데이터로 다시 셈해 식을 되살린다 — 고칠 때 덮어써 남은 식이 없어서다. 그사이 출퇴근이 바뀌어 다시 셈한 금액이 계산값과 다르면 맞는
@@ -529,7 +581,7 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 기준이다(RET-07). 직원 앱은 만든 지 꼭 3년이 되는 순간부터 이미 보이지 않으므로(PAY-4) 그날 남은 행은 화면에 나오지 않는다.
 
 - 한 번에 5000건(`PAYSLIP_PURGE_BATCH_SIZE`), 생성일 · id 순으로 `FOR UPDATE` 로 잠근 뒤 지운다. 밀린 분량은 다음 날.
-- 외래키가 모두 RESTRICT 라 딸린 행부터 지운다 — 항목 · 검토 사유 · 발송 기록 · 처리 이력. 그 명세서의 알림(`related_type
+- 외래키가 모두 RESTRICT 라 딸린 행부터 지운다 — 항목 · 검토 사유 · 발송 기록 · 처리 이력 · 일자별 근무 내역 두 표(WHALEERP-794). 그 명세서의 알림(`related_type
   'PAYSLIP'`, 직원 앱 발송 알림)은 외래키가 없지만 받는 사람 · 발송까지 함께 지운다. 명세서 파일은 저장하지 않는다(PDF 는 내려받을 때 · 메일로 보낼 때 만든다).
 - 지운 건수는 `payslip-purge RAN processed=N` 로그다.
 - 퇴직자 근로계약 파기(`contract-purge`, 05:00, WHALEERP-645)는 명세서가 가리키는 계약이 있는 레코드를 건너뛴다. 이 배치가 먼저
@@ -555,7 +607,10 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 원천징수 줄에 「끝자리 세무 확인 대기(PAY-7)」, 그 밖에 안내가 없는 지급 줄은 이름 아래 작은 글자로 계산식 `calculationText` — WHALEERP-755), 지급 합계 · 공제 합계 · 실지급액(저장된 합계 값). 가산을 끈(`isPremiumApplied === false`) 명세서는 지급 합계 줄 아래 · 「공제 항목」 위에
 작은 회색 글자로 「상시 근로자 5인 미만 사업장으로 연장 · 야간 · 휴일근로 가산수당을 적용하지 않았습니다.」(`PREMIUM_OFF_NOTE`, 관리자 검토 화면 ·
 직원 앱 상세와 같은 글자 — PAY-05, WHALEERP-813)를 넣는다(칸 `earningsNote`). 내려받기 · 메일 첨부(잡은 행의 값) · 일괄 저장 모두 같다. 줄 금액은 `adjustedAmount ??
-calculatedAmount ?? 0`, 「1,000원」 형식. 「입금」이라는 말은 쓰지 않고 끝에 「급여 지급은 이 명세서로 처리하지 않습니다」를 둔다.
+calculatedAmount ?? 0`, 「1,000원」 형식. 파트타이머는 지급 항목 위에 「일자별 근무 내역」 표(WHALEERP-794 — 열 날짜(요일) · 근무시간 · 시급 · 금액,
+주마다 맨 앞 주 머리 줄 「11/30 – 12/6」(날짜 줄 없는 주에도, 다음 줄과 함께 쪽 넘김, `week: true`), 날짜 줄 「12/1 (화)」 · 「6.5 h (연장 1 h)」, 주마다 앞 달 근무 연장 가산(금액이 있을 때만) · 주간 소계 · 주휴 수당(「3.1 h (앞 달 근무 10 h 포함)」,
+안 주면 0원과 까닭) · 주간 소계(주휴 포함), 맨 아래 급여 소계, `isDifferentFromItems` 면 안내 문구. 줄이 넘치면 다음 장에 머리줄부터). 내역이
+없으면 모델에 칸이 없다(정직원 PDF 그대로). 「입금」이라는 말은 쓰지 않고 끝에 「급여 지급은 이 명세서로 처리하지 않습니다」를 둔다.
 
 직원 자료 일괄 저장([Bulk exports](/api/bulk-exports.md))도 이 PDF 를 쓴다. 그 점포 범위의 발송 완료(`SENT`) 명세서를 같은 `DETAIL_SELECT` 로 읽고 `toSummary` 와 같은 상세로 바꿔 그린다. 그래서 상세의 모양을 바꾸면 zip 안의 PDF 도 바뀐다. 확정을 취소해 검토 중인 명세서는 담지 않는다.
 

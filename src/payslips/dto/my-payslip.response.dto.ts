@@ -5,6 +5,7 @@ import {
   PayslipLogType,
   PayslipStatus,
 } from '@prisma/client';
+import { PayslipWorkBreakdownDto } from './payslip.response.dto';
 
 /** 직원에게 보이는 처리 이력 — 발송 · 확정 취소만(PAY-1). 관리자 이름은 싣지 않는다 */
 export class MyPayslipLogDto {
@@ -109,4 +110,10 @@ export class MyPayslipDetailResponseDto extends MyPayslipSummaryDto {
   isEmploymentInjuryInsured: boolean;
   /** 지급 · 공제 항목, 급여 항목 순서. 검토 중이면 빈 목록 */
   items: MyPayslipItemDto[];
+  /**
+   * 일자별 근무 내역(WHALEERP-794, S-LISIJZ) — 관리자 상세와 같은 모양 · 같은 저장값. 검토 중(correcting)이면 null(items 가 빈 목록인 것과
+   * 같다). 정직원 · 세 금액 미계산 · 이 기능 전에 만든 명세서도 null
+   */
+  @ApiProperty({ type: PayslipWorkBreakdownDto, nullable: true })
+  workBreakdown: PayslipWorkBreakdownDto | null;
 }

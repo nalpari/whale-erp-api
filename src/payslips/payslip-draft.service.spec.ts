@@ -11,6 +11,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { attendanceReviewReasons } from './payslip-attendance-reasons';
 import { calculatePayslip } from './payslip-calculation';
 import { PayslipDraftService } from './payslip-draft.service';
+import { workBreakdownRows } from './payslip-shared';
+import type { PayBreakdown } from './pay-calculation';
 import { HQ_SHARING_CONSENTED } from '../admin-scope/hq-sharing';
 
 // 금액 계산(WHALEERP-227)은 pay-calculation.spec 이 본다. 여기서는 계산값이 항목 · 합계로 옮겨지는지만 본다 — 기본은 계산할 수 없음.
@@ -39,9 +41,39 @@ const NOTHING = {
     weeklyHolidayPay: { minutes: null, text: null },
     overtimePay: { minutes: null, text: null },
   },
+  breakdown: null,
 };
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+
+/** 파트타이머 일자별 근무 내역(WHALEERP-794) — 하루 · 한 주 */
+const BREAKDOWN: PayBreakdown = {
+  days: [
+    {
+      workDate: '2026-10-05',
+      workedMinutes: 300,
+      overtimeMinutes: 0,
+      hourlyWage: 10_000,
+      baseAmount: 50_000,
+      overtimeAmount: 0,
+      amount: 50_000,
+    },
+  ],
+  weeks: [
+    {
+      weekStartDate: '2026-10-05',
+      workedMinutes: 300,
+      priorMonthOvertimeMinutes: 0,
+      priorMonthOvertimeHourlyWage: null,
+      priorMonthOvertimeAmount: 0,
+      weeklyHolidayStatus: 'UNDER_15_HOURS',
+      priorMonthWorkedMinutes: 0,
+      weeklyHolidayBaseMinutes: 0,
+      weeklyHolidayHourlyWage: null,
+      weeklyHolidayAmount: 0,
+    },
+  ],
+};
 
 /** 근로계약의 식대 · 자가운전보조금 · 육아수당 칸이 빈 계약(ContractAllowances) */
 const NO_ALLOWANCES = {
@@ -92,11 +124,20 @@ const MASTERS = [
   },
 ];
 
-const uniqueViolation = () =>
+/** pg 어댑터 모양의 P2002 — 제약 이름(index)은 driverAdapterError.cause.constraint 에 담긴다 */
+const uniqueViolation = (
+  constraint: { index?: string; fields?: string[] } = {
+    index: 'payslips_staff_member_id_period_start_date_period_end_date_key',
+  },
+) =>
   new Prisma.PrismaClientKnownRequestError('unique', {
     code: 'P2002',
     clientVersion: 'test',
+    meta: { driverAdapterError: { cause: { constraint } } },
   });
+/** 일자별 근무 내역의 (payslip_id, work_date) 키 위반 — 명세서 중복이 아니다 */
+const workDayViolation = () =>
+  uniqueViolation({ index: 'payslip_work_days_payslip_id_work_date_key' });
 
 describe('PayslipDraftService', () => {
   let service: PayslipDraftService;
@@ -505,6 +546,28 @@ describe('PayslipDraftService', () => {
       });
     });
 
+    it('일자별 근무 내역은 항목과 같은 트랜잭션에서 명세서와 함께 저장한다(WHALEERP-794)', async () => {
+      calculate.mockResolvedValue({
+        ...NOTHING,
+        basePay: 50_000,
+        weeklyHolidayPay: 0,
+        overtimePay: 0,
+        breakdown: BREAKDOWN,
+      });
+      await service.create(9, 30, '2026-10');
+      const rows = workBreakdownRows(BREAKDOWN);
+      expect(created().data).toMatchObject({
+        payslipWorkDays: { createMany: { data: rows.days } },
+        payslipWorkWeeks: { createMany: { data: rows.weeks } },
+      });
+    });
+
+    it('내역이 없으면(정직원 · 세 금액 미계산) 두 표에 쓰지 않는다', async () => {
+      await service.create(9, 30, '2026-10');
+      expect(created().data).not.toHaveProperty('payslipWorkDays');
+      expect(created().data).not.toHaveProperty('payslipWorkWeeks');
+    });
+
     it('항목은 사용 중인 급여 항목의 지급 · 기본 공제(파트타이머는 원천징수도), 금액 없이 미입력으로 만든다 — 상여(BONUS) 줄은 만들지 않는다(상여 추가로 붙인다, WHALEERP-796)', async () => {
       await service.create(9, 30, '2026-10');
       expect(prisma.payslipItemMaster.findMany).toHaveBeenCalledWith({
@@ -691,9 +754,26 @@ describe('PayslipDraftService', () => {
 
     it('동시에 같은 명세서를 만들어 유일 제약에 걸리면 409', async () => {
       prisma.payslip.create.mockRejectedValue(uniqueViolation());
+      await expect(service.create(9, 30, '2026-10')).rejects.toMatchObject({
+        response: { code: 'PAYSLIP_EXISTS' },
+      });
+    });
+
+    it('제약 이름이 없으면 칸(staff_member_id · period_start_date)으로 본다 — 409', async () => {
+      prisma.payslip.create.mockRejectedValue(
+        uniqueViolation({
+          fields: ['staff_member_id', 'period_start_date', 'period_end_date'],
+        }),
+      );
       await expect(service.create(9, 30, '2026-10')).rejects.toBeInstanceOf(
         ConflictException,
       );
+    });
+
+    it('일자별 근무 내역 키 위반은 명세서 중복이 아니다 — 그대로 던진다', async () => {
+      const e = workDayViolation();
+      prisma.payslip.create.mockRejectedValue(e);
+      await expect(service.create(9, 30, '2026-10')).rejects.toBe(e);
     });
   });
 
@@ -990,12 +1070,29 @@ describe('PayslipDraftService', () => {
       expect(prisma.payslipItemMaster.findMany).toHaveBeenCalledTimes(1);
     });
 
+    it('일괄 작성도 일자별 근무 내역을 명세서와 함께 저장한다(WHALEERP-794)', async () => {
+      calculate.mockResolvedValue({ ...NOTHING, breakdown: BREAKDOWN });
+      await service.bulkCreate(9, '2026-10');
+      expect(created().data).toMatchObject({
+        payslipWorkDays: {
+          createMany: { data: workBreakdownRows(BREAKDOWN).days },
+        },
+      });
+      expect(prisma.payslipItemMaster.findMany).toHaveBeenCalledTimes(1);
+    });
+
     it('그사이 다른 요청이 같은 명세서를 만들었으면 이미 있음으로 건너뛴다', async () => {
       prisma.payslip.create.mockRejectedValue(uniqueViolation());
       expect(await service.bulkCreate(9, '2026-10')).toEqual({
         created: [],
         skipped: [{ staffMemberId: 30, staffName: '서지안', reason: 'EXISTS' }],
       });
+    });
+
+    it('일자별 근무 내역 키 위반은 건너뛰지 않고 던진다', async () => {
+      const e = workDayViolation();
+      prisma.payslip.create.mockRejectedValue(e);
+      await expect(service.bulkCreate(9, '2026-10')).rejects.toBe(e);
     });
 
     it('유일 제약 밖의 오류는 그대로 던진다', async () => {

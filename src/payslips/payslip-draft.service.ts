@@ -43,6 +43,7 @@ import {
   monthRange,
   storeFieldsOf,
   storeInfoOf,
+  workBreakdownRows,
 } from './payslip-shared';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { targetStores } from '../admin-scope/target-stores';
@@ -87,8 +88,28 @@ type Master = {
   isTaxFree: boolean;
 };
 
-const isUniqueViolation = (e: unknown) =>
-  e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+/**
+ * 이 직원의 이 달 명세서가 이미 있음 — payslips (staff_member_id, period_start_date, period_end_date) 키 위반만. pg 어댑터가 담는
+ * 제약 이름을 보고, 없으면 칸으로 본다(contract-templates 의 isNameKeyViolation 과 같다). 다른 P2002(payslip_work_days 키 등)는 아니다.
+ */
+const isUniqueViolation = (e: unknown) => {
+  if (!(
+    e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
+  ))
+    return false;
+  const constraint = (
+    e.meta?.driverAdapterError as
+      | { cause?: { constraint?: { index?: string; fields?: string[] } } }
+      | undefined
+  )?.cause?.constraint;
+  return (
+    constraint?.index ===
+      'payslips_staff_member_id_period_start_date_period_end_date_key' ||
+    (constraint?.index === undefined &&
+      !!constraint?.fields?.includes('staff_member_id') &&
+      constraint.fields.includes('period_start_date'))
+  );
+};
 
 const exists = (payslipId?: number) =>
   new ConflictException({
@@ -431,6 +452,8 @@ export class PayslipDraftService {
       // 다시 계산(payslip-edit)과 같은 기준 — 넘으면 DB Int 범위 오류(500) 대신 400
       if (gross + allowanceTotal > MAX_INT)
         throw new BadRequestException('금액 합계가 너무 큽니다.');
+      // 일자별 근무 내역(WHALEERP-794, S-DOVWAR) — 파트타이머 계산값이 있을 때만 항목과 함께 쓴다
+      const workRows = pay.breakdown && workBreakdownRows(pay.breakdown);
       const { payslipId } = await tx.payslip.create({
         data: {
           staffMemberId: c.staffMemberId,
@@ -470,6 +493,10 @@ export class PayslipDraftService {
             },
           },
           payslipReviewReasons: { createMany: { data: reasons } },
+          ...(workRows && {
+            payslipWorkDays: { createMany: { data: workRows.days } },
+            payslipWorkWeeks: { createMany: { data: workRows.weeks } },
+          }),
           payslipLogs: {
             create: {
               logType: 'DRAFT',
