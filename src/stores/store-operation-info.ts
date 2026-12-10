@@ -18,7 +18,7 @@ export const STORE_AMENITIES = Object.values(StoreAmenityValue);
  */
 export const STORE_SUB_IMAGE_MAX = 9;
 
-/** 10분 단위 HH:MM, 00:00~23:50. 자정을 넘기는 영업은 아직 정하지 않아 받지 않는다. */
+/** 10분 단위 HH:MM, 00:00~23:50. 자정을 넘기는 영업은 시각 대신 익일 마감(closesNextDay)으로 받는다. */
 export const TEN_MINUTE_TIME = /^([01][0-9]|2[0-3]):[0-5]0$/;
 
 /** 브레이크 타임 묶음 — 평일(월~금) · 주말(토 · 일). 요청은 묶음 값 하나, 저장은 그 요일 행마다 같은 값이다. */
@@ -44,6 +44,10 @@ export type BusinessHourInput = {
   isRegularHoliday: boolean;
   openTime?: string | null;
   closeTime?: string | null;
+  /** 24시간 영업 — 시각은 비운다. 생략하면 false */
+  isOpen24Hours?: boolean;
+  /** 익일 마감 — 끝 시각이 다음 날이다. 생략하면 false */
+  closesNextDay?: boolean;
 };
 export type BreakTime = { startTime: string; endTime: string };
 export type BreakTimesInput = Partial<Record<BreakGroup, BreakTime | null>>;
@@ -54,6 +58,8 @@ export type BusinessHourPlan = {
   isRegularHoliday: boolean;
   openTime: string | null;
   closeTime: string | null;
+  isOpen24Hours: boolean;
+  closesNextDay: boolean;
   breakStartTime: string | null;
   breakEndTime: string | null;
 };
@@ -62,8 +68,13 @@ export type BusinessHourPlan = {
  * 요청의 영업시간 · 브레이크 타임을 요일 행으로 만든다. 어기면 400 이다.
  * - 영업시간은 보내지 않거나(빈 목록 — 행 없음) 월~일 일곱 요일을 함께 보낸다.
  * - 정기 휴무 요일도 시각을 받는다. 시작 · 끝은 함께, 끝은 시작보다 뒤(같은 날 안)다.
- * - 브레이크 타임은 묶음마다 하나 — 그 묶음 요일 행마다(휴무 요일 포함) 같은 값을 넣는다. 묶음에서 시각이 있는 요일마다
- *   영업시간 안이어야 하고, 시각이 있는 요일이 하나도 없으면 받지 않는다.
+ * - 24시간 영업(isOpen24Hours)은 시각 없이, 익일 마감(closesNextDay)은 끝이 시작보다 이른 시각으로 받는다. 둘은 함께
+ *   지정하지 못하고, 익일 마감의 끝 = 시작은 24시간 영업으로 넣게 한다(2026-12-10 front 요청).
+ * - 전날 익일 마감이 오늘 영업 시작보다 늦으면 받지 않는다(일요일 → 월요일 포함). 오늘이 24시간이거나 시각이 없으면 보지 않는다.
+ * - 브레이크 타임은 묶음마다 하나 — 그 묶음 요일 행마다(휴무 요일 포함) 같은 값을 넣는다. 묶음에서 영업하는 요일(시각이 있거나
+ *   24시간)마다 영업시간 안이어야 하고, 그런 요일이 하나도 없으면 받지 않는다. 익일 마감 요일은 자정 뒤 구간도 영업시간이고,
+ *   24시간 요일은 어느 시각이든 된다. 끝이 시작보다 이른 브레이크는 자정을 넘는 것으로 보고, 묶음의 영업 요일이 모두 익일 마감이거나
+ *   24시간일 때만 받는다(2026-12-10 사용자 결정). 시작 = 끝은 받지 않는다.
  */
 export function planBusinessHours(
   hours: BusinessHourInput[],
@@ -80,46 +91,86 @@ export function planBusinessHours(
         const h = byDay.get(day)!;
         const openTime = h.openTime ?? null;
         const closeTime = h.closeTime ?? null;
+        const isOpen24Hours = h.isOpen24Hours ?? false;
+        const closesNextDay = h.closesNextDay ?? false;
+        if (isOpen24Hours && closesNextDay)
+          throw new BadRequestException(
+            '24시간 영업과 익일 마감은 함께 지정할 수 없습니다.',
+          );
+        if (isOpen24Hours && (openTime !== null || closeTime !== null))
+          throw new BadRequestException('24시간 영업은 시각을 넣지 않습니다.');
         if ((openTime === null) !== (closeTime === null))
           throw new BadRequestException(
             '영업 시작 · 끝 시각은 함께 넣거나 함께 비웁니다.',
           );
-        if (openTime !== null && closeTime! <= openTime)
+        if (closesNextDay) {
+          if (openTime === null)
+            throw new BadRequestException(
+              '익일 마감은 영업 시작 · 끝 시각을 함께 넣습니다.',
+            );
+          if (closeTime === openTime)
+            throw new BadRequestException(
+              '시작과 끝이 같습니다. 24시간 영업이면 00:00 ~ 00:00 으로 입력해 주세요.',
+            );
+          if (closeTime! > openTime)
+            throw new BadRequestException(
+              '익일 마감이면 끝 시각이 시작보다 일러야 합니다.',
+            );
+        } else if (openTime !== null && closeTime! <= openTime)
           throw new BadRequestException(
-            '영업 끝 시각은 시작보다 뒤여야 합니다. 자정을 넘기는 영업은 아직 받지 않습니다.',
+            '영업 끝 시각은 시작보다 뒤여야 합니다. 다음 날 새벽에 마감하면 익일 마감으로 보냅니다.',
           );
         return {
           dayOfWeek: day,
           isRegularHoliday: h.isRegularHoliday,
           openTime,
           closeTime,
+          isOpen24Hours,
+          closesNextDay,
           breakStartTime: null,
           breakEndTime: null,
         };
       })
     : [];
 
+  // 전날 익일 마감이 오늘 영업 시작을 넘으면 안 된다 — 같은 시각은 된다(일요일 다음은 월요일).
+  rows.forEach((today, i) => {
+    const before = rows[(i + rows.length - 1) % rows.length];
+    if (
+      before.closesNextDay &&
+      today.openTime !== null &&
+      before.closeTime! > today.openTime
+    )
+      throw new BadRequestException(
+        `${DAY_LABELS[before.dayOfWeek]}요일 마감(익일 ${before.closeTime})이 ${DAY_LABELS[today.dayOfWeek]}요일 영업 시작보다 늦습니다.`,
+      );
+  });
+
   for (const key of GROUP_KEYS) {
     const value = breakTimes[key];
     if (!value) continue;
     const { label, days } = BREAK_GROUPS[key];
-    if (value.endTime <= value.startTime)
+    if (value.endTime === value.startTime)
       throw new BadRequestException(
-        `${label} 브레이크 타임의 끝은 시작보다 뒤여야 합니다.`,
+        `${label} 브레이크 타임의 시작과 끝이 같습니다.`,
       );
+    const crossesMidnight = value.endTime < value.startTime;
     const group = rows.filter((r) =>
       (days as readonly Weekday[]).includes(r.dayOfWeek),
     );
-    const open = group.filter((r) => r.openTime !== null);
+    const open = group.filter((r) => r.openTime !== null || r.isOpen24Hours);
     if (!open.length)
       throw new BadRequestException(
         `${label} 브레이크 타임을 넣으려면 그 요일들의 영업시간이 필요합니다.`,
       );
     if (
-      open.some(
-        (r) => value.startTime < r.openTime! || value.endTime > r.closeTime!,
-      )
+      crossesMidnight &&
+      open.some((r) => !r.isOpen24Hours && !r.closesNextDay)
     )
+      throw new BadRequestException(
+        `${label} 브레이크 타임의 끝은 시작보다 뒤여야 합니다. 자정을 넘는 브레이크 타임은 익일 마감 · 24시간 영업 요일에만 넣습니다.`,
+      );
+    if (open.some((r) => !breakFits(r, value)))
       throw new BadRequestException(
         `${label} 브레이크 타임은 그 요일 영업시간 안이어야 합니다.`,
       );
@@ -129,6 +180,22 @@ export function planBusinessHours(
     }
   }
   return rows;
+}
+
+/**
+ * 브레이크 타임이 그 요일 영업시간 안인가. 24시간이면 늘 그렇다. 익일 마감은 저녁 구간(시작 ~ 자정)과 자정 뒤 구간(자정 ~ 끝)
+ * 두 토막이다 — 같은 날 브레이크(시작 < 끝)는 둘 중 한 토막 안에, 자정을 넘는 브레이크(끝 < 시작)는 시작이 저녁 구간 · 끝이
+ * 자정 뒤 구간에 들면 된다. 같은 날 마감 요일에 자정을 넘는 브레이크는 부르기 전에 막는다.
+ */
+function breakFits(row: BusinessHourPlan, value: BreakTime): boolean {
+  if (row.isOpen24Hours) return true;
+  const open = row.openTime!;
+  const close = row.closeTime!;
+  if (row.closesNextDay)
+    return value.endTime < value.startTime
+      ? value.startTime >= open && value.endTime <= close
+      : value.startTime >= open || value.endTime <= close;
+  return value.startTime >= open && value.endTime <= close;
 }
 
 /**
@@ -158,14 +225,18 @@ export function breakTimesOf(
   return result;
 }
 
-/** 영업시간 이력 문구. @example 월 09:00~18:00 / … / 토 정기휴무 09:00~18:00 / 일 정기휴무 */
+/** 영업시간 이력 문구. @example 월 09:00~18:00 / … / 금 18:00~익일 02:00 / 토 정기휴무 24시간 / 일 정기휴무 */
 export function businessHoursText(rows: BusinessHourPlan[]): string | null {
   if (!rows.length) return null;
   return rows
     .map((r) => {
       const parts = [DAY_LABELS[r.dayOfWeek]];
       if (r.isRegularHoliday) parts.push('정기휴무');
-      if (r.openTime) parts.push(`${r.openTime}~${r.closeTime}`);
+      if (r.isOpen24Hours) parts.push('24시간');
+      else if (r.openTime)
+        parts.push(
+          `${r.openTime}~${r.closesNextDay ? '익일 ' : ''}${r.closeTime}`,
+        );
       else if (!r.isRegularHoliday) parts.push('-');
       return parts.join(' ');
     })
@@ -181,7 +252,7 @@ export function breakTimesText(rows: BusinessHourPlan[]): string | null {
   if (rows.every((r) => !r.breakStartTime)) return null;
   const groups = breakTimesOf(rows);
   const range = (start: string | null, end: string | null) =>
-    start ? `${start}~${end}` : '-';
+    start ? `${start}~${end! < start ? '익일 ' : ''}${end}` : '-';
   return GROUP_KEYS.map((k) => {
     const { label, days } = BREAK_GROUPS[k];
     const g = groups[k];

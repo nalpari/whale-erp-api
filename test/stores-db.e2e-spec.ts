@@ -789,6 +789,8 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       isRegularHoliday: false,
       openTime: '09:00',
       closeTime: '21:30',
+      isOpen24Hours: false,
+      closesNextDay: false,
       breakStartTime: '15:00',
       breakEndTime: '16:30',
     });
@@ -845,6 +847,96 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       '주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.',
     );
     expect((await detail(storeId)).amenities).toHaveLength(3);
+  });
+
+  // 24시간 영업 · 익일 마감(2026-12-10) — 새 CHECK(익일 마감의 끝 < 시작, 24시간이면 시각 없음)가 실제 DB 에서 통과하는지 본다.
+  it('24시간 영업 · 익일 마감을 저장하고 상세 · 이력으로 돌려받는다', async () => {
+    const { storeId } = await create('심야 점포');
+    const week = (
+      ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
+    ).map((dayOfWeek) =>
+      dayOfWeek === 'SAT'
+        ? {
+            dayOfWeek,
+            isRegularHoliday: false,
+            openTime: null,
+            closeTime: null,
+            isOpen24Hours: true,
+          }
+        : {
+            dayOfWeek,
+            isRegularHoliday: false,
+            openTime: '18:00',
+            closeTime: '03:00',
+            closesNextDay: true,
+          },
+    );
+    await call('put', `/stores/${storeId}`)
+      .send({
+        ...formOf(await detail(storeId)),
+        businessHours: week,
+        breakTimes: {
+          weekday: { startTime: '01:00', endTime: '01:30' },
+          // 자정을 넘는 브레이크 — 토 24시간 · 일 익일 마감이라 받는다(break_pair 가 끝 < 시작을 받는지)
+          weekend: { startTime: '23:30', endTime: '00:30' },
+        },
+      })
+      .expect(200);
+    const saved = await detail(storeId);
+    expect(saved.businessHours[4]).toEqual({
+      dayOfWeek: 'FRI',
+      isRegularHoliday: false,
+      openTime: '18:00',
+      closeTime: '03:00',
+      isOpen24Hours: false,
+      closesNextDay: true,
+      breakStartTime: '01:00',
+      breakEndTime: '01:30',
+    });
+    expect(saved.businessHours[5]).toMatchObject({
+      dayOfWeek: 'SAT',
+      openTime: null,
+      closeTime: null,
+      isOpen24Hours: true,
+      closesNextDay: false,
+      breakStartTime: '23:30',
+      breakEndTime: '00:30',
+    });
+    expect(saved.breakTimes).toEqual({
+      weekday: { startTime: '01:00', endTime: '01:30' },
+      weekend: { startTime: '23:30', endTime: '00:30' },
+    });
+    const history = await prisma.storeChangeHistory.findFirst({
+      where: { storeId, field: '영업시간' },
+      orderBy: { changeId: 'desc' },
+    });
+    expect(history?.afterValue).toContain('금 18:00~익일 03:00 / 토 24시간');
+    const breakHistory = await prisma.storeChangeHistory.findFirst({
+      where: { storeId, field: '브레이크 타임' },
+      orderBy: { changeId: 'desc' },
+    });
+    expect(breakHistory?.afterValue).toBe(
+      '평일 01:00~01:30 / 주말 23:30~익일 00:30',
+    );
+
+    // 금요일 익일 03:00 마감인데 토요일이 02:00 에 열면 400 — 아무것도 바뀌지 않는다
+    const overlapping = week.map((d) =>
+      d.dayOfWeek === 'SAT'
+        ? {
+            dayOfWeek: d.dayOfWeek,
+            isRegularHoliday: false,
+            openTime: '02:00',
+            closeTime: '12:00',
+          }
+        : d,
+    );
+    const rejected = await call('put', `/stores/${storeId}`)
+      .send({ ...formOf(saved), businessHours: overlapping })
+      .expect(400);
+    expect((rejected.body as { message: string }).message).toBe(
+      '금요일 마감(익일 03:00)이 토요일 영업 시작보다 늦습니다.',
+    );
+    expect((await detail(storeId)).businessHours[5].isOpen24Hours).toBe(true);
   });
 
   it('운영으로 바꾸려면 점포 주소 · 연락처도 있어야 한다 — 상세의 missingForOperation 에도 보인다', async () => {

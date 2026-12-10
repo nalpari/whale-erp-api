@@ -3162,6 +3162,8 @@ describe('StoreManagementService', () => {
         isRegularHoliday: d.isRegularHoliday,
         openTime: t('09:00'),
         closeTime: t('18:00'),
+        isOpen24Hours: false,
+        closesNextDay: false,
         breakStartTime: ['SAT', 'SUN'].includes(d.dayOfWeek)
           ? null
           : t('15:00'),
@@ -3196,6 +3198,8 @@ describe('StoreManagementService', () => {
           isRegularHoliday: false,
           openTime: t('09:00'),
           closeTime: t('18:00'),
+          isOpen24Hours: false,
+          closesNextDay: false,
           breakStartTime: t('15:00'),
           breakEndTime: t('16:00'),
           createdBy: 7,
@@ -3461,6 +3465,8 @@ describe('StoreManagementService', () => {
           isRegularHoliday: false,
           openTime: '09:00',
           closeTime: '18:00',
+          isOpen24Hours: false,
+          closesNextDay: false,
           breakStartTime: '15:00',
           breakEndTime: '16:00',
         });

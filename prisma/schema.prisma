@@ -2897,11 +2897,15 @@ model StoreBusinessHour {
   isRegularHoliday Boolean   @default(false) @map("is_regular_holiday")
   /// 영업 시작 — 10분 단위, 끝과 함께
   openTime         DateTime? @map("open_time") @db.Time(6)
-  /// 영업 끝 — 시작보다 뒤, 같은 날 안
+  /// 영업 끝 — 시작보다 뒤(같은 날 안). 익일 마감이면 다음 날 시각이라 시작보다 이르다
   closeTime        DateTime? @map("close_time") @db.Time(6)
+  /// 24시간 영업 — 시각은 비우고 익일 마감과 함께 쓰지 않는다
+  isOpen24Hours    Boolean   @default(false) @map("is_open_24_hours")
+  /// 익일 마감 — 끝 시각이 다음 날(예: 18:00 ~ 익일 02:00)
+  closesNextDay    Boolean   @default(false) @map("closes_next_day")
   /// 브레이크 타임 시작 — 평일 · 주말 묶음 값을 요일마다 넣는다
   breakStartTime   DateTime? @map("break_start_time") @db.Time(6)
-  /// 브레이크 타임 끝
+  /// 브레이크 타임 끝 — 시작보다 이르면 자정을 넘는 브레이크(익일 마감 · 24시간 요일만)
   breakEndTime     DateTime? @map("break_end_time") @db.Time(6)
   /// 등록 일시
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)

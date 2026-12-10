@@ -92,7 +92,12 @@ export class StoreBusinessHourResponseDto {
   /** 정기 휴무 — 휴무 요일도 시각을 가질 수 있다 */
   isRegularHoliday: boolean;
   openTime: string | null;
+  /** 익일 마감이면 다음 날 시각이라 openTime 보다 이르다 */
   closeTime: string | null;
+  /** 24시간 영업 — openTime · closeTime 은 null */
+  isOpen24Hours: boolean;
+  /** 익일 마감 — closeTime 이 다음 날 시각 */
+  closesNextDay: boolean;
   /** 이 요일에 저장된 브레이크 타임. 저장은 묶음(평일 · 주말) 값을 요일마다 넣은 것이다. */
   breakStartTime: string | null;
   breakEndTime: string | null;
@@ -101,7 +106,7 @@ export class StoreBusinessHourResponseDto {
 export class StoreBreakTimeResponseDto {
   /** HH:MM */
   startTime: string;
-  /** HH:MM */
+  /** HH:MM — startTime 보다 이르면 자정을 넘는 브레이크(익일) */
   endTime: string;
 }
 

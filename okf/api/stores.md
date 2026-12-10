@@ -4,20 +4,24 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T04:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:00:00Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
     title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-12-08T04:00:00Z
+    last_modified: 2026-12-10T07:00:00Z
   - id: store-operation-info
     resource: ../../src/stores/store-operation-info.ts
-    title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행), breakTimesOf, 이력 문구
-    last_modified: 2026-12-02T01:32:00Z
+    title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행 · 24시간 · 익일 마감 · 전날 겹침), breakTimesOf, 이력 문구
+    last_modified: 2026-12-10T07:00:00Z
   - id: store-operation-info-migration
     resource: ../../prisma/migrations/20261202001826_team1_store_operation_info/migration.sql
     title: stores.introduction · store_image_files 대표/서브 · store_business_hours · store_amenities
     last_modified: 2026-12-02T01:32:00Z
+  - id: store-business-hours-overnight-migration
+    resource: ../../prisma/migrations/20261210153925_team1_store_business_hours_overnight/migration.sql
+    title: store_business_hours.is_open_24_hours · closes_next_day 와 CHECK(익일 마감의 끝 < 시작, 두 칸의 짝)
+    last_modified: 2026-12-10T07:00:00Z
   - id: hq-store
     resource: ../../src/stores/hq-store.ts
     title: 본사 점포 — createHqStore · saveHqProfile · syncHqStatus · hqStatusOf(운영 조건 = missingForHqOperation, 주소 · 연락처 제외)
@@ -469,14 +473,33 @@ Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, fron
 
 - `introduction` — up to 500 characters, line breaks kept (`stores.introduction`, CHECK too).
 - `businessHours` — either empty or **all seven days** `MON`…`SUN` once each, as
-  `{ dayOfWeek, isRegularHoliday, openTime, closeTime }`. Times are 10-minute `HH:MM`; open and close
-  go together, and close must be after open — **a day running past midnight (or closing at 24:00) cannot
-  be stored yet**; the latest close is 23:50. A 정기 휴무 day may still carry hours. One row per day in
-  `store_business_hours`, TIME columns.
+  `{ dayOfWeek, isRegularHoliday, openTime, closeTime, isOpen24Hours?, closesNextDay? }`. Times are
+  10-minute `HH:MM` (00:00~23:50); open and close go together, and close must be after open on the same
+  day. A 정기 휴무 day may still carry hours. One row per day in `store_business_hours`, TIME columns.
+  - **24시간 영업 · 익일 마감** (2026-12-10, front request): `isOpen24Hours: true` with both times `null`
+    is a 24-hour day; `closesNextDay: true` takes a close **earlier** than the open (18:00 ~ 익일 02:00).
+    Both left out mean `false`, and the detail always returns both. Both `true`, a 24-hour day with times,
+    a next-day close without times, a next-day close equal to the open (「시작과 끝이 같습니다. 24시간
+    영업이면 00:00 ~ 00:00 으로 입력해 주세요.」 — front's screen has no checkbox: it types 00:00 ~ 00:00 for
+    24 hours and a close earlier than the open for 익일, and maps them to these flags) or later than the open
+    (more than a day) are 400. Without `closesNextDay` a close at or before the open is 400 「영업 끝 시각은
+    시작보다 뒤여야 합니다. 다음 날 새벽에 마감하면 익일 마감으로 보냅니다.」.
+  - **The previous day's next-day close may not pass today's open** — 「금요일 마감(익일 02:00)이 토요일
+    영업 시작보다 늦습니다.」, Sunday → Monday included; equal is allowed, and a 24-hour day or a day without
+    hours is not checked. This is a rule across rows, so only the app enforces it; the database's CHECKs
+    are per row (`store_business_hours_open_close_pair` re-added to accept close < open with `closes_next_day`, `store_business_hours_break_pair` re-added as end ≠ start,
+    `…_is_open_24_hours_fields`, `…_closes_next_day_fields`).
 - `breakTimes` — `{ weekday, weekend }` (월~금 · 토 · 일), each `{ startTime, endTime }` or null. The
   group value is written into every row of the group, so it must fall inside the hours of every day in
-  that group that has hours, and a group with no day of hours cannot have one (400s, e.g.
-  「주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.」). The detail rebuilds `breakTimes` from the rows
+  that group that has hours (a 24-hour day counts and takes any break), and a group with no day of hours
+  cannot have one (400s, e.g. 「주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.」). On a next-day-close day
+  the hours are two pieces, open ~ midnight and midnight ~ close, so a break inside either one fits
+  (18:00 ~ 익일 03:00 takes 01:00 ~ 01:30). **A break may cross midnight** (user decision 2026-12-10): an end
+  earlier than the start means 익일 (23:30 ~ 익일 00:30), with no extra field, and is taken only when every
+  open day of the group is a 24-hour or next-day-close day — on a next-day-close day its start must be in the
+  evening piece and its end in the after-midnight piece. Otherwise 400 「평일 브레이크 타임의 끝은 시작보다 뒤여야
+  합니다. 자정을 넘는 브레이크 타임은 익일 마감 · 24시간 영업 요일에만 넣습니다.」; start = end is 400
+  「… 브레이크 타임의 시작과 끝이 같습니다.」. The history writes it `주말 23:30~익일 00:30`. The detail rebuilds `breakTimes` from the rows
   (a group whose rows disagree reads as null) and also shows each day's `breakStartTime` · `breakEndTime`
   — **draw the group values**: a day without hours still carries its group's break. A group whose rows
   disagree (only a hand-edited DB) is written per day in the history, so saving it as null keeps what was lost.
@@ -484,7 +507,7 @@ Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, fron
   Swagger, `StoreAmenityValue` in Prisma, whose model took the plain name); the detail
   returns them in enum order. Stored as `store_amenities` rows, replaced as a set when changed.
 - Hours and amenities are rewritten only when they differ, and each changed item is one history row —
-  「점포 소개」, 「영업시간」 (`월 09:00~18:00 / … / 일 정기휴무`), 「브레이크 타임」 (`평일 15:00~16:00 / 주말 -`),
+  「점포 소개」, 「영업시간」 (`월 09:00~18:00 / … / 금 18:00~익일 02:00 / 토 24시간 / 일 정기휴무`), 「브레이크 타임」 (`평일 15:00~16:00 / 주말 -`),
   「편의시설」 (`주차 · 무선 인터넷`).
 
 # 사업자등록번호

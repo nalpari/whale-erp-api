@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-10
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 영업시간 24시간 영업 · 익일 마감(2026-12-10 front 요청): `businessHours[]` 에 선택 칸 `isOpen24Hours`(시각 null) · `closesNextDay`(끝 < 시작, 18:00 ~ 익일 02:00), 상세는 두 칸을 늘 싣는다. 둘 다 true · 24시간인데 시각 · 익일인데 시각 없음 · 익일 끝 = 시작(「시작과 끝이 같습니다. 24시간 영업이면 00:00 ~ 00:00 으로 입력해 주세요.」) · 익일 끝 > 시작은 400. 전날 익일 마감이 오늘 영업 시작보다 늦으면 400 「금요일 마감(익일 02:00)이 토요일 영업 시작보다 늦습니다.」(일 → 월 포함, 같은 시각은 됨, 오늘이 24시간 · 시각 없음이면 안 봄). 브레이크 타임은 익일 마감 요일의 자정 뒤 구간도, 24시간 요일은 어느 시각이든 영업시간 안. 브레이크도 자정을 넘을 수 있다(끝 < 시작, 사용자 결정 — 묶음의 영업 요일이 모두 익일 마감 · 24시간일 때만, 이력 「주말 23:30~익일 00:30」, `store_business_hours_break_pair` 를 끝 ≠ 시작으로 다시 걸기). 새 빌드가 마이그레이션 전 DB 에 붙으면 점포 상세 · 저장이 500(없는 칸)이라 컨테이너 교체는 `db:deploy` 직후에 한다(옛 빌드는 새 DB 에서도 안전). 이력 문구 「금 18:00~익일 02:00 / 토 24시간」. 마이그레이션 `20261210153925_team1_store_business_hours_overnight`(칸 2개, `store_business_hours_open_close_pair` 다시 걸기, CHECK `…_is_open_24_hours_fields` · `…_closes_next_day_fields`) — 머지 뒤 `db:deploy` 가 필요하다.
 * **Update**: [Payslips](/api/payslips.md) · [Staff member list, detail and detail summary](/api/staff-members.md) — PR #354 재영 리뷰 반영(WHALEERP-796, PAY-06 · PAY-21): 금액 미입력(확정 422 `DEDUCTION_MISSING` · 목록 검토 대기 필터 · 건수 · 행 사유)에 세는 상여 줄을 종류 있는 줄(`bonusTypeCode !== null`)만으로 — 종류 없는 옛 「상여」 줄은 비어도 확정을 막지 않는다(확정 취소한 옛 확정 · 발송 명세서, 배포 틈에 옛 api 가 만든 초안). 엔드포인트 · 응답 모양 · 마이그레이션 변경 없음. Staff member 문서는 `payslip-shared.ts` 메타만 갱신.
 
 ## 2026-12-09
