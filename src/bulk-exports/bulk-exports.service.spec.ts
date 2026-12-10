@@ -95,7 +95,40 @@ describe('BulkExportsService.download — 볼 수 있는가', () => {
   });
 });
 
-function archiveFixture(isHq = false, isPremiumApplied = true) {
+/** 주 줄 있는 파트타이머 명세서의 저장된 일자별 근무 내역(WHALEERP-794) — 9/7(월) 5시간 한 줄 */
+const WORK_ROWS = {
+  payslipWorkDays: [
+    {
+      workDate: new Date('2026-09-07T00:00:00.000Z'),
+      workedMinutes: 300,
+      overtimeMinutes: 0,
+      hourlyWage: 10_030,
+      baseAmount: 50_150,
+      overtimeAmount: 0,
+      amount: 50_150,
+    },
+  ],
+  payslipWorkWeeks: [
+    {
+      weekStartDate: new Date('2026-09-07T00:00:00.000Z'),
+      workedMinutes: 300,
+      priorMonthOvertimeMinutes: 0,
+      priorMonthOvertimeHourlyWage: null,
+      priorMonthOvertimeAmount: 0,
+      weeklyHolidayStatus: 'UNDER_15_HOURS',
+      priorMonthWorkedMinutes: 0,
+      weeklyHolidayBaseMinutes: 0,
+      weeklyHolidayHourlyWage: null,
+      weeklyHolidayAmount: 0,
+    },
+  ],
+};
+
+function archiveFixture(
+  isHq = false,
+  isPremiumApplied = true,
+  workRows: Partial<typeof WORK_ROWS> = {},
+) {
   const staffFind = jest
     .fn()
     .mockResolvedValue([
@@ -170,6 +203,7 @@ function archiveFixture(isHq = false, isPremiumApplied = true) {
           ],
           payslipWorkDays: [],
           payslipWorkWeeks: [],
+          ...workRows,
         },
       ]),
     },
@@ -254,6 +288,27 @@ describe('BulkExportsService.buildArchive — 가산 미적용 안내', () => {
       (model.mock.results[0].value as pdf.PayslipPdfModel).earningsNote,
     ).toBe(pdf.PREMIUM_OFF_NOTE);
     model.mockRestore();
+  });
+});
+
+describe('BulkExportsService.buildArchive — 일자별 근무 내역(WHALEERP-794)', () => {
+  it('주 줄 있는 파트타이머 명세서면 PDF 에 넘긴 칸에 일자별 근무 내역 줄이 담긴다', async () => {
+    const render = jest.spyOn(pdf, 'renderPayslipPdf');
+    const { service } = archiveFixture(false, true, WORK_ROWS);
+    await service.buildArchive('FM', FM_STORE, AT);
+    expect(
+      render.mock.calls[0][0].workBreakdown!.rows.map((r) => [
+        r.label,
+        r.amount,
+      ]),
+    ).toEqual([
+      ['9/7 (월)', '50,150원'],
+      ['주간 소계', '50,150원'],
+      ['주휴 수당', '0원'],
+      ['주간 소계(주휴 포함)', '50,150원'],
+      ['급여 소계', '50,150원'],
+    ]);
+    render.mockRestore();
   });
 });
 

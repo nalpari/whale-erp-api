@@ -355,6 +355,27 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
       expect(r.isDifferentFromItems).toBe(false);
     });
 
+    it('주에 속하지 않는 날짜 줄은 표 · 합 모두에서 빠진다', () => {
+      const s = stored();
+      // 2026-11-16(월) 주 줄은 없다
+      s.payslipWorkDays.push({
+        ...s.payslipWorkDays[2],
+        workDate: new Date('2026-11-16T00:00:00.000Z'),
+        baseAmount: 999,
+        overtimeAmount: 1,
+        amount: 1_000,
+      });
+      const r = workBreakdownOf(s, items(), { hidden: false })!;
+      expect(r.weeks.flatMap((w) => w.days.map((d) => d.workDate))).toEqual([
+        '2026-11-02',
+        '2026-11-04',
+        '2026-11-09',
+      ]);
+      expect(r.totalAmount).toBe(40_120 + 83_592 + 51_600);
+      // 기본급 · 연장근로수당 비교도 주에 든 날짜 줄만
+      expect(r.isDifferentFromItems).toBe(false);
+    });
+
     it('주휴 시간은 소수일 수 있다(÷ 5)', () => {
       const s = stored();
       s.payslipWorkWeeks[1] = {

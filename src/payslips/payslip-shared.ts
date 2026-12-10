@@ -328,10 +328,12 @@ export function workBreakdownOf(
       totalAmount: amount + w.weeklyHolidayAmount,
     };
   });
+  // 날짜 합은 주에 든 날짜 줄만 — 표에 보이는 줄과 같다
+  const shown = weeks.flatMap((w) => w.days);
   const sums: Record<string, number> = {
-    BASE_PAY: sumOf(days.map((d) => d.baseAmount)),
+    BASE_PAY: sumOf(shown.map((d) => d.baseAmount)),
     OVERTIME_PAY:
-      sumOf(days.map((d) => d.overtimeAmount)) +
+      sumOf(shown.map((d) => d.overtimeAmount)) +
       sumOf(weeks.map((w) => w.priorMonthOvertimeAmount)),
     WEEKLY_HOLIDAY_PAY: sumOf(weeks.map((w) => w.weeklyHolidayAmount)),
   };

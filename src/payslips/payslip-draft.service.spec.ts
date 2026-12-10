@@ -124,11 +124,20 @@ const MASTERS = [
   },
 ];
 
-const uniqueViolation = () =>
+/** pg 어댑터 모양의 P2002 — 제약 이름(index)은 driverAdapterError.cause.constraint 에 담긴다 */
+const uniqueViolation = (
+  constraint: { index?: string; fields?: string[] } = {
+    index: 'payslips_staff_member_id_period_start_date_period_end_date_key',
+  },
+) =>
   new Prisma.PrismaClientKnownRequestError('unique', {
     code: 'P2002',
     clientVersion: 'test',
+    meta: { driverAdapterError: { cause: { constraint } } },
   });
+/** 일자별 근무 내역의 (payslip_id, work_date) 키 위반 — 명세서 중복이 아니다 */
+const workDayViolation = () =>
+  uniqueViolation({ index: 'payslip_work_days_payslip_id_work_date_key' });
 
 describe('PayslipDraftService', () => {
   let service: PayslipDraftService;
@@ -745,9 +754,26 @@ describe('PayslipDraftService', () => {
 
     it('동시에 같은 명세서를 만들어 유일 제약에 걸리면 409', async () => {
       prisma.payslip.create.mockRejectedValue(uniqueViolation());
+      await expect(service.create(9, 30, '2026-10')).rejects.toMatchObject({
+        response: { code: 'PAYSLIP_EXISTS' },
+      });
+    });
+
+    it('제약 이름이 없으면 칸(staff_member_id · period_start_date)으로 본다 — 409', async () => {
+      prisma.payslip.create.mockRejectedValue(
+        uniqueViolation({
+          fields: ['staff_member_id', 'period_start_date', 'period_end_date'],
+        }),
+      );
       await expect(service.create(9, 30, '2026-10')).rejects.toBeInstanceOf(
         ConflictException,
       );
+    });
+
+    it('일자별 근무 내역 키 위반은 명세서 중복이 아니다 — 그대로 던진다', async () => {
+      const e = workDayViolation();
+      prisma.payslip.create.mockRejectedValue(e);
+      await expect(service.create(9, 30, '2026-10')).rejects.toBe(e);
     });
   });
 
@@ -1061,6 +1087,12 @@ describe('PayslipDraftService', () => {
         created: [],
         skipped: [{ staffMemberId: 30, staffName: '서지안', reason: 'EXISTS' }],
       });
+    });
+
+    it('일자별 근무 내역 키 위반은 건너뛰지 않고 던진다', async () => {
+      const e = workDayViolation();
+      prisma.payslip.create.mockRejectedValue(e);
+      await expect(service.bulkCreate(9, '2026-10')).rejects.toBe(e);
     });
 
     it('유일 제약 밖의 오류는 그대로 던진다', async () => {

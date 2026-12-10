@@ -707,6 +707,207 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     expect((await detail()).workBreakdown).toEqual(b);
   });
 
+  it('앞 달 근무 연장 가산(PAY-23) — 11월이 맡은 10/26 주의 40시간 초과가 10/31 에 매겨지면 가산분만 연장근로수당, 표 합 = 지급 항목 · 주 줄 없는 옛 명세서는 가산을 바꾸면 세 계산값 모두 새 계산(PAY-05, 2026-12-10)', async () => {
+    // 11/1 이 일요일. 앞 계약(10,030원, 월 ~ 토 8시간)이 10/30 에 끝나고 새 계약(10,320원, 월 · 수 · 금 5시간)이 11/1 에 시작 — 10/31 이
+    // 어느 계약에도 들지 않아 앞 달 몫으로 못 채우고 11월이 주 전체로 맡는다(pay-calculation.spec 「앞 달 근무 연장 가산」과 같은 입력)
+    const { staffMemberId: other } = await prisma.staffMember.create({
+      data: {
+        storeId,
+        name: '나가산',
+        phone: `0108${n}`,
+        employmentType: 'PART_TIME',
+        jobTitle: '홀',
+      },
+    });
+    try {
+      const contract = (
+        startDate: string,
+        endDate: string | null,
+        wageAmount: number,
+        weekdays: readonly ('MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT')[],
+        [from, to]: [number, number],
+      ) =>
+        prisma.contract.create({
+          data: {
+            staffMemberId: other,
+            storeId,
+            employmentType: 'PART_TIME',
+            contractMethod: 'PAPER',
+            startDate: day(startDate),
+            endDate: endDate === null ? null : day(endDate),
+            isHealthPensionInsured: false,
+            isEmploymentInjuryInsured: false,
+            wageAmount,
+            weeklyHoliday: 'SUN',
+            status: 'SIGNED',
+            createdBy: bmId,
+            contractWorkDays: {
+              create: weekdays.map((weekday) => ({
+                weekday,
+                startTime: time(from),
+                endTime: time(to),
+              })),
+            },
+          },
+        });
+      await contract(
+        '2026-01-01',
+        '2026-10-30',
+        10_030,
+        ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+        [9, 17],
+      );
+      await contract(
+        '2026-11-01',
+        null,
+        10_320,
+        ['MON', 'WED', 'FRI'],
+        [10, 15],
+      );
+      for (
+        let d = day('2026-10-26');
+        d <= day('2026-11-30');
+        d = new Date(d.getTime() + 86_400_000)
+      ) {
+        const ymd = d.toISOString().slice(0, 10);
+        const wd = d.getUTCDay();
+        const shift: [number, number] | null =
+          ymd <= '2026-10-31'
+            ? wd === 0
+              ? null
+              : [9, 17]
+            : [1, 3, 5].includes(wd)
+              ? [10, 15]
+              : null;
+        if (!shift) continue;
+        const { attendanceRecordId } = await prisma.attendanceRecord.create({
+          data: {
+            staffMemberId: other,
+            storeId,
+            kind: 'CHECK_IN',
+            recordedAt: at(ymd, shift[0]),
+            receivedAt: at(ymd, shift[0]),
+          },
+        });
+        await prisma.attendanceRecord.create({
+          data: {
+            staffMemberId: other,
+            storeId,
+            kind: 'CHECK_OUT',
+            recordedAt: at(ymd, shift[1]),
+            receivedAt: at(ymd, shift[1]),
+            checkInAttendanceRecordId: attendanceRecordId,
+          },
+        });
+      }
+
+      const { payslipId: otherPayslipId } = (
+        await send('post', '/payslips', 201, {
+          staffMemberId: other,
+          month: '2026-11',
+        })
+      ).body as { payslipId: number };
+      const d = (await send('get', `/payslips/${otherPayslipId}`, 200))
+        .body as Detail;
+      const calculated = (code: string) =>
+        d.items.find((i) => i.itemCode === code)!.calculatedAmount;
+      const b = d.workBreakdown!;
+      const days = b.weeks.flatMap((w) => w.days);
+      const sum = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
+      expect(d.isPremiumApplied).toBe(true);
+      // 480 × 10,030 × 0.5 ÷ 60 = 40,120
+      expect(b.weeks[0]).toMatchObject({
+        weekStartDate: '2026-10-26',
+        days: [],
+        priorMonthOvertimeAmount: 40_120,
+        weeklyHolidayStatus: 'OUTSIDE_CONTRACT',
+      });
+      expect(b.isDifferentFromItems).toBe(false);
+      // 기본급 = Σ 기본분 — 앞 달 날 연장을 기본급에서 빼지 않는다(13일 × 300 × 10,320 ÷ 60)
+      expect(calculated('BASE_PAY')).toBe(sum(days.map((x) => x.baseAmount)));
+      expect(calculated('BASE_PAY')).toBe(670_800);
+      expect(calculated('OVERTIME_PAY')).toBe(
+        sum(days.map((x) => x.overtimeAmount)) + 40_120,
+      );
+
+      // 옛 명세서(일자별 근무 내역 전에 만든 초안)를 흉내 낸다 — 두 표를 지우고 기본급 · 연장근로수당을 옛 방식 값으로 둔다. 옛 방식은
+      // 앞 달 날 연장을 기본급에서 1배(480 × 10,030 ÷ 60 = 80,240) 빼고 연장근로수당에 배율 전부(× 1.5 = 120,360)로 넣었다
+      await prisma.$executeRaw`DELETE FROM "payslip_work_days" WHERE "payslip_id" = ${otherPayslipId}`;
+      await prisma.$executeRaw`DELETE FROM "payslip_work_weeks" WHERE "payslip_id" = ${otherPayslipId}`;
+      const itemOf = (code: string) =>
+        d.items.find((i) => i.itemCode === code)!.payslipItemId;
+      await prisma.payslipItem.update({
+        where: { payslipItemId: itemOf('BASE_PAY') },
+        data: { calculatedAmount: 670_800 - 80_240 },
+      });
+      await prisma.payslipItem.update({
+        where: { payslipItemId: itemOf('OVERTIME_PAY') },
+        data: {
+          calculatedAmount: sum(days.map((x) => x.overtimeAmount)) + 120_360,
+        },
+      });
+      const old = (await send('get', `/payslips/${otherPayslipId}`, 200))
+        .body as Detail;
+      expect(old.workBreakdown).toBeNull();
+      // 화면이 하는 저장 — 보이는 값을 그대로 보내고 가산만 끈다
+      await send('put', `/payslips/${otherPayslipId}`, 200, {
+        updatedAt: old.updatedAt,
+        isPremiumApplied: false,
+        isWithholdingApplied: old.isWithholdingApplied,
+        items: old.items.map((i) => ({
+          payslipItemMasterId: i.payslipItemMasterId,
+          amount: i.isEntered ? (i.adjustedAmount ?? i.calculatedAmount) : null,
+        })),
+      });
+      const after = (await send('get', `/payslips/${otherPayslipId}`, 200))
+        .body as Detail;
+      const nb = after.workBreakdown!;
+      expect(nb).not.toBeNull();
+      expect(nb.isDifferentFromItems).toBe(false);
+      const nowCalculated = (code: string) =>
+        after.items.find((i) => i.itemCode === code)!.calculatedAmount;
+      const nbDays = nb.weeks.flatMap((w) => w.days);
+      // 가산 끔 — 앞 달 연장 가산분은 0, 기본급은 앞 달 연장을 빼지 않은 새 값 그대로
+      expect(nb.weeks[0].priorMonthOvertimeAmount).toBe(0);
+      expect(nowCalculated('BASE_PAY')).toBe(
+        sum(nbDays.map((x) => x.baseAmount)),
+      );
+      expect(nowCalculated('BASE_PAY')).toBe(670_800);
+      expect(nowCalculated('OVERTIME_PAY')).toBe(
+        sum(nbDays.map((x) => x.overtimeAmount)),
+      );
+      expect(nowCalculated('WEEKLY_HOLIDAY_PAY')).toBe(
+        sum(nb.weeks.map((w) => w.weeklyHolidayAmount)),
+      );
+      expect(
+        ['BASE_PAY', 'WEEKLY_HOLIDAY_PAY', 'OVERTIME_PAY']
+          .map((c) => nowCalculated(c)!)
+          .reduce((t, x) => t + x, 0),
+      ).toBe(nb.totalAmount);
+      const overtimeBefore = sum(days.map((x) => x.overtimeAmount)) + 120_360;
+      const overtimeAfter = nowCalculated('OVERTIME_PAY')!;
+      expect(after.logs.map((l) => l.summary)).toContain(
+        `가산 적용 해제 · 옛 명세서라 기본급 · 주휴수당도 새로 계산 · 기본급 590,560원 → 670,800원 · 연장근로수당 ${overtimeBefore.toLocaleString('ko-KR')}원 → ${overtimeAfter.toLocaleString('ko-KR')}원`,
+      );
+    } finally {
+      const mine = { staffMemberId: other };
+      const payslip = { payslip: mine };
+      await prisma.payslipLog.deleteMany({ where: payslip });
+      await prisma.payslipReviewReason.deleteMany({ where: payslip });
+      await prisma.payslipItem.deleteMany({ where: payslip });
+      await prisma.payslipWorkDay.deleteMany({ where: payslip });
+      await prisma.payslipWorkWeek.deleteMany({ where: payslip });
+      await prisma.payslip.deleteMany({ where: mine });
+      await prisma.attendanceRecord.deleteMany({
+        where: { ...mine, kind: 'CHECK_OUT' },
+      });
+      await prisma.attendanceRecord.deleteMany({ where: mine });
+      await prisma.contractWorkDay.deleteMany({ where: { contract: mine } });
+      await prisma.contract.deleteMany({ where: mine });
+      await prisma.staffMember.deleteMany({ where: mine });
+    }
+  });
+
   it('목록 — 상단 점포 범위의 점포 유형(storeTypes)으로 거른다, 모르는 유형은 400', async () => {
     const ids = async (types: string) =>
       (

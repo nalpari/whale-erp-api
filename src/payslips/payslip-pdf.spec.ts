@@ -1,6 +1,8 @@
+import PDFDocument from 'pdfkit';
 import type { MyPayslipDetailResponseDto } from './dto/my-payslip.response.dto';
 import {
   contentDisposition,
+  type PayslipPdfModel,
   payslipPdfFileName,
   payslipPdfModel,
   renderPayslipPdf,
@@ -478,6 +480,109 @@ describe('payslip PDF', () => {
       expect(
         pdf.toString('latin1').match(/\/Type \/Page\b/g)!.length,
       ).toBeGreaterThan(1);
+    });
+  });
+
+  describe('쪽 나눔 — 빈 쪽이 없고, 줄의 이름과 금액이 같은 쪽에', () => {
+    type Drawn = { page: number; text: string };
+    /** pdfkit 의 text · addPage 를 감싸 (쪽, 글자)를 모은다. 빈 글자('')는 뺀다 */
+    const draw = async (model: PayslipPdfModel) => {
+      const proto = PDFDocument.prototype as unknown as {
+        text: (...a: unknown[]) => unknown;
+        addPage: (...a: unknown[]) => unknown;
+      };
+      const { text, addPage } = proto;
+      let page = 0;
+      const texts: Drawn[] = [];
+      const textSpy = jest.spyOn(proto, 'text').mockImplementation(function (
+        this: unknown,
+        ...a: unknown[]
+      ) {
+        const t = String(a[0]);
+        if (t.trim()) texts.push({ page, text: t });
+        return text.apply(this, a);
+      });
+      const pageSpy = jest.spyOn(proto, 'addPage').mockImplementation(function (
+        this: unknown,
+        ...a: unknown[]
+      ) {
+        page++;
+        return addPage.apply(this, a);
+      });
+      try {
+        await renderPayslipPdf(model);
+      } finally {
+        textSpy.mockRestore();
+        pageSpy.mockRestore();
+      }
+      return { pages: page, texts };
+    };
+    const pageOf = (texts: Drawn[], text: string) => {
+      const found = texts.filter((t) => t.text === text);
+      expect(found).toHaveLength(1);
+      return found[0].page;
+    };
+    const model = (n: number): PayslipPdfModel => ({
+      title: '급여명세서',
+      info: [
+        ['급여 기간', '2026년 12월 1일 – 12월 31일'],
+        ['직원', '유하람'],
+        ['근무지', '모리커피 연남점'],
+        ['계약 유형', '파트타이머'],
+        ['발송일', '2027년 1월 10일'],
+      ],
+      ...(n > 0 && {
+        workBreakdown: {
+          rows: Array.from({ length: n }, (_, i) => ({
+            label: `R${i}`,
+            hours: '8 h',
+            wage: '10,320원',
+            amount: '82,560원',
+            // 몇 줄은 아래 작은 글자(주휴 미지급 까닭)
+            note: i % 7 === 6 ? '소정근로일 결근' : null,
+            group: i % 7 === 6,
+          })),
+          notice: '계산값 기준 내역이며 고친 금액과 다를 수 있습니다',
+        },
+      }),
+      earnings: Array.from({ length: 6 }, (_, i) => ({
+        name: `지급${i}`,
+        note: i % 2 === 0 ? `${i}시간 × 10,320원` : null,
+        amount: `E${i}원`,
+      })),
+      earningsNote: null,
+      deductions: Array.from({ length: 4 }, (_, i) => ({
+        name: `공제${i}`,
+        note: i === 0 ? '끝자리 세무 확인 대기(PAY-7)' : null,
+        amount: `D${i}원`,
+      })),
+      totals: [
+        ['지급 합계', 'GROSS원'],
+        ['공제 합계', 'DEDUCT원'],
+      ],
+      net: 'NET원',
+    });
+    const counts = [0, ...Array.from({ length: 18 }, (_, i) => 20 + i), 60];
+
+    it.each(counts)('일자별 표 %i줄', async (n) => {
+      const m = model(n);
+      const { pages, texts } = await draw(m);
+      // ① 글자 없는 쪽이 없다
+      for (let p = 1; p <= pages; p++)
+        expect(texts.some((t) => t.page === p)).toBe(true);
+      // ② 지급 · 공제 줄, 합계 · 실지급액의 이름과 금액이 같은 쪽
+      const pairs: [string, string][] = [
+        ...[...m.earnings, ...m.deductions].map(
+          (r) => [r.name, r.amount] as [string, string],
+        ),
+        ...m.totals,
+        ['실지급액', m.net],
+      ];
+      for (const [name, amount] of pairs)
+        expect([name, pageOf(texts, name)]).toEqual([
+          name,
+          pageOf(texts, amount),
+        ]);
     });
   });
 

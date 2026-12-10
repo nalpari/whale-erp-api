@@ -76,7 +76,8 @@ export class PayslipWorkWeekDto {
 
 /**
  * 파트타이머 명세서 일자별 근무 내역(WHALEERP-794, S-DOVWAR · PAY-23). 날짜 줄(+ 앞 달 근무 연장 가산) 합 = 기본급 + 연장근로수당,
- * 주휴 줄 합 = 주휴수당(계산값 기준). 소계 · 주휴 시간 · 안내 여부는 api 가 셈하고 화면은 그대로 쓴다
+ * 주휴 줄 합 = 주휴수당 — 표를 만든 시점의 계산값과 같다. 그 뒤 손으로 고치거나 가산만 바꾸면 다를 수 있다(isDifferentFromItems).
+ * 소계 · 주휴 시간 · 안내 여부는 api 가 셈하고 화면은 그대로 쓴다
  */
 export class PayslipWorkBreakdownDto {
   /** 급여 기간에 걸친 모든 주(월~일), weekStartDate 순. 1개 이상 */

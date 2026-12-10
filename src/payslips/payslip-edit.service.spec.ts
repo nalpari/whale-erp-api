@@ -17,6 +17,7 @@ import { CodesService } from '../codes/codes.service';
 import { PayslipEditService } from './payslip-edit.service';
 import { PayslipListService } from './payslip-list.service';
 import { payslipInsurance, payslipInsuranceMany } from './payslip-insurance';
+import { workBreakdownOf } from './payslip-shared';
 
 // 4대보험 가입 여부를 어느 계약에서 세는지는 payslip-insurance.spec 이 본다. 여기서는 기본으로 둘 다 가입(줄이 모두 보이는 예전
 // 동작)이고, 미가입은 그 시험에서 바꾼다(WHALEERP-756)
@@ -186,7 +187,11 @@ describe('PayslipEditService', () => {
     };
     payslipLog: { create: jest.Mock };
     payslipWorkDay: { deleteMany: jest.Mock; createMany: jest.Mock };
-    payslipWorkWeek: { deleteMany: jest.Mock; createMany: jest.Mock };
+    payslipWorkWeek: {
+      deleteMany: jest.Mock;
+      createMany: jest.Mock;
+      count: jest.Mock;
+    };
     codeItem: { findMany: jest.Mock };
   };
 
@@ -258,9 +263,11 @@ describe('PayslipEditService', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      // 저장된 주 줄 수 — 기본은 주 줄 있는 명세서(옛 명세서는 0, WHALEERP-794 리뷰 ③ A)
       payslipWorkWeek: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
+        count: jest.fn().mockResolvedValue(1),
       },
       // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
       codeItem: {
@@ -2347,6 +2354,78 @@ describe('PayslipEditService', () => {
       replaced();
     });
 
+    it('출퇴근이 바뀐 뒤 가산만 바꾸면 표는 새 계산으로, 기본급은 그대로라 isDifferentFromItems', async () => {
+      // 표가 있는 명세서. 그 뒤 출퇴근이 바뀌어 새 계산의 기본분 합(50,000)이 저장된 기본급 계산값(40,000)과 다르다
+      const stored = [
+        line(101, 'EARNING', '기본급', BASE, {
+          calculatedAmount: 40_000,
+          isEntered: true,
+        }),
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
+          calculatedAmount: 30_000,
+          isEntered: true,
+        }),
+        line(
+          104,
+          'EARNING',
+          '주휴수당',
+          master(2, 'WEEKLY_HOLIDAY_PAY', true),
+          {
+            calculatedAmount: 0,
+            isEntered: true,
+          },
+        ),
+      ];
+      prisma.payslipItem.findMany.mockResolvedValue(stored);
+      // 가산을 끈 새 계산 — 연장분 20,000(1배)
+      const day = {
+        ...BREAKDOWN.days[0],
+        overtimeAmount: 20_000,
+        amount: 70_000,
+      };
+      calculate.mockResolvedValue(
+        pay({
+          basePay: 50_000,
+          overtimePay: 20_000,
+          breakdown: { ...BREAKDOWN, days: [day] },
+        }),
+      );
+      await save({ isPremiumApplied: false });
+      // 저장된 줄 = 읽은 줄 + 고친 칸, 저장된 표 = 새로 쓴 줄
+      const items = stored.map((l) => {
+        const updated = (prisma.payslipItem.update.mock.calls as Args[][])
+          .map(([a]) => a)
+          .find(
+            (a) =>
+              (a.where as { payslipItemId: number }).payslipItemId ===
+              l.payslipItemId,
+          );
+        return {
+          itemCode: l.payslipItemMaster.itemCode,
+          ...l,
+          ...updated?.data,
+        };
+      });
+      expect(
+        items.find((i) => i.itemCode === 'OVERTIME_PAY')!.calculatedAmount,
+      ).toBe(20_000);
+      expect(items.find((i) => i.itemCode === 'BASE_PAY')).toMatchObject({
+        calculatedAmount: 40_000,
+        adjustedAmount: null,
+      });
+      const b = workBreakdownOf(
+        {
+          payslipWorkDays: call(prisma.payslipWorkDay.createMany).data as never,
+          payslipWorkWeeks: call(prisma.payslipWorkWeek.createMany)
+            .data as never,
+        },
+        items,
+        { hidden: false },
+      )!;
+      expect(b.weeks[0].days[0].overtimeAmount).toBe(20_000);
+      expect(b.isDifferentFromItems).toBe(true);
+    });
+
     it('금액만 고친 저장 · 고친 값을 계산값으로 되돌린 저장은 건드리지 않는다', async () => {
       await save({ items: [{ payslipItemMasterId: 1, amount: 900_000 }] });
       untouched();
@@ -2385,6 +2464,252 @@ describe('PayslipEditService', () => {
       }
       expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(2);
       untouched();
+    });
+
+    describe('저장된 주 줄이 없는 옛 명세서의 가산 변경 — 세 계산값 모두 새 계산(PAY-05, 2026-12-10 사용자 결정)', () => {
+      // 손계산(시급 10,000원). 9/28(월)~10/4(일) 주 — 앞 달 날(9/28~9/30) 근무 2,220분, 이 달 10/1 근무 300분, 하루 연장 없음.
+      // 주 합 2,520분이라 주 40시간 초과 120분이 앞 달 날에 매겨진다.
+      //   옛 방식: 기본급 = 300 × 10,000 ÷ 60 − 120 × 10,000 × 1 ÷ 60 = 50,000 − 20,000 = 30,000
+      //            연장 = 120 × 10,000 × 배율 ÷ 60 → 가산 켬 30,000 · 끔 20,000
+      //   새 방식(PAY-23): 기본급 = Σ 이 달 날 기본분 = 300 × 10,000 ÷ 60 = 50,000(앞 달 날 연장을 빼지 않는다)
+      //            연장 = Σ 앞 달 날 연장 가산분 = 120 × 10,000 × (배율 − 1) ÷ 60 → 켬 10,000 · 끔 0
+      //            주휴 = min(2,220 + 300, 2,400) × 10,000 ÷ 300 = 80,000
+      //   합: 끔 50,000 + 80,000 + 0 = 130,000 · 켬 50,000 + 80,000 + 10,000 = 140,000 — 옛 기본급 30,000 에 새 연장(끔 0)을
+      //   섞으면 110,000 으로, 앞 달 연장 120분 × 시급 × 1 = 20,000 을 덜 준다
+      const WEEKLY = master(2, 'WEEKLY_HOLIDAY_PAY', true);
+      const legacyBreakdown = (premium: boolean) => ({
+        days: [
+          {
+            workDate: '2026-10-01',
+            workedMinutes: 300,
+            overtimeMinutes: 0,
+            hourlyWage: 10_000,
+            baseAmount: 50_000,
+            overtimeAmount: 0,
+            amount: 50_000,
+          },
+        ],
+        weeks: [
+          {
+            weekStartDate: '2026-09-28',
+            workedMinutes: 300,
+            priorMonthOvertimeMinutes: 120,
+            priorMonthOvertimeHourlyWage: 10_000,
+            priorMonthOvertimeAmount: premium ? 10_000 : 0,
+            weeklyHolidayStatus: 'PAID',
+            priorMonthWorkedMinutes: 2_220,
+            weeklyHolidayBaseMinutes: 2_400,
+            weeklyHolidayHourlyWage: 10_000,
+            weeklyHolidayAmount: 80_000,
+          },
+        ],
+      });
+      const legacyPay = (premium: boolean) =>
+        pay({
+          basePay: 50_000,
+          weeklyHolidayPay: 80_000,
+          overtimePay: premium ? 10_000 : 0,
+          basis: {
+            basePay: { minutes: 300, text: '300분 × 10,000원' },
+            weeklyHolidayPay: {
+              minutes: 480,
+              text: '2,400분 × 10,000원 ÷ 300',
+            },
+            overtimePay: {
+              minutes: 120,
+              text: `2.0시간 × 10,000원 × ${premium ? '0.5' : '0'}`,
+            },
+          },
+          breakdown: legacyBreakdown(premium),
+        });
+      /** 옛 방식으로 저장된 세 줄. 주휴는 새 계산과 다르게 둔다(옛 계산으로 저장된 값) */
+      const legacyLines = (premium: boolean, over: object[] = []) => [
+        line(101, 'EARNING', '기본급', BASE, {
+          calculatedAmount: 30_000,
+          isEntered: true,
+          workMinutes: 180,
+          calculationText: '옛 기본급 식',
+          ...over[0],
+        }),
+        line(102, 'EARNING', '주휴수당', WEEKLY, {
+          calculatedAmount: 72_000,
+          isEntered: true,
+          workMinutes: 432,
+          calculationText: '옛 주휴 식',
+          ...over[1],
+        }),
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
+          calculatedAmount: premium ? 30_000 : 20_000,
+          isEntered: true,
+          workMinutes: 120,
+          calculationText: '옛 연장 식',
+          ...over[2],
+        }),
+      ];
+      const sent = (ls: ReturnType<typeof line>[]) =>
+        ls.map((l) => ({
+          payslipItemMasterId: l.payslipItemMasterId,
+          amount: l.adjustedAmount ?? l.calculatedAmount,
+        }));
+      const updateOf = (id: number) =>
+        (prisma.payslipItem.update.mock.calls as Args[][])
+          .map(([a]) => a)
+          .find(
+            (a) => (a.where as { payslipItemId: number }).payslipItemId === id,
+          );
+      /** 저장된 줄 = 읽은 줄 + 고친 칸 */
+      const savedItems = (stored: ReturnType<typeof line>[]) =>
+        stored.map((l) => ({
+          ...l,
+          itemCode: l.payslipItemMaster.itemCode,
+          ...updateOf(l.payslipItemId)?.data,
+        })) as (ReturnType<typeof line> & {
+          itemCode: string;
+          calculatedAmount: number | null;
+          adjustedAmount: number | null;
+        })[];
+      const savedBreakdown = (stored: ReturnType<typeof line>[]) =>
+        workBreakdownOf(
+          {
+            payslipWorkDays: call(prisma.payslipWorkDay.createMany)
+              .data as never,
+            payslipWorkWeeks: call(prisma.payslipWorkWeek.createMany)
+              .data as never,
+          },
+          savedItems(stored),
+          { hidden: false },
+        )!;
+
+      it.each([
+        ['켬 → 끔', true, false, '가산 적용 해제', 30_000, 0, 130_000],
+        ['끔 → 켬', false, true, '가산 적용 켬', 20_000, 10_000, 140_000],
+      ])(
+        '가산 %s — 세 줄의 계산값 · 시간 · 식을 새 계산으로, 표를 새로 쓰고, 처리 이력에 한 마디',
+        async (_, from, to, toggled, overtimeBefore, overtimeAfter, total) => {
+          prisma.payslip.findFirst.mockResolvedValue(
+            located({ isPremiumApplied: from }),
+          );
+          prisma.payslipWorkWeek.count.mockResolvedValue(0);
+          const stored = legacyLines(from);
+          prisma.payslipItem.findMany.mockResolvedValue(stored);
+          const p = legacyPay(to);
+          calculate.mockResolvedValue(p);
+          await save({ isPremiumApplied: to, items: sent(stored) });
+
+          // 판정(주 줄 수)은 표를 지우기 전에 센다
+          expect(prisma.payslipWorkWeek.count).toHaveBeenCalledWith({
+            where: { payslipId: 40 },
+          });
+          expect(
+            prisma.payslipWorkWeek.count.mock.invocationCallOrder[0],
+          ).toBeLessThan(
+            prisma.payslipWorkWeek.deleteMany.mock.invocationCallOrder[0],
+          );
+          expect(prisma.payslipWorkDay.deleteMany).toHaveBeenCalled();
+          expect(prisma.payslipWorkDay.createMany).toHaveBeenCalled();
+          expect(prisma.payslipWorkWeek.createMany).toHaveBeenCalled();
+          for (const [id, amount, b] of [
+            [101, 50_000, p.basis.basePay],
+            [102, 80_000, p.basis.weeklyHolidayPay],
+            [103, overtimeAfter, p.basis.overtimePay],
+          ] as const)
+            expect(updateOf(id)).toEqual({
+              where: { payslipItemId: id },
+              data: {
+                calculatedAmount: amount,
+                adjustedAmount: null,
+                isEntered: true,
+                workMinutes: b.minutes,
+                calculationText: b.text,
+              },
+            });
+          // 세 계산값 합 = 표(새 방식) 합, 안내 없음
+          const items = savedItems(stored);
+          const b = savedBreakdown(stored);
+          expect(items.reduce((s, i) => s + (i.calculatedAmount ?? 0), 0)).toBe(
+            total,
+          );
+          expect(b.totalAmount).toBe(total);
+          expect(b.isDifferentFromItems).toBe(false);
+          expect(logSummary()).toBe(
+            `${toggled} · 옛 명세서라 기본급 · 주휴수당도 새로 계산 · 기본급 30,000원 → 50,000원 · 주휴수당 72,000원 → 80,000원 · 연장근로수당 ${overtimeBefore.toLocaleString('ko-KR')}원 → ${overtimeAfter.toLocaleString('ko-KR')}원`,
+          );
+        },
+      );
+
+      it('세 줄 모두 고친 값이 있으면 고친 값은 그대로, 계산값만 새 값 · 식은 「직접 입력」 — 금액 줄 없음, 표와 달라 isDifferentFromItems', async () => {
+        prisma.payslipWorkWeek.count.mockResolvedValue(0);
+        const stored = legacyLines(true, [
+          { adjustedAmount: 35_000 },
+          { adjustedAmount: 75_000 },
+          { adjustedAmount: 33_000 },
+        ]);
+        prisma.payslipItem.findMany.mockResolvedValue(stored);
+        calculate.mockResolvedValue(legacyPay(false));
+        await save({ isPremiumApplied: false, items: sent(stored) });
+
+        for (const [id, calculated, adjusted, minutes, text] of [
+          [101, 50_000, 35_000, 300, '직접 입력'],
+          [102, 80_000, 75_000, 480, '직접 입력'],
+          [103, 0, 33_000, 120, '2.0시간 · 직접 입력'],
+        ] as const)
+          expect(updateOf(id)).toEqual({
+            where: { payslipItemId: id },
+            data: {
+              calculatedAmount: calculated,
+              adjustedAmount: adjusted,
+              isEntered: true,
+              workMinutes: minutes,
+              calculationText: text,
+            },
+          });
+        expect(savedBreakdown(stored).isDifferentFromItems).toBe(true);
+        expect(logSummary()).toBe(
+          '가산 적용 해제 · 옛 명세서라 기본급 · 주휴수당도 새로 계산',
+        );
+      });
+
+      it('주 줄 있는 명세서는 연장근로수당만 새 값 — 기본급 · 주휴수당은 그대로, 이력에 한 마디 없음', async () => {
+        const stored = legacyLines(true);
+        prisma.payslipItem.findMany.mockResolvedValue(stored);
+        calculate.mockResolvedValue(legacyPay(false));
+        await save({ isPremiumApplied: false, items: sent(stored) });
+
+        expect(updateOf(101)).toBeUndefined();
+        expect(updateOf(102)).toBeUndefined();
+        expect(updateOf(103)!.data).toMatchObject({
+          calculatedAmount: 0,
+          adjustedAmount: null,
+        });
+        expect(prisma.payslipWorkWeek.createMany).toHaveBeenCalled();
+        expect(logSummary()).toBe(
+          '가산 적용 해제 · 연장근로수당 30,000원 → 0원',
+        );
+      });
+
+      it('내역이 없는 계산(옛 정직원 명세서 — breakdown null)은 주 줄이 없어도 지금 동작 그대로, 이력에 한 마디 없음', async () => {
+        prisma.payslip.findFirst.mockResolvedValue(
+          located({ employmentType: 'FULL_TIME', isWithholdingApplied: false }),
+        );
+        prisma.payslipWorkWeek.count.mockResolvedValue(0);
+        const stored = legacyLines(true);
+        prisma.payslipItem.findMany.mockResolvedValue(stored);
+        calculate.mockResolvedValue({ ...legacyPay(false), breakdown: null });
+        await save({
+          isPremiumApplied: false,
+          isWithholdingApplied: false,
+          items: sent(stored),
+        });
+
+        expect(prisma.payslipWorkWeek.count).not.toHaveBeenCalled();
+        expect(updateOf(101)).toBeUndefined();
+        expect(updateOf(102)).toBeUndefined();
+        expect(updateOf(103)!.data).toMatchObject({ calculatedAmount: 0 });
+        expect(prisma.payslipWorkWeek.createMany).not.toHaveBeenCalled();
+        expect(logSummary()).toBe(
+          '가산 적용 해제 · 연장근로수당 30,000원 → 0원',
+        );
+      });
     });
   });
 });

@@ -4,6 +4,7 @@ import {
   calculatePay as rawCalculatePay,
   ContractTerms,
   hoursText,
+  mondayOf,
   roundDiv,
   PayInput,
   PayResult,
@@ -14,6 +15,8 @@ const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
 
 /**
  * 불변식(PAY-23, WHALEERP-794) — 파트타이머 세 금액은 일자별 근무 내역 줄의 합이다. 날짜 줄은 금액 = 기본분 + 연장분, 0 ≤ 연장 분 ≤ 근무 분.
+ * 주 줄은 앞 달 연장 분 0 ⇔ 그 시급 null(그때 금액 0), 주휴 지급 ⇔ 주휴 시급 있음(미지급이면 금액 · 기준 분 · 앞 달 근무 분 0), 기준 분 ≤ 40시간,
+ * 주 시작은 월요일. 날짜 · 주는 겹치지 않고, 날짜 줄은 모두 어느 주에 들며, 주 근무 분 = 그 주 날짜 줄 합. 분 · 금액은 0 이상.
  * 정직원 · 세 금액 미계산이면 내역이 없다. 이 파일의 모든 calculatePay 호출에서 단언한다.
  */
 function expectInvariant(input: PayInput, r: PayResult) {
@@ -30,7 +33,13 @@ function expectInvariant(input: PayInput, r: PayResult) {
   expect(r.weeklyHolidayPay).toBe(
     sum(b.weeks.map((w) => w.weeklyHolidayAmount)),
   );
+  const nonNegative = (row: object) => {
+    for (const [key, value] of Object.entries(row))
+      if (typeof value === 'number')
+        expect([key, value >= 0]).toEqual([key, true]);
+  };
   for (const d of b.days) {
+    nonNegative(d);
     expect(d.amount).toBe(d.baseAmount + d.overtimeAmount);
     expect(d.overtimeMinutes).toBeGreaterThanOrEqual(0);
     expect(d.overtimeMinutes).toBeLessThanOrEqual(d.workedMinutes);
@@ -39,6 +48,36 @@ function expectInvariant(input: PayInput, r: PayResult) {
     ).toBe(true);
   }
   expect(b.weeks.length).toBeGreaterThan(0);
+  const mondays = b.weeks.map((w) => w.weekStartDate);
+  expect(new Set(b.days.map((d) => d.workDate)).size).toBe(b.days.length);
+  expect(new Set(mondays).size).toBe(mondays.length);
+  for (const d of b.days) expect(mondays).toContain(mondayOf(d.workDate));
+  for (const w of b.weeks) {
+    nonNegative(w);
+    expect(mondayOf(w.weekStartDate)).toBe(w.weekStartDate);
+    expect(w.workedMinutes).toBe(
+      sum(
+        b.days
+          .filter((d) => mondayOf(d.workDate) === w.weekStartDate)
+          .map((d) => d.workedMinutes),
+      ),
+    );
+    expect(w.priorMonthOvertimeMinutes === 0).toBe(
+      w.priorMonthOvertimeHourlyWage === null,
+    );
+    if (w.priorMonthOvertimeMinutes === 0)
+      expect(w.priorMonthOvertimeAmount).toBe(0);
+    expect(w.weeklyHolidayStatus === 'PAID').toBe(
+      w.weeklyHolidayHourlyWage !== null,
+    );
+    if (w.weeklyHolidayStatus !== 'PAID')
+      expect([
+        w.weeklyHolidayAmount,
+        w.weeklyHolidayBaseMinutes,
+        w.priorMonthWorkedMinutes,
+      ]).toEqual([0, 0, 0]);
+    expect(w.weeklyHolidayBaseMinutes).toBeLessThanOrEqual(2400);
+  }
 }
 
 const calculatePay = (input: PayInput): PayResult => {

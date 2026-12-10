@@ -132,7 +132,7 @@ function workRowsOf(
             '주휴 수당',
             '',
             '',
-            won(0),
+            won(w.weeklyHolidayAmount),
             labelOf('PayslipWeeklyHolidayStatus', w.weeklyHolidayStatus),
           ),
     );
@@ -281,6 +281,16 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
 
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
+  const bottom = doc.page.height - doc.page.margins.bottom;
+  /** 남은 높이가 h 보다 모자라면 다음 장으로 — 넘겼으면 true. 한 줄(이름 · 금액)이 두 장에 갈리거나 빈 장이 생기지 않게 그리기 전에 잰다 */
+  const ensure = (h: number) => {
+    if (doc.y + h <= bottom) return false;
+    doc.addPage();
+    return true;
+  };
+  /** 작은 글자(8.5pt) 한 덩이의 높이 — 위 1pt 띄움 포함. 글꼴을 R 8.5 로 바꾼다 */
+  const noteHeight = (note: string | null) =>
+    note ? doc.font('R').fontSize(8.5).heightOfString(note, { width }) + 1 : 0;
   const rule = (color = LINE) => {
     doc
       .moveTo(left, doc.y)
@@ -289,12 +299,25 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
       .strokeColor(color)
       .stroke();
   };
-  /** 왼쪽 이름(아래 작은 글자) · 오른쪽 금액 한 줄 */
-  const pair = (
+  type PairOptions = { bold?: boolean; size?: number; note?: string | null };
+  /** pair 한 줄의 높이 — 금액 · 이름(65% 너비) 가운데 큰 값 + 작은 글자. 글꼴을 바꾸므로 그리기 전에 다시 잡는다 */
+  const pairHeight = (
     name: string,
     value: string,
-    { bold = false, size = 11, note = null as string | null } = {},
+    { bold = false, size = 11, note = null }: PairOptions = {},
   ) => {
+    doc.font(bold ? 'B' : 'R').fontSize(size);
+    return (
+      Math.max(
+        doc.heightOfString(value, { width }),
+        doc.heightOfString(name, { width: width * 0.65 }),
+      ) + noteHeight(note)
+    );
+  };
+  /** 왼쪽 이름(아래 작은 글자) · 오른쪽 금액 한 줄 */
+  const pair = (name: string, value: string, options: PairOptions = {}) => {
+    const { bold = false, size = 11, note = null } = options;
+    ensure(pairHeight(name, value, options));
     const top = doc.y;
     doc
       .font(bold ? 'B' : 'R')
@@ -316,6 +339,14 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
     total: [string, string],
   ) => {
     doc.moveDown(0.8);
+    // 머리(제목 + 선) 와 첫 줄이 같은 장에
+    doc.font('B').fontSize(13);
+    const headHeight =
+      doc.heightOfString(head, { width }) + doc.currentLineHeight(true) * 0.8;
+    const firstHeight = rows[0]
+      ? pairHeight(rows[0].name, rows[0].amount, { note: rows[0].note })
+      : doc.font('R').fontSize(10).heightOfString('항목 없음', { width });
+    ensure(headHeight + firstHeight);
     doc.font('B').fontSize(13).fillColor(INK).text(head, left, doc.y);
     doc.moveDown(0.3);
     rule(INK);
@@ -351,7 +382,6 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
   }
   if (model.workBreakdown) {
     // 일자별 근무 내역(WHALEERP-794) — 지급 항목 위. 50줄 안팎이라 줄마다 남은 높이를 보고 넘친다면 다음 장에 머리줄부터 다시 그린다
-    const bottom = doc.page.height - doc.page.margins.bottom;
     const cols = [
       { x: left, w: width * 0.34, align: 'left' as const },
       { x: left + width * 0.34, w: width * 0.3, align: 'right' as const },
@@ -383,10 +413,9 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
     doc.moveDown(0.5);
     head();
     for (const r of model.workBreakdown.rows) {
-      if (doc.y + 30 > bottom) {
-        doc.addPage();
-        head();
-      }
+      const noteH = noteHeight(r.note);
+      doc.font(r.group ? 'B' : 'R').fontSize(9.5);
+      if (ensure(doc.currentLineHeight(true) + noteH)) head();
       line([r.label, r.hours, r.wage, r.amount], r.group);
       if (r.note)
         doc
@@ -415,8 +444,11 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
   table('공제 항목', model.deductions, model.totals[1]);
 
   doc.moveDown(1);
+  // 선과 실지급액이 같은 장에
+  const gap = doc.currentLineHeight(true) * 0.6;
+  ensure(gap + pairHeight('실지급액', model.net, { bold: true, size: 16 }));
   rule(INK);
-  doc.moveDown(0.6);
+  doc.y += gap;
   pair('실지급액', model.net, { bold: true, size: 16 });
   doc.moveDown(1.2);
   doc
