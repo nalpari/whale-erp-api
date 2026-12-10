@@ -2712,6 +2712,64 @@ describe('PayslipEditService', () => {
         expect(savedBreakdown(a).isDifferentFromItems).toBe(false);
         expect(logSummary()).toBe('가산 적용 해제');
       });
+
+      it.each([
+        ['기간 끝 계약이 없으면', []],
+        [
+          '기간 끝 계약 시급이 null 이면',
+          [
+            {
+              start: '2026-01-01',
+              end: null,
+              hourlyWage: null,
+              baseHours: null,
+              contractDays: {},
+              includedOvertimeMinutes: 0,
+            },
+          ],
+        ],
+      ])(
+        '연장 0 분 · %s 식 없이 시간만 「0.0시간」 — 저장은 그대로 된다(금액 0, 이력)',
+        async (_, contracts) => {
+          payInput.mockResolvedValue({ periodEnd: '2026-10-31', contracts });
+          const a = arrange({
+            days: [
+              storedDay({
+                workedMinutes: 300,
+                overtimeMinutes: 0,
+                overtimeAmount: 0,
+                amount: 50_000,
+              }),
+            ],
+            stored: items([
+              {},
+              {
+                calculatedAmount: 0,
+                workMinutes: 0,
+                calculationText: '0.0시간 × 10,320원 × 1.5배',
+              },
+            ]),
+          });
+          await a.save(false);
+
+          expect(calculate).not.toHaveBeenCalled();
+          untouched();
+          expect(prisma.payslipWorkDay.update).not.toHaveBeenCalled();
+          expect(prisma.payslipWorkWeek.update).not.toHaveBeenCalled();
+          expect(itemUpdate(103)).toEqual({
+            where: { payslipItemId: 103 },
+            data: {
+              calculatedAmount: 0,
+              adjustedAmount: null,
+              isEntered: true,
+              workMinutes: 0,
+              calculationText: '0.0시간',
+            },
+          });
+          expect(savedBreakdown(a).isDifferentFromItems).toBe(false);
+          expect(logSummary()).toBe('가산 적용 해제');
+        },
+      );
     });
 
     it('금액만 고친 저장 · 고친 값을 계산값으로 되돌린 저장은 건드리지 않는다', async () => {

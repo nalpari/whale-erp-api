@@ -1762,4 +1762,15 @@ describe('repriceOvertime (가산만 바꾼 저장 — 저장된 표의 연장�
       }).basis,
     ).toEqual({ minutes: 0, text: '0.0시간 × 10,000원 × 1.5배' });
   });
+
+  it('연장 0 분에 fallbackWage 가 null(기간 끝 계약 없음 · 시급 null)이면 식 없이 시간만 「0.0시간」 — 금액 0', () => {
+    const on = calculatePay(partTimer());
+    const r = repriceOvertime(storedOf(on), {
+      isPremiumApplied: false,
+      fallbackWage: null,
+    });
+    expect(r.overtimePay).toBe(0);
+    expect(r.days.every((d) => d.overtimeAmount === 0)).toBe(true);
+    expect(r.basis).toEqual({ minutes: 0, text: '0.0시간' });
+  });
 });

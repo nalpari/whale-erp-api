@@ -4,12 +4,12 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:08:59Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:17:35Z }
 sources:
   - id: pay-calculation
     resource: ../../src/payslips/pay-calculation.ts
     title: calculatePay — 기본급 · 주휴수당 · 연장근로수당과 파트타이머 일자별 근무 내역(breakdown, PAY-23) · repriceOvertime(가산만 바꾼 저장 — 저장된 표의 연장만 다시 셈)
-    last_modified: 2026-12-10T07:08:59Z
+    last_modified: 2026-12-10T07:17:35Z
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
     title: pickedStores — 목록 · 발송의 점포 조건(storeIds · storeTypes, 본사 HQ 포함) · 보이는 줄 isShown(3.3% · 4대보험 가입) · 금액 미입력 판정 isAmountMissing(공제 · 종류 있는 상여 줄, 옛 「상여」 줄 제외)
@@ -49,7 +49,7 @@ sources:
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류 · 비과세 상한)
-    last_modified: 2026-12-10T07:08:59Z
+    last_modified: 2026-12-10T07:17:35Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -337,7 +337,7 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   기본분 + 그 값, 주 줄 앞 달 근무 연장 가산 = HALF_UP(앞 달 분 × 그 줄 시급 × (배율 − 1) ÷ 60) **줄 하나로 한 번**(저장된 주 줄에 앞 달
   날마다의 분 · 시급이 없다 — 앞 달 연장이 하루면 초안 · 다시 계산과 같고, 여러 날에 나뉘면 몇 원 다를 수 있다, 승인 때 볼 점 5).
   연장근로수당 계산값 = 표의 연장 합, 시간 = Σ 날짜 줄 연장 분 + Σ 앞 달 분, 식은 `calculatePay` 와 같은 `overtimeText`(앞 달 줄 시급 먼저,
-  이어 날짜 순, 연장 0 분이면 기간 끝 계약 시급 0 분 한 구간 — 그때만 계약을 읽는다). 표 · 기본급 · 주휴수당은 그대로라 그사이 출퇴근이
+  이어 날짜 순, 연장 0 분이면 기간 끝 계약 시급 0 분 한 구간 — 그때만 계약을 읽고, 기간 끝 계약이 없거나 시급이 null 이면 식 없이 「0.0시간」만 남기고 저장은 그대로 한다). 표 · 기본급 · 주휴수당은 그대로라 그사이 출퇴근이
   바뀌었어도 표 합 = 지급 항목이고 가산만 바꾼 저장으로 안내가 뜨지 않는다(전에는 표만 지금 출퇴근으로 새로 써 표 합 ≠ 기본급이 되고
   원래 표가 지워졌다). 고친 연장근로수당은 지키고 계산값 칸만, 식은 「N시간 · 직접 입력」. **저장된 주 줄이 없는 옛 파트타이머 명세서**
   (일자별 근무 내역 전에 만든 작성 중 · 검토 중 — 새 계산에 내역이 있고 읽은 주 줄 수 0)는 기본급 · 주휴수당 · 연장근로수당 셋 모두 새 계산값 ·

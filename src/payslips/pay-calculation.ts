@@ -813,14 +813,15 @@ export interface RepricedOvertime {
  * - 주 줄: 앞 달 연장 분 > 0 이면 HALF_UP(분 × 그 줄 시급 × (배율 − 1) ÷ 60) — 줄 하나로 한 번(저장된 주 줄에 앞 달 날마다의 분 ·
  *   시급이 없다. 앞 달 연장이 하루면 calculatePay 의 날마다 합과 같다). 가산 끔이면 0.
  * - 시간 = Σ 날짜 줄 연장 분 + Σ 앞 달 분, 식 = calculatePay 와 같은 overtimeText(구간은 앞 달 줄 시급 먼저, 이어 날짜 줄 순).
- *   fallbackWage(기간 끝 계약 시급)는 연장 분이 모두 0 일 때만 식에 쓰인다.
+ *   fallbackWage(기간 끝 계약 시급)는 연장 분이 모두 0 일 때만 식에 쓰인다. 그때 null(기간 끝 계약 없음 · 시급 null)이면 식 없이
+ *   시간만 「0.0시간」(withHours) — 금액에는 시급이 필요 없어 저장은 막지 않는다(PR #357 리뷰).
  */
 export function repriceOvertime(
   stored: StoredOvertimeRows,
   {
     isPremiumApplied,
     fallbackWage,
-  }: { isPremiumApplied: boolean; fallbackWage: number },
+  }: { isPremiumApplied: boolean; fallbackWage: number | null },
 ): RepricedOvertime {
   const rateFraction = overtimeRateOf(isPremiumApplied);
   const [num, den] = rateFraction;
@@ -866,7 +867,14 @@ export function repriceOvertime(
     overtimePay,
     basis: withHours(
       sum([...overtimeByWage.values()]),
-      overtimeText(overtimeByWage, overtimePay, rateFraction, fallbackWage),
+      overtimeByWage.size === 0 && fallbackWage === null
+        ? null
+        : overtimeText(
+            overtimeByWage,
+            overtimePay,
+            rateFraction,
+            fallbackWage ?? 0,
+          ),
     ),
   };
 }

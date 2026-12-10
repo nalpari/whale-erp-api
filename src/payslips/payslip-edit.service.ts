@@ -433,14 +433,13 @@ export class PayslipEditService {
           const overtimeMinutes =
             workDays.reduce((s, d) => s + d.overtimeMinutes, 0) +
             workWeeks.reduce((s, w) => s + w.priorMonthOvertimeMinutes, 0);
-          // 식의 0 분 구간 시급(기간 끝 계약 시급, calculatePay 와 같다) — 연장 분이 모두 0 일 때만 쓰여 그때만 계약을 읽는다
-          let fallbackWage = 0;
+          // 식의 0 분 구간 시급(기간 끝 계약 시급, calculatePay 와 같다) — 연장 분이 모두 0 일 때만 쓰여 그때만 계약을 읽는다.
+          // 초안 뒤 계약이 지워졌거나 시급이 비었으면 null — 식 없이 시간만 남기고 저장은 그대로 한다(PR #357 리뷰)
+          let fallbackWage: number | null = null;
           if (overtimeMinutes === 0) {
             const input = await payInputOf(tx, await payslipBasis());
-            fallbackWage = contractOn(
-              input.contracts,
-              input.periodEnd,
-            )!.hourlyWage!;
+            fallbackWage =
+              contractOn(input.contracts, input.periodEnd)?.hourlyWage ?? null;
           }
           const repriced = repriceOvertime(
             {
