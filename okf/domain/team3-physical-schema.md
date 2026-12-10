@@ -4,8 +4,12 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T05:19:40Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T09:02:57Z }
 sources:
+  - id: payslip-work-breakdown
+    resource: ../../prisma/migrations/20261207174143_team3_payslip_work_breakdown/migration.sql
+    title: 파트타이머 급여명세서 일자별 근무 내역 payslip_work_days · payslip_work_weeks (WHALEERP-794, PAY-23)
+    last_modified: 2026-12-07T09:02:57Z
   - id: contract-end-reason
     resource: ../../prisma/migrations/20261203104252_team3_contract_end_reason/migration.sql
     title: 근로계약 종료 이유 end_reason · 대체한 새 계약 replaced_by_contract_id (WHALEERP-786)
@@ -234,6 +238,23 @@ NULL means the app still asks — every account that existed before is NULL) and
 가입 · 강제 비밀번호 변경), so a separate table keeps the 1팀 table untouched and matches how 직원 consents already sit by
 `account_id` (`location_consents`). Written by hand into the migration and the 3팀 section of `schema.prisma`, like
 `bulk_exports` at first; `_model.py` · `docs/raw` · the front logical catalog have not caught up yet.
+
+**A part-timer payslip keeps its 일자별 근무 내역** (WHALEERP-794, 운영 정책 PAY-23 · 명세 S-DOVWAR, 2026-12-07 사용자 승인).
+`20261207174143_team3_payslip_work_breakdown` adds enum `payslip_weekly_holiday_status` (지급 · 소정 주 15시간 미만 · 소정근로일 결근 ·
+근로계약 기간 밖 날 포함 · 앞 달 명세서에서 지급 · 다음 달 명세서에서 셈) and two child tables of `payslips`, both FK RESTRICT like
+the other four: `payslip_work_days` (one row per day in the pay period the staff checked in, 0분 included — minutes, overtime minutes,
+that day's 시급, 기본분, 연장분, 금액; unique `(payslip_id, work_date)`) and `payslip_work_weeks` (one row per Monday-to-Sunday week the
+period touches — 주간 근무 분, 앞 달 근무 연장 분 · 시급 · 가산, 주휴 status · 앞 달 근무 분 · 기준 분 · 시급 · 금액; unique
+`(payslip_id, week_start_date)`). The amounts are the won values the calculation used — the three part-timer amounts are their sums.
+Ten CHECKs live only in the SQL: `amount = base_amount + overtime_amount`, `overtime_minutes BETWEEN 0 AND worked_minutes`,
+non-negative amounts, `week_start_date` is a Monday (`ISODOW = 1`), `weekly_holiday_base_minutes <= 2400`, the 앞 달 연장 시급 is
+present exactly when its minutes are, the 주휴 시급 exactly when `PAID`, and a non-`PAID` week has no 주휴 amount · minutes.
+Week totals, 주휴 시간 (÷ 5), the period total and the weekday are not stored — the api computes them per response. Rows are written
+at draft creation, 「출퇴근으로 다시 계산」 and a 가산 switch save, and never backfilled; the payslip purge deletes them before the
+payslip. Written by hand into the migration and the 3팀 section of `schema.prisma` (enum, two models, and the two back-relations on
+`Payslip` — a `_build_prisma.py` run before the catalog catches up drops them); `_model.py` · `docs/raw` · the front logical
+catalog have not caught up yet. Shared-DB rollout: `pnpm db:deploy` after merge, then replace the container right away — the new
+code reads these tables on every payslip detail, draft and recalculation.
 
 **After the freeze, 생년월일 정정 adds two enum values.** `20261026110852_team3_account_birth_date_correction` (WHALEERP-602) adds `BIRTH_DATE` to `account_change_field` and `ADMIN_CORRECTION` to `account_change_channel` (values appended, so the 화면 order is the order added) and rewrites their `COMMENT ON TYPE` plus four column comments. `schema.sql`, `_model.py` and `schema.prisma` were edited by hand to match; the generator was not run (it needs `whale-erp-front` beside this repository).
 
