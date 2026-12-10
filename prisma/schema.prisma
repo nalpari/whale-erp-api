@@ -1600,6 +1600,8 @@ model Payslip {
   payslipReviewReasons PayslipReviewReason[]
   payslipDispatches    PayslipDispatch[]
   payslipLogs          PayslipLog[]
+  payslipWorkDays      PayslipWorkDay[]
+  payslipWorkWeeks     PayslipWorkWeek[]
 
   @@unique([staffMemberId, periodStartDate, periodEndDate], map: "payslips_staff_member_id_period_start_date_period_end_date_key")
   @@index([storeId, periodStartDate], map: "payslips_store_id_period_start_date_idx")
@@ -2211,6 +2213,80 @@ model BulkExportDownloadLog {
 
   @@index([bulkExportId], map: "bulk_export_download_logs_bulk_export_id_idx")
   @@map("bulk_export_download_logs")
+}
+
+// 파트타이머 급여명세서 일자별 근무 내역(WHALEERP-794 · PAY-23 · S-DOVWAR, 20261210114237_team3_payslip_work_breakdown). 3팀 논리 카탈로그에
+// 아직 없어 생성기 밖에서 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 세 블록과 Payslip 의 역관계 두 줄이
+// 빠진다(okf domain/team3-physical-schema.md). SQL 에만 있는 것: CHECK 10.
+
+/// 지급 · 소정 주 15시간 미만 · 소정근로일 결근 · 근로계약 기간 밖 날 포함 · 앞 달 명세서에서 지급 · 다음 달 명세서에서 셈
+enum PayslipWeeklyHolidayStatus {
+  PAID
+  UNDER_15_HOURS
+  ABSENT
+  OUTSIDE_CONTRACT
+  PAID_IN_PREVIOUS_MONTH
+  COUNTED_IN_NEXT_MONTH
+
+  @@map("payslip_weekly_holiday_status")
+}
+
+/// 명세서 일자별 근무 내역 — 파트타이머 명세서의 급여 기간 안 출근한 날(0분 포함). 금액은 계산에 쓴 원 단위 값
+model PayslipWorkDay {
+  /// 일자별 근무 내역 ID
+  payslipWorkDayId Int      @id @default(autoincrement()) @map("payslip_work_day_id")
+  /// 급여명세서
+  payslipId        Int      @map("payslip_id")
+  /// 근무일 — 급여 기간 안의 날만
+  workDate         DateTime @map("work_date") @db.Date
+  /// 근무 분 — 휴게 뺀. 퇴근 없는 출근은 0
+  workedMinutes    Int      @map("worked_minutes")
+  /// 연장 분 — 하루 연장 + 그날에 매긴 주 40시간 초과
+  overtimeMinutes  Int      @map("overtime_minutes")
+  /// 시급 — 그날 효력인 근로계약 시급(원)
+  hourlyWage       Int      @map("hourly_wage")
+  /// 기본분 — HALF_UP((근무 분 − 연장 분) × 시급 ÷ 60)
+  baseAmount       Int      @map("base_amount")
+  /// 연장분 — HALF_UP(연장 분 × 시급 × 배율 ÷ 60), 배율은 가산 적용 1.5 · 끔 1
+  overtimeAmount   Int      @map("overtime_amount")
+  /// 금액 — 기본분 + 연장분
+  amount           Int
+  payslip          Payslip  @relation(fields: [payslipId], references: [payslipId], onDelete: Restrict, onUpdate: NoAction, map: "payslip_work_days_payslip_id_fkey")
+
+  @@unique([payslipId, workDate], map: "payslip_work_days_payslip_id_work_date_key")
+  @@map("payslip_work_days")
+}
+
+/// 명세서 주별 근무 내역 — 파트타이머 명세서의 급여 기간에 걸친 주(월~일)마다 한 줄. 금액은 계산에 쓴 원 단위 값
+model PayslipWorkWeek {
+  /// 주별 근무 내역 ID
+  payslipWorkWeekId            Int                        @id @default(autoincrement()) @map("payslip_work_week_id")
+  /// 급여명세서
+  payslipId                    Int                        @map("payslip_id")
+  /// 주 시작일 — 그 주 월요일(급여 기간 앞일 수 있다)
+  weekStartDate                DateTime                   @map("week_start_date") @db.Date
+  /// 주간 근무 분 — 그 주 급여 기간 안 날의 근무 분 합. 앞 달 날 근무는 넣지 않는다
+  workedMinutes                Int                        @default(0) @map("worked_minutes")
+  /// 앞 달 근무 연장 분 — 앞 달 날에 매긴 주 40시간 초과 연장. 이 달이 달 걸친 주 전체를 맡을 때만
+  priorMonthOvertimeMinutes    Int                        @default(0) @map("prior_month_overtime_minutes")
+  /// 앞 달 근무 연장 시급 — 그 연장이 매겨진 앞 달 날 가운데 가장 늦은 날의 시급. 연장 분이 0 이면 NULL
+  priorMonthOvertimeHourlyWage Int?                       @map("prior_month_overtime_hourly_wage")
+  /// 앞 달 근무 연장 가산 — 앞 달 날마다 HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 의 합, 연장근로수당에 든다. 가산 끔이면 0
+  priorMonthOvertimeAmount     Int                        @default(0) @map("prior_month_overtime_amount")
+  /// 주휴 지급 여부 — 지급 · 소정 주 15시간 미만 · 소정근로일 결근 · 근로계약 기간 밖 날 포함 · 앞 달 명세서에서 지급 · 다음 달 명세서에서 셈
+  weeklyHolidayStatus          PayslipWeeklyHolidayStatus @map("weekly_holiday_status")
+  /// 주휴에 넣은 앞 달 근무 분 — 하루 연장 뺀, 40시간 상한 전. 지급이고 그 주에 앞 달 날이 들어갔을 때만
+  priorMonthWorkedMinutes      Int                        @default(0) @map("prior_month_worked_minutes")
+  /// 주휴 기준 분 — min(그 주 근무 − 하루 연장, 2400). 지급이 아니면 0
+  weeklyHolidayBaseMinutes     Int                        @default(0) @map("weekly_holiday_base_minutes")
+  /// 주휴 시급 — 그 주(맡은 몫) 마지막 날 근로계약 시급. 지급이 아니면 NULL
+  weeklyHolidayHourlyWage      Int?                       @map("weekly_holiday_hourly_wage")
+  /// 주휴 수당 — HALF_UP(주휴 기준 분 × 주휴 시급 ÷ 300). 지급이 아니면 0
+  weeklyHolidayAmount          Int                        @default(0) @map("weekly_holiday_amount")
+  payslip                      Payslip                    @relation(fields: [payslipId], references: [payslipId], onDelete: Restrict, onUpdate: NoAction, map: "payslip_work_weeks_payslip_id_fkey")
+
+  @@unique([payslipId, weekStartDate], map: "payslip_work_weeks_payslip_id_week_start_date_key")
+  @@map("payslip_work_weeks")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

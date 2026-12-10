@@ -94,6 +94,8 @@ const pdfRow = (over: object = {}) => ({
       payslipItemMaster: { itemCode: 'BUSINESS_INCOME_TAX' },
     },
   ],
+  payslipWorkDays: [],
+  payslipWorkWeeks: [],
   ...over,
 });
 
@@ -352,6 +354,55 @@ describe('PayslipSendService', () => {
         (model.mock.results[0].value as pdf.PayslipPdfModel).earningsNote,
       ).toBe(pdf.PREMIUM_OFF_NOTE);
       model.mockRestore();
+    });
+
+    it('주 줄 있는 파트타이머 명세서면 첨부 PDF 에 넘긴 칸에 일자별 근무 내역 줄이 담긴다(WHALEERP-794)', async () => {
+      prisma.payslip.findFirstOrThrow.mockResolvedValue(
+        pdfRow({
+          // 7/6(월) 5시간 한 줄
+          payslipWorkDays: [
+            {
+              workDate: new Date('2026-07-06T00:00:00.000Z'),
+              workedMinutes: 300,
+              overtimeMinutes: 0,
+              hourlyWage: 10_030,
+              baseAmount: 50_150,
+              overtimeAmount: 0,
+              amount: 50_150,
+            },
+          ],
+          payslipWorkWeeks: [
+            {
+              weekStartDate: new Date('2026-07-06T00:00:00.000Z'),
+              workedMinutes: 300,
+              priorMonthOvertimeMinutes: 0,
+              priorMonthOvertimeHourlyWage: null,
+              priorMonthOvertimeAmount: 0,
+              weeklyHolidayStatus: 'UNDER_15_HOURS',
+              priorMonthWorkedMinutes: 0,
+              weeklyHolidayBaseMinutes: 0,
+              weeklyHolidayHourlyWage: null,
+              weeklyHolidayAmount: 0,
+            },
+          ],
+        }),
+      );
+      const render = jest.spyOn(pdf, 'renderPayslipPdf');
+      await send();
+      expect(
+        render.mock.calls[0][0].workBreakdown!.rows.map((r) => [
+          r.label,
+          r.amount,
+        ]),
+      ).toEqual([
+        ['7/6 – 7/12', ''],
+        ['7/6 (월)', '50,150원'],
+        ['주간 소계', '50,150원'],
+        ['주휴 수당', '0원'],
+        ['주간 소계(주휴 포함)', '50,150원'],
+        ['급여 소계', '50,150원'],
+      ]);
+      render.mockRestore();
     });
 
     it('첨부 PDF 는 이 발송이 끝난 뒤 직원 앱 내보내기(GET /me/payslips/:id/pdf)가 주는 것과 같은 칸이다', async () => {

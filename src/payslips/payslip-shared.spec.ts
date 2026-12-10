@@ -1,4 +1,12 @@
-import { isAmountMissing, isShown, pickedStores } from './payslip-shared';
+import type { PayBreakdown } from './pay-calculation';
+import {
+  isAmountMissing,
+  isShown,
+  pickedStores,
+  replaceWorkBreakdown,
+  workBreakdownOf,
+  workBreakdownRows,
+} from './payslip-shared';
 
 describe('pickedStores — 상단 점포 범위 유형(storeTypes)', () => {
   const manageable = [
@@ -171,6 +179,247 @@ describe('isShown — 미가입 4대보험 줄도 0 아닌 금액이면 보인�
       payslipItemMaster: { itemCode: 'INCOME_TAX' },
     };
     expect(isShown(incomeTax, true, NONE)).toBe(false);
+  });
+});
+
+describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
+  const breakdown: PayBreakdown = {
+    days: [
+      {
+        workDate: '2026-11-02',
+        workedMinutes: 390,
+        overtimeMinutes: 60,
+        hourlyWage: 10_320,
+        baseAmount: 56_760,
+        overtimeAmount: 15_480,
+        amount: 72_240,
+      },
+      {
+        workDate: '2026-11-04',
+        workedMinutes: 0,
+        overtimeMinutes: 0,
+        hourlyWage: 10_320,
+        baseAmount: 0,
+        overtimeAmount: 0,
+        amount: 0,
+      },
+      {
+        workDate: '2026-11-09',
+        workedMinutes: 300,
+        overtimeMinutes: 0,
+        hourlyWage: 10_320,
+        baseAmount: 51_600,
+        overtimeAmount: 0,
+        amount: 51_600,
+      },
+    ],
+    weeks: [
+      {
+        weekStartDate: '2026-10-26',
+        workedMinutes: 0,
+        priorMonthOvertimeMinutes: 480,
+        priorMonthOvertimeHourlyWage: 10_030,
+        priorMonthOvertimeAmount: 40_120,
+        weeklyHolidayStatus: 'OUTSIDE_CONTRACT',
+        priorMonthWorkedMinutes: 0,
+        weeklyHolidayBaseMinutes: 0,
+        weeklyHolidayHourlyWage: null,
+        weeklyHolidayAmount: 0,
+      },
+      {
+        weekStartDate: '2026-11-02',
+        workedMinutes: 390,
+        priorMonthOvertimeMinutes: 0,
+        priorMonthOvertimeHourlyWage: null,
+        priorMonthOvertimeAmount: 0,
+        weeklyHolidayStatus: 'PAID',
+        priorMonthWorkedMinutes: 0,
+        weeklyHolidayBaseMinutes: 330,
+        weeklyHolidayHourlyWage: 10_320,
+        weeklyHolidayAmount: 11_352,
+      },
+      {
+        weekStartDate: '2026-11-09',
+        workedMinutes: 300,
+        priorMonthOvertimeMinutes: 0,
+        priorMonthOvertimeHourlyWage: null,
+        priorMonthOvertimeAmount: 0,
+        weeklyHolidayStatus: 'ABSENT',
+        priorMonthWorkedMinutes: 0,
+        weeklyHolidayBaseMinutes: 0,
+        weeklyHolidayHourlyWage: null,
+        weeklyHolidayAmount: 0,
+      },
+    ],
+  };
+  const date = (d: string) => new Date(`${d}T00:00:00.000Z`);
+
+  it('저장 행 — 날짜 칸은 Date(@db.Date), 나머지는 계산값 그대로', () => {
+    const rows = workBreakdownRows(breakdown);
+    expect(rows.days[0]).toEqual({
+      ...breakdown.days[0],
+      workDate: date('2026-11-02'),
+    });
+    expect(rows.weeks[1]).toEqual({
+      ...breakdown.weeks[1],
+      weekStartDate: date('2026-11-02'),
+    });
+    expect(rows.days).toHaveLength(3);
+    expect(rows.weeks).toHaveLength(3);
+  });
+
+  describe('replaceWorkBreakdown', () => {
+    const mockTx = () => ({
+      payslipWorkDay: { deleteMany: jest.fn(), createMany: jest.fn() },
+      payslipWorkWeek: { deleteMany: jest.fn(), createMany: jest.fn() },
+    });
+
+    it('두 표를 지우고 새로 쓴다', async () => {
+      const tx = mockTx();
+      await replaceWorkBreakdown(tx as never, 7, breakdown);
+      const rows = workBreakdownRows(breakdown);
+      expect(tx.payslipWorkDay.deleteMany).toHaveBeenCalledWith({
+        where: { payslipId: 7 },
+      });
+      expect(tx.payslipWorkWeek.deleteMany).toHaveBeenCalledWith({
+        where: { payslipId: 7 },
+      });
+      expect(tx.payslipWorkDay.createMany).toHaveBeenCalledWith({
+        data: rows.days.map((r) => ({ ...r, payslipId: 7 })),
+      });
+      expect(tx.payslipWorkWeek.createMany).toHaveBeenCalledWith({
+        data: rows.weeks.map((r) => ({ ...r, payslipId: 7 })),
+      });
+    });
+
+    it('내역이 없으면(정직원 · 세 금액 미계산) 지우기만 한다', async () => {
+      const tx = mockTx();
+      await replaceWorkBreakdown(tx as never, 7, null);
+      expect(tx.payslipWorkDay.deleteMany).toHaveBeenCalled();
+      expect(tx.payslipWorkWeek.deleteMany).toHaveBeenCalled();
+      expect(tx.payslipWorkDay.createMany).not.toHaveBeenCalled();
+      expect(tx.payslipWorkWeek.createMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('workBreakdownOf — 응답 조립', () => {
+    const stored = () => {
+      const rows = workBreakdownRows(breakdown);
+      return { payslipWorkDays: rows.days, payslipWorkWeeks: rows.weeks };
+    };
+    // 계산값이 표 합과 같은 세 줄 — 기본급 56,760 + 0 + 51,600 · 연장 15,480 + 40,120 · 주휴 11,352
+    const items = (over: Record<string, object> = {}) =>
+      (
+        [
+          ['BASE_PAY', 108_360],
+          ['WEEKLY_HOLIDAY_PAY', 11_352],
+          ['OVERTIME_PAY', 55_600],
+          ['MEAL_ALLOWANCE', null],
+        ] as const
+      ).map(([itemCode, calculatedAmount]) => ({
+        itemCode,
+        calculatedAmount,
+        adjustedAmount: null as number | null,
+        ...over[itemCode],
+      }));
+
+    it('날짜 줄을 월요일로 주에 넣고 요일 · 소계 · 주휴 시간 · 급여 소계를 셈한다', () => {
+      const r = workBreakdownOf(stored(), items(), { hidden: false })!;
+      expect(r.weeks.map((w) => w.days.map((d) => d.workDate))).toEqual([
+        [],
+        ['2026-11-02', '2026-11-04'],
+        ['2026-11-09'],
+      ]);
+      expect(r.weeks[1].days[0]).toEqual({
+        ...breakdown.days[0],
+        weekday: 'MON',
+      });
+      expect(r.weeks[1].days[1].weekday).toBe('WED');
+      // 앞 달 연장 가산만 있는 주 — 소계 40,120
+      expect(r.weeks[0]).toMatchObject({
+        weekStartDate: '2026-10-26',
+        amount: 40_120,
+        weeklyHolidayMinutes: 0,
+        totalAmount: 40_120,
+      });
+      // 72,240 + 0 = 72,240, 주휴 330 ÷ 5 = 66분, 소계(주휴 포함) 83,592
+      expect(r.weeks[1]).toEqual({
+        ...breakdown.weeks[1],
+        days: r.weeks[1].days,
+        amount: 72_240,
+        weeklyHolidayMinutes: 66,
+        totalAmount: 83_592,
+      });
+      expect(r.weeks[2]).toMatchObject({ amount: 51_600, totalAmount: 51_600 });
+      expect(r.totalAmount).toBe(40_120 + 83_592 + 51_600);
+      expect(r.isDifferentFromItems).toBe(false);
+    });
+
+    it('주에 속하지 않는 날짜 줄은 표 · 합 모두에서 빠진다', () => {
+      const s = stored();
+      // 2026-11-16(월) 주 줄은 없다
+      s.payslipWorkDays.push({
+        ...s.payslipWorkDays[2],
+        workDate: new Date('2026-11-16T00:00:00.000Z'),
+        baseAmount: 999,
+        overtimeAmount: 1,
+        amount: 1_000,
+      });
+      const r = workBreakdownOf(s, items(), { hidden: false })!;
+      expect(r.weeks.flatMap((w) => w.days.map((d) => d.workDate))).toEqual([
+        '2026-11-02',
+        '2026-11-04',
+        '2026-11-09',
+      ]);
+      expect(r.totalAmount).toBe(40_120 + 83_592 + 51_600);
+      // 기본급 · 연장근로수당 비교도 주에 든 날짜 줄만
+      expect(r.isDifferentFromItems).toBe(false);
+    });
+
+    it('주휴 시간은 소수일 수 있다(÷ 5)', () => {
+      const s = stored();
+      s.payslipWorkWeeks[1] = {
+        ...s.payslipWorkWeeks[1],
+        weeklyHolidayBaseMinutes: 331,
+      };
+      expect(
+        workBreakdownOf(s, items(), { hidden: false })!.weeks[1]
+          .weeklyHolidayMinutes,
+      ).toBe(66.2);
+    });
+
+    it('주 줄이 없거나(정직원 · 옛 명세서 · 미계산) 가리면(직원 앱 검토 중) null', () => {
+      expect(
+        workBreakdownOf(
+          { payslipWorkDays: [], payslipWorkWeeks: [] },
+          items(),
+          { hidden: false },
+        ),
+      ).toBeNull();
+      expect(workBreakdownOf(stored(), items(), { hidden: true })).toBeNull();
+    });
+
+    it.each([
+      ['기본급을 고쳤다', { BASE_PAY: { adjustedAmount: 100_000 } }],
+      ['주휴수당을 고쳤다', { WEEKLY_HOLIDAY_PAY: { adjustedAmount: 0 } }],
+      ['연장근로수당을 고쳤다', { OVERTIME_PAY: { adjustedAmount: 55_600 } }],
+      ['기본급 계산값 ≠ Σ 기본분', { BASE_PAY: { calculatedAmount: 108_361 } }],
+      [
+        '연장근로수당 계산값 ≠ Σ 연장분 + Σ 앞 달 연장 가산',
+        { OVERTIME_PAY: { calculatedAmount: 15_480 } },
+      ],
+      [
+        '주휴수당 계산값 ≠ Σ 주휴',
+        { WEEKLY_HOLIDAY_PAY: { calculatedAmount: 11_353 } },
+      ],
+      ['계산값이 null', { BASE_PAY: { calculatedAmount: null } }],
+      ['줄이 없다', { OVERTIME_PAY: { itemCode: 'GONE' } }],
+    ])('안내 — %s 면 isDifferentFromItems', (_, over) => {
+      expect(
+        workBreakdownOf(stored(), items(over), { hidden: false })!
+          .isDifferentFromItems,
+      ).toBe(true);
+    });
   });
 });
 

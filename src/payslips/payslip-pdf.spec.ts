@@ -1,6 +1,8 @@
+import PDFDocument from 'pdfkit';
 import type { MyPayslipDetailResponseDto } from './dto/my-payslip.response.dto';
 import {
   contentDisposition,
+  type PayslipPdfModel,
   payslipPdfFileName,
   payslipPdfModel,
   renderPayslipPdf,
@@ -76,6 +78,7 @@ const detail = (
       adjustedAmount: 0,
     }),
   ],
+  workBreakdown: null,
   ...over,
 });
 
@@ -338,6 +341,321 @@ describe('payslip PDF', () => {
     ).toBe(
       `attachment; filename="payslip_2026-07_40.pdf"; filename*=UTF-8''${encodeURIComponent('급여명세서_2026-07_유')}%28${encodeURIComponent('하')}%29%27${encodeURIComponent('람.pdf')}`,
     );
+  });
+
+  describe('일자별 근무 내역 표(WHALEERP-794, S-DOVWAR)', () => {
+    // 12/1(화) 6시간 30분(연장 1시간) · 앞 달 근무 연장 가산 2시간 · 주휴(앞 달 근무 10시간 포함), 12/7(월) 7시간 50분 · 결근 주
+    const breakdown = (
+      over: Partial<
+        NonNullable<MyPayslipDetailResponseDto['workBreakdown']>
+      > = {},
+    ): MyPayslipDetailResponseDto['workBreakdown'] => ({
+      weeks: [
+        {
+          weekStartDate: '2026-11-30',
+          days: [
+            {
+              workDate: '2026-12-01',
+              weekday: 'TUE',
+              workedMinutes: 390,
+              overtimeMinutes: 60,
+              hourlyWage: 10_320,
+              baseAmount: 56_760,
+              overtimeAmount: 15_480,
+              amount: 72_240,
+            },
+          ],
+          workedMinutes: 390,
+          priorMonthOvertimeMinutes: 120,
+          priorMonthOvertimeHourlyWage: 10_030,
+          priorMonthOvertimeAmount: 10_030,
+          amount: 82_270,
+          weeklyHolidayStatus: 'PAID',
+          priorMonthWorkedMinutes: 600,
+          weeklyHolidayBaseMinutes: 930,
+          weeklyHolidayMinutes: 186,
+          weeklyHolidayHourlyWage: 10_320,
+          weeklyHolidayAmount: 31_992,
+          totalAmount: 114_262,
+        },
+        {
+          weekStartDate: '2026-12-07',
+          days: [
+            {
+              workDate: '2026-12-07',
+              weekday: 'MON',
+              workedMinutes: 470,
+              overtimeMinutes: 0,
+              hourlyWage: 10_320,
+              baseAmount: 80_840,
+              overtimeAmount: 0,
+              amount: 80_840,
+            },
+          ],
+          workedMinutes: 470,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+          priorMonthOvertimeAmount: 0,
+          amount: 80_840,
+          weeklyHolidayStatus: 'ABSENT',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+          totalAmount: 80_840,
+        },
+      ],
+      totalAmount: 195_102,
+      isDifferentFromItems: true,
+      ...over,
+    });
+    const row = (
+      label: string,
+      hours: string,
+      wage: string,
+      amount: string,
+      group = true,
+      note: string | null = null,
+    ) => ({ label, hours, wage, amount, note, group, week: false });
+    const weekRow = (label: string) => ({
+      label,
+      hours: '',
+      wage: '',
+      amount: '',
+      note: null,
+      group: true,
+      week: true,
+    });
+
+    it('줄 차례 — 주 머리 줄 → 날짜 줄 → 앞 달 근무 연장 가산 → 주간 소계 → 주휴 수당 → 주간 소계(주휴 포함), 맨 아래 급여 소계', () => {
+      const model = payslipPdfModel(
+        detail({ workBreakdown: breakdown() }),
+        '유하람',
+      );
+      expect(model.workBreakdown).toEqual({
+        rows: [
+          weekRow('11/30 – 12/6'),
+          row('12/1 (화)', '6.5 h (연장 1 h)', '10,320원', '72,240원', false),
+          row('앞 달 근무 연장 가산', '2 h', '10,030원', '10,030원'),
+          row('주간 소계', '6.5 h', '', '82,270원'),
+          row(
+            '주휴 수당',
+            '3.1 h (앞 달 근무 10 h 포함)',
+            '10,320원',
+            '31,992원',
+          ),
+          row('주간 소계(주휴 포함)', '', '', '114,262원'),
+          weekRow('12/7 – 12/13'),
+          row('12/7 (월)', '7.83 h', '10,320원', '80,840원', false),
+          row('주간 소계', '7.83 h', '', '80,840원'),
+          // 주휴를 주지 않은 주 — 시간 · 시급은 비우고 0 원과 까닭
+          row('주휴 수당', '', '', '0원', true, '소정근로일 결근'),
+          row('주간 소계(주휴 포함)', '', '', '80,840원'),
+          row('급여 소계', '', '', '195,102원'),
+        ],
+        notice: '계산값 기준 내역이며 고친 금액과 다를 수 있습니다',
+      });
+    });
+
+    it('날짜 줄이 없는 주에도 주 머리 줄 — 바로 뒤가 주간 소계(리뷰 ⑥)', () => {
+      const b = breakdown()!;
+      b.weeks[1].days = [];
+      const labels = payslipPdfModel(
+        detail({ workBreakdown: b }),
+        '유하람',
+      ).workBreakdown!.rows.map((r) => r.label);
+      const i = labels.indexOf('12/7 – 12/13');
+      expect(i).toBeGreaterThan(-1);
+      expect(labels[i + 1]).toBe('주간 소계');
+    });
+
+    it('해를 넘는 주 — 「12/28 – 1/3」', () => {
+      const b = breakdown()!;
+      b.weeks[0].weekStartDate = '2026-12-28';
+      const rows = payslipPdfModel(detail({ workBreakdown: b }), '유하람')
+        .workBreakdown!.rows;
+      expect(rows[0]).toEqual(weekRow('12/28 – 1/3'));
+    });
+
+    it('앞 달 근무 연장 가산은 금액이 있을 때만(가산 끔이면 0 이라 없다), 안내는 isDifferentFromItems 일 때만', () => {
+      const b = breakdown({ isDifferentFromItems: false })!;
+      b.weeks[0].priorMonthOvertimeAmount = 0;
+      const model = payslipPdfModel(detail({ workBreakdown: b }), '유하람');
+      expect(model.workBreakdown!.rows.map((r) => r.label)).not.toContain(
+        '앞 달 근무 연장 가산',
+      );
+      expect(model.workBreakdown!.notice).toBeNull();
+    });
+
+    it('내역이 없으면(정직원 · 옛 명세서 · 미계산) 지금과 같은 모델', () => {
+      const model = payslipPdfModel(detail(), '유하람');
+      expect(model).not.toHaveProperty('workBreakdown');
+      expect(
+        payslipPdfModel(
+          detail({ employmentType: 'FULL_TIME', workBreakdown: null }),
+          '유하람',
+        ),
+      ).not.toHaveProperty('workBreakdown');
+    });
+
+    it('줄이 많아도(50줄 안팎) 페이지를 넘겨 그린다', async () => {
+      const b = breakdown()!;
+      const day = b.weeks[1].days[0];
+      b.weeks[1].days = Array.from({ length: 50 }, () => day);
+      const pdf = await renderPayslipPdf(
+        payslipPdfModel(detail({ workBreakdown: b }), '유하람'),
+      );
+      expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      // A4 두 장 이상
+      expect(
+        pdf.toString('latin1').match(/\/Type \/Page\b/g)!.length,
+      ).toBeGreaterThan(1);
+    });
+  });
+
+  describe('쪽 나눔 — 빈 쪽이 없고, 줄의 이름과 금액이 같은 쪽에', () => {
+    type Drawn = { page: number; text: string };
+    /** pdfkit 의 text · addPage 를 감싸 (쪽, 글자)를 모은다. 빈 글자('')는 뺀다 */
+    const draw = async (model: PayslipPdfModel) => {
+      const proto = PDFDocument.prototype as unknown as {
+        text: (...a: unknown[]) => unknown;
+        addPage: (...a: unknown[]) => unknown;
+      };
+      const { text, addPage } = proto;
+      let page = 0;
+      const texts: Drawn[] = [];
+      const textSpy = jest.spyOn(proto, 'text').mockImplementation(function (
+        this: unknown,
+        ...a: unknown[]
+      ) {
+        const t = String(a[0]);
+        if (t.trim()) texts.push({ page, text: t });
+        return text.apply(this, a);
+      });
+      const pageSpy = jest.spyOn(proto, 'addPage').mockImplementation(function (
+        this: unknown,
+        ...a: unknown[]
+      ) {
+        page++;
+        return addPage.apply(this, a);
+      });
+      try {
+        await renderPayslipPdf(model);
+      } finally {
+        textSpy.mockRestore();
+        pageSpy.mockRestore();
+      }
+      return { pages: page, texts };
+    };
+    const pageOf = (texts: Drawn[], text: string) => {
+      const found = texts.filter((t) => t.text === text);
+      expect(found).toHaveLength(1);
+      return found[0].page;
+    };
+    const model = (n: number): PayslipPdfModel => ({
+      title: '급여명세서',
+      info: [
+        ['급여 기간', '2026년 12월 1일 – 12월 31일'],
+        ['직원', '유하람'],
+        ['근무지', '모리커피 연남점'],
+        ['계약 유형', '파트타이머'],
+        ['발송일', '2027년 1월 10일'],
+      ],
+      ...(n > 0 && {
+        workBreakdown: {
+          rows: Array.from({ length: n }, (_, i) => ({
+            label: `R${i}`,
+            hours: '8 h',
+            wage: '10,320원',
+            amount: '82,560원',
+            // 몇 줄은 아래 작은 글자(주휴 미지급 까닭)
+            note: i % 7 === 6 ? '소정근로일 결근' : null,
+            group: i % 7 === 6 || i % 7 === 0,
+            // 주 머리 줄 — 다음 줄과 같은 쪽
+            week: i % 7 === 0,
+          })),
+          notice: '계산값 기준 내역이며 고친 금액과 다를 수 있습니다',
+        },
+      }),
+      earnings: Array.from({ length: 6 }, (_, i) => ({
+        name: `지급${i}`,
+        note: i % 2 === 0 ? `${i}시간 × 10,320원` : null,
+        amount: `E${i}원`,
+      })),
+      earningsNote: null,
+      deductions: Array.from({ length: 4 }, (_, i) => ({
+        name: `공제${i}`,
+        note: i === 0 ? '끝자리 세무 확인 대기(PAY-7)' : null,
+        amount: `D${i}원`,
+      })),
+      totals: [
+        ['지급 합계', 'GROSS원'],
+        ['공제 합계', 'DEDUCT원'],
+      ],
+      net: 'NET원',
+    });
+    const counts = [0, ...Array.from({ length: 18 }, (_, i) => 20 + i), 60];
+    it('주 머리 줄이 쪽 끝에 걸리면 다음 줄과 함께 다음 쪽으로 — 40줄 중 R37(머리 줄 없으면 R37 · R38 사이에서 넘어간다)', async () => {
+      const m = model(40);
+      const rows = m.workBreakdown!.rows.map((r, i) =>
+        i === 37
+          ? {
+              ...r,
+              hours: '',
+              wage: '',
+              amount: '',
+              note: null,
+              group: true,
+              week: true,
+            }
+          : { ...r, note: null, group: false, week: false },
+      );
+      const { pages, texts } = await draw({
+        ...m,
+        workBreakdown: { ...m.workBreakdown!, rows },
+      });
+      expect(pages).toBeGreaterThan(1);
+      for (let p = 1; p <= pages; p++)
+        expect(texts.some((t) => t.page === p)).toBe(true);
+      rows.forEach((r, i) => {
+        if (r.week)
+          expect([r.label, pageOf(texts, r.label)]).toEqual([
+            r.label,
+            pageOf(texts, rows[i + 1].label),
+          ]);
+      });
+    });
+
+    it.each(counts)('일자별 표 %i줄', async (n) => {
+      const m = model(n);
+      const { pages, texts } = await draw(m);
+      // ① 글자 없는 쪽이 없다
+      for (let p = 1; p <= pages; p++)
+        expect(texts.some((t) => t.page === p)).toBe(true);
+      // ② 지급 · 공제 줄, 합계 · 실지급액의 이름과 금액이 같은 쪽
+      const pairs: [string, string][] = [
+        ...[...m.earnings, ...m.deductions].map(
+          (r) => [r.name, r.amount] as [string, string],
+        ),
+        ...m.totals,
+        ['실지급액', m.net],
+      ];
+      for (const [name, amount] of pairs)
+        expect([name, pageOf(texts, name)]).toEqual([
+          name,
+          pageOf(texts, amount),
+        ]);
+      // ③ 주 머리 줄과 다음 줄이 같은 쪽
+      const rows = m.workBreakdown?.rows ?? [];
+      rows.forEach((r, i) => {
+        if (r.week && rows[i + 1])
+          expect([r.label, pageOf(texts, r.label)]).toEqual([
+            r.label,
+            pageOf(texts, rows[i + 1].label),
+          ]);
+      });
+    });
   });
 
   it('PDF 로 그린다 — 한글 글꼴을 넣은 A4 한 장', async () => {
