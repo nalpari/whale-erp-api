@@ -76,7 +76,7 @@ describe('근로계약 목록 (e2e)', () => {
     },
     notificationTemplate: { findUnique: jest.fn() },
     // 최저임금 공통코드(WHALEERP-595)
-    codeItem: { findUnique: jest.fn() },
+    codeItem: { findUnique: jest.fn(), findMany: jest.fn() },
     invitationCodeAttempt: {
       create: jest.fn().mockResolvedValue({ invitationCodeAttemptId: 1 }),
       findFirst: jest.fn(),
@@ -192,6 +192,16 @@ describe('근로계약 목록 (e2e)', () => {
       isDeleted: false,
       codeGroup: { status: 'ACTIVE', isDeleted: false },
     });
+    // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
+    prisma.codeItem.findMany.mockReset().mockResolvedValue(
+      ['MEAL_ALLOWANCE', 'CAR_ALLOWANCE'].map((itemCode) => ({
+        itemCode,
+        label: '200000',
+        status: 'ACTIVE',
+        isDeleted: false,
+        codeGroup: { status: 'ACTIVE', isDeleted: false },
+      })),
+    );
     prisma.staffMember.findFirst.mockReset().mockResolvedValue(null);
     prisma.account.findMany.mockReset().mockResolvedValue([]);
     prisma.staffMember.findMany.mockReset().mockResolvedValue([]);
@@ -608,6 +618,41 @@ describe('근로계약 목록 (e2e)', () => {
     prisma.roleGroupMenu.count.mockResolvedValue(0);
     await get('/contracts/minimum-wage', 'admin').expect(403);
     expect(prisma.codeItem.findUnique).not.toHaveBeenCalled();
+  });
+
+  // 작성 화면의 식대 · 자가운전보조금 입력 상한(WHALEERP-817) — `:contractId` 경로에 걸리지 않는다
+  it('GET /contracts/tax-free-limits — 지금 비과세 상한(공통코드 TAX_FREE_LIMIT) 둘을 준다', async () => {
+    const res = await get('/contracts/tax-free-limits', 'admin').expect(200);
+    expect(res.body).toEqual({
+      mealAllowanceAmount: 200000,
+      carAllowanceAmount: 200000,
+      problem: null,
+    });
+  });
+
+  it('GET /contracts/tax-free-limits — 쓸 수 없는 항목은 null 과 저장 400 문장, 다른 항목은 상한 그대로', async () => {
+    prisma.codeItem.findMany.mockResolvedValue([
+      {
+        itemCode: 'CAR_ALLOWANCE',
+        label: '200000',
+        status: 'ACTIVE',
+        isDeleted: false,
+        codeGroup: { status: 'ACTIVE', isDeleted: false },
+      },
+    ]);
+    const res = await get('/contracts/tax-free-limits', 'admin').expect(200);
+    expect(res.body).toEqual({
+      mealAllowanceAmount: null,
+      carAllowanceAmount: 200000,
+      problem:
+        '비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)가 없어 비과세 금액을 확인할 수 없습니다. 플랫폼 관리자에게 문의해 주세요.',
+    });
+  });
+
+  it('GET /contracts/tax-free-limits — 작성 · 수정 권한이 없으면 403', async () => {
+    prisma.roleGroupMenu.count.mockResolvedValue(0);
+    await get('/contracts/tax-free-limits', 'admin').expect(403);
+    expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
   });
 
   it.each([

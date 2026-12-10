@@ -1,10 +1,10 @@
 ---
 type: API Endpoint
 title: Contracts API
-description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice and /contracts/templates (작성 템플릿 저장 · 불러오기); admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
+description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET /contracts/tax-free-limits (식대 · 자가운전보조금 비과세 상한), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice and /contracts/templates (작성 템플릿 저장 · 불러오기); admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T07:18:14Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T04:38:17Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -13,11 +13,11 @@ sources:
   - id: contracts-controller
     resource: ../../src/contracts/contracts.controller.ts
     title: ContractsController
-    last_modified: 2026-12-04T07:46:37Z
+    last_modified: 2026-12-09T01:35:04Z
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-12-08T07:18:14Z
+    last_modified: 2026-12-09T01:35:04Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -26,6 +26,14 @@ sources:
     resource: ../../prisma/migrations/20261030145813_team3_minimum_wage_code/migration.sql
     title: 최저임금 공통코드 데이터 마이그레이션
     last_modified: 2026-10-30T07:40:00Z
+  - id: tax-free-limit
+    resource: ../../src/contracts/tax-free-limit.ts
+    title: 비과세 상한 공통코드 · 식대 · 자가운전보조금 상한 검사 (WHALEERP-817)
+    last_modified: 2026-12-09T01:35:04Z
+  - id: tax-free-limit-migration
+    resource: ../../prisma/migrations/20261209103219_team3_tax_free_limit_code/migration.sql
+    title: 비과세 상한 공통코드 데이터 마이그레이션
+    last_modified: 2026-12-09T01:35:04Z
   - id: contract-duplicates
     resource: ../../src/contracts/contract-duplicates.ts
     title: 계약 중복 검사 (WHALEERP-129)
@@ -45,7 +53,7 @@ sources:
   - id: contract-template
     resource: ../../src/contracts/contract-template.ts
     title: 근로계약서 조항 템플릿 (WHALEERP-131)
-    last_modified: 2026-12-08T05:29:57Z
+    last_modified: 2026-12-09T04:38:17Z
   - id: contract-files
     resource: ../../src/contracts/contract-files.service.ts
     title: 보낸 원본 · 처리 완료본 만들기 · 채우기 배치 (WHALEERP-131)
@@ -97,7 +105,7 @@ sources:
   - id: contract-templates-service
     resource: ../../src/contracts/contract-templates.service.ts
     title: 근로계약서 작성 템플릿 저장 · 불러오기 (WHALEERP-816)
-    last_modified: 2026-12-08T02:26:54Z
+    last_modified: 2026-12-09T01:35:04Z
   - id: contract-templates-controller
     resource: ../../src/contracts/contract-templates.controller.ts
     title: ContractTemplatesController — /contracts/templates
@@ -509,6 +517,20 @@ check never turns off silently. Without 수습 or 시급 the code is not read; i
 (August) and before 1 January. `GET /contracts/minimum-wage` (작성 or 수정 권한) returns
 `{ hourlyWage, problem }` — the current value, or `hourlyWage: null` with the 400 sentence — for the
 작성 화면's 시급 help and 수습 check.
+
+**비과세 상한** (WHALEERP-817, 2026-12-09 김민식 — 최저임금처럼 공통코드 값 하나, 시행일별 이력 없음). `mealAllowanceAmount`
+(식대) and `carAllowanceAmount` (자가운전보조금) are each at most the **current** 월 상한: 공통코드 `TAX_FREE_LIMIT` · 상세
+`MEAL_ALLOWANCE` · `CAR_ALLOWANCE` (플랫폼고정, BP000000 원본, 상세 코드 = 급여 항목 코드), 코드명 = 원, digits only (`200000`;
+`src/contracts/tax-free-limit.ts`). 육아수당 has no 상한 — it is 자녀 1명당, so the 작성 화면 only explains it in a help tip.
+`POST` · `PUT` (임시저장 too) answer 400 「식대는 월 200,000원 이하로 입력하세요.」 / 「자가운전보조금은 …」 above it; the
+관리자 웹 does not accept a larger value, so this is the last line. Each item is judged on its own (code-review): a missing / 사용 중지 / non-numeric code blocks only a save that puts a value in **that** item, with that cause
+(「비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)가 없어 / 사용 중지되어 / 의 코드명이 숫자가 아니어서 비과세 금액을 확인할 수
+없습니다. 플랫폼 관리자에게 문의해 주세요.」) — 임시저장 is still saved, as for 최저임금. With neither amount (0 or empty) the code is
+not read. Template saves (`/contracts/templates`) check the same 상한 so a loaded template never fills more than the form accepts;
+a broken code does not block them. Contracts already above the 상한 are not migrated (2026-12-09 김민식 — 무시); saving one again
+needs the value lowered. Migration `20261209103219_team3_tax_free_limit_code` seeds 200,000원 each. `GET /contracts/tax-free-limits`
+(작성 or 수정 권한) returns `{ mealAllowanceAmount, carAllowanceAmount, problem }` — an item whose code cannot be used is null, and
+`problem` joins those items' 400 sentences — for the 작성 화면's input limit. 급여명세서 has its own `GET /payslips/tax-free-limits` ([Payslips](/api/payslips.md)).
 
 **초대 유형 is decided, not sent.** On 초안 저장 (a new `POST`, or a `PUT` that
 leaves 임시저장) the newest account with that phone decides it: none → 가입 초대
@@ -1346,7 +1368,13 @@ apply to reading.
   교부한다」 (2026-11-19, the same term as the PDF 사업주 칸; it was 「사용자는 …」). One
   addition: an old contract with no 주휴일 but 주 15시간 이상 says 「주휴일이 정해지지 않았다.」 instead of the 15시간 미만
   sentence, which would contradict its own 제3조. 제3조's hours use `weeklyMinutesOf` / `dayMinutesOf`
-  (`contract-terms.ts`), the same calculation as the save check.
+  (`contract-terms.ts`), the same calculation as the save check. 제5조 of a 정직원 contract with a 시급 adds
+  「월급(세전)」 right after 시급 — 「2,626,811원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」
+  (WHALEERP-817, 2026-12-09 김민식). It is the 관리자 작성 화면's `fullTimePay` again: 시간 × 시급 × 배율 (기본 1 · 연장 1.5 ·
+  야간 가산 0.5) rounded per line, plus the three 비과세 칸. Nothing is stored (CTR-20) — a signed contract's values do not
+  change, so neither does the amount; but a change to this formula would re-render signed contracts in the app (not their
+  PDFs), like any wording change. Zero parts are left out, 기본급 always shown; 파트타이머 (hours vary) and contracts without
+  시급 or 월 기본시간 (old ones from before the 2026-11-10 required check) get no 월급 line.
 - Reads run in one transaction only so Prisma sends the relation queries one after another (PGlite e2e).
 - **`GET /me/contracts/:contractId/documents/:contractDocumentId/download-url`** (WHALEERP-146 종이 계약
   날인본 · 임금계약서, 149 처리 완료본 내보내기; `MyContractDocumentsController`, its own controller so the 날인

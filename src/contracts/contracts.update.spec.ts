@@ -92,7 +92,11 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
     store: { findFirst: jest.Mock; findUnique: jest.Mock };
     adminAccount: { findUnique: jest.Mock };
     staffTaxProfile: { findUnique: jest.Mock };
-    codeItem: { findFirst: jest.Mock; findUnique: jest.Mock };
+    codeItem: {
+      findFirst: jest.Mock;
+      findUnique: jest.Mock;
+      findMany: jest.Mock;
+    };
   };
 
   const dto = (over: Partial<CreateContractDto> = {}): CreateContractDto => ({
@@ -213,6 +217,16 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
           isDeleted: false,
           codeGroup: { status: 'ACTIVE', isDeleted: false },
         }),
+        // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
+        findMany: jest.fn().mockResolvedValue(
+          ['MEAL_ALLOWANCE', 'CAR_ALLOWANCE'].map((itemCode) => ({
+            itemCode,
+            label: '200000',
+            status: 'ACTIVE',
+            isDeleted: false,
+            codeGroup: { status: 'ACTIVE', isDeleted: false },
+          })),
+        ),
       },
     };
     const module: TestingModule = await Test.createTestingModule({
@@ -885,6 +899,14 @@ describe('ContractsService 이어 쓰기 (findOne · update)', () => {
       ).rejects.toThrow(
         '수습 중 시급은 최저임금의 90%(9,288원) 이상이어야 합니다.',
       );
+      expect(tx.contract.updateMany).not.toHaveBeenCalled();
+    });
+
+    // 이어 쓰기도 식대 · 자가운전보조금을 비과세 상한(200,000원)과 견준다(WHALEERP-817) — 고치기 전에 막는다
+    it('식대가 비과세 상한을 넘으면 400 이고 고치지 않는다', async () => {
+      await expect(
+        service.update(9, 7, dto({ mealAllowanceAmount: 200001 })),
+      ).rejects.toThrow('식대는 월 200,000원 이하로 입력하세요.');
       expect(tx.contract.updateMany).not.toHaveBeenCalled();
     });
 

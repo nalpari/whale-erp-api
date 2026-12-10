@@ -95,6 +95,12 @@ import {
   readMinimumWage,
 } from './minimum-wage';
 import {
+  checkTaxFreeLimits,
+  needsTaxFreeLimitCheck,
+  readTaxFreeLimits,
+  type TaxFreeLimits,
+} from './tax-free-limit';
+import {
   ContractDetailDto,
   ContractListResponseDto,
   ContractTaxProfileDto,
@@ -1146,6 +1152,17 @@ export class ContractsService {
     checkProbationWage(dto, await this.minimumWage(), !!dto.isTemporarySave);
   }
 
+  /** 지금 식대 · 자가운전보조금 비과세 상한 — 작성 화면이 입력 상한으로 쓴다(WHALEERP-817) */
+  taxFreeLimits(): Promise<TaxFreeLimits> {
+    return readTaxFreeLimits(this.prisma);
+  }
+
+  /** 식대 · 자가운전보조금이 비과세 상한 이하인지 — 값이 있을 때만 공통코드를 읽는다 */
+  private async checkTaxFreeLimits(dto: CreateContractDto): Promise<void> {
+    if (!needsTaxFreeLimitCheck(dto)) return;
+    checkTaxFreeLimits(dto, await this.taxFreeLimits(), !!dto.isTemporarySave);
+  }
+
   /**
    * 쓰기 트랜잭션을 돌리고, 실패하면 그 안에서 올린 날인본을 저장소에서 지운다(첨부 저장소 규칙 — put 뒤 DB 저장이
    * 실패하면 delete). 날인본이 없으면 저장소를 부르지 않는다(설정이 없는 환경에서도 전자계약은 저장된다).
@@ -1327,6 +1344,7 @@ export class ContractsService {
       await this.scopedContractOf(adminAccountId, dto.previousContractId, bp);
     // 공통코드를 읽어야 해 범위(403 · 404) 뒤에 본다 — 범위 밖 요청이 최저임금 400 을 먼저 받지 않게
     await this.checkProbationWage(dto);
+    await this.checkTaxFreeLimits(dto);
     const fields = contractFields(dto);
     const now = new Date();
 
@@ -2003,6 +2021,7 @@ export class ContractsService {
       throw new ForbiddenException(PHONE_CHANGE_FORBIDDEN);
     // 공통코드를 읽어야 해 범위(403 · 404) 뒤에 본다
     await this.checkProbationWage(dto);
+    await this.checkTaxFreeLimits(dto);
     const now = new Date();
 
     const { result, pending } = await this.withDocuments<{
