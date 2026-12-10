@@ -54,8 +54,16 @@ import {
   contractAllowanceOf,
   ENTERED_HOURS_ITEM_CODES,
   enteredBasis,
+  payInputOf,
 } from './payslip-calculation';
-import { hoursText, PayBasis, PayResult, withHours } from './pay-calculation';
+import {
+  contractOn,
+  hoursText,
+  PayBasis,
+  PayResult,
+  repriceOvertime,
+  withHours,
+} from './pay-calculation';
 import { payslipInsurance } from './payslip-insurance';
 import { PAYSLIP_NOT_FOUND_MESSAGE } from './payslip-menu';
 import {
@@ -319,9 +327,13 @@ export class PayslipEditService {
    * 계산값으로 돌린다. 합계를 다시 셈하고, 바꾼 것이 있으면 처리 이력(수정)에 한 줄 남긴다.
    *
    * 가산 적용을 바꾸면 연장근로수당만 그 값으로 다시 계산한다(PAY-05, WHALEERP-227, 목업 payrolls-detail) — 끄면 가산 없이 1배로
-   * 계산한다(2026-10-26 재영). 저장된 주 줄이 없는 옛 명세서는 기본급 · 주휴수당까지 세 줄 모두 새로 계산한다(2026-12-10 사용자
-   * 결정). 화면이 보낸 값이 바꾸기 전 계산값과 같으면(고친 값이 없던 줄) 관리자가 고치지 않은 것으로 보고 새 계산값을 따르고,
-   * 다르면 고친 값으로 남긴다. 앞서 고쳐 둔 값(adjustedAmount)은 그대로 돌려보내도 지키고 계산값 칸만 새로 둔다(PR #159 리뷰).
+   * 계산한다(2026-10-26 재영). 저장된 주 줄이 있는 명세서는 출퇴근을 읽지 않고 저장된 일자별 근무 내역의 연장 금액만 새 배율로 다시
+   * 셈해 바뀐 칸만 고치고, 연장근로수당 계산값 · 시간 · 식을 그 표의 연장 합으로 둔다(repriceOvertime, WHALEERP-794 리뷰 ⑦) — 표 ·
+   * 기본급 · 주휴수당은 그대로라 그사이 출퇴근이 바뀌어도 표 합 = 지급 항목이고, 출퇴근 반영은 「출퇴근으로 다시 계산」 하나다. 저장된
+   * 주 줄이 없는 명세서는 새로 계산하고(표도 새로 쓴다), 그중 새 계산에 내역이 있는 옛 파트타이머 명세서는 기본급 · 주휴수당까지 세 줄
+   * 모두 새 계산값으로 둔다(2026-12-10 사용자 결정). 화면이 보낸 값이 바꾸기 전 계산값과 같으면(고친 값이 없던 줄) 관리자가 고치지
+   * 않은 것으로 보고 새 계산값을 따르고, 다르면 고친 값으로 남긴다. 앞서 고쳐 둔 값(adjustedAmount)은 그대로 돌려보내도 지키고
+   * 계산값 칸만 새로 둔다(PR #159 리뷰).
    *
    * 시간 · 계산식(WHALEERP-755, 2026-11-20 김지영) — 계산 항목을 계산값과 다른 금액으로 고치면 시간은 계산 때 값 그대로 두고 식을
    * 「직접 입력」(연장근로수당은 「8.0시간 · 직접 입력」)으로 바꾼다. 계산값으로 되돌리면 식을 다시 만든다. 야간 · 휴일근로수당은 받은
@@ -375,26 +387,108 @@ export class PayslipEditService {
       });
       const lines = await this.lines(tx, payslipId);
       const changes: string[] = [];
-      const calculate = async () =>
-        calculatePayslip(tx, {
-          ...current,
-          contractIds: await this.contractIdsOf(tx, current),
-          isPremiumApplied: dto.isPremiumApplied,
+      const payslipBasis = async () => ({
+        ...current,
+        contractIds: await this.contractIdsOf(tx, current),
+        isPremiumApplied: dto.isPremiumApplied,
+      });
+      const calculate = async () => calculatePayslip(tx, await payslipBasis());
+      // 새 계산 — 옛 명세서의 가산 변경과 아래 되돌리기(식만 다시 만든다)에서만 셈한다
+      let pay: PayResult | null = null;
+      // 가산을 바꾼 저장이 다시 셈한 계산값 · 시간 · 식 — 줄 루프에서 다시 셈한 줄(recalculated)만 읽는다
+      let freshAmounts: Partial<
+        Record<CalculatedItemCode, number | null>
+      > | null = null;
+      let freshBasis: Partial<Record<CalculatedItemCode, PayBasis>> | null =
+        null;
+      // 저장된 주 줄이 없는 옛 명세서(이 기능 전에 만든 작성 중 · 검토 중)인가. 새 계산에 내역이 없으면(정직원 · 섞임 · 시급 없음)
+      // 옛 명세서로 보지 않는다(WHALEERP-794 리뷰 ③ A, 2026-12-10 사용자 결정)
+      let legacy = false;
+      if (dto.isPremiumApplied !== current.isPremiumApplied) {
+        // 표를 먼저 읽는다(지우기 전에)
+        const workDays = await tx.payslipWorkDay.findMany({
+          where: { payslipId },
+          select: {
+            payslipWorkDayId: true,
+            workDate: true,
+            overtimeMinutes: true,
+            hourlyWage: true,
+            baseAmount: true,
+            overtimeAmount: true,
+            amount: true,
+          },
         });
-      let pay: PayResult | null =
-        dto.isPremiumApplied !== current.isPremiumApplied
-          ? await calculate()
-          : null;
-      const fresh = pay && amountsOf(pay);
-      // 저장된 주 줄이 없는 옛 명세서(이 기능 전에 만든 작성 중 · 검토 중)인가 — 표를 새로 쓰기 전에 센다. 새 계산에 내역이 없으면
-      // (정직원 · 섞임 · 시급 없음) 옛 명세서로 보지 않는다(WHALEERP-794 리뷰 ③ A, 2026-12-10 사용자 결정)
-      const legacy =
-        pay !== null &&
-        pay.breakdown !== null &&
-        (await tx.payslipWorkWeek.count({ where: { payslipId } })) === 0;
-      // 가산을 바꾼 저장은 그 새 계산으로 일자별 근무 내역을 새로 쓴다(WHALEERP-794, S-DOVWAR). 아래 되돌리기의 계산은 식만 다시 만드는
-      // 것이라 내역을 건드리지 않는다
-      if (pay) await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
+        const workWeeks = await tx.payslipWorkWeek.findMany({
+          where: { payslipId },
+          select: {
+            payslipWorkWeekId: true,
+            priorMonthOvertimeMinutes: true,
+            priorMonthOvertimeHourlyWage: true,
+            priorMonthOvertimeAmount: true,
+          },
+        });
+        if (workWeeks.length > 0) {
+          // 주 줄 있는 명세서 — 출퇴근을 읽지 않고 저장된 표의 연장 금액만 새 배율로 다시 셈해 바뀐 칸만 고친다(계산 규칙 9, 리뷰 ⑦).
+          // 표 · 기본급 · 주휴수당은 그대로라 그사이 출퇴근이 바뀌었어도 표 합 = 지급 항목이다(출퇴근 반영은 「다시 계산」 하나)
+          const overtimeMinutes =
+            workDays.reduce((s, d) => s + d.overtimeMinutes, 0) +
+            workWeeks.reduce((s, w) => s + w.priorMonthOvertimeMinutes, 0);
+          // 식의 0 분 구간 시급(기간 끝 계약 시급, calculatePay 와 같다) — 연장 분이 모두 0 일 때만 쓰여 그때만 계약을 읽는다
+          let fallbackWage = 0;
+          if (overtimeMinutes === 0) {
+            const input = await payInputOf(tx, await payslipBasis());
+            fallbackWage = contractOn(
+              input.contracts,
+              input.periodEnd,
+            )!.hourlyWage!;
+          }
+          const repriced = repriceOvertime(
+            {
+              days: workDays.map((d) => ({
+                id: d.payslipWorkDayId,
+                workDate: dateOnly(d.workDate),
+                overtimeMinutes: d.overtimeMinutes,
+                hourlyWage: d.hourlyWage,
+                baseAmount: d.baseAmount,
+              })),
+              weeks: workWeeks.map((w) => ({
+                id: w.payslipWorkWeekId,
+                priorMonthOvertimeMinutes: w.priorMonthOvertimeMinutes,
+                priorMonthOvertimeHourlyWage: w.priorMonthOvertimeHourlyWage,
+              })),
+            },
+            { isPremiumApplied: dto.isPremiumApplied, fallbackWage },
+          );
+          for (const d of repriced.days) {
+            const before = workDays.find((x) => x.payslipWorkDayId === d.id)!;
+            if (
+              before.overtimeAmount !== d.overtimeAmount ||
+              before.amount !== d.amount
+            )
+              await tx.payslipWorkDay.update({
+                where: { payslipWorkDayId: d.id },
+                data: { overtimeAmount: d.overtimeAmount, amount: d.amount },
+              });
+          }
+          for (const w of repriced.weeks) {
+            const before = workWeeks.find((x) => x.payslipWorkWeekId === w.id)!;
+            if (before.priorMonthOvertimeAmount !== w.priorMonthOvertimeAmount)
+              await tx.payslipWorkWeek.update({
+                where: { payslipWorkWeekId: w.id },
+                data: { priorMonthOvertimeAmount: w.priorMonthOvertimeAmount },
+              });
+          }
+          freshAmounts = { OVERTIME_PAY: repriced.overtimePay };
+          freshBasis = { OVERTIME_PAY: repriced.basis };
+        } else {
+          // 주 줄 없는 명세서 — 새 계산으로 계산값을 채우고 일자별 근무 내역을 새로 쓴다(WHALEERP-794, S-DOVWAR · 리뷰 ③ A)
+          pay = await calculate();
+          freshAmounts = amountsOf(pay);
+          freshBasis = basisOf(pay);
+          legacy = pay.breakdown !== null;
+          await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
+        }
+      }
       if (dto.isPremiumApplied !== current.isPremiumApplied)
         changes.push(`가산 적용 ${dto.isPremiumApplied ? '켬' : '해제'}`);
       if (legacy) changes.push('옛 명세서라 기본급 · 주휴수당도 새로 계산');
@@ -410,11 +504,12 @@ export class PayslipEditService {
       for (const l of lines) {
         const key = lineKey(l.payslipItemMasterId, l.bonusTypeCode);
         const code = calculatedCodeOf(l);
-        // 가산이 바꾸는 것은 주 줄 있는 명세서는 연장근로수당만, 없는 옛 명세서는 세 줄 모두(PAY-05, 2026-12-10 사용자 결정) — 옛 기본급
-        // (앞 달 날 연장 1배를 뺀 값)에 새 방식 연장(가산분만)을 섞으면 그만큼 덜 준다. 주 줄 있는 명세서의 기본급 · 주휴수당은 그대로
-        // 둔다(고친 값도, 그사이 바뀐 출퇴근도 「다시 계산」의 일)
+        // 가산이 바꾸는 것은 주 줄 있는 명세서는 연장근로수당만(저장된 표의 연장 합), 없는 옛 명세서는 세 줄 모두(PAY-05, 2026-12-10
+        // 사용자 결정) — 옛 기본급(앞 달 날 연장 1배를 뺀 값)에 새 방식 연장(가산분만)을 섞으면 그만큼 덜 준다. 주 줄 있는 명세서의
+        // 기본급 · 주휴수당은 그대로 둔다(고친 값도, 그사이 바뀐 출퇴근도 「다시 계산」의 일)
         const recalculated =
-          fresh && (code === 'OVERTIME_PAY' || (legacy && code !== null));
+          freshAmounts !== null &&
+          (code === 'OVERTIME_PAY' || (legacy && code !== null));
         if (!wanted.has(key) && !recalculated) {
           // 추가 공제 · 상여 줄은 실은 것이 곧 붙은 목록이다
           (l.itemCategory === 'ADDITIONAL' || isBonus(l) ? removed : kept).push(
@@ -441,7 +536,7 @@ export class PayslipEditService {
           // 계산값은 계산값 칸에만 둔다 — 덮으면 넣은 연장근로수당이 알림 없이 바뀌거나(새 계산값이 null 이면) 미입력이 된다(PR #159 리뷰)
           if (amount === amountOf(l) && l.adjustedAmount === null)
             amount = null;
-          base = { ...l, calculatedAmount: fresh[code] };
+          base = { ...l, calculatedAmount: freshAmounts![code] ?? null };
         }
         const value = this.nextValue(base, amount);
         // 시간 · 계산식(WHALEERP-755). undefined 면 그대로 둔다
@@ -452,9 +547,9 @@ export class PayslipEditService {
             if (recalculated || value.adjustedAmount !== l.adjustedAmount)
               basis = enteredBasis(
                 code,
-                recalculated ? basisOf(pay!)[code].minutes : l.workMinutes,
+                recalculated ? freshBasis![code]!.minutes : l.workMinutes,
               );
-          } else if (recalculated) basis = basisOf(pay!)[code];
+          } else if (recalculated) basis = freshBasis![code];
           else if (l.adjustedAmount !== null) {
             // 고친 값을 계산값으로 되돌렸다 — 고칠 때 식을 「직접 입력」으로 덮어 남은 식이 없어 지금 데이터로 다시 만든다. 그사이 출퇴근이
             // 바뀌어 다시 셈한 금액이 계산값과 다르면 맞는 식이 없어 비우고 시간만 「8.0시간」으로 남긴다 — 식을 비울 때의 계산과 같은
@@ -465,7 +560,7 @@ export class PayslipEditService {
                 ? basisOf(pay)[code]
                 : withHours(l.workMinutes, null);
           }
-        } else if (recalculated) basis = basisOf(pay!)[code];
+        } else if (recalculated) basis = freshBasis![code];
         else if (
           (ENTERED_HOURS_ITEM_CODES as readonly string[]).includes(
             l.payslipItemMaster.itemCode,

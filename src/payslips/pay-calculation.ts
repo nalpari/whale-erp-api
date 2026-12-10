@@ -14,9 +14,13 @@ const DAILY_LIMIT = 8 * 60;
 const WEEKLY_LIMIT = 40 * 60;
 /** 주휴를 주는 1주 소정근로시간 하한(PAY-02) */
 const WEEKLY_HOLIDAY_MIN = 15 * 60;
-const OVERTIME_RATE = 1.5;
 /** 가산 1.5배를 정수로 — 분자 3 · 분모 2(정수 셈, roundDiv) */
 const OVERTIME_RATE_FRACTION = [3, 2] as const;
+/** 연장 배율 분수 — 가산 적용 3/2, 끔 1/1(PAY-05) */
+const overtimeRateOf = (
+  isPremiumApplied: boolean,
+): readonly [num: number, den: number] =>
+  isPremiumApplied ? OVERTIME_RATE_FRACTION : [1, 1];
 const WEEKDAYS: readonly Weekday[] = [
   'SUN',
   'MON',
@@ -250,6 +254,26 @@ function wageSegments(
   const shown = [...minutesByWage].filter(([, m]) => m > 0);
   return (shown.length ? shown : [[fallbackWage, 0]]).map(([wage, m]) =>
     segment(wage, m),
+  );
+}
+
+/**
+ * 연장 식 — 보이는 분 × 시급 × 배율, 분모 60 × 배율 분모. 연장 분이 없으면 fallbackWage(기간 끝 계약 시급)로 0 분 한 구간.
+ * calculatePay 와 repriceOvertime(가산만 바꾼 저장)이 같이 쓴다 — 식 글자는 이 한 곳이다
+ */
+function overtimeText(
+  minutesByWage: ReadonlyMap<number, number>,
+  amount: number,
+  [rateNum, rateDen]: readonly [number, number],
+  fallbackWage: number,
+): string | null {
+  return formula(
+    wageSegments(minutesByWage, fallbackWage, (wage, m) => [
+      shownMinutes(m) * wage * rateNum,
+      `${hoursText(m)} × ${wageText(wage)} × ${rateNum / rateDen}배`,
+    ]),
+    60 * rateDen,
+    amount,
   );
 }
 
@@ -561,30 +585,15 @@ export function calculatePay(input: PayInput): PayResult {
     termsOn(input, day)?.hourlyWage ??
     contractOn(input.contracts, day)!.hourlyWage!;
 
-  const rate = input.isPremiumApplied ? OVERTIME_RATE : 1;
   // 금액은 정수 분자 ÷ 분모로 셈하고 roundDiv 로 원 단위 반올림한다 — 부동소수로 셈하면 .5 경계에서 1원 어긋났다(최종 게이트)
-  const [rateNum, rateDen] = input.isPremiumApplied
-    ? OVERTIME_RATE_FRACTION
-    : ([1, 1] as const);
+  const rateFraction = overtimeRateOf(input.isPremiumApplied);
+  const [rateNum, rateDen] = rateFraction;
   // 계산식 — 0원 줄의 시급, 연장 구간의 날짜 순서
   const fallbackWage = contractOn(
     input.contracts,
     input.periodEnd,
   )!.hourlyWage!;
   const overtimeDays = [...overtime].sort(([a], [b]) => a.localeCompare(b));
-  /** 연장 식 — 보이는 분 × 시급 × 배율 분자, 분모 60 × 배율 분모 */
-  const overtimeText = (
-    minutesByWage: ReadonlyMap<number, number>,
-    amount: number,
-  ) =>
-    formula(
-      wageSegments(minutesByWage, fallbackWage, (wage, m) => [
-        shownMinutes(m) * wage * rateNum,
-        `${hoursText(m)} × ${wageText(wage)} × ${rate}배`,
-      ]),
-      60 * rateDen,
-      amount,
-    );
   if (!partTime) {
     const total = periodDays(input).length;
     const effective = daysByContract(input, false);
@@ -681,7 +690,7 @@ export function calculatePay(input: PayInput): PayResult {
         weeklyHolidayPay: { minutes: null, text: '기본급에 포함' },
         overtimePay: calculatedBasis(
           payableMinutes,
-          overtimeText(payable, overtimePay),
+          overtimeText(payable, overtimePay, rateFraction, fallbackWage),
           overtimePay,
         ),
       },
@@ -764,10 +773,101 @@ export function calculatePay(input: PayInput): PayResult {
       ),
       overtimePay: withHours(
         sumOf(overtimeByWage),
-        overtimeText(overtimeByWage, overtimePay),
+        overtimeText(overtimeByWage, overtimePay, rateFraction, fallbackWage),
       ),
     },
     breakdown,
+  };
+}
+
+/** 가산만 바꾼 저장이 읽는 저장된 표(repriceOvertime) — 날짜 줄 · 주 줄의 id 와 연장 금액을 다시 셈하는 데 쓰는 칸 */
+export interface StoredOvertimeRows {
+  days: readonly {
+    id: number;
+    workDate: string;
+    overtimeMinutes: number;
+    hourlyWage: number;
+    baseAmount: number;
+  }[];
+  weeks: readonly {
+    id: number;
+    priorMonthOvertimeMinutes: number;
+    priorMonthOvertimeHourlyWage: number | null;
+  }[];
+}
+
+export interface RepricedOvertime {
+  /** 날짜 줄마다 새 연장분 · 줄 금액(기본분 + 새 연장분) */
+  days: { id: number; overtimeAmount: number; amount: number }[];
+  /** 주 줄마다 새 앞 달 근무 연장 가산 */
+  weeks: { id: number; priorMonthOvertimeAmount: number }[];
+  /** 연장근로수당 = Σ 날짜 줄 연장분 + Σ 주 줄 앞 달 가산(표 합) */
+  overtimePay: number;
+  basis: PayBasis;
+}
+
+/**
+ * 가산만 바꾼 저장의 연장 다시 셈(주 줄 있는 명세서, PAY-05 · PAY-23, WHALEERP-794 리뷰 ⑦) — 출퇴근을 읽지 않고 저장된 표만으로
+ * 새 배율의 연장 금액을 셈한다. 근무 분 · 연장 분 · 시급 · 기본분 · 주휴는 그대로라 기본급 · 주휴수당 계산값과 표 합이 계속 같다.
+ * - 날짜 줄: HALF_UP(연장 분 × 시급 × 배율 ÷ 60), 줄 금액 = 기본분 + 그 값.
+ * - 주 줄: 앞 달 연장 분 > 0 이면 HALF_UP(분 × 그 줄 시급 × (배율 − 1) ÷ 60) — 줄 하나로 한 번(저장된 주 줄에 앞 달 날마다의 분 ·
+ *   시급이 없다. 앞 달 연장이 하루면 calculatePay 의 날마다 합과 같다). 가산 끔이면 0.
+ * - 시간 = Σ 날짜 줄 연장 분 + Σ 앞 달 분, 식 = calculatePay 와 같은 overtimeText(구간은 앞 달 줄 시급 먼저, 이어 날짜 줄 순).
+ *   fallbackWage(기간 끝 계약 시급)는 연장 분이 모두 0 일 때만 식에 쓰인다.
+ */
+export function repriceOvertime(
+  stored: StoredOvertimeRows,
+  {
+    isPremiumApplied,
+    fallbackWage,
+  }: { isPremiumApplied: boolean; fallbackWage: number },
+): RepricedOvertime {
+  const rateFraction = overtimeRateOf(isPremiumApplied);
+  const [num, den] = rateFraction;
+  const storedDays = [...stored.days].sort((a, b) =>
+    a.workDate.localeCompare(b.workDate),
+  );
+  const days = storedDays.map((d) => {
+    const overtimeAmount = roundDiv(
+      d.overtimeMinutes * d.hourlyWage * num,
+      60 * den,
+    );
+    return { id: d.id, overtimeAmount, amount: d.baseAmount + overtimeAmount };
+  });
+  const weeks = stored.weeks.map((w) => ({
+    id: w.id,
+    priorMonthOvertimeAmount:
+      w.priorMonthOvertimeMinutes > 0
+        ? roundDiv(
+            w.priorMonthOvertimeMinutes *
+              w.priorMonthOvertimeHourlyWage! *
+              (num - den),
+            60 * den,
+          )
+        : 0,
+  }));
+  const overtimePay =
+    sum(days.map((d) => d.overtimeAmount)) +
+    sum(weeks.map((w) => w.priorMonthOvertimeAmount));
+  const overtimeByWage = new Map<number, number>();
+  for (const w of stored.weeks)
+    if (w.priorMonthOvertimeMinutes > 0)
+      addTo(
+        overtimeByWage,
+        w.priorMonthOvertimeHourlyWage!,
+        w.priorMonthOvertimeMinutes,
+      );
+  for (const d of storedDays)
+    if (d.overtimeMinutes > 0)
+      addTo(overtimeByWage, d.hourlyWage, d.overtimeMinutes);
+  return {
+    days,
+    weeks,
+    overtimePay,
+    basis: withHours(
+      sum([...overtimeByWage.values()]),
+      overtimeText(overtimeByWage, overtimePay, rateFraction, fallbackWage),
+    ),
   };
 }
 

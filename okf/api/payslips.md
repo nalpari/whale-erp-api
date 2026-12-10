@@ -4,16 +4,16 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-10T05:22:05Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:08:59Z }
 sources:
   - id: pay-calculation
     resource: ../../src/payslips/pay-calculation.ts
-    title: calculatePay — 기본급 · 주휴수당 · 연장근로수당과 파트타이머 일자별 근무 내역(breakdown, PAY-23)
-    last_modified: 2026-12-10T04:47:29Z
+    title: calculatePay — 기본급 · 주휴수당 · 연장근로수당과 파트타이머 일자별 근무 내역(breakdown, PAY-23) · repriceOvertime(가산만 바꾼 저장 — 저장된 표의 연장만 다시 셈)
+    last_modified: 2026-12-10T07:08:59Z
   - id: payslip-shared
     resource: ../../src/payslips/payslip-shared.ts
     title: pickedStores — 목록 · 발송의 점포 조건(storeIds · storeTypes, 본사 HQ 포함) · 보이는 줄 isShown(3.3% · 4대보험 가입) · 금액 미입력 판정 isAmountMissing(공제 · 종류 있는 상여 줄, 옛 「상여」 줄 제외)
-    last_modified: 2026-12-10T04:34:06Z
+    last_modified: 2026-12-10T07:08:59Z
   - id: payslip-list-query
     resource: ../../src/payslips/dto/payslip-list.query.dto.ts
     title: 목록 쿼리 — storeTypes 는 StoreScopeType(DIRECT · FRANCHISE · HQ)
@@ -49,7 +49,7 @@ sources:
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류 · 비과세 상한)
-    last_modified: 2026-12-10T04:34:06Z
+    last_modified: 2026-12-10T07:08:59Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -65,7 +65,7 @@ sources:
   - id: dto
     resource: ../../src/payslips/dto/payslip.response.dto.ts
     title: 관리자 응답 · 쿼리(payslip-list.query.dto.ts) · 직원 앱 응답 · 쿼리(my-payslip.response.dto.ts · my-payslip-list.query.dto.ts)
-    last_modified: 2026-12-10T04:34:06Z
+    last_modified: 2026-12-10T07:08:59Z
   - id: payslip-insurance
     resource: ../../src/payslips/payslip-insurance.ts
     title: 4대보험 가입 여부 — 급여 기간 계약(validContractWhere)의 체크 하나라도(WHALEERP-756)
@@ -331,8 +331,16 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   금액은 다시 계산하기 전까지 그대로다.
 * 야간 · 휴일근로수당은 관리자가 넣는다 — 금액과 근무시간(아래 「시간 · 계산식」).
 * **다시 계산** — `PUT /payslips/:id` 에서 가산 값을 바꾸면 연장근로수당만 그 값으로 다시 계산한다(목업 payrolls-detail — 기본급 · 주휴수당은
-  고친 값도 그대로 둔다, 출퇴근이 바뀐 것은 「출퇴근으로 다시 계산」의 일). **저장된 주 줄(`payslip_work_weeks`)이 없는 옛 파트타이머 명세서**
-  (일자별 근무 내역 전에 만든 작성 중 · 검토 중 — 새 계산에 내역이 있고 주 줄 수 0)는 기본급 · 주휴수당 · 연장근로수당 셋 모두 새 계산값 ·
+  고친 값도 그대로 둔다, 출퇴근이 바뀐 것은 「출퇴근으로 다시 계산」의 일). 먼저 두 표를 읽는다. **저장된 주 줄이 있는 명세서**는 출퇴근을
+  읽지 않고(`calculatePayslip` · `replaceWorkBreakdown` 을 부르지 않는다) 저장된 표의 연장 금액만 새 배율로 다시 셈해 값이 바뀐 줄만
+  UPDATE 한다(`repriceOvertime`, WHALEERP-794 리뷰 ⑦ · 재영 api #357) — 날짜 줄 연장분 = HALF_UP(연장 분 × 시급 × 배율 ÷ 60) · 줄 금액 =
+  기본분 + 그 값, 주 줄 앞 달 근무 연장 가산 = HALF_UP(앞 달 분 × 그 줄 시급 × (배율 − 1) ÷ 60) **줄 하나로 한 번**(저장된 주 줄에 앞 달
+  날마다의 분 · 시급이 없다 — 앞 달 연장이 하루면 초안 · 다시 계산과 같고, 여러 날에 나뉘면 몇 원 다를 수 있다, 승인 때 볼 점 5).
+  연장근로수당 계산값 = 표의 연장 합, 시간 = Σ 날짜 줄 연장 분 + Σ 앞 달 분, 식은 `calculatePay` 와 같은 `overtimeText`(앞 달 줄 시급 먼저,
+  이어 날짜 순, 연장 0 분이면 기간 끝 계약 시급 0 분 한 구간 — 그때만 계약을 읽는다). 표 · 기본급 · 주휴수당은 그대로라 그사이 출퇴근이
+  바뀌었어도 표 합 = 지급 항목이고 가산만 바꾼 저장으로 안내가 뜨지 않는다(전에는 표만 지금 출퇴근으로 새로 써 표 합 ≠ 기본급이 되고
+  원래 표가 지워졌다). 고친 연장근로수당은 지키고 계산값 칸만, 식은 「N시간 · 직접 입력」. **저장된 주 줄이 없는 옛 파트타이머 명세서**
+  (일자별 근무 내역 전에 만든 작성 중 · 검토 중 — 새 계산에 내역이 있고 읽은 주 줄 수 0)는 기본급 · 주휴수당 · 연장근로수당 셋 모두 새 계산값 ·
   시간 · 식으로 두고 표를 새로 쓴다(PAY-05, 2026-12-10 사용자 결정) — 옛 기본급(앞 달 날 연장 1배를 뺀 값)에 새 방식 연장(가산분만)을
   섞으면 앞 달 연장 분 × 시급 × 1 만큼 덜 주어서다. 고친 값은 세 줄 모두 지키고, 처리 이력에 「옛 명세서라 기본급 · 주휴수당도 새로 계산」을
   「가산 적용 켬/해제」 바로 뒤에 더한다. 정직원 · 섞임 · 시급 없음(내역 없음)은 지금처럼 연장근로수당만. 화면이 보낸 시스템 계산 줄 값이 바꾸기 전 값과
@@ -341,7 +349,9 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   `EDIT` 「출퇴근으로 다시 계산 · 기본급 600,000원 → 670,000원」(바뀐 것이 없어도 앞 말은 남긴다). 동시 저장은 아래와 같다(409
   `PAYSLIP_STALE`).
 * e2e `test/payslip-calculation.e2e-spec.ts` — 초안 계산 · 가산 해제 · 다시 계산 · 시간 · 계산식(고침 · 되돌림 · 야간 시간 · 직원 앱 상세) ·
-  일자별 근무 내역(줄 합 = 계산값 · 고침 안내 · 가산 변경 · 직원 앱 같은 표 · 검토 중 가림 · 정직원 null)을 실제 DB 로 본다. 끝의 「비과세 수당 — 참조 계약 금액(WHALEERP-815)」 describe 가 세 줄의 초안 채움(일할 없음 · 계약 변경 · 같은 시작일 · 고용 형태 섞임 · 일괄) · 다시 계산(미입력만, 저장된 참조 계약, 계약 금액이 바뀌어도 넣은 줄은 그대로, 확정 · 발송 409) · 지난 명세서 불러오기를 본다.
+  일자별 근무 내역(줄 합 = 계산값 · 고침 안내 · 가산 변경 · 직원 앱 같은 표 · 검토 중 가림 · 정직원 null) · 출퇴근 보정 뒤 「다시 계산」 없이
+  가산만 바꾼 저장(표 · 기본급 · 주휴는 보정 전 그대로, 연장분만 새 배율, 세 계산값 = 표 합, 안내 없음, 「옛 명세서」 한 마디 없음 → 다시
+  계산하면 보정이 들어감) · 앞 달 근무 연장 가산(가산 끔 → 앞 달 가산 0, 다시 켬 → 처음 값, 옛 명세서는 세 계산값 모두 새 계산)을 실제 DB 로 본다. 끝의 「비과세 수당 — 참조 계약 금액(WHALEERP-815)」 describe 가 세 줄의 초안 채움(일할 없음 · 계약 변경 · 같은 시작일 · 고용 형태 섞임 · 일괄) · 다시 계산(미입력만, 저장된 참조 계약, 계약 금액이 바뀌어도 넣은 줄은 그대로, 확정 · 발송 409) · 지난 명세서 불러오기를 본다.
 
 # 일자별 근무 내역 (WHALEERP-794, PAY-23 · S-DOVWAR)
 
@@ -364,9 +374,11 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
 * **한 줄 계산식** — `formula()` 그대로. 식으로 다시 셈한 원이 줄 합과 다르면 식을 비우고 시간만(「23.5시간」) 남긴다 — 파트타이머 기본급 ·
   연장근로수당 · 주휴에서 잦아진다(승인 때 볼 점 1). 기본급 시간은 기간 안 날의 Σ(근무 − 연장)으로, 앞 달 날 연장을 더는 빼지 않는다.
 * **저장**(`payslip_work_days` · `payslip_work_weeks`, `workBreakdownRows`) — 초안 생성(`createDraft`, 명세서와 함께 중첩 `createMany`) ·
-  「출퇴근으로 다시 계산」 · 가산 스위치를 바꾼 `PUT` 에서 지우고 새로 쓴다(`replaceWorkBreakdown`, 내역이 없으면 지우기만). `PUT` 의 「고친 값을
+  「출퇴근으로 다시 계산」 · 주 줄 없는 명세서의 가산 변경 `PUT` 에서 지우고 새로 쓴다(`replaceWorkBreakdown`, 내역이 없으면 지우기만). 주 줄 있는
+  명세서의 가산 변경은 지우지 않고 연장 칸(날짜 줄 `overtime_amount` · `amount`, 주 줄 `prior_month_overtime_amount`)만 UPDATE 한다(위 「다시 계산」). `PUT` 의 「고친 값을
   계산값으로 되돌림」이 식을 다시 만들려고 셈하는 경우 · 금액 손수정 · 확정 · 확정 취소 · 발송 · 출퇴근 보정은 건드리지 않는다. 옛 명세서는
-  되채우지 않는다 — 다만 주 줄 없는 옛 파트타이머 명세서는 가산을 바꾸면 세 계산값과 함께 표가 생긴다(위 「다시 계산」). 주 줄 있는 명세서에서 가산만 바꾼 저장은 기본급 · 주휴수당 계산값을 그대로 두므로 그사이 출퇴근이 바뀌었으면 표 합이 계산값과 달라 안내가 뜬다.
+  되채우지 않는다 — 다만 주 줄 없는 옛 파트타이머 명세서는 가산을 바꾸면 세 계산값과 함께 표가 생긴다(위 「다시 계산」). 주 줄 있는 명세서에서
+  가산만 바꾼 저장은 표의 연장분과 연장근로수당을 함께 고치므로 표 합 = 계산값이 그대로 선다(안내는 고친 값이 있을 때만).
 * **응답** `workBreakdown`(`workBreakdownOf`, 관리자 · 직원 같은 모양) — `weeks[]`(월요일 순, 날짜 줄은 `mondayOf(workDate)` 로 그 주에, `weekday` ·
   주 소계 `amount` · `weeklyHolidayMinutes`(÷ 5, 소수 가능) · `totalAmount` 는 응답 때 셈) · `totalAmount` · `isDifferentFromItems`(기본급 · 주휴 ·
   연장 줄 가운데 고친 값이 있거나 줄 합 ≠ 계산값, 줄이 없거나 계산값 null 도 true). 저장된 주 줄이 없으면(정직원 · 섞임 · 시급 없음 · 옛
@@ -404,7 +416,7 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
     예: 앞 달 날 연장이 있는 주를 이 달이 맡으면 연장근로수당 식(앞 달 분을 배율 전부로 적음)이 금액(가산분만, PAY-23)과 달라 식을 비운다.
   * **200자(칸 길이)를 넘는 식도 같다**(시간만, 시간이 없으면 NULL) — 넘기면 저장이 Prisma P2000 → 500 이었다(초안 · 일괄 작성 · 다시 계산 · 가산 바꾸기). 한 달에
     계약 조건(시급 · 월 기본시간)이 6~7번 바뀌어야 넘친다(연장 여덟 구간이 197자).
-* **쓰는 때** — 초안 작성(`createMany`), 출퇴근으로 다시 계산(새 식), 가산 바꾸기(연장근로수당 새 식 — 주 줄 없는 옛 명세서는 세 줄 모두), 임시저장. 임시저장에서 계산 항목을
+* **쓰는 때** — 초안 작성(`createMany`), 출퇴근으로 다시 계산(새 식), 가산 바꾸기(연장근로수당 새 식 — 주 줄 있으면 저장된 표로 다시 셈한 식, 주 줄 없는 옛 명세서는 세 줄 모두), 임시저장. 임시저장에서 계산 항목을
   계산값과 다른 금액으로 고치면 시간은 계산 때 값 그대로 두고 식은 「직접 입력」(연장근로수당은 「8.0시간 · 직접 입력」) — 고친 금액과 맞지
   않는 식을 직원에게 보이지 않는다. 고친 값을 그대로 돌려보내면 식도 그대로다(2026-11-24 전 줄의 NULL 도). 계산값으로 되돌리면 지금
   데이터로 다시 셈해 식을 되살린다 — 고칠 때 덮어써 남은 식이 없어서다. 그사이 출퇴근이 바뀌어 다시 셈한 금액이 계산값과 다르면 맞는

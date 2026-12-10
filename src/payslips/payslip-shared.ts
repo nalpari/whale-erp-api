@@ -275,7 +275,7 @@ export function workBreakdownRows(b: PayBreakdown) {
 
 /**
  * 명세서의 일자별 근무 내역을 새로 — 두 표를 지우고 계산한 내역으로 다시 쓴다. 내역이 없으면(정직원 · 세 금액 미계산) 지우기만 한다.
- * 「출퇴근으로 다시 계산」 · 가산 스위치를 바꾼 저장이 같은 트랜잭션에서 부른다(S-DOVWAR 「규칙」).
+ * 「출퇴근으로 다시 계산」 · 옛 명세서의 가산 변경이 같은 트랜잭션에서 부른다(S-DOVWAR 「규칙」).
  */
 export async function replaceWorkBreakdown(
   tx: Prisma.TransactionClient,

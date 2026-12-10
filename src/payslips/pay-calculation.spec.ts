@@ -8,6 +8,7 @@ import {
   roundDiv,
   PayInput,
   PayResult,
+  repriceOvertime,
   weekStats,
 } from './pay-calculation';
 
@@ -1493,5 +1494,272 @@ describe('calculatePay', () => {
       delete input.worked['2026-10-14'];
       expect(weekStats(input).weeklyHoliday).toBe(false);
     });
+  });
+});
+
+describe('repriceOvertime (가산만 바꾼 저장 — 저장된 표의 연장만 다시 셈, WHALEERP-794 리뷰 ⑦ · 계산 규칙 9)', () => {
+  /** calculatePay 의 표 → 저장된 줄(id 는 줄 차례) */
+  const storedOf = (r: PayResult) => ({
+    days: r.breakdown!.days.map((d, i) => ({ ...d, id: 100 + i })),
+    weeks: r.breakdown!.weeks.map((w, i) => ({ ...w, id: 200 + i })),
+  });
+  /** 다시 셈한 결과를 저장된 줄에 덮은 표 */
+  const applied = (
+    stored: ReturnType<typeof storedOf>,
+    r: ReturnType<typeof repriceOvertime>,
+  ) => ({
+    days: stored.days.map((d) => ({
+      ...d,
+      ...r.days.find((x) => x.id === d.id),
+    })),
+    weeks: stored.weeks.map((w) => ({
+      ...w,
+      ...r.weeks.find((x) => x.id === w.id),
+    })),
+  });
+  const withoutId = <T extends { id: number }>(row: T) => {
+    const out: Partial<T> = { ...row };
+    delete out.id;
+    return out;
+  };
+  const strip = ({ days, weeks }: ReturnType<typeof applied>) => ({
+    days: days.map(withoutId),
+    weeks: weeks.map(withoutId),
+  });
+
+  it('켬 ↔ 끔 — 날짜 줄 연장분 · 줄 금액만 새 배율, 연장근로수당 = 표 연장 합, 같은 입력의 calculatePay 와 같다', () => {
+    // 5시간 3분 계약 · 6시간 5분 근무 · 10,030원 — 연장 62분. 켬 62 × 10,030 × 3 ÷ 120 = 15,546.5 → 15,547, 끔 62 × 10,030 ÷ 60 =
+    // 10,364.3 → 10,364
+    const at = (isPremiumApplied: boolean) =>
+      calculatePay(
+        partTimer({
+          hourlyWage: 10_030,
+          contractDays: { MON: 303 },
+          periodStart: '2026-10-05',
+          periodEnd: '2026-10-11',
+          worked: { '2026-10-05': 365 },
+          isPremiumApplied,
+        }),
+      );
+    const on = at(true);
+    const off = at(false);
+    const stored = storedOf(on);
+    const r = repriceOvertime(stored, {
+      isPremiumApplied: false,
+      fallbackWage: 10_030,
+    });
+    expect(r.days).toEqual([
+      { id: 100, overtimeAmount: 10_364, amount: 50_652 + 10_364 },
+    ]);
+    expect(r.weeks).toEqual([{ id: 200, priorMonthOvertimeAmount: 0 }]);
+    expect(r.overtimePay).toBe(10_364);
+    expect(r.overtimePay).toBe(off.overtimePay);
+    expect(r.basis).toEqual(off.basis.overtimePay);
+    expect(strip(applied(stored, r))).toEqual(off.breakdown);
+
+    const back = repriceOvertime(storedOf(off), {
+      isPremiumApplied: true,
+      fallbackWage: 10_030,
+    });
+    expect(back.days).toEqual([
+      { id: 100, overtimeAmount: 15_547, amount: 50_652 + 15_547 },
+    ]);
+    expect(back.overtimePay).toBe(on.overtimePay);
+    expect(back.basis).toEqual(on.basis.overtimePay);
+  });
+
+  it('.5 원 꼬리는 줄마다 HALF_UP — 합이 식으로 한 번 셈한 값과 다르면 시간만, 같으면 식', () => {
+    // 3분 × 10,010원 ÷ 60 = 500.5 → 501 이 이틀 = 1,002(한 번이면 6 × 10,010 ÷ 60 = 1,001)
+    const stored = {
+      days: [
+        {
+          id: 1,
+          workDate: '2026-10-05',
+          overtimeMinutes: 3,
+          hourlyWage: 10_010,
+          baseAmount: 50_000,
+        },
+        {
+          id: 2,
+          workDate: '2026-10-06',
+          overtimeMinutes: 3,
+          hourlyWage: 10_010,
+          baseAmount: 50_000,
+        },
+      ],
+      weeks: [
+        {
+          id: 9,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+        },
+      ],
+    };
+    const off = repriceOvertime(stored, {
+      isPremiumApplied: false,
+      fallbackWage: 10_010,
+    });
+    expect(off.days).toEqual([
+      { id: 1, overtimeAmount: 501, amount: 50_501 },
+      { id: 2, overtimeAmount: 501, amount: 50_501 },
+    ]);
+    expect(off.overtimePay).toBe(1_002);
+    expect(off.basis).toEqual({ minutes: 6, text: '0.1시간' });
+    // 켬 3 × 10,010 × 3 ÷ 120 = 750.75 → 751 이 이틀 = 1,502, 식 6 × 10,010 × 3 ÷ 120 = 1,501.5 → 1,502 — 같아 식
+    const on = repriceOvertime(stored, {
+      isPremiumApplied: true,
+      fallbackWage: 10_010,
+    });
+    expect(on.overtimePay).toBe(1_502);
+    expect(on.basis).toEqual({
+      minutes: 6,
+      text: '0.1시간 × 10,010원 × 1.5배',
+    });
+  });
+
+  it('식 구간은 날짜 줄 순(시급별) — 받은 줄 차례와 상관없다', () => {
+    const stored = {
+      days: [
+        {
+          id: 2,
+          workDate: '2026-10-06',
+          overtimeMinutes: 60,
+          hourlyWage: 10_000,
+          baseAmount: 0,
+        },
+        {
+          id: 1,
+          workDate: '2026-10-05',
+          overtimeMinutes: 60,
+          hourlyWage: 12_000,
+          baseAmount: 0,
+        },
+      ],
+      weeks: [],
+    };
+    const r = repriceOvertime(stored, {
+      isPremiumApplied: true,
+      fallbackWage: 10_000,
+    });
+    // 60 × 12,000 × 3 ÷ 120 = 18,000 · 60 × 10,000 × 3 ÷ 120 = 15,000
+    expect(r.overtimePay).toBe(33_000);
+    expect(r.basis).toEqual({
+      minutes: 120,
+      text: '1.0시간 × 12,000원 × 1.5배 + 1.0시간 × 10,000원 × 1.5배',
+    });
+  });
+
+  describe('앞 달 근무 연장 가산', () => {
+    // pay-calculation 「앞 달 근무 연장 가산」과 같은 입력 — 10/31 하루에 480분(10,030원)이 매겨진다
+    const prior = (isPremiumApplied: boolean) =>
+      calculatePay({
+        ...partTimer(),
+        contracts: [
+          {
+            start: '2026-11-01',
+            end: null,
+            hourlyWage: 10_320,
+            baseHours: null,
+            contractDays: { MON: 300, WED: 300, FRI: 300 },
+            includedOvertimeMinutes: 0,
+          },
+        ],
+        leadingContracts: [
+          {
+            start: '2026-01-01',
+            end: '2026-10-30',
+            hourlyWage: 10_030,
+            baseHours: null,
+            contractDays: {
+              MON: 480,
+              TUE: 480,
+              WED: 480,
+              THU: 480,
+              FRI: 480,
+              SAT: 480,
+            },
+            includedOvertimeMinutes: 0,
+          },
+        ],
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        worked: {
+          ...days('2026-10-26', '2026-10-31', [1, 2, 3, 4, 5, 6], 480),
+          ...days('2026-11-02', '2026-11-30', [1, 3, 5], 300),
+        },
+        isPremiumApplied,
+      });
+
+    it('끄면 앞 달 가산 0, 켜면 줄 하나로 HALF_UP(분 × 시급 × 1 ÷ 120) — 앞 달이 하루면 calculatePay 와 같다, 식은 시간만', () => {
+      const on = prior(true);
+      const off = prior(false);
+      const stored = storedOf(on);
+      const r = repriceOvertime(stored, {
+        isPremiumApplied: false,
+        fallbackWage: 10_320,
+      });
+      expect(r.weeks[0]).toEqual({ id: 200, priorMonthOvertimeAmount: 0 });
+      expect(r.overtimePay).toBe(0);
+      expect(r.overtimePay).toBe(off.overtimePay);
+      // 시간 = 날짜 줄 연장 0 + 앞 달 480분. 식으로 셈하면 480 × 10,030 ÷ 60 = 80,240 ≠ 0 이라 시간만
+      expect(r.basis).toEqual({ minutes: 480, text: '8.0시간' });
+      expect(r.basis).toEqual(off.basis.overtimePay);
+      const offTable = applied(stored, r);
+      expect(strip(offTable)).toEqual(off.breakdown);
+
+      // 다시 켬 — 480 × 10,030 × (3 − 2) ÷ 120 = 40,120, 처음 값
+      const again = repriceOvertime(offTable, {
+        isPremiumApplied: true,
+        fallbackWage: 10_320,
+      });
+      expect(again.weeks[0]).toEqual({
+        id: 200,
+        priorMonthOvertimeAmount: roundDiv(480 * 10_030 * 1, 120),
+      });
+      expect(again.weeks[0].priorMonthOvertimeAmount).toBe(40_120);
+      expect(again.overtimePay).toBe(on.overtimePay);
+      expect(again.basis).toEqual(on.basis.overtimePay);
+      expect(strip(applied(offTable, again))).toEqual(on.breakdown);
+    });
+
+    it('앞 달 분이 둘 이상의 날에 나뉘었어도 줄 하나로 한 번 반올림한다(승인 때 볼 점 5)', () => {
+      // 7분 × 10,010원 × 1 ÷ 120 = 583.9 → 584 (날마다 3분 · 4분이면 250.25 + 333.67 → 250 + 334 = 584, 여기서는 같다)
+      const r = repriceOvertime(
+        {
+          days: [],
+          weeks: [
+            {
+              id: 1,
+              priorMonthOvertimeMinutes: 7,
+              priorMonthOvertimeHourlyWage: 10_010,
+            },
+          ],
+        },
+        { isPremiumApplied: true, fallbackWage: 10_010 },
+      );
+      expect(r.weeks).toEqual([
+        { id: 1, priorMonthOvertimeAmount: roundDiv(7 * 10_010, 120) },
+      ]);
+      expect(r.overtimePay).toBe(584);
+    });
+  });
+
+  it('연장 0 분이면 금액 0, 식은 기간 끝 계약 시급(fallbackWage) 0 분 한 구간 — 배율 글자만 바뀐다', () => {
+    const on = calculatePay(partTimer());
+    const off = calculatePay(partTimer({ isPremiumApplied: false }));
+    const r = repriceOvertime(storedOf(on), {
+      isPremiumApplied: false,
+      fallbackWage: 10_000,
+    });
+    expect(r.overtimePay).toBe(0);
+    expect(r.days.every((d) => d.overtimeAmount === 0)).toBe(true);
+    expect(r.basis).toEqual({ minutes: 0, text: '0.0시간 × 10,000원 × 1배' });
+    expect(r.basis).toEqual(off.basis.overtimePay);
+    expect(
+      repriceOvertime(storedOf(off), {
+        isPremiumApplied: true,
+        fallbackWage: 10_000,
+      }).basis,
+    ).toEqual({ minutes: 0, text: '0.0시간 × 10,000원 × 1.5배' });
   });
 });
