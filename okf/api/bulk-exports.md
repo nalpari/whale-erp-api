@@ -92,7 +92,7 @@ list. Empty means every store the caller manages.
   the period contracts' insurance checks once per pay period (`payslipInsuranceMany`, WHALEERP-756); only the two
   booleans are read from `contracts`, nothing else. A part-timer payslip PDF also carries the 일자별 근무 내역 table
   (WHALEERP-794) built from the stored `payslip_work_days` · `payslip_work_weeks` rows by the same `workBreakdownOf`
-  the staff app uses — `DETAIL_SELECT` reads the two tables.
+  as the admin and staff detail responses — `DETAIL_SELECT` reads the two tables.
   A payslip saved with 가산 off (`is_premium_applied = false`) carries the same 가산 미적용 note under 지급 합계 as the
   staff app's export (`isPremiumApplied` in `DETAIL_SELECT`, PAY-05, WHALEERP-813).
   Two stores whose folder names come out the same (same name, or a 본사 「[본사] 상호」 and a shop literally named so)
