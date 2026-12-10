@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AdminScopeModule } from '../admin-scope/admin-scope.module';
 import { BatchModule } from '../batch/batch.module';
+import { CodesModule } from '../codes/codes.module';
 import { optionalMailServiceProvider } from '../mail/mail.module';
 import { MyPayslipsController } from './my-payslips.controller';
 import { MyPayslipsService } from './my-payslips.service';
@@ -13,7 +14,8 @@ import { PayslipsController } from './payslips.controller';
 import { personalDataKeyProvider } from '../common/personal-data-key.provider';
 
 @Module({
-  imports: [AdminScopeModule, BatchModule],
+  // CodesModule — 상여 추가의 상여 종류(BP 공통코드 BONUS_TYPE, WHALEERP-796)
+  imports: [AdminScopeModule, BatchModule, CodesModule],
   controllers: [PayslipsController, MyPayslipsController],
   providers: [
     // 급여명세서 상세의 급여 계좌(2026-11-30)를 풀 키

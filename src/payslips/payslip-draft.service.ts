@@ -38,6 +38,7 @@ import {
   validContractWhere,
 } from './payslip-attendance-reasons';
 import {
+  BONUS_ITEM_CODE,
   dateOnly,
   monthRange,
   storeFieldsOf,
@@ -57,7 +58,10 @@ function payPeriod(month: string) {
 const monthPayslipWhere = (month: string) =>
   ({ periodStartDate: monthRange(month) }) satisfies Prisma.PayslipWhereInput;
 
-/** 새 명세서에 처음부터 서는 항목 구분. 추가 공제(ADDITIONAL)는 검토 화면에서 붙인다. */
+/**
+ * 새 명세서에 처음부터 서는 항목 구분. 추가 공제(ADDITIONAL)는 검토 화면에서 붙인다. 상여(항목 코드 BONUS, 상여 종류마다 한 줄 —
+ * WHALEERP-796)는 EARNING 이지만 `loadMasters` 가 항목 코드로 빼고, 역시 검토 화면에서 붙인다.
+ */
 const DRAFT_CATEGORIES = ['EARNING', 'BASIC', 'WITHHOLDING'] as const;
 
 interface Candidate {
@@ -340,7 +344,11 @@ export class PayslipDraftService {
 
   private loadMasters(): Promise<Master[]> {
     return this.prisma.payslipItemMaster.findMany({
-      where: { isActive: true, category: { in: [...DRAFT_CATEGORIES] } },
+      where: {
+        isActive: true,
+        category: { in: [...DRAFT_CATEGORIES] },
+        itemCode: { not: BONUS_ITEM_CODE },
+      },
       orderBy: [{ sortOrder: 'asc' }, { payslipItemMasterId: 'asc' }],
       select: {
         payslipItemMasterId: true,

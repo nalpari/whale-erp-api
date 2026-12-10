@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CodeValueDto } from './dto/code-items.response.dto';
 
@@ -6,6 +7,8 @@ import { CodeValueDto } from './dto/code-items.response.dto';
 export const PLATFORM_BP_CODE = 'BP000000';
 
 export type CodesByGroup = Record<string, CodeValueDto[]>;
+
+type Db = Prisma.TransactionClient | PrismaService;
 
 /**
  * 공통코드(1팀 code_groups · code_items) 조회. 그룹마다 어느 BP 의 행을 쓸지가 다르다 — 플랫폼제공 그룹은 늘 그 BP 의
@@ -29,22 +32,28 @@ export class CodesService {
   /**
    * 그 BP 의 공통코드. 없거나 삭제된 BP 면 null. 이 함수는 BP 를 가리지 않는다 — 누가 어느 BP 를 볼지는 부르는
    * 쪽(`GET /bp-codes/:id/code-items` 의 bpStoresAccess)이 정한다. 탈퇴한 BP 도 기록을 봐야 해 막지 않는다.
+   * 트랜잭션 안에서 부르면 `db` 에 그 트랜잭션 클라이언트를 넘긴다(연결을 하나 더 빌리지 않게).
    */
   async forBpId(
     bpCodeId: number,
     groupCodes?: string[],
+    db: Db = this.prisma,
   ): Promise<CodesByGroup | null> {
-    const bp = await this.prisma.bpCode.findFirst({
+    const bp = await db.bpCode.findFirst({
       where: { bpCodeId, isDeleted: false },
       select: { bpCode: true },
     });
     if (!bp) return null;
-    return this.readGroups(bp.bpCode, groupCodes);
+    return this.readGroups(bp.bpCode, groupCodes, db);
   }
 
   /** 그룹을 고르면 없거나 사용하지 않는 그룹도 빈 목록으로 키를 둔다. 화면이 `codes[GROUP]` 을 바로 읽게. */
-  private async readGroups(bpCode: string, groupCodes?: string[]) {
-    const codes = await this.read(bpCode, groupCodes);
+  private async readGroups(
+    bpCode: string,
+    groupCodes?: string[],
+    db: Db = this.prisma,
+  ) {
+    const codes = await this.read(bpCode, groupCodes, db);
     for (const groupCode of groupCodes ?? []) codes[groupCode] ??= [];
     return codes;
   }
@@ -52,8 +61,9 @@ export class CodesService {
   private async read(
     bpCode: string,
     groupCodes?: string[],
+    db: Db = this.prisma,
   ): Promise<CodesByGroup> {
-    const groups = await this.prisma.codeGroup.findMany({
+    const groups = await db.codeGroup.findMany({
       where: {
         isDeleted: false,
         status: 'ACTIVE',
@@ -62,7 +72,7 @@ export class CodesService {
       orderBy: [{ sortOrder: 'asc' }, { groupCode: 'asc' }],
       select: { groupCode: true, manageOwnerCode: true },
     });
-    const items = await this.prisma.codeItem.findMany({
+    const items = await db.codeItem.findMany({
       where: {
         isDeleted: false,
         status: 'ACTIVE',

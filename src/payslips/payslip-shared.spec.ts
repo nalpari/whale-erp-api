@@ -1,4 +1,4 @@
-import { isShown, pickedStores } from './payslip-shared';
+import { isAmountMissing, isShown, pickedStores } from './payslip-shared';
 
 describe('pickedStores — 상단 점포 범위 유형(storeTypes)', () => {
   const manageable = [
@@ -171,5 +171,63 @@ describe('isShown — 미가입 4대보험 줄도 0 아닌 금액이면 보인�
       payslipItemMaster: { itemCode: 'INCOME_TAX' },
     };
     expect(isShown(incomeTax, true, NONE)).toBe(false);
+  });
+});
+
+describe('isAmountMissing — 금액 미입력(공제 칸 · 종류 있는 상여 줄, WHALEERP-796)', () => {
+  const insured = {
+    isHealthPensionInsured: true,
+    isEmploymentInjuryInsured: true,
+  };
+  const line = (
+    itemCategory: string,
+    itemCode: string,
+    amount: number | null = null,
+    bonusTypeCode: string | null = null,
+  ) => ({
+    itemCategory: itemCategory as never,
+    payslipItemMaster: { itemCode },
+    bonusTypeCode,
+    isEntered: amount !== null,
+    adjustedAmount: amount,
+    calculatedAmount: null,
+  });
+
+  it.each([
+    ['빈 추가 공제', line('ADDITIONAL', 'UNIFORM'), true],
+    ['빈 기본 공제', line('BASIC', 'NATIONAL_PENSION'), true],
+    [
+      '빈 종류 있는 상여 줄',
+      line('EARNING', 'BONUS', null, 'FULL_ATTEND'),
+      true,
+    ],
+    // 종류 없는 옛 「상여」 줄은 비어도 세지 않는다(PAY-06 · PAY-21, 2026-12-10)
+    ['빈 옛 「상여」 줄', line('EARNING', 'BONUS'), false],
+    [
+      '0 원 종류 있는 상여 줄',
+      line('EARNING', 'BONUS', 0, 'FULL_ATTEND'),
+      false,
+    ],
+    [
+      '금액 있는 종류 있는 상여 줄',
+      line('EARNING', 'BONUS', 30_000, 'FULL_ATTEND'),
+      false,
+    ],
+    ['0 원 공제', line('BASIC', 'NATIONAL_PENSION', 0), false],
+    ['빈 상여 아닌 지급(식대)', line('EARNING', 'MEAL_ALLOWANCE'), false],
+  ])('%s → %s', (_, l, missing) => {
+    expect(isAmountMissing(l, false, insured)).toBe(missing);
+  });
+
+  it('보이지 않는 공제(3.3% 로 빠진 소득세 · 미가입 4대보험)는 비어 있어도 미입력이 아니다', () => {
+    expect(isAmountMissing(line('BASIC', 'INCOME_TAX'), true, insured)).toBe(
+      false,
+    );
+    expect(
+      isAmountMissing(line('BASIC', 'NATIONAL_PENSION'), false, {
+        isHealthPensionInsured: false,
+        isEmploymentInjuryInsured: false,
+      }),
+    ).toBe(false);
   });
 });

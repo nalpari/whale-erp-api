@@ -122,6 +122,18 @@ describe('SavePayslipDto (금액 저장)', () => {
     expect(await out({ workMinutes: 120 })).toBe(120);
   });
 
+  it.each([undefined, null, 'PERFECT_ATTENDANCE', 'A', `A${'B'.repeat(19)}`])(
+    '상여 종류 코드 %p 는 받는다(WHALEERP-796)',
+    (bonusTypeCode) =>
+      expect(save({ amount: 0, bonusTypeCode }).failed).toEqual([]),
+  );
+
+  it.each(['', 'perfect', '1BONUS', 'A-B', `A${'B'.repeat(20)}`, 3])(
+    '상여 종류 코드 %p 는 400 — 대문자로 시작하는 대문자 · 숫자 · 밑줄 20자까지',
+    (bonusTypeCode) =>
+      expect(save({ amount: 0, bonusTypeCode }).failed).toEqual(['items']),
+  );
+
   it('금액 칸이 아예 없으면 400', () => {
     const dto = plainToInstance(SavePayslipDto, {
       updatedAt: '2026-10-21T01:00:00.000Z',

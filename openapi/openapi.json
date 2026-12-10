@@ -7688,7 +7688,7 @@
             "name": "reviewPending",
             "required": false,
             "in": "query",
-            "description": "true 면 검토 대기(확인하지 않은 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 확인 필요 기록 포함 —\n가 남았거나 공제 미입력인 작성 중 · 검토 중 명세서 — 공제 미입력은 공제 칸으로 판정, 운영 정책 v221 PAY-06)만(WHALEERP-234). 검토 대기는 상태가 아니라 분류다(2026-10-26). 주면 본사 역할에게 가린 줄은 빠진다 —\n상태 필터와 같다. false · 없음은 거르지 않는다. 'true' · 'false' 밖의 값은 400.",
+            "description": "true 면 검토 대기(확인하지 않은 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 확인 필요 기록 포함 —\n가 남았거나 금액 미입력인 작성 중 · 검토 중 명세서 — 금액 미입력은 공제 칸 · 붙인 상여 줄로 판정, 운영 정책 PAY-06 · WHALEERP-796)만(WHALEERP-234). 검토 대기는 상태가 아니라 분류다(2026-10-26). 주면 본사 역할에게 가린 줄은 빠진다 —\n상태 필터와 같다. false · 없음은 거르지 않는다. 'true' · 'false' 밖의 값은 400.",
             "schema": {
               "type": "boolean"
             }
@@ -8247,7 +8247,7 @@
             }
           },
           "400": {
-            "description": "본문 형식 오류 · 정직원 3.3% · 같은 항목 두 번 · 붙일 수 없는 항목 · 합계 초과 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+            "description": "본문 형식 오류 · 정직원 3.3% · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · 플랫폼 계정의 X-Bp-Code-Id 누락"
           },
           "403": {
             "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
@@ -8264,7 +8264,7 @@
             "bearer": []
           }
         ],
-        "summary": "임시저장 — 금액 · 가산 · 3.3% · 추가 공제 붙이기 · 떼기. 상태는 그대로이고 상세를 돌려준다.",
+        "summary": "임시저장 — 금액 · 가산 · 3.3% · 추가 공제 · 상여 줄 붙이기 · 떼기. 상태는 그대로이고 상세를 돌려준다.",
         "tags": [
           "Payslips"
         ]
@@ -8319,6 +8319,60 @@
           }
         ],
         "summary": "같은 직원의 지난 명세서 값(공제 · 관리자가 넣는 지급). 화면이 칸을 채울 뿐 저장하지 않는다.",
+        "tags": [
+          "Payslips"
+        ]
+      }
+    },
+    "/payslips/{id}/bonus-types": {
+      "get": {
+        "operationId": "PayslipsController_bonusTypes",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayslipBonusTypesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 명세서 · 관리 범위 밖 · 가려지는 명세서 · ID 형식 오류 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "「상여 추가」로 붙일 수 있는 상여 종류(WHALEERP-796) — 명세서 점포 BP(탭 BP 가 아니다)의 사용 중인 BP 공통코드 BONUS_TYPE, 표시\n순서. 붙일 때 쓸 상여 급여 항목 id 를 함께 준다. 명세서 상태와 관계없이 준다. 사용 중인 종류가 없으면 빈 목록.",
         "tags": [
           "Payslips"
         ]
@@ -8447,7 +8501,7 @@
             "description": "PAYSLIP_STATUS_CONFLICT — 작성 중 · 검토 중이 아님 · PAYSLIP_STALE — 그사이 누가 고침"
           },
           "422": {
-            "description": "PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전 · DEDUCTION_MISSING — 비어 있는 공제(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)"
+            "description": "PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전 · DEDUCTION_MISSING — 금액 미입력: 비어 있는 공제 · 종류 있는 상여 줄(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)"
           }
         },
         "security": [
@@ -8455,7 +8509,7 @@
             "bearer": []
           }
         ],
-        "summary": "확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터), 보이는 공제가 모두 있어야 한다. 검토 사유는 확인한 것으로 남는다.",
+        "summary": "확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터), 보이는 공제와 종류 있는 상여 줄 금액(옛 「상여」 줄 제외)이 모두 있어야 한다. 검토 사유는 확인한 것으로 남는다.",
         "tags": [
           "Payslips"
         ]
@@ -27608,7 +27662,7 @@
       },
       "PayslipReviewReason": {
         "type": "string",
-        "description": "급여명세서 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함",
+        "description": "급여명세서 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함",
         "enum": [
           "MISSING_ATTENDANCE",
           "AFTER_CONTRACT_END",
@@ -27638,7 +27692,7 @@
           },
           "pendingReviewReasons": {
             "nullable": true,
-            "description": "검토 대기 사유(WHALEERP-234) — 확인하지 않은 검토 사유와 공제 미입력(공제 칸으로 판정, 운영 정책 v221 PAY-06). 하나라도\n있으면 검토 대기다. 사유 다섯 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함 — 의\n순서. 작성 중 · 검토 중이 아니면 빈 배열, 가린 줄은 null",
+            "description": "검토 대기 사유(WHALEERP-234) — 확인하지 않은 검토 사유와 금액 미입력(공제 칸 · 붙인 상여 줄로 판정, 운영 정책 PAY-06 · WHALEERP-796). 하나라도\n있으면 검토 대기다. 사유 다섯 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함 — 의\n순서. 작성 중 · 검토 중이 아니면 빈 배열, 가린 줄은 null",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PayslipReviewReason"
@@ -27747,7 +27801,7 @@
           },
           "reviewPendingCount": {
             "type": "number",
-            "description": "그 달 · 고른 점포(직원명으로 거르면 그 이름)의 검토 대기 명세서 수 — 본사 역할에게 가린 줄은 세지 않는다(ATT-30, 운영 정책 v218 — 검토 대기(근태 이상 · 공제 미입력) 여부가 드러나지 않게). 관리자 웹 건수 줄의 「검토 대기 N」 꼬리표"
+            "description": "그 달 · 고른 점포(직원명으로 거르면 그 이름)의 검토 대기 명세서 수 — 본사 역할에게 가린 줄은 세지 않는다(ATT-30, 운영 정책 v218 — 검토 대기(근태 이상 · 금액 미입력) 여부가 드러나지 않게). 관리자 웹 건수 줄의 「검토 대기 N」 꼬리표"
           }
         },
         "required": [
@@ -28260,7 +28314,7 @@
           },
           "isEntered": {
             "type": "boolean",
-            "description": "입력 여부 — 공제 미입력과 0 을 가른다"
+            "description": "입력 여부 — 미입력과 0 을 가른다"
           },
           "workMinutes": {
             "type": "number",
@@ -28271,6 +28325,11 @@
             "type": "string",
             "nullable": true,
             "description": "한 줄 계산식(「8.0시간 × 10,320원 × 1.5배」, WHALEERP-755). 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」(연장근로수당은\n「8.0시간 · 직접 입력」), 야간 · 휴일근로수당은 「2.0시간」. 계산하지 않은 줄 · 2026-11-24 전에 만든 줄은 null"
+          },
+          "bonusTypeCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "상여 종류 코드(BONUS_TYPE 상세 코드) — 종류를 골라 붙인 상여 줄만. 다른 줄 · 종류 없는 옛 「상여」 줄은 null(WHALEERP-796). 상여 줄은 itemCode 가 BONUS, 종류 이름은 itemName"
           }
         },
         "required": [
@@ -28284,7 +28343,8 @@
           "adjustedAmount",
           "isEntered",
           "workMinutes",
-          "calculationText"
+          "calculationText",
+          "bonusTypeCode"
         ]
       },
       "PayslipReviewReasonDto": {
@@ -28646,6 +28706,11 @@
           },
           "amount": {
             "type": "number"
+          },
+          "bonusTypeCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "상여 줄의 종류 코드. 상여가 아닌 줄 · 종류 없는 옛 상여 줄은 null(WHALEERP-796)"
           }
         },
         "required": [
@@ -28653,7 +28718,8 @@
           "payslipItemMasterId",
           "itemCode",
           "itemName",
-          "amount"
+          "amount",
+          "bonusTypeCode"
         ]
       },
       "PayslipPreviousDto": {
@@ -28703,6 +28769,43 @@
           "previous"
         ]
       },
+      "PayslipBonusTypeDto": {
+        "type": "object",
+        "properties": {
+          "bonusTypeCode": {
+            "type": "string",
+            "description": "상세 코드, 예: PERFECT_ATTENDANCE"
+          },
+          "name": {
+            "type": "string",
+            "description": "지금 코드명, 예: 만근상여"
+          }
+        },
+        "required": [
+          "bonusTypeCode",
+          "name"
+        ]
+      },
+      "PayslipBonusTypesResponseDto": {
+        "type": "object",
+        "properties": {
+          "payslipItemMasterId": {
+            "type": "number",
+            "description": "상여(BONUS) 급여 항목 id — 새 초안엔 상여 줄이 없어 상세 items 로는 알 수 없다. 붙일 때 items[].payslipItemMasterId 에 넣는다"
+          },
+          "items": {
+            "description": "사용 중(status ACTIVE · 미삭제)인 BONUS_TYPE 상세 코드, 표시 순서(sortOrder → itemCode). 없으면 빈 배열",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipBonusTypeDto"
+            }
+          }
+        },
+        "required": [
+          "payslipItemMasterId",
+          "items"
+        ]
+      },
       "PayslipItemAmountDto": {
         "type": "object",
         "properties": {
@@ -28719,6 +28822,12 @@
             "description": "근무시간(분), 0 이상 — 야간근로수당 · 휴일근로수당만 쓰고 다른 줄은 무시한다(WHALEERP-755). 그 두 줄은 30분 단위이고 금액이 0보다\n크면 함께 넣어야 한다(아니면 400 — 서비스가 본다. 다른 줄에 실린 값까지 30분 단위로 막지 않게, PR #317 리뷰). null 이면 시간\n없음. 키를 빼면(근무시간 칸이 없는 옛 관리자 화면) 그 줄의 저장된 시간을 그대로 두고 위 검사도 하지 않는다 — 시간 없이 금액이\n남으면 확정이 422 WORK_HOURS_MISSING 으로 막는다",
             "minimum": 0,
             "maximum": 44640
+          },
+          "bonusTypeCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "상여(BONUS) 줄만. BONUS_TYPE 상세 코드 — /^[A-Z][A-Z0-9_]{0,19}$/. 생략 · null 이면 종류 없는 옛 「상여」 줄 — 이미 있는 옛 줄의\n금액만 고칠 수 있고 새로 붙이지는 못한다(400). 상여가 아닌 항목에 값이 오면 400(서비스가 본다, WHALEERP-796). 줄은\n(payslipItemMasterId, bonusTypeCode) 로 가른다",
+            "pattern": "^[A-Z][A-Z0-9_]{0,19}$"
           },
           "payslipItemMasterId": {
             "type": "number",

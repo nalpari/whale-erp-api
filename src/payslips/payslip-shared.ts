@@ -33,6 +33,12 @@ export function monthRange(month: string): { gte: Date; lt: Date } {
 export const BASE_PAY_ITEM_CODE = 'BASE_PAY';
 
 /**
+ * 상여 급여 항목 코드. 상여 줄은 상여 종류(BP 공통코드 BONUS_TYPE)마다 한 줄이고 줄의 bonus_type_code 가 종류를 가른다 —
+ * 종류 없는 옛 「상여」 줄은 NULL(WHALEERP-796). 새 초안에는 만들지 않고 검토 화면의 [상여 추가]로 붙인다
+ */
+export const BONUS_ITEM_CODE = 'BONUS';
+
+/**
  * 줄의 금액. 넣지 않았으면 null — 0 과 다르다(공제 미입력). 화면의 itemAmount 와 같다. 명세서 수정(지급 · 공제 총액)과
  * 직원 상세 급여명세서 요약의 기본급이 같은 식을 쓴다.
  */
@@ -96,8 +102,8 @@ export function isItemCodeShown(
 }
 
 /**
- * 이 명세서에 보이는 줄(`isItemCodeShown`, 금액은 `amountOf`). 명세서 수정(총액 · 확정의 공제 미입력)과 목록의 공제 미입력 검토
- * 대기가 같은 판정을 쓴다 — 목록의 검토 대기 필터 · 건수는 같은 조건을 where 로 쓴다(payslip-list.service `deductionMissing`).
+ * 이 명세서에 보이는 줄(`isItemCodeShown`, 금액은 `amountOf`). 명세서 수정의 총액이 쓰고, 확정의 422 · 목록의 검토 대기가 직접 쓰는
+ * 것은 `isAmountMissing` 이다 — 이 함수는 그 안의 공제 쪽 조건이다(목록의 필터 · 건수 where 는 payslip-list.service `deductionMissing`).
  */
 export function isShown(
   l: {
@@ -119,6 +125,22 @@ export function isShown(
     withholding,
     insurance,
   );
+}
+
+/**
+ * 금액 미입력(검토 대기 사유 DEDUCTION_MISSING — 표시 이름 「금액 미입력」, WHALEERP-796) — 보이는 공제(기본 공제 · 붙인 추가 공제 ·
+ * 원천징수, `isShown`) 또는 종류 있는 상여 줄(옛 「상여」 줄은 세지 않는다 — PAY-06 · PAY-21, 2026-12-10 재영)인데 넣지 않은 줄. 확정의 422 · 목록 행의 검토 대기 사유가 이
+ * 판정을 쓰고, 목록의 검토 대기 필터 · 건수는 같은 조건을 where 로 쓴다(payslip-list.service `deductionMissing`). 0 원은 넣은 것이다
+ */
+export function isAmountMissing(
+  l: Parameters<typeof isShown>[0] & { bonusTypeCode: string | null },
+  withholding: boolean,
+  insurance: PayslipInsurance,
+): boolean {
+  if (l.isEntered) return false;
+  if (l.payslipItemMaster.itemCode === BONUS_ITEM_CODE)
+    return l.bonusTypeCode !== null;
+  return l.itemCategory !== 'EARNING' && isShown(l, withholding, insurance);
 }
 
 /** 명세서 항목 순서 — 급여 항목 표의 순서, 같으면 줄 ID. */

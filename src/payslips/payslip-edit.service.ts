@@ -15,12 +15,15 @@ import {
   HQ_SHARING_SELECT,
   hqSharingConsentedOf,
 } from '../admin-scope/hq-sharing';
+import { CodesService } from '../codes/codes.service';
 import { sameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
 import { PayslipStatusChangeDto, SavePayslipDto } from './dto/payslip-edit.dto';
 import {
   PayslipAdditionalItemsResponseDto,
+  PayslipBonusTypeDto,
+  PayslipBonusTypesResponseDto,
   PayslipPreviousResponseDto,
 } from './dto/payslip-edit.response.dto';
 import { PayslipDetailResponseDto } from './dto/payslip.response.dto';
@@ -57,7 +60,9 @@ import { payslipInsurance } from './payslip-insurance';
 import { PAYSLIP_NOT_FOUND_MESSAGE } from './payslip-menu';
 import {
   amountOf,
+  BONUS_ITEM_CODE,
   dateOnly,
+  isAmountMissing,
   isShown,
   ITEM_ORDER,
   notSendingSince,
@@ -121,6 +126,7 @@ const LINE_SELECT = {
   isEntered: true,
   workMinutes: true,
   calculationText: true,
+  bonusTypeCode: true,
   payslipItemMaster: {
     select: {
       payslipItemMasterId: true,
@@ -140,12 +146,23 @@ interface Line {
   isEntered: boolean;
   workMinutes: number | null;
   calculationText: string | null;
+  bonusTypeCode: string | null;
   payslipItemMaster: { itemCode: string; isSystemCalculated: boolean };
 }
 
+/** BP 공통코드 그룹 — 상여 종류(WHALEERP-795) */
+const BONUS_TYPE_GROUP = 'BONUS_TYPE';
+
+/** 상여 줄인가(종류 있는 줄 · 종류 없는 옛 줄 모두) */
+const isBonus = (l: Line) => l.payslipItemMaster.itemCode === BONUS_ITEM_CODE;
+
+/** 임시저장의 줄 키 — (급여 항목, 상여 종류 코드). 상여가 아닌 줄 · 옛 상여 줄은 종류 코드가 없다(WHALEERP-796) */
+const lineKey = (payslipItemMasterId: number, bonusTypeCode: string | null) =>
+  `${payslipItemMasterId}:${bonusTypeCode ?? ''}`;
+
 /**
  * 지급 총액 · 공제 총액 · 실지급액. 숨은 줄(3.3% 로 빠진 세금 · 가입하지 않은 4대보험)은 세지 않고 미입력은 0 으로 센다(확정은
- * 미입력 공제를 따로 막는다).
+ * 금액 미입력(공제 · 종류 있는 상여 줄)을 따로 막는다).
  */
 function totalsOf(
   lines: Line[],
@@ -169,7 +186,7 @@ function totalsOf(
   };
 }
 
-/** 「출퇴근으로 다시 계산」이 지금 데이터로 모두 새로 판정하는 검토 대기 사유. 공제 미입력은 저장하지 않고 확정이 막는다(목록의 검토 대기는 공제 칸으로 판정한다) */
+/** 「출퇴근으로 다시 계산」이 지금 데이터로 모두 새로 판정하는 검토 대기 사유. 금액 미입력은 저장하지 않고 확정이 막는다(목록의 검토 대기는 공제 칸 · 종류 있는 상여 줄로 판정한다) */
 const RECALCULATED_REASONS = [
   ...ATTENDANCE_REVIEW_REASONS,
   'CONTRACT_CHANGED',
@@ -208,6 +225,7 @@ export class PayslipEditService {
     private readonly prisma: PrismaService,
     private readonly scope: AdminScopeService,
     private readonly detail: PayslipListService,
+    private readonly codes: CodesService,
   ) {}
 
   /** 지금 식대 · 자가운전보조금 비과세 상한 — 작성 · 검토 화면이 입력 상한으로 쓴다(WHALEERP-817) */
@@ -223,6 +241,28 @@ export class PayslipEditService {
       select: { payslipItemMasterId: true, itemCode: true, name: true },
     });
     return { items };
+  }
+
+  /**
+   * 「상여 추가」로 붙일 수 있는 상여 종류(WHALEERP-796) — 명세서 점포 BP 의 사용 중인 BONUS_TYPE 상세 코드, 표시 순서. 탭 BP 가
+   * 아니라 명세서의 BP 다 — 임시저장의 붙이기 검증과 같은 함수(`bonusTypesOf`)를 쓴다. 범위 · 가림 404 는 다른 수정 경로와 같고, 명세서
+   * 상태와 관계없이 준다. 새 초안엔 상여 줄이 없어 붙일 때 쓸 상여 급여 항목 id 를 함께 준다. 상여 급여 항목(BONUS)이 사용 중지면
+   * 추가 공제처럼 붙일 수 없으니 종류는 빈 목록이다(항목 id 는 그대로 싣는다)
+   */
+  async bonusTypes(
+    adminAccountId: number,
+    payslipId: number,
+    bp?: TargetBpContext,
+  ): Promise<PayslipBonusTypesResponseDto> {
+    const current = await this.locate(adminAccountId, payslipId, bp);
+    const [bonus, items] = await Promise.all([
+      this.bonusMaster(),
+      this.bonusTypesOf(current.storeId),
+    ]);
+    return {
+      payslipItemMasterId: bonus.payslipItemMasterId,
+      items: bonus.isActive ? items : [],
+    };
   }
 
   /** 같은 직원(레코드)의 지난 명세서 — 급여 기간이 앞선 것 중 가장 늦은 것의 공제와 관리자가 넣는 지급 값. */
@@ -266,6 +306,7 @@ export class PayslipEditService {
             itemName: l.itemName,
             itemCategory: l.itemCategory,
             amount: amountOf(l) ?? 0,
+            bonusTypeCode: l.bonusTypeCode,
           })),
       },
     };
@@ -284,6 +325,10 @@ export class PayslipEditService {
    * 시간 · 계산식(WHALEERP-755, 2026-11-20 김지영) — 계산 항목을 계산값과 다른 금액으로 고치면 시간은 계산 때 값 그대로 두고 식을
    * 「직접 입력」(연장근로수당은 「8.0시간 · 직접 입력」)으로 바꾼다. 계산값으로 되돌리면 식을 다시 만든다. 야간 · 휴일근로수당은 받은
    * 시간(분)과 식 「2.0시간」을 남기고, 금액이 0보다 큰데 시간이 없으면 400 이다. 작성 중 · 검토 중만 고치므로 발송한 식은 바뀌지 않는다.
+   *
+   * 상여(WHALEERP-796, PAY-21) — 줄은 (급여 항목, 상여 종류 코드)로 가르고, 상여 줄도 추가 공제처럼 실은 것이 곧 붙은 목록이다.
+   * 이미 붙은 줄(종류 있는 줄 · 옛 「상여」 줄)은 금액만 고치고(종류가 그사이 사용 중지 · 이름 변경돼도 허용, 이름은 그대로), 안 보낸
+   * 줄은 지운다. 없는 종류 코드는 명세서 BP 의 사용 중인 상여 종류일 때만 지금 코드명으로 붙인다. 종류 없는 줄은 새로 붙이지 못한다.
    */
   async save(
     adminAccountId: number,
@@ -298,14 +343,28 @@ export class PayslipEditService {
       throw new BadRequestException(
         '3.3% 원천징수는 파트타이머 명세서에만 적용할 수 있습니다.',
       );
-    const wanted = new Map<number, number | null>();
+    // 키는 (급여 항목, 상여 종류 코드) — lineKey
+    const wanted = new Map<
+      string,
+      {
+        payslipItemMasterId: number;
+        bonusTypeCode: string | null;
+        amount: number | null;
+      }
+    >();
     // undefined 는 키가 없는 요청(근무시간 칸이 없는 옛 관리자 화면) — JSON 에 undefined 가 없어 null(비움)과 갈린다
-    const wantedMinutes = new Map<number, number | null | undefined>();
-    for (const { payslipItemMasterId, amount, workMinutes } of dto.items) {
-      if (wanted.has(payslipItemMasterId))
+    const wantedMinutes = new Map<string, number | null | undefined>();
+    for (const item of dto.items) {
+      const bonusTypeCode = item.bonusTypeCode ?? null;
+      const key = lineKey(item.payslipItemMasterId, bonusTypeCode);
+      if (wanted.has(key))
         throw new BadRequestException('같은 항목을 두 번 보냈습니다.');
-      wanted.set(payslipItemMasterId, amount);
-      wantedMinutes.set(payslipItemMasterId, workMinutes);
+      wanted.set(key, {
+        payslipItemMasterId: item.payslipItemMasterId,
+        bonusTypeCode,
+        amount: item.amount,
+      });
+      wantedMinutes.set(key, item.workMinutes);
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -338,27 +397,30 @@ export class PayslipEditService {
       // 고친 식대 · 자가운전보조금 — 비과세 상한(WHALEERP-817)과 견준다
       const taxFree: TaxFreeAmounts = {};
       for (const l of lines) {
-        const masterId = l.payslipItemMasterId;
+        const key = lineKey(l.payslipItemMasterId, l.bonusTypeCode);
         const code = calculatedCodeOf(l);
         // 가산이 바꾸는 것은 연장근로수당뿐이다 — 기본급 · 주휴수당은 그대로 둔다(고친 값도, 그사이 바뀐 출퇴근도 「다시 계산」의 일)
         const recalculated = fresh && code === 'OVERTIME_PAY';
-        if (!wanted.has(masterId) && !recalculated) {
-          (l.itemCategory === 'ADDITIONAL' ? removed : kept).push(l);
+        if (!wanted.has(key) && !recalculated) {
+          // 추가 공제 · 상여 줄은 실은 것이 곧 붙은 목록이다
+          (l.itemCategory === 'ADDITIONAL' || isBonus(l) ? removed : kept).push(
+            l,
+          );
           continue;
         }
-        let amount = wanted.has(masterId)
-          ? wanted.get(masterId)!
+        let amount = wanted.has(key)
+          ? wanted.get(key)!.amount
           : l.adjustedAmount;
         // 고친 값만 본다 — 근로계약에서 옮겨 온 기존 초과 값을 그대로 돌려보내면 다른 칸 저장을 막지 않는다(2026-12-09 김민식)
         const taxFreeField = taxFreeFieldOf(l.payslipItemMaster.itemCode);
         if (
           taxFreeField &&
-          wanted.has(masterId) &&
+          wanted.has(key) &&
           amount !== null &&
           amount !== amountOf(l)
         )
           taxFree[taxFreeField] = amount;
-        wanted.delete(masterId);
+        wanted.delete(key);
         let base = l;
         if (recalculated) {
           // 바꾸기 전과 같은 계산값은 고치지 않은 것 — 새 계산값을 따른다. 관리자가 고친 값(adjustedAmount)은 가산을 바꿔도 지키고 새
@@ -396,10 +458,10 @@ export class PayslipEditService {
           ) &&
           // 키가 없으면(옛 관리자 화면 — api 를 먼저 배포한다) 저장된 시간을 그대로 두고 아래 검사도 건너뛴다. 아니면 공제만 고쳐도
           // 야간 · 휴일 금액이 있는 명세서가 400 이 된다(최종 게이트). 시간이 빈 채로 남으면 확정이 막는다
-          wantedMinutes.get(masterId) !== undefined
+          wantedMinutes.get(key) !== undefined
         ) {
           // 야간 · 휴일근로수당 — 관리자가 넣은 시간, 식은 시간만(시급 · 배율은 관리자가 금액에 넣는다)
-          const minutes = wantedMinutes.get(masterId)!;
+          const minutes = wantedMinutes.get(key)!;
           // 0 시간도 없는 것으로 본다 — 금액이 있는데 「0.0시간」은 시간 수를 적지 않은 것과 같다(재영 리뷰)
           if (amount !== null && amount > 0 && !minutes)
             throw new BadRequestException(
@@ -447,11 +509,67 @@ export class PayslipEditService {
       if (needsTaxFreeLimitCheck(taxFree))
         checkTaxFreeLimits(taxFree, await readTaxFreeLimits(tx));
 
-      // 남은 것은 새로 붙일 추가 공제여야 한다
-      if (wanted.size > 0) {
+      // 남은 것은 새로 붙일 상여 종류(종류 코드가 있는 것)와 추가 공제(없는 것)여야 한다
+      const rest = [...wanted.values()];
+      const bonusWanted = rest.filter((w) => w.bonusTypeCode !== null);
+      const additionalWanted = rest.filter((w) => w.bonusTypeCode === null);
+      if (bonusWanted.length > 0) {
+        const bonus = await this.bonusMaster(tx);
+        if (
+          bonusWanted.some(
+            (w) => w.payslipItemMasterId !== bonus.payslipItemMasterId,
+          )
+        )
+          throw new BadRequestException(
+            '상여가 아닌 항목에는 상여 종류를 넣을 수 없습니다.',
+          );
+        // 사용 중지된 상여 항목은 새로 붙이지 않는다 — 이미 붙은 줄의 금액 수정 · 빼기는 위에서 처리했다
+        if (!bonus.isActive)
+          throw new BadRequestException(
+            '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+          );
+        const names = new Map(
+          (await this.bonusTypesOf(current.storeId, tx)).map((t) => [
+            t.bonusTypeCode,
+            t.name,
+          ]),
+        );
+        if (bonusWanted.some((w) => !names.has(w.bonusTypeCode!)))
+          throw new BadRequestException(
+            '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+          );
+        for (const w of bonusWanted) {
+          const data = {
+            payslipId,
+            payslipItemMasterId: bonus.payslipItemMasterId,
+            itemCategory: 'EARNING' as const,
+            itemName: names.get(w.bonusTypeCode!)!,
+            isTaxFree: bonus.isTaxFree,
+            calculatedAmount: null,
+            adjustedAmount: w.amount,
+            isEntered: w.amount !== null,
+            bonusTypeCode: w.bonusTypeCode,
+          };
+          await tx.payslipItem.create({ data });
+          changes.push(`상여 추가 ${data.itemName}`);
+          kept.push({
+            ...data,
+            workMinutes: null,
+            calculationText: null,
+            payslipItemId: 0,
+            payslipItemMaster: {
+              itemCode: BONUS_ITEM_CODE,
+              isSystemCalculated: false,
+            },
+          });
+        }
+      }
+      if (additionalWanted.length > 0) {
         const masters = await tx.payslipItemMaster.findMany({
           where: {
-            payslipItemMasterId: { in: [...wanted.keys()] },
+            payslipItemMasterId: {
+              in: additionalWanted.map((w) => w.payslipItemMasterId),
+            },
             isActive: true,
             category: 'ADDITIONAL',
           },
@@ -464,12 +582,14 @@ export class PayslipEditService {
             isTaxFree: true,
           },
         });
-        if (masters.length !== wanted.size)
+        if (masters.length !== additionalWanted.length)
           throw new BadRequestException(
             '붙일 수 없는 급여 항목이 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
           );
         for (const m of masters) {
-          const amount = wanted.get(m.payslipItemMasterId)!;
+          const amount = wanted.get(
+            lineKey(m.payslipItemMasterId, null),
+          )!.amount;
           const data = {
             payslipId,
             payslipItemMasterId: m.payslipItemMasterId,
@@ -486,6 +606,7 @@ export class PayslipEditService {
             ...data,
             workMinutes: null,
             calculationText: null,
+            bonusTypeCode: null,
             payslipItemId: 0,
             payslipItemMaster: m,
           });
@@ -495,7 +616,8 @@ export class PayslipEditService {
         await tx.payslipItem.deleteMany({
           where: { payslipItemId: { in: removed.map((l) => l.payslipItemId) } },
         });
-        for (const l of removed) changes.push(`항목 삭제 ${l.itemName}`);
+        for (const l of removed)
+          changes.push(`${isBonus(l) ? '상여' : '항목'} 삭제 ${l.itemName}`);
       }
 
       await tx.payslip.update({
@@ -629,7 +751,8 @@ export class PayslipEditService {
 
   /**
    * 확정. 작성 중 · 검토 중만(아니면 409). 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세 대신
-   * 원천징수, 4대보험은 근로계약에서 가입한 것만 — WHALEERP-756)가 하나라도 미입력이면 422 DEDUCTION_MISSING 과 그 항목. 금액이
+   * 원천징수, 4대보험은 근로계약에서 가입한 것만 — WHALEERP-756)나 종류 있는 상여 줄(옛 「상여」 줄 제외, WHALEERP-796)이 하나라도 미입력이면 422 DEDUCTION_MISSING
+   * (금액 미입력)과 그 항목. 금액이
    * 있는 야간 · 휴일근로수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목(WHALEERP-755). 검토 사유가 있어도 확정하는 것이 「확인」이다 —
    * 확인하지 않은 사유에 확정 시각을 확인 일시로 남긴다. 확정할 수 있는 날(`confirmableFrom` — 퇴직일 · 마지막 계약 종료일 · 급여
    * 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 한국. 그 계약의 보낸 갱신(임시저장 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전이면 422 PERIOD_NOT_ENDED — 남은 날의 근무가 빠진 명세서가 발송되지
@@ -665,18 +788,16 @@ export class PayslipEditService {
         });
       const insurance = await payslipInsurance(tx, current);
       const lines = await this.lines(tx, payslipId);
-      const missing = lines.filter(
-        (l) =>
-          l.itemCategory !== 'EARNING' &&
-          isShown(l, current.isWithholdingApplied, insurance) &&
-          !l.isEntered,
+      // 금액 미입력 — 보이는 공제와 종류 있는 상여 줄(WHALEERP-796, 옛 「상여」 줄 제외 — PAY-06 · PAY-21 2026-12-10). 목록의 검토 대기와 같은 판정
+      const missing = lines.filter((l) =>
+        isAmountMissing(l, current.isWithholdingApplied, insurance),
       );
       if (missing.length > 0)
         throw new UnprocessableEntityException({
           statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
           error: 'Unprocessable Entity',
           code: 'DEDUCTION_MISSING',
-          message: `비어 있는 공제가 있어 확정할 수 없습니다: ${missing.map((l) => l.itemName).join(', ')}. 공제 대상이 아니면 0 을 넣어 주세요.`,
+          message: `비어 있는 금액이 있어 확정할 수 없습니다: ${missing.map((l) => l.itemName).join(', ')}. 공제 대상이 아니면 0 을 넣고, 상여 줄은 금액을 넣거나 빼 주세요.`,
           items: missing.map((l) => ({
             payslipItemId: l.payslipItemId,
             itemName: l.itemName,
@@ -934,6 +1055,34 @@ export class PayslipEditService {
     )
       throw sendingConflict();
     throw stale();
+  }
+
+  /** 상여(BONUS) 급여 항목 — 상여 줄을 붙일 때의 항목 id · 비과세 값 · 사용 여부(사용 중지면 새로 붙이지 않는다) */
+  private bonusMaster(db: Tx | PrismaService = this.prisma) {
+    return db.payslipItemMaster.findUniqueOrThrow({
+      where: { itemCode: BONUS_ITEM_CODE },
+      select: { payslipItemMasterId: true, isTaxFree: true, isActive: true },
+    });
+  }
+
+  /**
+   * 명세서 점포 BP 의 사용 중인 상여 종류(WHALEERP-796) — `CodesService.forBpId` 로 읽는다(그룹도 사용 중이어야 하고, 행이 복사되지
+   * 않은 BP 는 빈 목록). BP 가 없거나 지워졌으면 빈 목록. 팝업 목록(`bonusTypes`)과 임시저장의 붙이기 검증이 함께 쓰고, 임시저장은
+   * 트랜잭션 클라이언트(`db`)를 넘겨 그 안에서 읽는다
+   */
+  private async bonusTypesOf(
+    storeId: number,
+    db: Tx | PrismaService = this.prisma,
+  ): Promise<PayslipBonusTypeDto[]> {
+    const { bpCodeId } = await db.store.findUniqueOrThrow({
+      where: { storeId },
+      select: { bpCodeId: true },
+    });
+    const codes = await this.codes.forBpId(bpCodeId, [BONUS_TYPE_GROUP], db);
+    return (codes?.[BONUS_TYPE_GROUP] ?? []).map((c) => ({
+      bonusTypeCode: c.value,
+      name: c.label,
+    }));
   }
 
   private lines(tx: Tx, payslipId: number): Promise<Line[]> {

@@ -505,12 +505,13 @@ describe('PayslipDraftService', () => {
       });
     });
 
-    it('항목은 사용 중인 급여 항목의 지급 · 기본 공제(파트타이머는 원천징수도), 금액 없이 미입력으로 만든다', async () => {
+    it('항목은 사용 중인 급여 항목의 지급 · 기본 공제(파트타이머는 원천징수도), 금액 없이 미입력으로 만든다 — 상여(BONUS) 줄은 만들지 않는다(상여 추가로 붙인다, WHALEERP-796)', async () => {
       await service.create(9, 30, '2026-10');
       expect(prisma.payslipItemMaster.findMany).toHaveBeenCalledWith({
         where: {
           isActive: true,
           category: { in: ['EARNING', 'BASIC', 'WITHHOLDING'] },
+          itemCode: { not: 'BONUS' },
         },
         orderBy: [{ sortOrder: 'asc' }, { payslipItemMasterId: 'asc' }],
         select: {
