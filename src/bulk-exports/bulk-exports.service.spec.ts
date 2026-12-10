@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { unzipSync } from 'fflate';
 import type { AdminScopeService } from '../admin-scope/admin-scope.service';
+import * as pdf from '../payslips/payslip-pdf';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { BulkExportsService } from './bulk-exports.service';
@@ -94,7 +95,7 @@ describe('BulkExportsService.download — 볼 수 있는가', () => {
   });
 });
 
-function archiveFixture(isHq = false) {
+function archiveFixture(isHq = false, isPremiumApplied = true) {
   const staffFind = jest
     .fn()
     .mockResolvedValue([
@@ -146,6 +147,7 @@ function archiveFixture(isHq = false) {
           netPayAmount: 967_000,
           createdAt: new Date('2026-10-01T00:00:00.000Z'),
           isWithholdingApplied: true,
+          isPremiumApplied,
           staffMember: { name: '유하람' },
           payslipLogs: [
             {
@@ -237,6 +239,19 @@ describe('BulkExportsService.buildArchive — 본사 점포 이름', () => {
     expect(Buffer.from(files['근로계약_목록.csv']).toString('utf8')).toContain(
       '[본사] 판교점',
     );
+  });
+});
+
+describe('BulkExportsService.buildArchive — 가산 미적용 안내', () => {
+  it('가산을 끈 명세서면 PDF 칸에 isPremiumApplied false 를 넘긴다 — 지급 아래 안내 문장(PAY-05, WHALEERP-813)', async () => {
+    const model = jest.spyOn(pdf, 'payslipPdfModel');
+    const { service } = archiveFixture(false, false);
+    await service.buildArchive('FM', FM_STORE, AT);
+    expect(model.mock.calls[0][0]).toMatchObject({ isPremiumApplied: false });
+    expect(
+      (model.mock.results[0].value as pdf.PayslipPdfModel).earningsNote,
+    ).toBe(pdf.PREMIUM_OFF_NOTE);
+    model.mockRestore();
   });
 });
 

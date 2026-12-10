@@ -538,6 +538,8 @@ export class PayslipSendService {
     const detail = {
       ...toSummary(sent, storeName),
       isWithholdingApplied: row.isWithholdingApplied,
+      // 잡은 행의 값 — 가산을 끈 명세서면 지급 아래 안내 문장(PAY-05, WHALEERP-813)
+      isPremiumApplied: row.isPremiumApplied,
       // 직원 앱 상세 · 내보내기와 같은 4대보험 줄(WHALEERP-756)
       ...(await payslipInsurance(this.prisma, row)),
       items: row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
