@@ -226,6 +226,14 @@ export const DB_ENUMS: EnumSource = {
     ['CONFIRMED', '확정'],
     ['SENT', '발송 완료'],
   ],
+  PayslipWeeklyHolidayStatus: [
+    ['PAID', '지급'],
+    ['UNDER_15_HOURS', '소정 주 15시간 미만'],
+    ['ABSENT', '소정근로일 결근'],
+    ['OUTSIDE_CONTRACT', '근로계약 기간 밖 날 포함'],
+    ['PAID_IN_PREVIOUS_MONTH', '앞 달 명세서에서 지급'],
+    ['COUNTED_IN_NEXT_MONTH', '다음 달 명세서에서 셈'],
+  ],
   PostAudienceType: [
     ['GUEST', '비회원'],
     ['MEMBER', '회원'],

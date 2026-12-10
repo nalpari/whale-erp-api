@@ -75,6 +75,7 @@ const detail = (
       adjustedAmount: 0,
     }),
   ],
+  workBreakdown: null,
   ...over,
 });
 
@@ -281,6 +282,146 @@ describe('payslip PDF', () => {
     ).toBe(
       `attachment; filename="payslip_2026-07_40.pdf"; filename*=UTF-8''${encodeURIComponent('급여명세서_2026-07_유')}%28${encodeURIComponent('하')}%29%27${encodeURIComponent('람.pdf')}`,
     );
+  });
+
+  describe('일자별 근무 내역 표(WHALEERP-794, S-DOVWAR)', () => {
+    // 12/1(화) 6시간 30분(연장 1시간) · 앞 달 근무 연장 가산 2시간 · 주휴(앞 달 근무 10시간 포함), 12/7(월) 7시간 50분 · 결근 주
+    const breakdown = (
+      over: Partial<
+        NonNullable<MyPayslipDetailResponseDto['workBreakdown']>
+      > = {},
+    ): MyPayslipDetailResponseDto['workBreakdown'] => ({
+      weeks: [
+        {
+          weekStartDate: '2026-11-30',
+          days: [
+            {
+              workDate: '2026-12-01',
+              weekday: 'TUE',
+              workedMinutes: 390,
+              overtimeMinutes: 60,
+              hourlyWage: 10_320,
+              baseAmount: 56_760,
+              overtimeAmount: 15_480,
+              amount: 72_240,
+            },
+          ],
+          workedMinutes: 390,
+          priorMonthOvertimeMinutes: 120,
+          priorMonthOvertimeHourlyWage: 10_030,
+          priorMonthOvertimeAmount: 10_030,
+          amount: 82_270,
+          weeklyHolidayStatus: 'PAID',
+          priorMonthWorkedMinutes: 600,
+          weeklyHolidayBaseMinutes: 930,
+          weeklyHolidayMinutes: 186,
+          weeklyHolidayHourlyWage: 10_320,
+          weeklyHolidayAmount: 31_992,
+          totalAmount: 114_262,
+        },
+        {
+          weekStartDate: '2026-12-07',
+          days: [
+            {
+              workDate: '2026-12-07',
+              weekday: 'MON',
+              workedMinutes: 470,
+              overtimeMinutes: 0,
+              hourlyWage: 10_320,
+              baseAmount: 80_840,
+              overtimeAmount: 0,
+              amount: 80_840,
+            },
+          ],
+          workedMinutes: 470,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+          priorMonthOvertimeAmount: 0,
+          amount: 80_840,
+          weeklyHolidayStatus: 'ABSENT',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+          totalAmount: 80_840,
+        },
+      ],
+      totalAmount: 195_102,
+      isDifferentFromItems: true,
+      ...over,
+    });
+    const row = (
+      label: string,
+      hours: string,
+      wage: string,
+      amount: string,
+      group = true,
+      note: string | null = null,
+    ) => ({ label, hours, wage, amount, note, group });
+
+    it('줄 차례 — 날짜 줄 → 앞 달 근무 연장 가산 → 주간 소계 → 주휴 수당 → 주간 소계(주휴 포함), 맨 아래 급여 소계', () => {
+      const model = payslipPdfModel(
+        detail({ workBreakdown: breakdown() }),
+        '유하람',
+      );
+      expect(model.workBreakdown).toEqual({
+        rows: [
+          row('12/1 (화)', '6.5 h (연장 1 h)', '10,320원', '72,240원', false),
+          row('앞 달 근무 연장 가산', '2 h', '10,030원', '10,030원'),
+          row('주간 소계', '6.5 h', '', '82,270원'),
+          row(
+            '주휴 수당',
+            '3.1 h (앞 달 근무 10 h 포함)',
+            '10,320원',
+            '31,992원',
+          ),
+          row('주간 소계(주휴 포함)', '', '', '114,262원'),
+          row('12/7 (월)', '7.83 h', '10,320원', '80,840원', false),
+          row('주간 소계', '7.83 h', '', '80,840원'),
+          // 주휴를 주지 않은 주 — 시간 · 시급은 비우고 0 원과 까닭
+          row('주휴 수당', '', '', '0원', true, '소정근로일 결근'),
+          row('주간 소계(주휴 포함)', '', '', '80,840원'),
+          row('급여 소계', '', '', '195,102원'),
+        ],
+        notice: '계산값 기준 내역이며 고친 금액과 다를 수 있습니다',
+      });
+    });
+
+    it('앞 달 근무 연장 가산은 금액이 있을 때만(가산 끔이면 0 이라 없다), 안내는 isDifferentFromItems 일 때만', () => {
+      const b = breakdown({ isDifferentFromItems: false })!;
+      b.weeks[0].priorMonthOvertimeAmount = 0;
+      const model = payslipPdfModel(detail({ workBreakdown: b }), '유하람');
+      expect(model.workBreakdown!.rows.map((r) => r.label)).not.toContain(
+        '앞 달 근무 연장 가산',
+      );
+      expect(model.workBreakdown!.notice).toBeNull();
+    });
+
+    it('내역이 없으면(정직원 · 옛 명세서 · 미계산) 지금과 같은 모델', () => {
+      const model = payslipPdfModel(detail(), '유하람');
+      expect(model).not.toHaveProperty('workBreakdown');
+      expect(
+        payslipPdfModel(
+          detail({ employmentType: 'FULL_TIME', workBreakdown: null }),
+          '유하람',
+        ),
+      ).not.toHaveProperty('workBreakdown');
+    });
+
+    it('줄이 많아도(50줄 안팎) 페이지를 넘겨 그린다', async () => {
+      const b = breakdown()!;
+      const day = b.weeks[1].days[0];
+      b.weeks[1].days = Array.from({ length: 50 }, () => day);
+      const pdf = await renderPayslipPdf(
+        payslipPdfModel(detail({ workBreakdown: b }), '유하람'),
+      );
+      expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      // A4 두 장 이상
+      expect(
+        pdf.toString('latin1').match(/\/Type \/Page\b/g)!.length,
+      ).toBeGreaterThan(1);
+    });
   });
 
   it('PDF 로 그린다 — 한글 글꼴을 넣은 A4 한 장', async () => {

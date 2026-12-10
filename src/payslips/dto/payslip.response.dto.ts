@@ -8,12 +8,88 @@ import {
   PayslipLogType,
   PayslipReviewReasonValue,
   PayslipStatus,
+  PayslipWeeklyHolidayStatus,
+  Weekday,
 } from '@prisma/client';
 import { StaffMemberPayrollAccountDto } from '../../staff-members/dto/staff-member-summary.response.dto';
 
 /** 공용 enum 스키마 PayslipReviewReason 의 설명 — 이 enum 을 쓰는 칸의 설명이 공용 스키마에 올라가지 않게 두 칸 모두 같은 값을 준다 */
 const REVIEW_REASON_ENUM_DESCRIPTION =
   '급여명세서 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함';
+
+/** 일자별 근무 내역의 날짜 줄(WHALEERP-794, S-DOVWAR) — 금액은 계산에 쓴 원 단위 값(PAY-23) */
+export class PayslipWorkDayDto {
+  /** YYYY-MM-DD. 급여 기간 안의 날만 */
+  workDate: string;
+  /** workDate 의 요일 — 저장하지 않고 workDate 로 만든다 */
+  @ApiProperty({ enum: Weekday, enumName: 'Weekday' })
+  weekday: Weekday;
+  /** 그날 근무 분(휴게 뺀). 퇴근 없는 출근은 0 */
+  workedMinutes: number;
+  /** 그중 연장 분(하루 연장 + 그날에 매긴 주 40시간 초과). 0 ≤ overtimeMinutes ≤ workedMinutes */
+  overtimeMinutes: number;
+  /** 그날 효력인 계약 시급(원) */
+  hourlyWage: number;
+  /** 기본분(원) = HALF_UP((workedMinutes − overtimeMinutes) × hourlyWage ÷ 60) */
+  baseAmount: number;
+  /** 연장분(원) = HALF_UP(overtimeMinutes × hourlyWage × 배율 ÷ 60), 배율 = 가산 적용 1.5 · 끔 1 */
+  overtimeAmount: number;
+  /** 줄 금액(원) = baseAmount + overtimeAmount */
+  amount: number;
+}
+
+/** 일자별 근무 내역의 주 줄(월~일) */
+export class PayslipWorkWeekDto {
+  /** 그 주 월요일 YYYY-MM-DD(급여 기간 앞일 수 있다) */
+  weekStartDate: string;
+  /** 그 주의 급여 기간 안 날 가운데 출근한 날(0분 포함), workDate 순. 빈 배열일 수 있다 */
+  days: PayslipWorkDayDto[];
+  /** 주간 소계 근무 분 = Σ days.workedMinutes. 앞 달 날 근무는 넣지 않는다 */
+  workedMinutes: number;
+  /** 앞 달 날에 매긴 주 40시간 초과 연장 분. 이 달이 달 걸친 주 전체를 맡을 때만 > 0, 보통 0 */
+  priorMonthOvertimeMinutes: number;
+  /** 그 연장이 매겨진 앞 달 날 가운데 가장 늦은 날의 시급. priorMonthOvertimeMinutes 가 0 이면 null */
+  priorMonthOvertimeHourlyWage: number | null;
+  /** 앞 달 근무 연장 가산(원) = Σ 앞 달 날마다 HALF_UP(분 × 그날 시급 × (배율 − 1) ÷ 60). 가산 끔이면 0 */
+  priorMonthOvertimeAmount: number;
+  /** 주간 소계 금액 = Σ days.amount + priorMonthOvertimeAmount */
+  amount: number;
+  /** 주휴 지급 여부와 안 준 까닭 */
+  @ApiProperty({
+    enum: PayslipWeeklyHolidayStatus,
+    enumName: 'PayslipWeeklyHolidayStatus',
+  })
+  weeklyHolidayStatus: PayslipWeeklyHolidayStatus;
+  /** 주휴 계산에 넣은 앞 달 날 근무 분(하루 연장 뺀, 40시간 상한 전). PAID 이고 그 주에 앞 달 날이 들어갔을 때만 > 0 */
+  priorMonthWorkedMinutes: number;
+  /** 주휴 기준 분 = min(그 주 근무 − 하루 연장, 2400). PAID 아니면 0 */
+  weeklyHolidayBaseMinutes: number;
+  /** 주휴 시간(분) = weeklyHolidayBaseMinutes ÷ 5 — 소수일 수 있다 */
+  weeklyHolidayMinutes: number;
+  /** 그 주(맡은 몫) 마지막 날 계약 시급. PAID 아니면 null */
+  weeklyHolidayHourlyWage: number | null;
+  /** 주휴 수당(원) = HALF_UP(weeklyHolidayBaseMinutes × weeklyHolidayHourlyWage ÷ 300). PAID 아니면 0 */
+  weeklyHolidayAmount: number;
+  /** 주간 소계(주휴 포함) = amount + weeklyHolidayAmount */
+  totalAmount: number;
+}
+
+/**
+ * 파트타이머 명세서 일자별 근무 내역(WHALEERP-794, S-DOVWAR · PAY-23). 날짜 줄(+ 앞 달 근무 연장 가산) 합 = 기본급 + 연장수당,
+ * 주휴 줄 합 = 주휴수당(계산값 기준). 소계 · 주휴 시간 · 안내 여부는 api 가 셈하고 화면은 그대로 쓴다
+ */
+export class PayslipWorkBreakdownDto {
+  /** 급여 기간에 걸친 모든 주(월~일), weekStartDate 순. 1개 이상 */
+  weeks: PayslipWorkWeekDto[];
+  /** 급여 소계 = Σ weeks.totalAmount */
+  totalAmount: number;
+  /**
+   * 표 아래 「계산값 기준 내역이며 고친 금액과 다를 수 있습니다」를 보일지. 기본급 · 주휴수당 · 연장수당 줄 가운데 고친 값이 있거나,
+   * Σ 기본분 ≠ 기본급 계산값 · Σ 연장분 + Σ 앞 달 연장 가산 ≠ 연장수당 계산값 · Σ 주휴 ≠ 주휴수당 계산값이면 true(세 줄 가운데 없는 줄 ·
+   * 계산값 null 도 true)
+   */
+  isDifferentFromItems: boolean;
+}
 
 /**
  * 목록 한 줄. isMasked 면 본사 제공 동의가 없는 가맹 점포 직원의 명세서이고(BP 마스터 · BP 관리자에게만, ATT-30),
@@ -246,6 +322,12 @@ export class PayslipDetailResponseDto {
   payrollAccount: StaffMemberPayrollAccountDto | null;
   /** 신고 정보는 있지만 지금 풀 수 없다(암호화 키 없음 · 복호화 실패, WHALEERP-758). canViewPayrollAccount 가 false 이거나 신고 정보가 없으면 false */
   payrollAccountUnavailable: boolean;
+  /**
+   * 일자별 근무 내역(WHALEERP-794) — 파트타이머 명세서에 저장된 주 줄이 있을 때만. 정직원 · 세 금액 미계산(고용 형태 섞임 · 시급 없음) ·
+   * 이 기능 전에 만든 명세서는 null
+   */
+  @ApiProperty({ type: PayslipWorkBreakdownDto, nullable: true })
+  workBreakdown: PayslipWorkBreakdownDto | null;
 }
 
 /** 요약의 한 묶음 — 명세서 건수와 지급 합계(grossPayAmount 의 합) */

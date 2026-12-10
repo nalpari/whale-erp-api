@@ -69,6 +69,7 @@ const pay = (over: object = {}) => ({
     weeklyHolidayPay: { minutes: null, text: null },
     overtimePay: { minutes: null, text: null },
   },
+  breakdown: null,
   ...over,
 });
 
@@ -164,6 +165,8 @@ describe('PayslipEditService', () => {
       createMany: jest.Mock;
     };
     payslipLog: { create: jest.Mock };
+    payslipWorkDay: { deleteMany: jest.Mock; createMany: jest.Mock };
+    payslipWorkWeek: { deleteMany: jest.Mock; createMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -212,6 +215,14 @@ describe('PayslipEditService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       payslipLog: { create: jest.fn().mockResolvedValue({}) },
+      payslipWorkDay: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      payslipWorkWeek: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -1458,6 +1469,132 @@ describe('PayslipEditService', () => {
       where: { isActive: true, category: 'ADDITIONAL' },
       orderBy: [{ sortOrder: 'asc' }, { payslipItemMasterId: 'asc' }],
       select: { payslipItemMasterId: true, itemCode: true, name: true },
+    });
+  });
+
+  describe('일자별 근무 내역(WHALEERP-794, S-DOVWAR 「규칙」)', () => {
+    const BREAKDOWN = {
+      days: [
+        {
+          workDate: '2026-10-05',
+          workedMinutes: 420,
+          overtimeMinutes: 120,
+          hourlyWage: 10_000,
+          baseAmount: 50_000,
+          overtimeAmount: 30_000,
+          amount: 80_000,
+        },
+      ],
+      weeks: [
+        {
+          weekStartDate: '2026-10-05',
+          workedMinutes: 420,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+          priorMonthOvertimeAmount: 0,
+          weeklyHolidayStatus: 'UNDER_15_HOURS',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+        },
+      ],
+    };
+    const OVERTIME = master(3, 'OVERTIME_PAY', true);
+    const untouched = () => {
+      expect(prisma.payslipWorkDay.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.payslipWorkWeek.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.payslipWorkDay.createMany).not.toHaveBeenCalled();
+      expect(prisma.payslipWorkWeek.createMany).not.toHaveBeenCalled();
+    };
+    const replaced = () => {
+      expect(prisma.payslipWorkDay.deleteMany).toHaveBeenCalledWith({
+        where: { payslipId: 40 },
+      });
+      expect(prisma.payslipWorkWeek.deleteMany).toHaveBeenCalledWith({
+        where: { payslipId: 40 },
+      });
+      expect(prisma.payslipWorkDay.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            ...BREAKDOWN.days[0],
+            workDate: d('2026-10-05'),
+            payslipId: 40,
+          },
+        ],
+      });
+      expect(prisma.payslipWorkWeek.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            ...BREAKDOWN.weeks[0],
+            weekStartDate: d('2026-10-05'),
+            payslipId: 40,
+          },
+        ],
+      });
+    };
+
+    it('출퇴근으로 다시 계산하면 같은 트랜잭션에서 지우고 새로 쓴다', async () => {
+      calculate.mockResolvedValue(pay({ breakdown: BREAKDOWN }));
+      await service.recalculate(9, 40, { updatedAt: UPDATED });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      replaced();
+    });
+
+    it('다시 계산한 내역이 없으면(정직원 · 고용 형태 섞임 · 시급 없음) 지우기만 한다', async () => {
+      await service.recalculate(9, 40, { updatedAt: UPDATED });
+      expect(prisma.payslipWorkDay.deleteMany).toHaveBeenCalled();
+      expect(prisma.payslipWorkWeek.deleteMany).toHaveBeenCalled();
+      expect(prisma.payslipWorkDay.createMany).not.toHaveBeenCalled();
+      expect(prisma.payslipWorkWeek.createMany).not.toHaveBeenCalled();
+    });
+
+    it('가산 스위치를 바꾼 저장은 그 새 계산으로 새로 쓴다', async () => {
+      calculate.mockResolvedValue(
+        pay({ overtimePay: 20_000, breakdown: BREAKDOWN }),
+      );
+      await save({ isPremiumApplied: false });
+      replaced();
+    });
+
+    it('금액만 고친 저장 · 고친 값을 계산값으로 되돌린 저장은 건드리지 않는다', async () => {
+      await save({ items: [{ payslipItemMasterId: 1, amount: 900_000 }] });
+      untouched();
+      // 되돌리기 — 식을 다시 만들려고 셈하지만 계산값을 채우는 일이 아니다
+      prisma.payslipItem.findMany.mockResolvedValue([
+        line(103, 'EARNING', '연장수당', OVERTIME, {
+          calculatedAmount: 30_000,
+          adjustedAmount: 40_000,
+          isEntered: true,
+          workMinutes: 120,
+          calculationText: '2.0시간 · 직접 입력',
+        }),
+      ]);
+      calculate.mockResolvedValue(
+        pay({ overtimePay: 30_000, breakdown: BREAKDOWN }),
+      );
+      await save({ items: [{ payslipItemMasterId: 3, amount: 30_000 }] });
+      expect(calculate).toHaveBeenCalled();
+      untouched();
+    });
+
+    it('확정 · 확정 취소는 건드리지 않는다', async () => {
+      jest.useFakeTimers({
+        now: new Date('2026-11-02T00:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate'],
+      });
+      try {
+        prisma.payslipItem.findMany.mockResolvedValue([]);
+        await service.confirm(9, 40, { updatedAt: UPDATED });
+        prisma.payslip.findFirst.mockResolvedValue(
+          located({ status: 'CONFIRMED' }),
+        );
+        await service.cancelConfirmation(9, 40, { updatedAt: UPDATED });
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(2);
+      untouched();
     });
   });
 });

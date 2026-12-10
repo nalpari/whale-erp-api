@@ -58,6 +58,7 @@ import {
   pickedStores,
   SENDING_STALE_MS,
   storeNames,
+  workBreakdownOf,
 } from './payslip-shared';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { targetStores } from '../admin-scope/target-stores';
@@ -535,15 +536,18 @@ export class PayslipSendService {
         ...row.payslipLogs,
       ],
     };
+    const items = row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
+      ...item,
+      itemCode: payslipItemMaster.itemCode,
+    }));
     const detail = {
       ...toSummary(sent, storeName),
       isWithholdingApplied: row.isWithholdingApplied,
       // 직원 앱 상세 · 내보내기와 같은 4대보험 줄(WHALEERP-756)
       ...(await payslipInsurance(this.prisma, row)),
-      items: row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
-        ...item,
-        itemCode: payslipItemMaster.itemCode,
-      })),
+      items,
+      // 일자별 근무 내역(WHALEERP-794) — 발송 완료로 그리므로 직원 앱 PDF 와 같이 싣는다
+      workBreakdown: workBreakdownOf(row, items, { hidden: false }),
     };
     const staffName = row.staffMember.name;
     return {

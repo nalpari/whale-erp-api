@@ -9,6 +9,8 @@ describe('purgeExpiredPayslips', () => {
     payslipReviewReason: { deleteMany: jest.fn() },
     payslipDispatch: { deleteMany: jest.fn() },
     payslipLog: { deleteMany: jest.fn() },
+    payslipWorkDay: { deleteMany: jest.fn() },
+    payslipWorkWeek: { deleteMany: jest.fn() },
     notificationDelivery: { deleteMany: jest.fn() },
     notificationRecipient: { deleteMany: jest.fn() },
     notification: { deleteMany: jest.fn() },
@@ -41,6 +43,8 @@ describe('purgeExpiredPayslips', () => {
       tx.payslipReviewReason,
       tx.payslipDispatch,
       tx.payslipLog,
+      tx.payslipWorkDay,
+      tx.payslipWorkWeek,
       tx.payslip,
     ])
       expect(m.deleteMany).toHaveBeenCalledWith(owned);
@@ -60,6 +64,9 @@ describe('purgeExpiredPayslips', () => {
       tx.payslipReviewReason.deleteMany,
       tx.payslipDispatch.deleteMany,
       tx.payslipLog.deleteMany,
+      // 일자별 근무 내역(WHALEERP-794)도 명세서보다 먼저
+      tx.payslipWorkDay.deleteMany,
+      tx.payslipWorkWeek.deleteMany,
       tx.notificationDelivery.deleteMany,
       tx.notificationRecipient.deleteMany,
       tx.notification.deleteMany,

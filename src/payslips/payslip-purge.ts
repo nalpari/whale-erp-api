@@ -20,7 +20,7 @@ const NOTIFICATION_RELATED_TYPE = 'PAYSLIP';
  * 기준이다(RET-07). 지운 명세서 수를 돌려준다(배치 로그).
  *
  * 대상을 FOR UPDATE 로 잠근 뒤 딸린 행을 먼저 지운다(외래키가 모두 RESTRICT 라 걸리면 배치째 실패한다) — 항목 · 검토 사유 ·
- * 발송 기록 · 처리 이력. 그 명세서의 알림(related_type 'PAYSLIP')은 외래키가 없지만 받는 사람 · 발송까지 함께 지운다. 명세서 파일은 저장하지 않는다
+ * 발송 기록 · 처리 이력 · 일자별 근무 내역(WHALEERP-794). 그 명세서의 알림(related_type 'PAYSLIP')은 외래키가 없지만 받는 사람 · 발송까지 함께 지운다. 명세서 파일은 저장하지 않는다
  * (PDF 는 내려받을 때 만든다). 명세서가 없어지면 그 계약은 다음 계약 파기(contract-purge, 05:00)부터 지울 수 있다 — 그래서
  * 그보다 먼저 돈다.
  */
@@ -43,6 +43,8 @@ export async function purgeExpiredPayslips(
   await tx.payslipReviewReason.deleteMany({ where: owned });
   await tx.payslipDispatch.deleteMany({ where: owned });
   await tx.payslipLog.deleteMany({ where: owned });
+  await tx.payslipWorkDay.deleteMany({ where: owned });
+  await tx.payslipWorkWeek.deleteMany({ where: owned });
   const notification = {
     relatedType: NOTIFICATION_RELATED_TYPE,
     relatedId: { in: ids },

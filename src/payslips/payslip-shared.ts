@@ -2,6 +2,8 @@ import { InternalServerErrorException } from '@nestjs/common';
 import type { PayslipItemCategory, Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { matchesStoreScope } from '../stores/store-scope-type';
+import type { PayslipWorkBreakdownDto } from './dto/payslip.response.dto';
+import { mondayOf, type PayBreakdown, weekdayOf } from './pay-calculation';
 
 /** 날짜만 있는 값(@db.Date — Prisma 는 UTC 자정 Date)을 YYYY-MM-DD 로. */
 export const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
@@ -197,4 +199,129 @@ export async function pickedStores<
     ).map((s) => s.storeId),
   );
   return stores.filter((s) => open.has(s.storeId));
+}
+
+/**
+ * 일자별 근무 내역 두 표(WHALEERP-794, S-DOVWAR) — 관리자 · 직원 상세 · 발송 PDF · 일괄 저장의 select 에 넣는다. 날짜 · 주 순서로 읽는다.
+ */
+export const WORK_BREAKDOWN_SELECT = {
+  payslipWorkDays: {
+    orderBy: { workDate: 'asc' },
+    select: {
+      workDate: true,
+      workedMinutes: true,
+      overtimeMinutes: true,
+      hourlyWage: true,
+      baseAmount: true,
+      overtimeAmount: true,
+      amount: true,
+    },
+  },
+  payslipWorkWeeks: {
+    orderBy: { weekStartDate: 'asc' },
+    select: {
+      weekStartDate: true,
+      workedMinutes: true,
+      priorMonthOvertimeMinutes: true,
+      priorMonthOvertimeHourlyWage: true,
+      priorMonthOvertimeAmount: true,
+      weeklyHolidayStatus: true,
+      priorMonthWorkedMinutes: true,
+      weeklyHolidayBaseMinutes: true,
+      weeklyHolidayHourlyWage: true,
+      weeklyHolidayAmount: true,
+    },
+  },
+} satisfies Prisma.PayslipSelect;
+
+type StoredWorkBreakdown = Prisma.PayslipGetPayload<{
+  select: typeof WORK_BREAKDOWN_SELECT;
+}>;
+
+const utcDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
+
+/** 계산한 일자별 근무 내역 → 두 표의 행(payslipId 없이). 초안 생성 · 다시 계산 · 가산 변경이 같이 쓴다 */
+export function workBreakdownRows(b: PayBreakdown) {
+  return {
+    days: b.days.map((d) => ({ ...d, workDate: utcDate(d.workDate) })),
+    weeks: b.weeks.map((w) => ({
+      ...w,
+      weekStartDate: utcDate(w.weekStartDate),
+    })),
+  };
+}
+
+/**
+ * 명세서의 일자별 근무 내역을 새로 — 두 표를 지우고 계산한 내역으로 다시 쓴다. 내역이 없으면(정직원 · 세 금액 미계산) 지우기만 한다.
+ * 「출퇴근으로 다시 계산」 · 가산 스위치를 바꾼 저장이 같은 트랜잭션에서 부른다(S-DOVWAR 「규칙」).
+ */
+export async function replaceWorkBreakdown(
+  tx: Prisma.TransactionClient,
+  payslipId: number,
+  b: PayBreakdown | null,
+): Promise<void> {
+  await tx.payslipWorkDay.deleteMany({ where: { payslipId } });
+  await tx.payslipWorkWeek.deleteMany({ where: { payslipId } });
+  if (!b) return;
+  const rows = workBreakdownRows(b);
+  await tx.payslipWorkDay.createMany({
+    data: rows.days.map((r) => ({ ...r, payslipId })),
+  });
+  await tx.payslipWorkWeek.createMany({
+    data: rows.weeks.map((r) => ({ ...r, payslipId })),
+  });
+}
+
+const sumOf = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
+
+/**
+ * 응답의 workBreakdown — 저장된 주 줄이 없거나(정직원 · 세 금액 미계산 · 이 기능 전에 만든 명세서) 가리면(직원 앱 검토 중) null.
+ * 날짜 줄을 그 주 월요일로 주에 넣고 요일 · 주 소계 · 주휴 시간(÷ 5) · 급여 소계 · 안내 여부를 셈한다 — 화면은 더하거나 곱하지 않는다.
+ * `items` 는 그 명세서의 지급 항목(itemCode · 계산값 · 고친 값).
+ */
+export function workBreakdownOf(
+  rows: StoredWorkBreakdown,
+  items: readonly {
+    itemCode: string;
+    calculatedAmount: number | null;
+    adjustedAmount: number | null;
+  }[],
+  { hidden }: { hidden: boolean },
+): PayslipWorkBreakdownDto | null {
+  if (hidden || rows.payslipWorkWeeks.length === 0) return null;
+  const days = rows.payslipWorkDays.map((d) => {
+    const workDate = dateOnly(d.workDate);
+    return { ...d, workDate, weekday: weekdayOf(workDate) };
+  });
+  const weeks = rows.payslipWorkWeeks.map((w) => {
+    const weekStartDate = dateOnly(w.weekStartDate);
+    const own = days.filter((d) => mondayOf(d.workDate) === weekStartDate);
+    const amount = sumOf(own.map((d) => d.amount)) + w.priorMonthOvertimeAmount;
+    return {
+      ...w,
+      weekStartDate,
+      days: own,
+      amount,
+      weeklyHolidayMinutes: w.weeklyHolidayBaseMinutes / 5,
+      totalAmount: amount + w.weeklyHolidayAmount,
+    };
+  });
+  const sums: Record<string, number> = {
+    BASE_PAY: sumOf(days.map((d) => d.baseAmount)),
+    OVERTIME_PAY:
+      sumOf(days.map((d) => d.overtimeAmount)) +
+      sumOf(weeks.map((w) => w.priorMonthOvertimeAmount)),
+    WEEKLY_HOLIDAY_PAY: sumOf(weeks.map((w) => w.weeklyHolidayAmount)),
+  };
+  const isDifferentFromItems = Object.entries(sums).some(([code, total]) => {
+    const item = items.find((i) => i.itemCode === code);
+    return (
+      !item || item.adjustedAmount !== null || item.calculatedAmount !== total
+    );
+  });
+  return {
+    weeks,
+    totalAmount: sumOf(weeks.map((w) => w.totalAmount)),
+    isDifferentFromItems,
+  };
 }

@@ -1,13 +1,51 @@
 import { Weekday } from '@prisma/client';
 import {
   addDay,
-  calculatePay,
+  calculatePay as rawCalculatePay,
   ContractTerms,
   hoursText,
   roundDiv,
   PayInput,
+  PayResult,
   weekStats,
 } from './pay-calculation';
+
+const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
+
+/**
+ * 불변식(PAY-23, WHALEERP-794) — 파트타이머 세 금액은 일자별 근무 내역 줄의 합이다. 날짜 줄은 금액 = 기본분 + 연장분, 0 ≤ 연장 분 ≤ 근무 분.
+ * 정직원 · 세 금액 미계산이면 내역이 없다. 이 파일의 모든 calculatePay 호출에서 단언한다.
+ */
+function expectInvariant(input: PayInput, r: PayResult) {
+  if (input.employmentType !== 'PART_TIME' || r.basePay === null) {
+    expect(r.breakdown).toBeNull();
+    return;
+  }
+  const b = r.breakdown!;
+  expect(r.basePay).toBe(sum(b.days.map((d) => d.baseAmount)));
+  expect(r.overtimePay).toBe(
+    sum(b.days.map((d) => d.overtimeAmount)) +
+      sum(b.weeks.map((w) => w.priorMonthOvertimeAmount)),
+  );
+  expect(r.weeklyHolidayPay).toBe(
+    sum(b.weeks.map((w) => w.weeklyHolidayAmount)),
+  );
+  for (const d of b.days) {
+    expect(d.amount).toBe(d.baseAmount + d.overtimeAmount);
+    expect(d.overtimeMinutes).toBeGreaterThanOrEqual(0);
+    expect(d.overtimeMinutes).toBeLessThanOrEqual(d.workedMinutes);
+    expect(
+      d.workDate >= input.periodStart && d.workDate <= input.periodEnd,
+    ).toBe(true);
+  }
+  expect(b.weeks.length).toBeGreaterThan(0);
+}
+
+const calculatePay = (input: PayInput): PayResult => {
+  const r = rawCalculatePay(input);
+  expectInvariant(input, r);
+  return r;
+};
 
 // 2026-10 — 10/1 은 목요일. 10월에 걸친 주: 9/28 · 10/5 · 10/12 · 10/19 · 10/26 주. 9/28 주는 9월 몫(9/28 ~ 30)만으로, 10/26 주는
 // 10월 몫(10/26 ~ 31)만으로 주휴 조건을 채우면 그 달이 맡는다.
@@ -122,6 +160,8 @@ describe('calculatePay', () => {
           },
           overtimePay: { minutes: 0, text: '0.0시간 × 10,000원 × 1.5배' },
         },
+        // 일자별 근무 내역은 아래 「일자별 근무 내역(PAY-23)」에서 본다
+        breakdown: expect.any(Object) as unknown,
       });
     });
 
@@ -669,9 +709,10 @@ describe('calculatePay', () => {
       expect(r.overtimePay).toBe(Math.round(8 * 10_030 * 1.5));
     });
 
-    it('식을 다시 셈한 값이 금액과 다르면 식 대신 시간만 — 기간 앞 날(앞 계약 시급)의 연장을 뺀 음수 구간(리뷰)', () => {
+    it('식을 다시 셈한 값이 금액과 다르면 식 대신 시간만 — 기간 앞 날(앞 계약 시급)의 연장은 가산분만 연장수당에 든다(리뷰 · PAY-23)', () => {
       // 11/1 이 일요일. 앞 계약(10,030원)이 10/30 에 끝나 10/26 주는 앞 달 몫으로 주휴 조건을 못 채우고 11월이 주 전체로 맡는다 —
-      // 그 주 48시간의 주 40시간 초과 8시간은 10/31(앞 계약 시급)에 매겨지고, 기본급은 11월 날만 세므로 10,030원 구간이 음수가 된다
+      // 그 주 48시간의 주 40시간 초과 8시간은 10/31(앞 계약 시급)에 매겨진다. 전에는 기본급에서 1배 빼고(10,030원 구간이 음수) 연장수당에
+      // 1.5배를 넣었고, PAY-23 부터는 기본급에서 빼지 않고 가산분(0.5배)만 연장수당에 넣는다 — 합은 같다
       const worked: Record<string, number> = {
         ...days('2026-10-26', '2026-10-31', [1, 2, 3, 4, 5, 6], 480),
         ...days('2026-11-02', '2026-11-30', [1, 3, 5], 300),
@@ -696,13 +737,19 @@ describe('calculatePay', () => {
         periodEnd: '2026-11-30',
         worked,
       });
-      // 금액(그대로): 11월 65시간 × 10,320원 − 연장 8시간 × 10,030원
-      expect(r.basePay).toBe(Math.round(65 * 10_320 - 8 * 10_030));
-      // 시간 수는 법정 기재사항이라 남긴다(PR #317 리뷰)
-      expect(r.basis.basePay).toEqual({ minutes: 3_420, text: '57.0시간' });
-      // 연장 · 주휴는 식과 금액이 맞아 그대로 낸다
-      expect(r.basis.overtimePay.text).toBe('8.0시간 × 10,030원 × 1.5배');
-      expect(r.overtimePay).toBe(8 * 10_030 * 1.5);
+      // 기본급: 11월 13일 × 5시간 × 10,320원 = 670,800(전: − 연장 8시간 × 10,030원 = 590,560). 식도 금액과 맞는다
+      expect(r.basePay).toBe(65 * 10_320);
+      expect(r.basis.basePay).toEqual({
+        minutes: 3_900,
+        text: '65.0시간 × 10,320원',
+      });
+      // 연장수당: 가산분 480 × 10,030 × 0.5 ÷ 60 = 40,120(전: × 1.5 = 120,360). 합 710,920 은 전과 같다
+      expect(r.overtimePay).toBe(40_120);
+      expect(r.basePay! + r.overtimePay!).toBe(
+        Math.round(65 * 10_320 - 8 * 10_030) + 8 * 10_030 * 1.5,
+      );
+      // 식(8시간 × 10,030원 × 1.5배 = 120,360)이 금액과 달라 시간만 — 시간 수는 법정 기재사항이라 남긴다(PR #317 리뷰)
+      expect(r.basis.overtimePay).toEqual({ minutes: 480, text: '8.0시간' });
     });
 
     it('식이 칸 길이(200자)를 넘으면 식 대신 시간만, 시간이 없는 정직원 기본급은 NULL — 시급이 여러 번 바뀐 연장 · 정직원 일할', () => {
@@ -919,6 +966,417 @@ describe('calculatePay', () => {
       expect(
         calculatePay(fullTimer({ baseHours: null })).basis.basePay,
       ).toEqual(none);
+    });
+  });
+
+  describe('일자별 근무 내역 — 반올림 단위만 날마다 · 주마다(PAY-23, WHALEERP-794)', () => {
+    const PAID = (over: object = {}) => ({
+      workedMinutes: 900,
+      priorMonthOvertimeMinutes: 0,
+      priorMonthOvertimeHourlyWage: null,
+      priorMonthOvertimeAmount: 0,
+      weeklyHolidayStatus: 'PAID',
+      priorMonthWorkedMinutes: 0,
+      weeklyHolidayBaseMinutes: 900,
+      weeklyHolidayHourlyWage: 10_000,
+      weeklyHolidayAmount: 30_000,
+      ...over,
+    });
+    const day = (workDate: string, over: object = {}) => ({
+      workDate,
+      workedMinutes: 300,
+      overtimeMinutes: 0,
+      hourlyWage: 10_000,
+      baseAmount: 50_000,
+      overtimeAmount: 0,
+      amount: 50_000,
+      ...over,
+    });
+
+    it('계약 하나 · 연장 없음 — 출근한 날마다 한 줄, 기간에 걸친 주마다 한 줄(앞 달 날은 줄 없이 주휴에만)', () => {
+      const r = calculatePay(partTimer());
+      const b = r.breakdown!;
+      // 10월 월 · 수 · 금 13일 — 날마다 300 × 10,000 ÷ 60 = 50,000
+      expect(b.days).toHaveLength(13);
+      expect(b.days[0]).toEqual(day('2026-10-02'));
+      expect(b.days.at(-1)).toEqual(day('2026-10-30'));
+      expect(b.weeks.map((w) => w.weekStartDate)).toEqual([
+        '2026-09-28',
+        '2026-10-05',
+        '2026-10-12',
+        '2026-10-19',
+        '2026-10-26',
+      ]);
+      // 9/28 주 — 이 달이 주 전체를 맡는다. 주간 근무는 기간 안 10/2 만(300), 주휴 기준은 9/28 · 30 의 600 을 더한 900
+      expect(b.weeks[0]).toEqual({
+        weekStartDate: '2026-09-28',
+        ...PAID({ workedMinutes: 300, priorMonthWorkedMinutes: 600 }),
+      });
+      expect(b.weeks[1]).toEqual({ weekStartDate: '2026-10-05', ...PAID() });
+      // 10/26 주 — 다음 달에 걸치지만 10월 몫(10/26 · 28 · 30)으로 채워 이 달이 맡는다
+      expect(b.weeks[4]).toEqual({ weekStartDate: '2026-10-26', ...PAID() });
+    });
+
+    it('기본급은 날마다 HALF_UP 한 합 — 기간 합계 한 번 반올림과 다를 수 있고, 그때 식은 시간만(10,030원 × 7시간 50분 사흘)', () => {
+      const r = calculatePay(
+        partTimer({
+          hourlyWage: 10_030,
+          contractDays: { MON: 470, WED: 470, FRI: 470 },
+          periodStart: '2026-10-05',
+          periodEnd: '2026-10-11',
+          worked: { '2026-10-05': 470, '2026-10-07': 470, '2026-10-09': 470 },
+        }),
+      );
+      // 하루 470 × 10,030 ÷ 60 = 78,568.33 → 78,568, 사흘 235,704. 한 번 반올림이면 1,410 × 10,030 ÷ 60 = 235,705
+      expect(r.breakdown!.days.map((d) => d.baseAmount)).toEqual([
+        78_568, 78_568, 78_568,
+      ]);
+      expect(r.basePay).toBe(235_704);
+      expect(roundDiv(1_410 * 10_030, 60)).toBe(235_705);
+      // 식 「23.5시간 × 10,030원」은 235,705 라 금액과 어긋나 시간만 남긴다(withHours)
+      expect(r.basis.basePay).toEqual({ minutes: 1_410, text: '23.5시간' });
+      // 주휴 1,410 × 10,030 ÷ 300 = 47,141 — 한 주라 식과 맞는다
+      expect(r.weeklyHolidayPay).toBe(47_141);
+      expect(r.basis.weeklyHolidayPay.text).toBe(
+        '1주 · 실근무(주 40시간까지) 23.5시간 ÷ 5 × 10,030원',
+      );
+    });
+
+    it('기본분 · 연장분은 따로 반올림한다 — 한 날에 둘 다 .5 원 꼬리(5시간 3분 계약 · 6시간 5분 근무 · 10,030원)', () => {
+      const r = calculatePay(
+        partTimer({
+          hourlyWage: 10_030,
+          contractDays: { MON: 303 },
+          periodStart: '2026-10-05',
+          periodEnd: '2026-10-11',
+          worked: { '2026-10-05': 365 },
+        }),
+      );
+      // 기본분 303 × 10,030 ÷ 60 = 50,651.5 → 50,652, 연장분 62 × 10,030 × 3 ÷ 120 = 15,546.5 → 15,547. 합쳐 한 번이면 66,198
+      expect(r.breakdown!.days).toEqual([
+        day('2026-10-05', {
+          workedMinutes: 365,
+          overtimeMinutes: 62,
+          hourlyWage: 10_030,
+          baseAmount: 50_652,
+          overtimeAmount: 15_547,
+          amount: 66_199,
+        }),
+      ]);
+      expect(roundDiv(303 * 10_030 * 2 + 62 * 10_030 * 3, 120)).toBe(66_198);
+      // 1주 소정 303분 — 15시간 미만
+      expect(r.breakdown!.weeks).toEqual([
+        {
+          weekStartDate: '2026-10-05',
+          workedMinutes: 365,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+          priorMonthOvertimeAmount: 0,
+          weeklyHolidayStatus: 'UNDER_15_HOURS',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+        },
+      ]);
+    });
+
+    it('주휴는 주마다 HALF_UP — 두 주 모두 915분 · 10,330원이면 31,507 × 2(한 번 반올림이면 63,013), 식은 시간만', () => {
+      const five = (m: number) => ({ MON: m, TUE: m, WED: m, THU: m, FRI: m });
+      const worked: Record<string, number> = {};
+      for (let i = 0; i < 12; i++)
+        if (i % 7 < 5) worked[addDay('2026-10-05', i)] = 183;
+      const r = calculatePay(
+        partTimer({
+          hourlyWage: 10_330,
+          contractDays: five(183),
+          periodStart: '2026-10-05',
+          periodEnd: '2026-10-18',
+          worked,
+        }),
+      );
+      // 주마다 915 × 10,330 ÷ 300 = 31,506.5 → 31,507
+      expect(r.breakdown!.weeks.map((w) => w.weeklyHolidayAmount)).toEqual([
+        31_507, 31_507,
+      ]);
+      expect(r.weeklyHolidayPay).toBe(63_014);
+      expect(roundDiv(1_830 * 10_330, 300)).toBe(63_013);
+      // 주휴 시간 1,830 ÷ 5 = 366분
+      expect(r.basis.weeklyHolidayPay).toEqual({
+        minutes: 366,
+        text: '6.1시간',
+      });
+    });
+
+    it('기간 중 시급이 바뀌면 날짜 줄은 그날 시급, 주휴는 그 주 마지막 날 시급', () => {
+      const PART: ContractTerms = {
+        start: '2026-01-01',
+        end: '2026-10-15',
+        hourlyWage: 10_000,
+        baseHours: null,
+        contractDays: { MON: 300, WED: 300, FRI: 300 },
+        includedOvertimeMinutes: 0,
+      };
+      const r = calculatePay(
+        partTimer({
+          contracts: [
+            { ...PART, start: '2026-10-16', end: null, hourlyWage: 12_000 },
+            PART,
+          ],
+        }),
+      );
+      const b = r.breakdown!;
+      const of = (d: string) => b.days.find((x) => x.workDate === d);
+      expect(of('2026-10-14')).toEqual(day('2026-10-14'));
+      // 300 × 12,000 ÷ 60 = 60,000
+      expect(of('2026-10-16')).toEqual(
+        day('2026-10-16', {
+          hourlyWage: 12_000,
+          baseAmount: 60_000,
+          amount: 60_000,
+        }),
+      );
+      // 10/12 주는 일요일 10/18 이 뒤 계약 — 900 × 12,000 ÷ 300 = 36,000
+      expect(b.weeks[2]).toEqual({
+        weekStartDate: '2026-10-12',
+        ...PAID({
+          weeklyHolidayHourlyWage: 12_000,
+          weeklyHolidayAmount: 36_000,
+        }),
+      });
+      expect(b.weeks[1].weeklyHolidayHourlyWage).toBe(10_000);
+    });
+
+    it('가산 적용이면 연장분 1.5배, 끄면 1배 — 기본분 · 주휴는 같다', () => {
+      const input = partTimer();
+      input.worked['2026-10-16'] = 420; // 계약 5시간을 넘긴 2시간
+      const on = calculatePay(input).breakdown!;
+      const off = calculatePay({
+        ...input,
+        isPremiumApplied: false,
+      }).breakdown!;
+      const of = (b: typeof on) =>
+        b.days.find((d) => d.workDate === '2026-10-16');
+      // 120 × 10,000 × 3 ÷ 120 = 30,000 · 120 × 10,000 ÷ 60 = 20,000
+      expect(of(on)).toEqual(
+        day('2026-10-16', {
+          workedMinutes: 420,
+          overtimeMinutes: 120,
+          overtimeAmount: 30_000,
+          amount: 80_000,
+        }),
+      );
+      expect(of(off)).toEqual(
+        day('2026-10-16', {
+          workedMinutes: 420,
+          overtimeMinutes: 120,
+          overtimeAmount: 20_000,
+          amount: 70_000,
+        }),
+      );
+      expect(off.weeks).toEqual(on.weeks);
+    });
+
+    describe('달을 걸친 주 셋', () => {
+      it('앞 달이 맡은 주 — PAID_IN_PREVIOUS_MONTH, 주휴 0', () => {
+        // 월 · 화 · 수 5시간 — 9/28 주는 9월 몫(9/28 ~ 30)으로 채워 9월이 맡는다. 10월의 그 주 날(10/1 ~ 4)은 출근이 없다
+        const r = calculatePay(
+          partTimer({
+            contractDays: { MON: 300, TUE: 300, WED: 300 },
+            worked: days('2026-08-31', '2026-11-01', [1, 2, 3], 300),
+          }),
+        );
+        expect(r.breakdown!.weeks[0]).toEqual({
+          weekStartDate: '2026-09-28',
+          workedMinutes: 0,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+          priorMonthOvertimeAmount: 0,
+          weeklyHolidayStatus: 'PAID_IN_PREVIOUS_MONTH',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+        });
+      });
+
+      it('이 달이 주 전체를 맡은 주 — 앞 달 근무가 주휴에 들어가 priorMonthWorkedMinutes > 0', () => {
+        const input = partTimer();
+        input.worked['2026-09-28'] = 120; // 9월 몫 420분(9/28 120 + 9/30 300)
+        const w = calculatePay(input).breakdown!.weeks[0];
+        // 주휴 기준 120 + 300 + 300(10/2) = 720 → 720 × 10,000 ÷ 300 = 24,000
+        expect(w).toEqual({
+          weekStartDate: '2026-09-28',
+          ...PAID({
+            workedMinutes: 300,
+            priorMonthWorkedMinutes: 420,
+            weeklyHolidayBaseMinutes: 720,
+            weeklyHolidayAmount: 24_000,
+          }),
+        });
+      });
+
+      it('다음 달에 걸친 주를 이 달 몫으로 못 채움 — COUNTED_IN_NEXT_MONTH, 날짜 줄은 그대로', () => {
+        const input = partTimer();
+        delete input.worked['2026-10-28'];
+        const b = calculatePay(input).breakdown!;
+        expect(b.weeks[4]).toMatchObject({
+          weekStartDate: '2026-10-26',
+          workedMinutes: 600,
+          weeklyHolidayStatus: 'COUNTED_IN_NEXT_MONTH',
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+        });
+        expect(b.days.map((d) => d.workDate).slice(-2)).toEqual([
+          '2026-10-26',
+          '2026-10-30',
+        ]);
+      });
+    });
+
+    describe('앞 달 근무 연장 가산', () => {
+      // 11/1 이 일요일. 앞 계약 A(10,030원, 월 ~ 토 8시간)가 10/30 에 끝나고 B(10,320원, 월 · 수 · 금 5시간)가 11/1 에 시작 — 10/26 주는
+      // 10/31 이 어느 계약에도 들지 않아 앞 달 몫으로 못 채우고 11월이 주 전체로 맡는다. 그 주 48시간의 40시간 초과 8시간이 10/31 에 매겨진다
+      const prior = (isPremiumApplied: boolean) =>
+        calculatePay({
+          ...partTimer(),
+          contracts: [
+            {
+              start: '2026-11-01',
+              end: null,
+              hourlyWage: 10_320,
+              baseHours: null,
+              contractDays: { MON: 300, WED: 300, FRI: 300 },
+              includedOvertimeMinutes: 0,
+            },
+          ],
+          leadingContracts: [
+            {
+              start: '2026-01-01',
+              end: '2026-10-30',
+              hourlyWage: 10_030,
+              baseHours: null,
+              contractDays: {
+                MON: 480,
+                TUE: 480,
+                WED: 480,
+                THU: 480,
+                FRI: 480,
+                SAT: 480,
+              },
+              includedOvertimeMinutes: 0,
+            },
+          ],
+          periodStart: '2026-11-01',
+          periodEnd: '2026-11-30',
+          worked: {
+            ...days('2026-10-26', '2026-10-31', [1, 2, 3, 4, 5, 6], 480),
+            ...days('2026-11-02', '2026-11-30', [1, 3, 5], 300),
+          },
+          isPremiumApplied,
+        });
+
+      it('가산 적용이면 가산분(0.5배)만 연장수당에 들고 기본급에서 빼지 않는다 — 앞 달 날은 날짜 줄이 없다', () => {
+        const r = prior(true);
+        const b = r.breakdown!;
+        // 480 × 10,030 × (3 − 2) ÷ 120 = 40,120
+        expect(b.weeks[0]).toEqual({
+          weekStartDate: '2026-10-26',
+          workedMinutes: 0,
+          priorMonthOvertimeMinutes: 480,
+          priorMonthOvertimeHourlyWage: 10_030,
+          priorMonthOvertimeAmount: 40_120,
+          // 10/31 은 어느 계약도 덮지 않는다
+          weeklyHolidayStatus: 'OUTSIDE_CONTRACT',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+          weeklyHolidayAmount: 0,
+        });
+        expect(b.days.every((d) => d.workDate >= '2026-11-01')).toBe(true);
+        // 기본급 13일 × 300 × 10,320 ÷ 60 = 670,800 · 연장수당 40,120
+        expect(r.basePay).toBe(670_800);
+        expect(r.overtimePay).toBe(40_120);
+        // 11/2 ~ 23 주 넷은 900 × 10,320 ÷ 300 = 30,960, 11/30 주는 11월 몫 300분이라 다음 달
+        expect(b.weeks.map((w) => w.weeklyHolidayAmount)).toEqual([
+          0, 30_960, 30_960, 30_960, 30_960, 0,
+        ]);
+        expect(b.weeks[5].weeklyHolidayStatus).toBe('COUNTED_IN_NEXT_MONTH');
+      });
+
+      it('가산 끔이면 가산분 0 — 분 · 시급은 남는다', () => {
+        const r = prior(false);
+        expect(r.breakdown!.weeks[0]).toMatchObject({
+          priorMonthOvertimeMinutes: 480,
+          priorMonthOvertimeHourlyWage: 10_030,
+          priorMonthOvertimeAmount: 0,
+        });
+        expect(r.overtimePay).toBe(0);
+        expect(r.basePay).toBe(670_800);
+      });
+    });
+
+    describe('주휴 안 준 까닭', () => {
+      const statusOf = (input: PayInput, monday: string) =>
+        calculatePay(input).breakdown!.weeks.find(
+          (w) => w.weekStartDate === monday,
+        )!.weeklyHolidayStatus;
+
+      it('소정근로일 결근 — ABSENT', () => {
+        const input = partTimer();
+        delete input.worked['2026-10-14'];
+        expect(statusOf(input, '2026-10-12')).toBe('ABSENT');
+      });
+
+      it('1주 소정 15시간 미만 — UNDER_15_HOURS', () => {
+        const input = partTimer({
+          contractDays: { MON: 300, WED: 300, FRI: 270 },
+        });
+        expect(statusOf(input, '2026-10-12')).toBe('UNDER_15_HOURS');
+      });
+
+      it('근로계약 기간 밖 날 포함(10/1 계약 시작 · 9/28 주) — OUTSIDE_CONTRACT', () => {
+        expect(
+          statusOf(partTimer({ contractStart: '2026-10-01' }), '2026-09-28'),
+        ).toBe('OUTSIDE_CONTRACT');
+      });
+
+      it('겹치면 계약 밖 > 15시간 미만 > 결근', () => {
+        // 계약 밖 + 15시간 미만 + 결근(9/30)
+        const all = partTimer({
+          contractStart: '2026-10-01',
+          contractDays: { MON: 300, WED: 300 },
+        });
+        delete all.worked['2026-09-30'];
+        expect(statusOf(all, '2026-09-28')).toBe('OUTSIDE_CONTRACT');
+        // 15시간 미만 + 결근(10/14)
+        const under = partTimer({ contractDays: { MON: 300, WED: 300 } });
+        delete under.worked['2026-10-14'];
+        expect(statusOf(under, '2026-10-12')).toBe('UNDER_15_HOURS');
+      });
+    });
+
+    it('퇴근 기록 없는 출근(0분)도 0 h · 0 원 줄로 있다', () => {
+      const input = partTimer();
+      input.worked['2026-10-21'] = 0;
+      expect(
+        calculatePay(input).breakdown!.days.find(
+          (d) => d.workDate === '2026-10-21',
+        ),
+      ).toEqual(
+        day('2026-10-21', { workedMinutes: 0, baseAmount: 0, amount: 0 }),
+      );
+    });
+
+    it('정직원 · 고용 형태 섞임 · 시급 없음이면 내역이 없다(null)', () => {
+      for (const input of [
+        fullTimer(),
+        partTimer({ isEmploymentMixed: true }),
+        partTimer({ hourlyWage: null }),
+        partTimer({ contracts: [] }),
+      ])
+        expect(rawCalculatePay(input).breakdown).toBeNull();
     });
   });
 

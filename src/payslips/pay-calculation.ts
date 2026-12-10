@@ -1,4 +1,8 @@
-import { EmploymentType, Weekday } from '@prisma/client';
+import {
+  EmploymentType,
+  PayslipWeeklyHolidayStatus,
+  Weekday,
+} from '@prisma/client';
 
 // 지급 항목 계산(WHALEERP-227) — 기본급 · 주휴수당 · 연장수당. 날짜는 모두 한국 날짜 `YYYY-MM-DD` 다.
 // 계산식과 가산율은 노무사 검토 대기다(PAY-5). 지금 식은 운영 정책 PAY-02 · 04 의 2026-09-30 「우리 판단」에 2026-10-26 재영 답
@@ -26,7 +30,7 @@ export const addDay = (day: string, n: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS)
     .toISOString()
     .slice(0, 10);
-const weekdayOf = (day: string) =>
+export const weekdayOf = (day: string) =>
   WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()];
 /** 그날이 든 주의 월요일 — 주는 월~일 */
 export function mondayOf(day: string): string {
@@ -86,6 +90,51 @@ export interface PayBasis {
   text: string | null;
 }
 
+/** 일자별 근무 내역의 날짜 줄(PAY-23, WHALEERP-794) — payslip_work_days 와 같은 모양. 금액은 계산에 쓴 원 단위 값 */
+export interface PayWorkDay {
+  /** 급여 기간 안의 출근한 날(0분 포함) */
+  workDate: string;
+  workedMinutes: number;
+  /** 하루 연장 + 그날에 매긴 주 40시간 초과 */
+  overtimeMinutes: number;
+  /** 그날 효력인 계약 시급 */
+  hourlyWage: number;
+  /** HALF_UP((근무 분 − 연장 분) × 시급 ÷ 60) */
+  baseAmount: number;
+  /** HALF_UP(연장 분 × 시급 × 배율 ÷ 60) */
+  overtimeAmount: number;
+  /** 기본분 + 연장분 */
+  amount: number;
+}
+
+/** 일자별 근무 내역의 주 줄 — payslip_work_weeks 와 같은 모양. 소계 · 주휴 시간(÷ 5)은 응답 때 셈한다 */
+export interface PayWorkWeek {
+  /** 그 주 월요일 */
+  weekStartDate: string;
+  /** 그 주 급여 기간 안 날의 근무 분 합 */
+  workedMinutes: number;
+  /** 앞 달 날에 매긴 주 40시간 초과 연장 분 */
+  priorMonthOvertimeMinutes: number;
+  /** 그 연장이 매겨진 앞 달 날 가운데 가장 늦은 날의 시급. 연장 분이 0 이면 null */
+  priorMonthOvertimeHourlyWage: number | null;
+  /** 앞 달 날마다 HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 의 합 — 연장수당에 든다 */
+  priorMonthOvertimeAmount: number;
+  weeklyHolidayStatus: PayslipWeeklyHolidayStatus;
+  /** 주휴에 넣은 앞 달 날 근무 분(하루 연장 뺀, 40시간 상한 전). PAID 일 때만 */
+  priorMonthWorkedMinutes: number;
+  /** min(그 주 근무 − 하루 연장, 2400). PAID 아니면 0 */
+  weeklyHolidayBaseMinutes: number;
+  /** 그 주(맡은 몫) 마지막 날 계약 시급. PAID 아니면 null */
+  weeklyHolidayHourlyWage: number | null;
+  /** HALF_UP(기준 분 × 시급 ÷ 300). PAID 아니면 0 */
+  weeklyHolidayAmount: number;
+}
+
+export interface PayBreakdown {
+  days: PayWorkDay[];
+  weeks: PayWorkWeek[];
+}
+
 export interface PayResult {
   /** 원. 계산할 수 없으면(시급 · 월 기본시간 없음) null */
   basePay: number | null;
@@ -107,6 +156,11 @@ export interface PayResult {
     weeklyHolidayPay: PayBasis;
     overtimePay: PayBasis;
   };
+  /**
+   * 일자별 근무 내역(파트타이머, PAY-23) — 세 금액은 이 줄들의 합이다(기본급 = Σ 기본분, 연장수당 = Σ 연장분 + Σ 앞 달 연장 가산,
+   * 주휴수당 = Σ 주휴 금액). 정직원 · 세 금액을 계산하지 않으면 null
+   */
+  breakdown: PayBreakdown | null;
 }
 
 const NO_BASIS: PayBasis = { minutes: null, text: null };
@@ -129,6 +183,7 @@ export const hoursText = (minutes: number) => {
 const wageText = (wage: number) => `${wage.toLocaleString('ko-KR')}원`;
 const addTo = <K>(map: Map<K, number>, key: K, n: number) =>
   map.set(key, (map.get(key) ?? 0) + n);
+const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
 
 /** calculation_text 칸 길이(varchar(200)) */
 export const CALCULATION_TEXT_MAX = 200;
@@ -285,8 +340,9 @@ function holidayQualifies(input: PayInput, days: readonly string[]): boolean {
  */
 function weeksOf(
   input: PayInput,
-): { days: string[]; settled: string[] | null }[] {
-  const out: { days: string[]; settled: string[] | null }[] = [];
+): { monday: string; days: string[]; settled: string[] | null }[] {
+  const out: { monday: string; days: string[]; settled: string[] | null }[] =
+    [];
   for (
     let monday = mondayOf(input.periodStart);
     monday <= input.periodEnd;
@@ -300,12 +356,13 @@ function weeksOf(
     if (week[6] > input.periodEnd)
       // 다음 달에 걸친 주 — 이 달 몫으로 조건을 채울 때만 이 달이 맡는다
       out.push({
+        monday,
         days: holidayQualifies(input, inside) ? inside : [],
         settled: null,
       });
     else if (before.length && holidayQualifies(input, before))
-      out.push({ days: [], settled: before });
-    else out.push({ days: week, settled: null });
+      out.push({ monday, days: [], settled: before });
+    else out.push({ monday, days: week, settled: null });
   }
   return out;
 }
@@ -364,20 +421,62 @@ function overtimeByDay(input: PayInput): Map<string, number> {
 function holidayWeeksOf(
   input: PayInput,
 ): { terms: ContractTerms; workedMinutes: number }[] {
-  return weeksOf(input).flatMap(({ days }) => {
-    if (days.length === 0) return [];
+  return weekHolidaysOf(input).flatMap((w) =>
+    w.status === 'PAID'
+      ? [{ terms: w.terms!, workedMinutes: w.workedMinutes }]
+      : [],
+  );
+}
+
+/**
+ * 주(weeksOf)마다 주휴 판정과 그 까닭(일자별 근무 내역, WHALEERP-794). 받는 주(PAID)는 holidayWeeksOf 와 같은 판정 · 같은 분이다.
+ * 받지 않는 주의 까닭은 하나만 — 앞 달이 맡음 → 다음 달이 셈 → 계약 밖 날 포함 → 1주 소정(마지막 날 계약) · 그 날들의 소정 합이 15시간
+ * 미만 → 결근 차례다(15시간은 계약으로 정해지는 조건이라 출근과 상관없이 먼저 본다).
+ */
+interface WeekHoliday {
+  monday: string;
+  /** 주휴 조건 · 금액을 본 날(weeksOf 의 days) */
+  days: string[];
+  status: PayslipWeeklyHolidayStatus;
+  /** 그 주(맡은 몫) 마지막 날 계약. PAID 아니면 null */
+  terms: ContractTerms | null;
+  /** 맡은 날의 실근무에서 하루 연장을 뺀 분(40시간 상한 전). PAID 아니면 0 */
+  workedMinutes: number;
+}
+
+function weekHolidaysOf(input: PayInput): WeekHoliday[] {
+  return weeksOf(input).map(({ monday, days, settled }): WeekHoliday => {
+    const none = { monday, days, terms: null, workedMinutes: 0 };
+    if (settled) return { ...none, status: 'PAID_IN_PREVIOUS_MONTH' };
+    if (days.length === 0) return { ...none, status: 'COUNTED_IN_NEXT_MONTH' };
     const terms = termsOn(input, days[days.length - 1]);
     if (
-      !terms ||
-      weeklyMinutesOf(terms) < WEEKLY_HOLIDAY_MIN ||
-      !holidayQualifies(input, days)
+      terms &&
+      weeklyMinutesOf(terms) >= WEEKLY_HOLIDAY_MIN &&
+      holidayQualifies(input, days)
     )
-      return [];
-    const workedMinutes = days.reduce(
-      (s, d) => s + withinDailyCap(input, d),
+      return {
+        monday,
+        days,
+        status: 'PAID',
+        terms,
+        workedMinutes: days.reduce((s, d) => s + withinDailyCap(input, d), 0),
+      };
+    if (days.some((d) => !coveredOn(input, d)))
+      return { ...none, status: 'OUTSIDE_CONTRACT' };
+    const scheduled = days.reduce(
+      (s, d) => s + (termsOn(input, d)?.contractDays[weekdayOf(d)] ?? 0),
       0,
     );
-    return [{ terms, workedMinutes }];
+    return {
+      ...none,
+      status:
+        !terms ||
+        weeklyMinutesOf(terms) < WEEKLY_HOLIDAY_MIN ||
+        scheduled < WEEKLY_HOLIDAY_MIN
+          ? 'UNDER_15_HOURS'
+          : 'ABSENT',
+    };
   });
 }
 
@@ -413,7 +512,8 @@ function daysByContract(
  *   실근무 시간(출퇴근 기록)에서 연장을 뺀 시간 ÷ 5 × 시급이고 40시간 상한이다(그 주 마지막 날 계약 시급으로, PAY-05 v234 · PAY-04
  *   v237, 2026-10-28 · 29 재영 — 노무사 답 「총근무시간 ÷ 5」). 연장은 계약 소정근로시간 · 하루 8시간 · 주 40시간을 넘긴 시간이라
  *   계약 소정근로시간 안에서 일한 시간까지만 센다. 가산을 끈 명세서도 같다. 주휴 대상은 그대로 계약 소정 15시간 · 개근으로 본다.
- *   달을 걸친 주를 앞 달이 맡으면 앞 달 날의 실근무만 센다(다음 달 보충 없음, PAY-04 v237).
+ *   달을 걸친 주를 앞 달이 맡으면 앞 달 날의 실근무만 센다(다음 달 보충 없음, PAY-04 v237). 원 단위 반올림은 날마다(기본분 · 연장분
+ *   각각) · 주마다(주휴)이고 세 금액은 그 줄의 합이다(PAY-23, WHALEERP-794 — `breakdown`).
  * - 가산을 끈 명세서는 연장수당을 가산 없이 1배로 계산한다(PAY-05).
  * - 시급이 없는 계약이 하나라도 있으면 셋 다 계산하지 않는다.
  */
@@ -424,7 +524,8 @@ export function calculatePay(input: PayInput): PayResult {
   let overtimeMinutes = 0;
   for (const m of overtime.values()) overtimeMinutes += m;
   const partTime = input.employmentType === 'PART_TIME';
-  const holidayWeeks = partTime ? holidayWeeksOf(input) : [];
+  const weekHolidays = partTime ? weekHolidaysOf(input) : [];
+  const holidayWeeks = weekHolidays.filter((w) => w.status === 'PAID');
   const weeklyHolidayWeeks = holidayWeeks.length;
   if (
     input.isEmploymentMixed ||
@@ -443,6 +544,7 @@ export function calculatePay(input: PayInput): PayResult {
         weeklyHolidayPay: NO_BASIS,
         overtimePay: NO_BASIS,
       },
+      breakdown: null,
     };
   // 기간 앞 날(달을 걸친 주를 이 달이 맡은 몫)의 연장은 앞 계약 시급, 그 계약에 시급이 없으면 기간 계약으로
   const wageOf = (day: string) =>
@@ -573,50 +675,50 @@ export function calculatePay(input: PayInput): PayResult {
           overtimePay,
         ),
       },
+      breakdown: null,
     };
   }
-  // 분 × 시급의 합(정수) — 기본급은 연장을 뺀 근무, 연장은 그날 시급으로
-  let workedNum = 0;
-  for (const day of periodDays(input))
-    workedNum += (input.worked[day] ?? 0) * wageOf(day);
-  let overtimeNum = 0;
-  for (const [day, m] of overtime) overtimeNum += m * wageOf(day);
-  const basePay = roundDiv(Math.max(0, workedNum - overtimeNum), 60);
-  const overtimePay = roundDiv(overtimeNum * rateNum, 60 * rateDen);
-  // 계산식 — 기본급은 날마다 그날 시급으로 근무 분을 모으고 연장 분을 뺀다. 주휴는 그 주 마지막 날 계약 시급별로 주 수와
-  // Σ min(실근무, 40시간) 을 모은다(÷ 5 는 식에 적는다 — 나눈 소수 분을 적으면 식이 금액과 어긋났다, 최종 게이트). 연장은 날짜 순으로 그날 시급별
+  // 일자별 근무 내역(PAY-23, WHALEERP-794) — 반올림 단위만 날마다(기본분 · 연장분 각각) · 주마다(주휴). 세 금액은 그 줄의 합이다
+  const breakdown = partTimeBreakdown(
+    input,
+    overtime,
+    weekHolidays,
+    wageOf,
+    rateNum,
+    rateDen,
+  );
+  const basePay = sum(breakdown.days.map((d) => d.baseAmount));
+  const overtimePay =
+    sum(breakdown.days.map((d) => d.overtimeAmount)) +
+    sum(breakdown.weeks.map((w) => w.priorMonthOvertimeAmount));
+  const weeklyHolidayPay = sum(
+    breakdown.weeks.map((w) => w.weeklyHolidayAmount),
+  );
+  // 계산식 — 기본급은 날마다 그날 시급으로 근무 분을 모으고 그날 연장 분을 뺀다(기간 앞 날의 연장은 기본급에서 빼지 않는다, PAY-23).
+  // 주휴는 그 주 마지막 날 계약 시급별로 주 수와 Σ min(실근무, 40시간) 을 모은다(÷ 5 는 식에 적는다 — 나눈 소수 분을 적으면 식이 금액과
+  // 어긋났다, 최종 게이트). 연장은 날짜 순으로 그날 시급별. 식으로 다시 셈한 원이 줄마다 반올림한 합과 다르면 식을 비우고 시간만 남긴다
   const baseByWage = new Map<number, number>();
   for (const day of periodDays(input))
     addTo(baseByWage, wageOf(day), input.worked[day] ?? 0);
   const overtimeByWage = new Map<number, number>();
   for (const [day, m] of overtimeDays) {
-    addTo(baseByWage, wageOf(day), -m);
+    if (day >= input.periodStart) addTo(baseByWage, wageOf(day), -m);
     addTo(overtimeByWage, wageOf(day), m);
   }
   type Holiday = { weeks: number; worked: number };
   const holidayByWage = new Map<number, Holiday>();
   for (const { terms, workedMinutes: m } of holidayWeeks) {
-    const g = holidayByWage.get(terms.hourlyWage!) ?? { weeks: 0, worked: 0 };
+    const g = holidayByWage.get(terms!.hourlyWage!) ?? { weeks: 0, worked: 0 };
     g.weeks += 1;
     g.worked += Math.min(m, WEEKLY_LIMIT);
-    holidayByWage.set(terms.hourlyWage!, g);
+    holidayByWage.set(terms!.hourlyWage!, g);
   }
-  // 주휴 = Σ min(주 실근무, 40시간) × 시급 ÷ 300(÷ 5 ÷ 60) — 정수 분자(최종 게이트)
-  const weeklyHolidayPay = roundDiv(
-    holidayWeeks.reduce(
-      (s, { terms, workedMinutes: m }) =>
-        s + Math.min(m, WEEKLY_LIMIT) * terms.hourlyWage!,
-      0,
-    ),
-    300,
-  );
   // 주휴 시간(work_minutes)은 ÷ 5 한 분이다 — 관리자 상세 · 직원 앱 · PDF 의 시간 수가 「주휴 시간」으로 읽히게(식은 나누기 전 실근무로 적는다)
   const holidayMinutes = holidayWeeks.reduce(
     (s, { workedMinutes: m }) => s + Math.min(m, WEEKLY_LIMIT) / 5,
     0,
   );
-  const sum = (map: ReadonlyMap<number, number>) =>
-    [...map.values()].reduce((s, m) => s + m, 0);
+  const sumOf = (map: ReadonlyMap<number, number>) => sum([...map.values()]);
   return {
     basePay,
     weeklyHolidayPay,
@@ -626,7 +728,7 @@ export function calculatePay(input: PayInput): PayResult {
     weeklyHolidayWeeks,
     basis: {
       basePay: withHours(
-        Math.max(0, sum(baseByWage)),
+        Math.max(0, sumOf(baseByWage)),
         formula(
           wageSegments(baseByWage, fallbackWage, (wage, m) => [
             shownMinutes(m) * wage,
@@ -651,11 +753,86 @@ export function calculatePay(input: PayInput): PayResult {
         ),
       ),
       overtimePay: withHours(
-        sum(overtimeByWage),
+        sumOf(overtimeByWage),
         overtimeText(overtimeByWage, overtimePay),
       ),
     },
+    breakdown,
   };
+}
+
+/**
+ * 파트타이머 일자별 근무 내역(PAY-23 · S-DOVWAR, WHALEERP-794). 금액 식 · 판정은 그대로이고 반올림 단위만 줄마다다.
+ * - 날짜 줄: 급여 기간 안의 출근한 날(0분 포함). 기본분 = HALF_UP((근무 − 연장) × 그날 시급 ÷ 60), 연장분 = HALF_UP(연장 × 시급 × 배율 ÷ 60).
+ * - 앞 달 근무 연장 가산: 기간 앞 날(달 걸친 주를 이 달이 맡은 몫)에 매긴 주 40시간 초과 연장은 그 날 줄이 없어, 날마다
+ *   HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 을 그 주에 모아 연장수당에 넣는다 — 전에는 기본급에서 1배 빼고 연장수당에 배율로 넣었다(합은 같다).
+ * - 주 줄: weeksOf 의 주마다 하나. 주휴 금액 = HALF_UP(min(그 주 근무 − 하루 연장, 2400) × 마지막 날 시급 ÷ 300).
+ */
+function partTimeBreakdown(
+  input: PayInput,
+  overtime: ReadonlyMap<string, number>,
+  weekHolidays: readonly WeekHoliday[],
+  wageOf: (day: string) => number,
+  rateNum: number,
+  rateDen: number,
+): PayBreakdown {
+  const days: PayWorkDay[] = periodDays(input)
+    .filter((day) => day in input.worked)
+    .map((day) => {
+      const w = input.worked[day];
+      const ot = overtime.get(day) ?? 0;
+      const hourlyWage = wageOf(day);
+      const baseAmount = roundDiv((w - ot) * hourlyWage, 60);
+      const overtimeAmount = roundDiv(ot * hourlyWage * rateNum, 60 * rateDen);
+      return {
+        workDate: day,
+        workedMinutes: w,
+        overtimeMinutes: ot,
+        hourlyWage,
+        baseAmount,
+        overtimeAmount,
+        amount: baseAmount + overtimeAmount,
+      };
+    });
+  const weeks = weekHolidays.map(
+    ({ monday, days: counted, status, terms, workedMinutes }): PayWorkWeek => {
+      const paid = status === 'PAID';
+      const base = paid ? Math.min(workedMinutes, WEEKLY_LIMIT) : 0;
+      const wage = paid ? terms!.hourlyWage! : null;
+      const prior = [...overtime]
+        .filter(([d]) => d < input.periodStart && mondayOf(d) === monday)
+        .sort(([a], [b]) => a.localeCompare(b));
+      return {
+        weekStartDate: monday,
+        workedMinutes: sum(
+          days
+            .filter((d) => mondayOf(d.workDate) === monday)
+            .map((d) => d.workedMinutes),
+        ),
+        priorMonthOvertimeMinutes: sum(prior.map(([, m]) => m)),
+        priorMonthOvertimeHourlyWage: prior.length
+          ? wageOf(prior[prior.length - 1][0])
+          : null,
+        priorMonthOvertimeAmount: sum(
+          prior.map(([d, m]) =>
+            roundDiv(m * wageOf(d) * (rateNum - rateDen), 60 * rateDen),
+          ),
+        ),
+        weeklyHolidayStatus: status,
+        priorMonthWorkedMinutes: paid
+          ? sum(
+              counted
+                .filter((d) => d < input.periodStart)
+                .map((d) => withinDailyCap(input, d)),
+            )
+          : 0,
+        weeklyHolidayBaseMinutes: base,
+        weeklyHolidayHourlyWage: wage,
+        weeklyHolidayAmount: paid ? roundDiv(base * wage!, 300) : 0,
+      };
+    },
+  );
+  return { days, weeks };
 }
 
 /**

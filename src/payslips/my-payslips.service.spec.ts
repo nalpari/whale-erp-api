@@ -86,6 +86,8 @@ describe('MyPayslipsService', () => {
             isWithholdingApplied: true,
             payslipItems: [item],
             staffMember: { name: '유하람' },
+            payslipWorkDays: [],
+            payslipWorkWeeks: [],
           }),
         ),
       },
@@ -407,6 +409,8 @@ describe('MyPayslipsService', () => {
             calculationText: '65.0시간 × 10,320원',
           },
         ],
+        // 저장된 주 줄이 없다(정직원 · 옛 명세서 · 미계산)
+        workBreakdown: null,
       });
       const select = firstArg(prisma.payslip.findFirst).select as Record<
         string,
@@ -420,6 +424,100 @@ describe('MyPayslipsService', () => {
         { payslipItemMaster: { sortOrder: 'asc' } },
         { payslipItemId: 'asc' },
       ]);
+    });
+  });
+
+  describe('findOne — 일자별 근무 내역(WHALEERP-794)', () => {
+    // 9/7(월) 6시간 30분(연장 1시간) · 10,000원 — 기본분 55,000 + 연장분 15,000. 그 주 주휴 330 ÷ 5 = 66분 → 11,000
+    const rows = {
+      payslipWorkDays: [
+        {
+          workDate: d('2026-09-07'),
+          workedMinutes: 390,
+          overtimeMinutes: 60,
+          hourlyWage: 10_000,
+          baseAmount: 55_000,
+          overtimeAmount: 15_000,
+          amount: 70_000,
+        },
+      ],
+      payslipWorkWeeks: [
+        {
+          weekStartDate: d('2026-09-07'),
+          workedMinutes: 390,
+          priorMonthOvertimeMinutes: 0,
+          priorMonthOvertimeHourlyWage: null,
+          priorMonthOvertimeAmount: 0,
+          weeklyHolidayStatus: 'PAID',
+          priorMonthWorkedMinutes: 0,
+          weeklyHolidayBaseMinutes: 330,
+          weeklyHolidayHourlyWage: 10_000,
+          weeklyHolidayAmount: 11_000,
+        },
+      ],
+    };
+    const earning = (itemCode: string, calculatedAmount: number) => ({
+      ...item,
+      itemName: itemCode,
+      calculatedAmount,
+      payslipItemMaster: { itemCode },
+    });
+    const found = (over: object = {}) =>
+      summary({
+        staffMemberId: 30,
+        isWithholdingApplied: true,
+        payslipItems: [
+          earning('BASE_PAY', 55_000),
+          earning('WEEKLY_HOLIDAY_PAY', 11_000),
+          earning('OVERTIME_PAY', 15_000),
+        ],
+        staffMember: { name: '유하람' },
+        ...rows,
+        ...over,
+      });
+
+    it('발송된 명세서는 관리자와 같은 모양 · 같은 저장값으로 싣는다', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(found());
+      const r = await service.findOne(3, 40, NOW);
+      expect(r!.workBreakdown).toEqual({
+        weeks: [
+          {
+            ...rows.payslipWorkWeeks[0],
+            weekStartDate: '2026-09-07',
+            days: [
+              {
+                ...rows.payslipWorkDays[0],
+                workDate: '2026-09-07',
+                weekday: 'MON',
+              },
+            ],
+            amount: 70_000,
+            weeklyHolidayMinutes: 66,
+            totalAmount: 81_000,
+          },
+        ],
+        totalAmount: 81_000,
+        isDifferentFromItems: false,
+      });
+      const select = firstArg(prisma.payslip.findFirst).select as Record<
+        string,
+        { orderBy?: unknown }
+      >;
+      expect(select.payslipWorkDays.orderBy).toEqual({ workDate: 'asc' });
+      expect(select.payslipWorkWeeks.orderBy).toEqual({
+        weekStartDate: 'asc',
+      });
+    });
+
+    it('검토 중(확정 취소)이면 null — items 가 빈 목록인 것과 같이(PAY-20)', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(
+        found({ status: 'REVIEWING' }),
+      );
+      await expect(service.findOne(3, 40, NOW)).resolves.toMatchObject({
+        correcting: true,
+        items: [],
+        workBreakdown: null,
+      });
     });
   });
 

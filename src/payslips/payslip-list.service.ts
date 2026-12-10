@@ -45,6 +45,8 @@ import {
   REPLACED_BY_WITHHOLDING,
   storeFieldsOf,
   storeInfoOf,
+  WORK_BREAKDOWN_SELECT,
+  workBreakdownOf,
 } from './payslip-shared';
 import {
   insuredWhere,
@@ -279,6 +281,8 @@ const DETAIL_SELECT = {
       sentAt: true,
     },
   },
+  // 일자별 근무 내역(WHALEERP-794)
+  ...WORK_BREAKDOWN_SELECT,
 } satisfies Prisma.PayslipSelect;
 
 const zeroCounts = (): PayslipStatusCountsDto => ({
@@ -623,6 +627,10 @@ export class PayslipListService {
           )
         : NO_PAYROLL_ACCOUNT,
     ]);
+    const items = p.payslipItems.map(({ payslipItemMaster, ...item }) => ({
+      ...item,
+      itemCode: payslipItemMaster.itemCode,
+    }));
     return {
       payslipId: p.payslipId,
       staffMemberId: p.staffMemberId,
@@ -653,10 +661,7 @@ export class PayslipListService {
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,
       contract: p.contract,
-      items: p.payslipItems.map(({ payslipItemMaster, ...item }) => ({
-        ...item,
-        itemCode: payslipItemMaster.itemCode,
-      })),
+      items,
       reviewReasons: p.payslipReviewReasons,
       logs: p.payslipLogs.map((l) => ({
         ...l,
@@ -665,6 +670,7 @@ export class PayslipListService {
       dispatches: p.payslipDispatches,
       canViewPayrollAccount,
       ...account,
+      workBreakdown: workBreakdownOf(p, items, { hidden: false }),
     };
   }
 }

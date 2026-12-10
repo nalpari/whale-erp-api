@@ -166,6 +166,8 @@ function archiveFixture(isHq = false) {
               payslipItemMaster: { itemCode: 'BASE_PAY' },
             },
           ],
+          payslipWorkDays: [],
+          payslipWorkWeeks: [],
         },
       ]),
     },

@@ -38,6 +38,7 @@ import {
   monthRange,
   storeFieldsOf,
   storeInfoOf,
+  workBreakdownRows,
 } from './payslip-shared';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { targetStores } from '../admin-scope/target-stores';
@@ -399,6 +400,8 @@ export class PayslipDraftService {
           ? basisOf(pay)[m.itemCode as CalculatedItemCode]
           : null;
       const gross = masters.reduce((sum, m) => sum + (calculatedOf(m) ?? 0), 0);
+      // 일자별 근무 내역(WHALEERP-794, S-DOVWAR) — 파트타이머 계산값이 있을 때만 항목과 함께 쓴다
+      const workRows = pay.breakdown && workBreakdownRows(pay.breakdown);
       const { payslipId } = await tx.payslip.create({
         data: {
           staffMemberId: c.staffMemberId,
@@ -437,6 +440,10 @@ export class PayslipDraftService {
             },
           },
           payslipReviewReasons: { createMany: { data: reasons } },
+          ...(workRows && {
+            payslipWorkDays: { createMany: { data: workRows.days } },
+            payslipWorkWeeks: { createMany: { data: workRows.weeks } },
+          }),
           payslipLogs: {
             create: {
               logType: 'DRAFT',

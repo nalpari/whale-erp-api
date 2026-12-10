@@ -17,7 +17,11 @@ import { ACCOUNT_UNAVAILABLE_MESSAGE } from '../auth/access-messages';
 import { DETAIL_SELECT, toSummary } from '../payslips/my-payslips.service';
 import { payslipInsuranceMany } from '../payslips/payslip-insurance';
 import { payslipPdfModel, renderPayslipPdf } from '../payslips/payslip-pdf';
-import { dateOnly, storeNames } from '../payslips/payslip-shared';
+import {
+  dateOnly,
+  storeNames,
+  workBreakdownOf,
+} from '../payslips/payslip-shared';
 import { storeLabelOf } from '../stores/store-label';
 import { HQ_TRADE_NAME_SELECT, tradeNameOf } from '../bp-codes/hq-profile';
 import { PrismaService } from '../prisma/prisma.service';
@@ -476,14 +480,17 @@ export class BulkExportsService {
     const insuranceOf = await payslipInsuranceMany(this.prisma, payslips);
     for (const p of plan.payslips) {
       const row = payslipById.get(p.payslipId)!;
+      const items = row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
+        ...item,
+        itemCode: payslipItemMaster.itemCode,
+      }));
       const detail = {
         ...toSummary(row, names(row.storeId)),
         isWithholdingApplied: row.isWithholdingApplied,
         ...insuranceOf(row),
-        items: row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
-          ...item,
-          itemCode: payslipItemMaster.itemCode,
-        })),
+        items,
+        // 일자별 근무 내역(WHALEERP-794) — 발송 완료 명세서만 담으므로 직원 앱 PDF 와 같다
+        workBreakdown: workBreakdownOf(row, items, { hidden: false }),
       };
       add(p.path, await renderPayslipPdf(payslipPdfModel(detail, p.staffName)));
     }

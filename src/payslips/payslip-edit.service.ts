@@ -52,6 +52,7 @@ import {
   ITEM_ORDER,
   notSendingSince,
   type PayslipInsurance,
+  replaceWorkBreakdown,
   SENDING_STALE_MS,
 } from './payslip-shared';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
@@ -311,6 +312,9 @@ export class PayslipEditService {
           ? await calculate()
           : null;
       const fresh = pay && amountsOf(pay);
+      // 가산을 바꾼 저장은 그 새 계산으로 일자별 근무 내역을 새로 쓴다(WHALEERP-794, S-DOVWAR). 아래 되돌리기의 계산은 식만 다시 만드는
+      // 것이라 내역을 건드리지 않는다
+      if (pay) await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
       if (dto.isPremiumApplied !== current.isPremiumApplied)
         changes.push(`가산 적용 ${dto.isPremiumApplied ? '켬' : '해제'}`);
       if (dto.isWithholdingApplied !== current.isWithholdingApplied)
@@ -516,6 +520,8 @@ export class PayslipEditService {
       const contractIds = await this.contractIdsOf(tx, current);
       const pay = await calculatePayslip(tx, { ...current, contractIds });
       const fresh = amountsOf(pay);
+      // 일자별 근무 내역도 새 계산으로(WHALEERP-794) — 내역이 없으면(정직원 · 섞임 · 시급 없음) 지우기만
+      await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
       const changes: string[] = [];
       const lines: Line[] = [];
       for (const l of await this.lines(tx, payslipId)) {

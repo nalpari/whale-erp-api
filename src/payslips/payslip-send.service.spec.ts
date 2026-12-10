@@ -93,6 +93,8 @@ const pdfRow = (over: object = {}) => ({
       payslipItemMaster: { itemCode: 'BUSINESS_INCOME_TAX' },
     },
   ],
+  payslipWorkDays: [],
+  payslipWorkWeeks: [],
   ...over,
 });
 

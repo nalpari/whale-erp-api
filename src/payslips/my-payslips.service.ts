@@ -9,7 +9,13 @@ import {
   MyPayslipSummaryDto,
 } from './dto/my-payslip.response.dto';
 import { payslipInsurance } from './payslip-insurance';
-import { dateOnly, ITEM_ORDER, storeNames } from './payslip-shared';
+import {
+  dateOnly,
+  ITEM_ORDER,
+  storeNames,
+  WORK_BREAKDOWN_SELECT,
+  workBreakdownOf,
+} from './payslip-shared';
 
 /** PAY-4: 퇴직한 뒤에도 명세서를 만든 날부터 3년 동안 본다. */
 const RETENTION_YEARS = 3;
@@ -55,6 +61,8 @@ export const DETAIL_SELECT = {
       payslipItemMaster: { select: { itemCode: true } },
     },
   },
+  // 일자별 근무 내역(WHALEERP-794) — 상세 · PDF · 발송 첨부 · 일괄 저장이 같이 읽는다
+  ...WORK_BREAKDOWN_SELECT,
 } satisfies Prisma.PayslipSelect;
 
 type SummaryRow = Prisma.PayslipGetPayload<{ select: typeof SUMMARY_SELECT }>;
@@ -165,19 +173,21 @@ export class MyPayslipsService {
       storeNames(this.prisma, [row.storeId]),
       payslipInsurance(this.prisma, row),
     ]);
+    const items = row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
+      ...item,
+      itemCode: payslipItemMaster.itemCode,
+    }));
     return {
       staffName: row.staffMember.name,
       detail: {
         ...toSummary(row, names(row.storeId)),
         isWithholdingApplied: row.isWithholdingApplied,
         ...insurance,
-        items:
-          row.status === 'SENT'
-            ? row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
-                ...item,
-                itemCode: payslipItemMaster.itemCode,
-              }))
-            : [],
+        items: row.status === 'SENT' ? items : [],
+        // 일자별 근무 내역(WHALEERP-794) — 검토 중이면 items 와 같이 싣지 않는다(PAY-20)
+        workBreakdown: workBreakdownOf(row, items, {
+          hidden: row.status !== 'SENT',
+        }),
       },
     };
   }
