@@ -1239,6 +1239,61 @@ describe('calculatePay', () => {
         });
       });
 
+      it('앞 달이 맡았어도 앞 달 몫 마지막 날 계약 1주 소정이 15시간 미만이면 UNDER_15_HOURS — 앞 달 명세서와 까닭이 같다', () => {
+        // 2027-01-01 은 금요일. A(월 · 화 · 수 8시간)가 12/29 에 끝나고 B(수 4시간, 1주 240분)가 12/30 에 시작 — 12/28 주는 12월 몫
+        // (12/28 A 480 · 12/29 A 480 · 12/30 B 240 = 1,200분, 개근)으로 채워 12월이 맡지만, 12월 몫 마지막 날(12/31) 계약 B 는 1주 15시간 미만
+        const A: ContractTerms = {
+          start: '2026-12-01',
+          end: '2026-12-29',
+          hourlyWage: 10_000,
+          baseHours: null,
+          contractDays: { MON: 480, TUE: 480, WED: 480 },
+          includedOvertimeMinutes: 0,
+        };
+        const B: ContractTerms = {
+          start: '2026-12-30',
+          end: null,
+          hourlyWage: 10_000,
+          baseHours: null,
+          contractDays: { WED: 240 },
+          includedOvertimeMinutes: 0,
+        };
+        const worked = {
+          '2026-12-28': 480,
+          '2026-12-29': 480,
+          '2026-12-30': 240,
+        };
+        const week = (r: PayResult) =>
+          r.breakdown!.weeks.find((w) => w.weekStartDate === '2026-12-28');
+        const january = calculatePay(
+          partTimer({
+            contracts: [B],
+            leadingContracts: [A],
+            periodStart: '2027-01-01',
+            periodEnd: '2027-01-31',
+            worked,
+          }),
+        );
+        expect(week(january)).toMatchObject({
+          weeklyHolidayStatus: 'UNDER_15_HOURS',
+          weeklyHolidayAmount: 0,
+          weeklyHolidayBaseMinutes: 0,
+          weeklyHolidayHourlyWage: null,
+        });
+        const december = calculatePay(
+          partTimer({
+            contracts: [B, A],
+            periodStart: '2026-12-01',
+            periodEnd: '2026-12-31',
+            worked,
+          }),
+        );
+        expect(week(december)).toMatchObject({
+          weeklyHolidayStatus: 'UNDER_15_HOURS',
+          weeklyHolidayAmount: 0,
+        });
+      });
+
       it('이 달이 주 전체를 맡은 주 — 앞 달 근무가 주휴에 들어가 priorMonthWorkedMinutes > 0', () => {
         const input = partTimer();
         input.worked['2026-09-28'] = 120; // 9월 몫 420분(9/28 120 + 9/30 300)

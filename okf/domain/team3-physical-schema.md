@@ -4,12 +4,12 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-09T01:06:58Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-10T04:47:29Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
     title: 파트타이머 급여명세서 일자별 근무 내역 payslip_work_days · payslip_work_weeks (WHALEERP-794, PAY-23)
-    last_modified: 2026-12-07T09:02:57Z
+    last_modified: 2026-12-10T02:58:15Z
   - id: contract-templates
     resource: ../../prisma/migrations/20261208110641_team3_contract_templates/migration.sql
     title: 근로계약서 작성 템플릿 contract_templates · contract_template_work_days (WHALEERP-816)
@@ -117,7 +117,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 48개 + 1팀 27개)
-    last_modified: 2026-12-09T01:01:26Z
+    last_modified: 2026-12-10T02:58:15Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션

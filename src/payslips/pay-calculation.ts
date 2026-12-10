@@ -446,12 +446,18 @@ type WeekHoliday = {
  * 우리 판단 · 노무 확인 대기(2026-10-26). `workedMinutes` 는 그 주(맡은 날)의 실근무에서 하루 연장을 뺀 분(40시간 상한 전)이다 — 주휴
  * 금액을 센다. 주 40시간 초과는 `calculatePay` 가 금액에서 40시간 상한으로 뺀다(PAY-04 v237, 2026-10-29 재영).
  * 받지 않는 주의 까닭은 하나만 — 앞 달이 맡음 → 다음 달이 셈 → 계약 밖 날 포함 → 1주 소정(마지막 날 계약) · 그 날들의 소정 합이 15시간
- * 미만 → 결근 차례다(15시간은 계약으로 정해지는 조건이라 출근과 상관없이 먼저 본다).
+ * 미만 → 결근 차례다(15시간은 계약으로 정해지는 조건이라 출근과 상관없이 먼저 본다). 앞 달이 맡았어도 앞 달 몫 마지막 날 계약 1주 소정이
+ * 15시간 미만이면 15시간 미만이다 — 앞 달 명세서가 같은 날 계약으로 지급을 판정하므로 두 명세서의 까닭이 같아진다.
  */
 function weekHolidaysOf(input: PayInput): WeekHoliday[] {
   return weeksOf(input).map(({ monday, days, settled }): WeekHoliday => {
     const none = { monday, days, terms: null, workedMinutes: 0 as const };
-    if (settled) return { ...none, status: 'PAID_IN_PREVIOUS_MONTH' };
+    if (settled) {
+      const prev = termsOn(input, settled[settled.length - 1]);
+      return prev && weeklyMinutesOf(prev) >= WEEKLY_HOLIDAY_MIN
+        ? { ...none, status: 'PAID_IN_PREVIOUS_MONTH' }
+        : { ...none, status: 'UNDER_15_HOURS' };
+    }
     if (days.length === 0) return { ...none, status: 'COUNTED_IN_NEXT_MONTH' };
     const terms = termsOn(input, days[days.length - 1]);
     if (
