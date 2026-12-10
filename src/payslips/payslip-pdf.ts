@@ -32,7 +32,7 @@ export interface PayslipPdfRow {
 
 /** 일자별 근무 내역 표 한 줄(WHALEERP-794) — 열: 날짜(요일) · 근무시간 · 시급 · 금액 */
 export interface PayslipPdfWorkRow {
-  /** 날짜 줄은 「12/1 (화)」, 그 밖은 줄 이름(앞 달 근무 연장 가산 · 주간 소계 · 주휴 수당 · 주간 소계(주휴 포함) · 급여 소계) */
+  /** 주 머리 줄은 「11/30 – 12/6」, 날짜 줄은 「12/1 (화)」, 그 밖은 줄 이름(앞 달 근무 연장 가산 · 주간 소계 · 주휴 수당 · 주간 소계(주휴 포함) · 급여 소계) */
   label: string;
   hours: string;
   wage: string;
@@ -41,6 +41,8 @@ export interface PayslipPdfWorkRow {
   note: string | null;
   /** 날짜 줄이 아닌 줄 — 굵게 */
   group: boolean;
+  /** 주 머리 줄(리뷰 ⑥) — 다음 줄과 함께 쪽을 넘긴다 */
+  week: boolean;
 }
 
 export interface PayslipPdfModel {
@@ -79,6 +81,13 @@ const hoursOf = (minutes: number) => `${Number((minutes / 60).toFixed(2))} h`;
 const labelOf = (name: keyof typeof DB_ENUMS, value: string): string =>
   DB_ENUMS[name].find(([v]) => v === value)?.[1] ?? value;
 
+/** 주 머리 줄 「11/30 – 12/6」 — 그 주 월요일 – 일요일(staff weekLabel 과 같은 글자). 일요일은 UTC 날짜로 세어 해 넘김 「12/28 – 1/3」 */
+function weekLabel(weekStartDate: string): string {
+  const [y, m, d] = ymd(weekStartDate);
+  const sunday = new Date(Date.UTC(y, m - 1, d + 6));
+  return `${m}/${d} – ${sunday.getUTCMonth() + 1}/${sunday.getUTCDate()}`;
+}
+
 /** 일자별 근무 내역 → 표 줄(관리자 웹 · 직원 앱과 같은 차례 · 글자). 화면처럼 더하거나 곱하지 않고 api 값을 그대로 쓴다 */
 function workRowsOf(
   b: NonNullable<MyPayslipDetailResponseDto['workBreakdown']>,
@@ -89,9 +98,19 @@ function workRowsOf(
     wage: string,
     amount: string,
     note: string | null = null,
-  ): PayslipPdfWorkRow => ({ label, hours, wage, amount, note, group: true });
+  ): PayslipPdfWorkRow => ({
+    label,
+    hours,
+    wage,
+    amount,
+    note,
+    group: true,
+    week: false,
+  });
   const rows: PayslipPdfWorkRow[] = [];
   for (const w of b.weeks) {
+    // 날짜 줄이 없는 주에도 — 어느 주의 소계 · 주휴인지 알게
+    rows.push({ ...row(weekLabel(w.weekStartDate), '', '', ''), week: true });
     for (const d of w.days) {
       const [, m, day] = ymd(d.workDate);
       rows.push({
@@ -105,6 +124,7 @@ function workRowsOf(
         amount: won(d.amount),
         note: null,
         group: false,
+        week: false,
       });
     }
     if (w.priorMonthOvertimeAmount > 0)
@@ -415,7 +435,9 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
     for (const r of model.workBreakdown.rows) {
       const noteH = noteHeight(r.note);
       doc.font(r.group ? 'B' : 'R').fontSize(9.5);
-      if (ensure(doc.currentLineHeight(true) + noteH)) head();
+      // 주 머리 줄은 다음 줄(+ 줄 사이)과 함께 — 쪽 끝에 머리 줄만 남지 않게
+      const lineH = doc.currentLineHeight(true);
+      if (ensure(lineH + noteH + (r.week ? lineH * 1.25 : 0))) head();
       line([r.label, r.hours, r.wage, r.amount], r.group);
       if (r.note)
         doc

@@ -417,15 +417,25 @@ describe('payslip PDF', () => {
       amount: string,
       group = true,
       note: string | null = null,
-    ) => ({ label, hours, wage, amount, note, group });
+    ) => ({ label, hours, wage, amount, note, group, week: false });
+    const weekRow = (label: string) => ({
+      label,
+      hours: '',
+      wage: '',
+      amount: '',
+      note: null,
+      group: true,
+      week: true,
+    });
 
-    it('줄 차례 — 날짜 줄 → 앞 달 근무 연장 가산 → 주간 소계 → 주휴 수당 → 주간 소계(주휴 포함), 맨 아래 급여 소계', () => {
+    it('줄 차례 — 주 머리 줄 → 날짜 줄 → 앞 달 근무 연장 가산 → 주간 소계 → 주휴 수당 → 주간 소계(주휴 포함), 맨 아래 급여 소계', () => {
       const model = payslipPdfModel(
         detail({ workBreakdown: breakdown() }),
         '유하람',
       );
       expect(model.workBreakdown).toEqual({
         rows: [
+          weekRow('11/30 – 12/6'),
           row('12/1 (화)', '6.5 h (연장 1 h)', '10,320원', '72,240원', false),
           row('앞 달 근무 연장 가산', '2 h', '10,030원', '10,030원'),
           row('주간 소계', '6.5 h', '', '82,270원'),
@@ -436,6 +446,7 @@ describe('payslip PDF', () => {
             '31,992원',
           ),
           row('주간 소계(주휴 포함)', '', '', '114,262원'),
+          weekRow('12/7 – 12/13'),
           row('12/7 (월)', '7.83 h', '10,320원', '80,840원', false),
           row('주간 소계', '7.83 h', '', '80,840원'),
           // 주휴를 주지 않은 주 — 시간 · 시급은 비우고 0 원과 까닭
@@ -445,6 +456,26 @@ describe('payslip PDF', () => {
         ],
         notice: '계산값 기준 내역이며 고친 금액과 다를 수 있습니다',
       });
+    });
+
+    it('날짜 줄이 없는 주에도 주 머리 줄 — 바로 뒤가 주간 소계(리뷰 ⑥)', () => {
+      const b = breakdown()!;
+      b.weeks[1].days = [];
+      const labels = payslipPdfModel(
+        detail({ workBreakdown: b }),
+        '유하람',
+      ).workBreakdown!.rows.map((r) => r.label);
+      const i = labels.indexOf('12/7 – 12/13');
+      expect(i).toBeGreaterThan(-1);
+      expect(labels[i + 1]).toBe('주간 소계');
+    });
+
+    it('해를 넘는 주 — 「12/28 – 1/3」', () => {
+      const b = breakdown()!;
+      b.weeks[0].weekStartDate = '2026-12-28';
+      const rows = payslipPdfModel(detail({ workBreakdown: b }), '유하람')
+        .workBreakdown!.rows;
+      expect(rows[0]).toEqual(weekRow('12/28 – 1/3'));
     });
 
     it('앞 달 근무 연장 가산은 금액이 있을 때만(가산 끔이면 0 이라 없다), 안내는 isDifferentFromItems 일 때만', () => {
@@ -540,7 +571,9 @@ describe('payslip PDF', () => {
             amount: '82,560원',
             // 몇 줄은 아래 작은 글자(주휴 미지급 까닭)
             note: i % 7 === 6 ? '소정근로일 결근' : null,
-            group: i % 7 === 6,
+            group: i % 7 === 6 || i % 7 === 0,
+            // 주 머리 줄 — 다음 줄과 같은 쪽
+            week: i % 7 === 0,
           })),
           notice: '계산값 기준 내역이며 고친 금액과 다를 수 있습니다',
         },
@@ -583,6 +616,15 @@ describe('payslip PDF', () => {
           name,
           pageOf(texts, amount),
         ]);
+      // ③ 주 머리 줄과 다음 줄이 같은 쪽
+      const rows = m.workBreakdown?.rows ?? [];
+      rows.forEach((r, i) => {
+        if (r.week && rows[i + 1])
+          expect([r.label, pageOf(texts, r.label)]).toEqual([
+            r.label,
+            pageOf(texts, rows[i + 1].label),
+          ]);
+      });
     });
   });
 

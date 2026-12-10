@@ -302,6 +302,7 @@ describe('BulkExportsService.buildArchive — 일자별 근무 내역(WHALEERP-7
         r.amount,
       ]),
     ).toEqual([
+      ['9/7 – 9/13', ''],
       ['9/7 (월)', '50,150원'],
       ['주간 소계', '50,150원'],
       ['주휴 수당', '0원'],

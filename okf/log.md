@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-10
+* **Update**: [Payslips](/api/payslips.md) — 명세서 PDF 일자별 근무 내역에 주 머리 줄(WHALEERP-794 code-review-set ⑥, GitHub Actions, 2026-12-10 사용자 결정): 주마다 맨 앞에 「11/30 – 12/6」(staff 와 같은 글자, 해 넘김 「12/28 – 1/3」) — 날짜 줄이 없는 주도 어느 주의 소계 · 주휴인지 보이게 하고, 쪽 끝에 머리 줄만 남지 않게 다음 줄과 함께 넘긴다. 응답 · 금액 · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) — 일자별 근무 내역 code-review-set ⑤ 반영(WHALEERP-794, GitHub Actions A3, 2026-12-10 사용자 승인): 앞 달이 맡은 주라도 앞 달 몫 마지막 날 계약의 1주 소정이 15시간 미만(계약 없음 포함)이면 주휴 까닭을 `PAID_IN_PREVIOUS_MONTH` 대신 `UNDER_15_HOURS` 로 — 앞 달 명세서가 같은 날 계약으로 지급을 판정하므로 두 달의 까닭이 같다. 금액 · enum 값 · 응답 모양 · 마이그레이션 변경 없음. 나머지는 이 PR 이 바꾼 source 의 메타만 갱신.
 * **Update**: [Payslips](/api/payslips.md) — 옛 명세서의 가산 바꾸기(WHALEERP-794 code-review-set ③ A, PAY-05 2026-12-10 사용자 결정): 저장된 주 줄이 없는 파트타이머 명세서는 `PUT` 에서 가산을 바꾸면 기본급 · 주휴수당 · 연장근로수당 계산값 · 시간 · 식을 모두 새 계산으로 두고 표를 새로 쓴다(고친 값은 지킴, 처리 이력에 「옛 명세서라 기본급 · 주휴수당도 새로 계산」) — 옛 기본급에 새 방식 연장을 섞어 앞 달 연장 1배만큼 덜 주던 틈. 주 줄 있는 명세서 · 정직원은 그대로. 응답 모양 · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — 일자별 근무 내역 code-review-set ③ 반영(WHALEERP-794): 명세서 PDF 가 줄을 그리기 전에 높이를 재 다음 장으로 넘긴다(이름 · 금액이 두 장에 갈리거나 빈 장이 생기던 틈), 미지급 주휴 줄 금액은 `weeklyHolidayAmount` 그대로, 초안의 409 `PAYSLIP_EXISTS` · 일괄 EXISTS 는 명세서 키(`payslips_staff_member_id_period_start_date_period_end_date_key`) 위반만 — 다른 P2002 는 던진다, `isDifferentFromItems` 의 날짜 합은 주에 속한 날짜 줄만, 계산식 문구(PAY-23).
