@@ -596,6 +596,36 @@ describe('payslip PDF', () => {
       net: 'NET원',
     });
     const counts = [0, ...Array.from({ length: 18 }, (_, i) => 20 + i), 60];
+    it('주 머리 줄이 쪽 끝에 걸리면 다음 줄과 함께 다음 쪽으로 — 40줄 중 R37(머리 줄 없으면 R37 · R38 사이에서 넘어간다)', async () => {
+      const m = model(40);
+      const rows = m.workBreakdown!.rows.map((r, i) =>
+        i === 37
+          ? {
+              ...r,
+              hours: '',
+              wage: '',
+              amount: '',
+              note: null,
+              group: true,
+              week: true,
+            }
+          : { ...r, note: null, group: false, week: false },
+      );
+      const { pages, texts } = await draw({
+        ...m,
+        workBreakdown: { ...m.workBreakdown!, rows },
+      });
+      expect(pages).toBeGreaterThan(1);
+      for (let p = 1; p <= pages; p++)
+        expect(texts.some((t) => t.page === p)).toBe(true);
+      rows.forEach((r, i) => {
+        if (r.week)
+          expect([r.label, pageOf(texts, r.label)]).toEqual([
+            r.label,
+            pageOf(texts, rows[i + 1].label),
+          ]);
+      });
+    });
 
     it.each(counts)('일자별 표 %i줄', async (n) => {
       const m = model(n);
