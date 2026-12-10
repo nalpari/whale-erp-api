@@ -523,21 +523,32 @@ describe('PayslipListService', () => {
       [true, [{ itemCategory: 'BASIC', code: 'INCOME_TAX' }], false],
       [true, [{ itemCategory: 'BASIC', code: 'NATIONAL_PENSION' }], true],
       [true, [{ itemCategory: 'WITHHOLDING', code: 'BUSINESS_TAX' }], true],
-      // 상여 줄(종류 있는 줄 · 남은 옛 줄)이 비어도 금액 미입력이다(WHALEERP-796)
-      [false, [{ itemCategory: 'EARNING', code: 'BONUS' }], true],
-      [true, [{ itemCategory: 'EARNING', code: 'BONUS' }], true],
+      // 종류 있는 상여 줄이 비면 금액 미입력, 종류 없는 옛 「상여」 줄은 세지 않는다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10)
+      [
+        false,
+        [{ itemCategory: 'EARNING', code: 'BONUS', bonus: 'FULL_ATTEND' }],
+        true,
+      ],
+      [
+        true,
+        [{ itemCategory: 'EARNING', code: 'BONUS', bonus: 'FULL_ATTEND' }],
+        true,
+      ],
+      [false, [{ itemCategory: 'EARNING', code: 'BONUS', bonus: null }], false],
+      [true, [{ itemCategory: 'EARNING', code: 'BONUS', bonus: null }], false],
       [false, [], false],
     ])(
-      '금액 미입력은 공제 칸 · 상여 줄로 판정한다 — 3.3% %s · 빈 줄 %j → %s(운영 정책 PAY-06, WHALEERP-796)',
+      '금액 미입력은 공제 칸 · 종류 있는 상여 줄로 판정한다 — 3.3% %s · 빈 줄 %j → %s(운영 정책 PAY-06, WHALEERP-796)',
       async (withholding, empty, missing) => {
         prisma.payslip.findMany.mockResolvedValue([
           row({
             status: 'REVIEWING',
             isWithholdingApplied: withholding,
             payslipReviewReasons: [{ reviewReason: 'CONTRACT_CHANGED' }],
-            payslipItems: empty.map((l) => ({
+            payslipItems: empty.map((l: Record<string, unknown>) => ({
               itemCategory: l.itemCategory,
               payslipItemMaster: { itemCode: l.code },
+              bonusTypeCode: l.bonus ?? null,
             })),
           }),
         ]);
@@ -556,11 +567,15 @@ describe('PayslipListService', () => {
             isEntered: false,
             OR: [
               { itemCategory: { not: 'EARNING' } },
-              { payslipItemMaster: { itemCode: 'BONUS' } },
+              {
+                bonusTypeCode: { not: null },
+                payslipItemMaster: { itemCode: 'BONUS' },
+              },
             ],
           },
           select: {
             itemCategory: true,
+            bonusTypeCode: true,
             isEntered: true,
             adjustedAmount: true,
             calculatedAmount: true,
@@ -739,8 +754,11 @@ describe('PayslipListService', () => {
                   },
                 },
               }),
-              // 상여 줄 — 종류 있는 줄 · 남은 옛 줄 모두(WHALEERP-796). 카테고리는 보지 않는다(`isAmountMissing` 과 같은 식)
-              unentered({ payslipItemMaster: { itemCode: 'BONUS' } }),
+              // 종류 있는 상여 줄만 — 종류 없는 옛 「상여」 줄은 세지 않는다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10). 카테고리는 보지 않는다(`isAmountMissing` 과 같은 식)
+              unentered({
+                bonusTypeCode: { not: null },
+                payslipItemMaster: { itemCode: 'BONUS' },
+              }),
             ],
           },
         ],

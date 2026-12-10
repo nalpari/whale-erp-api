@@ -162,7 +162,7 @@ const lineKey = (payslipItemMasterId: number, bonusTypeCode: string | null) =>
 
 /**
  * 지급 총액 · 공제 총액 · 실지급액. 숨은 줄(3.3% 로 빠진 세금 · 가입하지 않은 4대보험)은 세지 않고 미입력은 0 으로 센다(확정은
- * 금액 미입력(공제 · 상여 줄)을 따로 막는다).
+ * 금액 미입력(공제 · 종류 있는 상여 줄)을 따로 막는다).
  */
 function totalsOf(
   lines: Line[],
@@ -186,7 +186,7 @@ function totalsOf(
   };
 }
 
-/** 「출퇴근으로 다시 계산」이 지금 데이터로 모두 새로 판정하는 검토 대기 사유. 금액 미입력은 저장하지 않고 확정이 막는다(목록의 검토 대기는 공제 칸 · 상여 줄로 판정한다) */
+/** 「출퇴근으로 다시 계산」이 지금 데이터로 모두 새로 판정하는 검토 대기 사유. 금액 미입력은 저장하지 않고 확정이 막는다(목록의 검토 대기는 공제 칸 · 종류 있는 상여 줄로 판정한다) */
 const RECALCULATED_REASONS = [
   ...ATTENDANCE_REVIEW_REASONS,
   'CONTRACT_CHANGED',
@@ -751,7 +751,7 @@ export class PayslipEditService {
 
   /**
    * 확정. 작성 중 · 검토 중만(아니면 409). 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세 대신
-   * 원천징수, 4대보험은 근로계약에서 가입한 것만 — WHALEERP-756)나 상여 줄(WHALEERP-796)이 하나라도 미입력이면 422 DEDUCTION_MISSING
+   * 원천징수, 4대보험은 근로계약에서 가입한 것만 — WHALEERP-756)나 종류 있는 상여 줄(옛 「상여」 줄 제외, WHALEERP-796)이 하나라도 미입력이면 422 DEDUCTION_MISSING
    * (금액 미입력)과 그 항목. 금액이
    * 있는 야간 · 휴일근로수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목(WHALEERP-755). 검토 사유가 있어도 확정하는 것이 「확인」이다 —
    * 확인하지 않은 사유에 확정 시각을 확인 일시로 남긴다. 확정할 수 있는 날(`confirmableFrom` — 퇴직일 · 마지막 계약 종료일 · 급여
@@ -788,7 +788,7 @@ export class PayslipEditService {
         });
       const insurance = await payslipInsurance(tx, current);
       const lines = await this.lines(tx, payslipId);
-      // 금액 미입력 — 보이는 공제와 상여 줄(WHALEERP-796). 목록의 검토 대기와 같은 판정
+      // 금액 미입력 — 보이는 공제와 종류 있는 상여 줄(WHALEERP-796, 옛 「상여」 줄 제외 — PAY-06 · PAY-21 2026-12-10). 목록의 검토 대기와 같은 판정
       const missing = lines.filter((l) =>
         isAmountMissing(l, current.isWithholdingApplied, insurance),
       );

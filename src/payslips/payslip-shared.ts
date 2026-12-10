@@ -129,16 +129,17 @@ export function isShown(
 
 /**
  * 금액 미입력(검토 대기 사유 DEDUCTION_MISSING — 표시 이름 「금액 미입력」, WHALEERP-796) — 보이는 공제(기본 공제 · 붙인 추가 공제 ·
- * 원천징수, `isShown`) 또는 상여 줄(종류 있는 줄 · 남은 옛 줄 모두)인데 넣지 않은 줄. 확정의 422 · 목록 행의 검토 대기 사유가 이
+ * 원천징수, `isShown`) 또는 종류 있는 상여 줄(옛 「상여」 줄은 세지 않는다 — PAY-06 · PAY-21, 2026-12-10 재영)인데 넣지 않은 줄. 확정의 422 · 목록 행의 검토 대기 사유가 이
  * 판정을 쓰고, 목록의 검토 대기 필터 · 건수는 같은 조건을 where 로 쓴다(payslip-list.service `deductionMissing`). 0 원은 넣은 것이다
  */
 export function isAmountMissing(
-  l: Parameters<typeof isShown>[0],
+  l: Parameters<typeof isShown>[0] & { bonusTypeCode: string | null },
   withholding: boolean,
   insurance: PayslipInsurance,
 ): boolean {
   if (l.isEntered) return false;
-  if (l.payslipItemMaster.itemCode === BONUS_ITEM_CODE) return true;
+  if (l.payslipItemMaster.itemCode === BONUS_ITEM_CODE)
+    return l.bonusTypeCode !== null;
   return l.itemCategory !== 'EARNING' && isShown(l, withholding, insurance);
 }
 

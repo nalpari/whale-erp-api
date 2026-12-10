@@ -14,7 +14,8 @@ import { createBp, deleteBps } from './hq-bp';
 
 // 급여명세서 상여 종류(WHALEERP-796)를 실제 DB 로 확인한다 — 상여 줄은 상여 종류(BP 공통코드 BONUS_TYPE)마다 한 줄이고 DB 고유
 // 인덱스(명세서, 항목, 종류 코드) NULLS NOT DISTINCT 가 막는다. 상여 종류 목록은 명세서 점포 BP 의 사용 중인 코드, 임시저장이
-// 붙이고 · 빼고, 빈 상여 줄은 확정 · 검토 대기에서 금액 미입력이다. 배포 마이그레이션은 작성 중 · 검토 중의 미입력 옛 줄만 지운다.
+// 붙이고 · 빼고, 빈 종류 있는 상여 줄은 확정 · 검토 대기에서 금액 미입력이다 — 종류 없는 옛 「상여」 줄은 세지 않는다(PAY-06 ·
+// PAY-21, 2026-12-10). 배포 마이그레이션은 작성 중 · 검토 중의 미입력 옛 줄만 지운다.
 describe('급여명세서 상여 종류 (e2e, DB)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -314,7 +315,7 @@ describe('급여명세서 상여 종류 (e2e, DB)', () => {
     await api('get', `/payslips/2147483647/bonus-types`, 404);
   });
 
-  it('붙이기 · 금액 · 빼기는 임시저장으로, 빈 상여 줄은 금액 미입력 — 확정 422 · 검토 대기, 0 을 넣으면 확정된다', async () => {
+  it('붙이기 · 금액 · 빼기는 임시저장으로, 빈 종류 있는 상여 줄은 금액 미입력 — 확정 422 · 검토 대기, 0 을 넣으면 확정된다', async () => {
     const id = await newPayslip();
     let d = await detailOf(id);
     expect(d.items.some((i) => i.itemCode === 'BONUS')).toBe(false);
@@ -404,6 +405,36 @@ describe('급여명세서 상여 종류 (e2e, DB)', () => {
     expect(d.logs[0].summary).toBe(
       '인센티브 미입력 → 0원 · 상여 삭제 만근상여',
     );
+    const confirmed = (await api('post', `/payslips/${id}/confirm`, 200, {
+      updatedAt: d.updatedAt,
+    })) as Detail;
+    expect(confirmed.status).toBe('CONFIRMED');
+  });
+
+  it('빈 옛 「상여」 줄(종류 없음)만 남은 검토 중 명세서는 금액 미입력이 아니다 — 검토 대기 아님, 확정 200(PAY-06 · PAY-21, 2026-12-10)', async () => {
+    const id = await newPayslip('REVIEWING');
+    // 배포 틈에 옛 인스턴스가 만든 초안처럼 — bonus_type_code NULL 인 빈 BONUS 줄
+    await prisma.payslipItem.create({ data: bonusRow(id, null) });
+    type List = {
+      items: { payslipId: number; pendingReviewReasons: string[] }[];
+      reviewPendingCount: number;
+    };
+    const pending = (await api(
+      'get',
+      `/payslips?month=${ym()}&reviewPending=true`,
+      200,
+    )) as List;
+    expect(pending.items.map((i) => i.payslipId)).not.toContain(id);
+    expect(pending.reviewPendingCount).toBe(0);
+    const all = (await api('get', `/payslips?month=${ym()}`, 200)) as List;
+    const row = all.items.find((i) => i.payslipId === id);
+    expect(row).toBeDefined();
+    expect(row!.pendingReviewReasons).not.toContain('DEDUCTION_MISSING');
+
+    const d = await detailOf(id);
+    expect(
+      d.items.filter((i) => i.itemCode === 'BONUS').map((i) => i.isEntered),
+    ).toEqual([false]);
     const confirmed = (await api('post', `/payslips/${id}/confirm`, 200, {
       updatedAt: d.updatedAt,
     })) as Detail;

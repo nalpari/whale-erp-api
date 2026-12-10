@@ -1698,7 +1698,7 @@ describe('PayslipEditService', () => {
       });
     });
 
-    it('빈 상여 줄(종류 있는 줄 · 남은 옛 줄)도 금액 미입력 422 DEDUCTION_MISSING 과 그 항목 — 0 원은 넣은 것이다(WHALEERP-796)', async () => {
+    it('빈 종류 있는 상여 줄도 금액 미입력 422 DEDUCTION_MISSING 과 그 항목 — 0 원은 넣은 것이다, 옛 「상여」 줄은 세지 않는다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10)', async () => {
       const deductionsFilled = (l: ReturnType<typeof line>) =>
         l.itemCategory === 'EARNING'
           ? l
@@ -1721,11 +1721,8 @@ describe('PayslipEditService', () => {
           error: 'Unprocessable Entity',
           code: 'DEDUCTION_MISSING',
           message:
-            '비어 있는 금액이 있어 확정할 수 없습니다: 상여, 만근상여. 공제 대상이 아니면 0 을 넣고, 상여 줄은 금액을 넣거나 빼 주세요.',
-          items: [
-            { payslipItemId: 108, itemName: '상여' },
-            { payslipItemId: 130, itemName: '만근상여' },
-          ],
+            '비어 있는 금액이 있어 확정할 수 없습니다: 만근상여. 공제 대상이 아니면 0 을 넣고, 상여 줄은 금액을 넣거나 빼 주세요.',
+          items: [{ payslipItemId: 130, itemName: '만근상여' }],
         },
       });
       expect(prisma.payslipLog.create).not.toHaveBeenCalled();
@@ -1739,6 +1736,18 @@ describe('PayslipEditService', () => {
         ).map(deductionsFilled),
       );
       await expect(confirm()).resolves.toEqual({ payslipId: 40 });
+    });
+
+    it('공제를 다 넣었으면 빈 옛 「상여」 줄만 남아도 확정한다 — 옛 줄은 「상여 추가」로 붙인 줄이 아니다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10)', async () => {
+      prisma.payslipItem.findMany.mockResolvedValue(
+        withLines(OLD_BONUS()).map((l) =>
+          l.itemCategory === 'EARNING'
+            ? l
+            : { ...l, adjustedAmount: 0, isEntered: true },
+        ),
+      );
+      await expect(confirm()).resolves.toEqual({ payslipId: 40 });
+      expect(prisma.payslipLog.create).toHaveBeenCalled();
     });
 
     it('금액이 있는 야간 · 휴일근로수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목 — 0원 · 시간 있는 줄은 막지 않는다(WHALEERP-755)', async () => {

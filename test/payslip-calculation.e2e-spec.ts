@@ -1167,8 +1167,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     const { contractId } = await prisma.contract.findFirstOrThrow({
       where: { staffMemberId },
     });
-    // 지급 · 기본 공제 · 원천징수 줄 모두 — 공제와 상여는 0 을 넣어 두어 다시 확정이 금액 미입력으로 막히지 않게 한다(빈 상여 줄도
-    // 확정을 막는다, WHALEERP-796)
+    // 지급 · 기본 공제 · 원천징수 줄 모두 — 공제는 0 을 넣어 두어 다시 확정이 공제 미입력으로 막히지 않게 한다
     const masters = await prisma.payslipItemMaster.findMany({
       where: { isActive: true, category: { not: 'ADDITIONAL' } },
     });
@@ -1226,7 +1225,7 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
                 payslipItemMasterId: m.payslipItemMasterId,
                 itemName: OLD_NAMES[m.itemCode] ?? others[m.itemCode],
                 isTaxFree: m.isTaxFree,
-                ...(m.category === 'EARNING' && m.itemCode !== 'BONUS'
+                ...(m.category === 'EARNING'
                   ? {}
                   : { adjustedAmount: 0, isEntered: true }),
               })),
