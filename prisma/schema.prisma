@@ -14,7 +14,7 @@ datasource db {
 // admin_account_id, *_by)는 정수 컬럼만 있고, 제약은 SQL 쪽에만 있다.
 // DDL 마이그레이션은 prisma/migrations/20261007000000_team3_initial (같은 생성기가 쓴다).
 //
-// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 78, 1팀 외래키 39, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 1.
+// Prisma 가 표현하지 못해 SQL 에만 있는 것: CHECK 90, 1팀 외래키 43, 부분 고유 인덱스 6, EXCLUDE 1, NULLS NOT DISTINCT 고유 2.
 // 기본키는 SQL 에서 GENERATED ALWAYS AS IDENTITY 다(여기서는 autoincrement 로 보인다).
 // 그 제약들의 원문은 docs/raw/2026-10-06-3팀-schema.sql 이다.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -348,7 +348,7 @@ enum PayslipItemCategory {
   @@map("payslip_item_category")
 }
 
-/// 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함
+/// 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함
 enum PayslipReviewReasonValue {
   MISSING_ATTENDANCE
   AFTER_CONTRACT_END
@@ -1195,6 +1195,90 @@ model ContractStatusHistory {
   @@map("contract_status_histories")
 }
 
+// 근로계약서 작성 템플릿 두 표(WHALEERP-816)는 물리 생성기 밖에서 손으로 썼다 — _build_prisma.py 를 다시 돌리면 이 두 블록이 빠진다.
+/// 근로계약서 작성 템플릿 — 작성 화면이 저장 · 불러오는 근로 조건 (WHALEERP-816). CHECK 8 · bp_codes · stores · admin_accounts 외래키는 마이그레이션 SQL 에만 있다
+model ContractTemplate {
+  /// 템플릿 ID
+  contractTemplateId         Int                       @id @default(autoincrement()) @map("contract_template_id")
+  /// BP — bp_codes FK. 탭 BP 단위로 둔다
+  bpCodeId                   Int                       @map("bp_code_id")
+  /// 템플릿 이름 — 50자, BP 안에서 고유
+  name                       String                    @db.VarChar(50)
+  /// 근무지 — stores FK. 비우면 근무지 없이 불러온다. 관리 범위 안 근무지의 템플릿만 보인다
+  storeId                    Int?                      @map("store_id")
+  /// 근무 장소 — 계약서 근무 장소 조항
+  workLocation               String?                   @map("work_location")
+  /// 고용 형태 — 정직원·파트타이머
+  employmentType             EmploymentType?           @map("employment_type")
+  /// 직무
+  jobTitle                   String?                   @map("job_title")
+  /// 주휴일
+  weeklyHoliday              Weekday?                  @map("weekly_holiday")
+  /// 시급 — 원
+  wageAmount                 Int?                      @map("wage_amount")
+  /// 식대 — 원
+  mealAllowanceAmount        Int?                      @map("meal_allowance_amount")
+  /// 자가운전보조금 — 원
+  carAllowanceAmount         Int?                      @map("car_allowance_amount")
+  /// 육아수당 — 원
+  childcareAllowanceAmount   Int?                      @map("childcare_allowance_amount")
+  /// 월 고정 연장근로 — 시간, 30분 단위
+  monthlyOvertimeHours       Decimal?                  @map("monthly_overtime_hours") @db.Decimal(5, 1)
+  /// 기본시간 중 야간근로 — 시간, 30분 단위
+  baseNightHours             Decimal?                  @map("base_night_hours") @db.Decimal(5, 1)
+  /// 임금지급 월 — 당월·익월
+  payMonth                   PayMonth?                 @map("pay_month")
+  /// 임금지급일 — 1~31, 31은 말일
+  payDay                     Int?                      @map("pay_day")
+  /// 급여 지급 방식 — 계좌·현금
+  payMethod                  PayMethod?                @map("pay_method")
+  /// 수습 기간 — 개월, 1~3. 비우면 수습 없음
+  probationMonths            Int?                      @map("probation_months")
+  /// 수습 임금 감액률 — %, 0~10. 수습 기간과 함께 둔다
+  probationWageReductionRate Int?                      @map("probation_wage_reduction_rate")
+  /// 연차휴가 조항
+  annualLeaveTerms           String?                   @map("annual_leave_terms")
+  /// 퇴직금 조항
+  severancePayTerms          String?                   @map("severance_pay_terms")
+  /// 건강보험·국민연금 가입
+  isHealthPensionInsured     Boolean?                  @map("is_health_pension_insured")
+  /// 고용보험·산재보험 가입
+  isEmploymentInjuryInsured  Boolean?                  @map("is_employment_injury_insured")
+  /// 등록 관리자 — admin_accounts FK
+  createdBy                  Int                       @map("created_by")
+  /// 등록 일시
+  createdAt                  DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 최종수정 관리자 — admin_accounts FK. 등록하면 등록 관리자
+  modifiedBy                 Int                       @map("modified_by")
+  /// 최종수정 일시 — 등록하면 등록 일시
+  modifiedAt                 DateTime                  @default(now()) @map("modified_at") @db.Timestamptz(6)
+  workDays                   ContractTemplateWorkDay[]
+
+  @@unique([bpCodeId, name], map: "contract_templates_bp_code_id_name_key")
+  @@index([storeId], map: "contract_templates_store_id_idx")
+  @@map("contract_templates")
+}
+
+/// 근로계약서 작성 템플릿 근무 요일 (WHALEERP-816). CHECK 4 는 마이그레이션 SQL 에만 있다
+model ContractTemplateWorkDay {
+  /// 템플릿 — contract_templates FK, 템플릿을 지우면 함께 지운다
+  contractTemplateId Int              @map("contract_template_id")
+  /// 요일 — 근무하는 요일만 행으로 둔다
+  weekday            Weekday
+  /// 시업 시각 — 30분 단위
+  startTime          DateTime         @map("start_time") @db.Time(6)
+  /// 종업 시각 — 시업보다 뒤, 같은 날 안
+  endTime            DateTime         @map("end_time") @db.Time(6)
+  /// 휴게 시작 — 휴게가 없으면 비움
+  breakStartTime     DateTime?        @map("break_start_time") @db.Time(6)
+  /// 휴게 종료
+  breakEndTime       DateTime?        @map("break_end_time") @db.Time(6)
+  contractTemplate   ContractTemplate @relation(fields: [contractTemplateId], references: [contractTemplateId], onDelete: Cascade, onUpdate: NoAction, map: "contract_template_work_days_contract_template_id_fkey")
+
+  @@id([contractTemplateId, weekday])
+  @@map("contract_template_work_days")
+}
+
 /// 근무스케줄
 model WorkSchedule {
   /// 근무스케줄 ID
@@ -1545,14 +1629,15 @@ model PayslipItem {
   adjustedAmount      Int?                @map("adjusted_amount")
   /// 입력 여부 — 공제 미입력과 0 구분
   isEntered           Boolean             @default(false) @map("is_entered")
-  /// 근무시간 — 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근무수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24)
+  /// 근무시간 — 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근로수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24)
   workMinutes         Int?                @map("work_minutes")
   /// 계산식 — 한 줄 계산식 — 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」. 계산하지 않으면 NULL (WHALEERP-755, 2026-11-24)
   calculationText     String?             @map("calculation_text") @db.VarChar(200)
+  /// 상여 종류 코드 — BONUS_TYPE 상세 코드, 상여 줄만. 이름은 item_name 에 붙일 때 이름. 옛 상여 줄은 NULL. (명세서, 항목, 이 칸)은 SQL 전용 NULLS NOT DISTINCT 고유 인덱스 (WHALEERP-796, 2026-12-08)
+  bonusTypeCode       String?             @map("bonus_type_code") @db.VarChar(20)
   payslip             Payslip             @relation(fields: [payslipId], references: [payslipId], onDelete: Restrict, onUpdate: NoAction, map: "payslip_items_payslip_id_fkey")
   payslipItemMaster   PayslipItemMaster   @relation(fields: [payslipItemMasterId], references: [payslipItemMasterId], onDelete: Restrict, onUpdate: NoAction, map: "payslip_items_payslip_item_master_id_fkey")
 
-  @@unique([payslipId, payslipItemMasterId], map: "payslip_items_payslip_id_payslip_item_master_id_key")
   @@map("payslip_items")
 }
 
@@ -1568,7 +1653,7 @@ model PayslipItemMaster {
   category            PayslipItemCategory
   /// 비과세 여부 — 식대·자가운전보조금·육아수당
   isTaxFree           Boolean             @default(false) @map("is_tax_free")
-  /// 시스템 계산 여부 — 기본급·주휴수당·연장수당
+  /// 시스템 계산 여부 — 기본급·주휴수당·연장근로수당
   isSystemCalculated  Boolean             @default(false) @map("is_system_calculated")
   /// 순서
   sortOrder           Int                 @map("sort_order")
@@ -1586,7 +1671,7 @@ model PayslipReviewReason {
   payslipReviewReasonId Int                      @id @default(autoincrement()) @map("payslip_review_reason_id")
   /// 급여명세서
   payslipId             Int                      @map("payslip_id")
-  /// 사유 — 출퇴근 누락·계약 만료 후 기록·기간 중 계약 변경·공제 미입력·확인 필요 기록 포함
+  /// 사유 — 출퇴근 누락·계약 만료 후 기록·기간 중 계약 변경·금액 미입력·확인 필요 기록 포함
   reviewReason          PayslipReviewReasonValue @map("review_reason")
   /// 상세 — 누락 일수 등
   detail                String?
@@ -1630,7 +1715,7 @@ model PayslipLog {
   fromStatus   PayslipStatus? @map("from_status")
   /// 변경 후 상태 — 확정 취소는 검토 중으로
   toStatus     PayslipStatus? @map("to_status")
-  /// 내용 — 저장할 때 시스템이 만든 한 줄. 예: 연장수당 96,000원 → 128,000원
+  /// 내용 — 저장할 때 시스템이 만든 한 줄. 예: 연장근로수당 96,000원 → 128,000원
   summary      String
   /// 처리 주체
   changedBy    Int?           @map("changed_by")
@@ -2130,7 +2215,7 @@ model BulkExportDownloadLog {
   @@map("bulk_export_download_logs")
 }
 
-// 파트타이머 급여명세서 일자별 근무 내역(WHALEERP-794 · PAY-23 · S-DOVWAR, 20261207174143_team3_payslip_work_breakdown). 3팀 논리 카탈로그에
+// 파트타이머 급여명세서 일자별 근무 내역(WHALEERP-794 · PAY-23 · S-DOVWAR, 20261210114237_team3_payslip_work_breakdown). 3팀 논리 카탈로그에
 // 아직 없어 생성기 밖에서 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 세 블록과 Payslip 의 역관계 두 줄이
 // 빠진다(okf domain/team3-physical-schema.md). SQL 에만 있는 것: CHECK 10.
 
@@ -2186,7 +2271,7 @@ model PayslipWorkWeek {
   priorMonthOvertimeMinutes    Int                        @default(0) @map("prior_month_overtime_minutes")
   /// 앞 달 근무 연장 시급 — 그 연장이 매겨진 앞 달 날 가운데 가장 늦은 날의 시급. 연장 분이 0 이면 NULL
   priorMonthOvertimeHourlyWage Int?                       @map("prior_month_overtime_hourly_wage")
-  /// 앞 달 근무 연장 가산 — 앞 달 날마다 HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 의 합, 연장수당에 든다. 가산 끔이면 0
+  /// 앞 달 근무 연장 가산 — 앞 달 날마다 HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 의 합, 연장근로수당에 든다. 가산 끔이면 0
   priorMonthOvertimeAmount     Int                        @default(0) @map("prior_month_overtime_amount")
   /// 주휴 지급 여부 — 지급 · 소정 주 15시간 미만 · 소정근로일 결근 · 근로계약 기간 밖 날 포함 · 앞 달 명세서에서 지급 · 다음 달 명세서에서 셈
   weeklyHolidayStatus          PayslipWeeklyHolidayStatus @map("weekly_holiday_status")

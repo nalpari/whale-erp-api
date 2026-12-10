@@ -34,10 +34,33 @@ const accountRow = (patch: Record<string, unknown> = {}) => ({
 describe('MyProfileService', () => {
   let findUnique: jest.Mock;
   let termsFindFirst: jest.Mock;
+  let termsFindMany: jest.Mock;
+  let logsFindMany: jest.Mock;
 
   const build = async () => {
     findUnique = jest.fn().mockResolvedValue(accountRow());
     termsFindFirst = jest.fn().mockResolvedValue({ version: 'v1.0' });
+    // 시행 중인 직원 앱 약관 셋과 계정의 동의 이력(최근 것부터) — 모두 지금 버전에 동의해 있다
+    termsFindMany = jest.fn().mockResolvedValue([
+      {
+        termsTypeCode: 'STAFF_TERMS_SERVICE',
+        termsVersionId: 3,
+        version: 'v1.0',
+      },
+      { termsTypeCode: 'STAFF_PRIVACY', termsVersionId: 4, version: 'v1.0' },
+      { termsTypeCode: 'MARKETING', termsVersionId: 5, version: 'v1.0' },
+    ]);
+    logsFindMany = jest.fn().mockResolvedValue(
+      [
+        ['STAFF_TERMS_SERVICE', 3],
+        ['STAFF_PRIVACY', 4],
+        ['MARKETING', 5],
+      ].map(([termsTypeCode, termsVersionId]) => ({
+        termsVersionId,
+        isAgreed: true,
+        termsVersion: { termsTypeCode },
+      })),
+    );
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         MyProfileService,
@@ -45,7 +68,20 @@ describe('MyProfileService', () => {
           provide: PrismaService,
           useValue: {
             account: { findUnique },
-            termsVersion: { findFirst: termsFindFirst },
+            termsVersion: {
+              findFirst: termsFindFirst,
+              findMany: termsFindMany,
+            },
+            codeItem: {
+              findMany: jest
+                .fn()
+                .mockResolvedValue(
+                  ['STAFF_TERMS_SERVICE', 'STAFF_PRIVACY', 'MARKETING'].map(
+                    (itemCode) => ({ itemCode }),
+                  ),
+                ),
+            },
+            accountTermsAgreementLog: { findMany: logsFindMany },
           },
         },
       ],
@@ -89,8 +125,42 @@ describe('MyProfileService', () => {
         needsReconsent: false,
       },
       needsTermsAgreement: false,
+      reagreementTermsTypeCodes: [],
       passwordChangedAt: new Date('2026-09-01T00:00:00Z'),
     });
+  });
+
+  it('동의한 버전이 시행 중인 것과 다른 약관 유형을 다시 동의할 약관으로 싣는다 (WHALEERP-818)', async () => {
+    const service = await build();
+    termsFindMany.mockResolvedValue([
+      {
+        termsTypeCode: 'STAFF_TERMS_SERVICE',
+        termsVersionId: 3,
+        version: 'v1.0',
+      },
+      { termsTypeCode: 'STAFF_PRIVACY', termsVersionId: 14, version: 'v1.1' },
+      { termsTypeCode: 'MARKETING', termsVersionId: 15, version: 'v1.1' },
+    ]);
+    const me = await service.get(12);
+    expect(me.reagreementTermsTypeCodes).toEqual([
+      'STAFF_PRIVACY',
+      'MARKETING',
+    ]);
+    expect(me.needsTermsAgreement).toBe(false);
+  });
+
+  it('동의한 적이 없는 계정은 다시 동의할 약관이 없다 — 첫 동의가 받는다', async () => {
+    const service = await build();
+    findUnique.mockResolvedValue(accountRow({ termsAgreedAt: null }));
+    termsFindMany.mockResolvedValue([]);
+    expect((await service.get(12)).reagreementTermsTypeCodes).toEqual([]);
+    expect(logsFindMany).not.toHaveBeenCalled();
+  });
+
+  it('시행 중인 필수 약관이 없으면 다시 동의할 약관도 없다 — 받을 수 없는 동의를 묻지 않는다', async () => {
+    const service = await build();
+    termsFindMany.mockResolvedValue([]);
+    expect((await service.get(12)).reagreementTermsTypeCodes).toEqual([]);
   });
 
   it('약관 동의 일시가 비었으면 약관 동의가 필요하다 — 약관 동의를 받기 전에 가입한 직원(ACC-23, WHALEERP-774)', async () => {

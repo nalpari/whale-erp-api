@@ -360,8 +360,9 @@ describe('관리자 웹 로그인 (e2e, DB)', () => {
         { value: 'FRANCHISE', label: '가맹점포', order: 2 },
       ]);
       // 초기 데이터의 그룹(1팀 12 · 3팀 5)과 최저임금(MINIMUM_WAGE, WHALEERP-595), 시설물 4(20261111153316),
-      // 시설물 문서 종류(FACILITY_DOCUMENT, 20261116112631).
-      expect(Object.keys(codes)).toHaveLength(23);
+      // 시설물 문서 종류(FACILITY_DOCUMENT, 20261116112631), 상여 종류(BONUS_TYPE, 20261207162411),
+      // 비과세 상한(TAX_FREE_LIMIT, 20261209103219 — WHALEERP-817).
+      expect(Object.keys(codes)).toHaveLength(25);
       // 시설물 그룹은 지금 있던 그룹(마지막 MINIMUM_WAGE) 뒤에 붙는다 — 먼저 보이지 않는다. 이 뒤에 그룹이 더해져도 깨지지 않게
       // 끝자리 대신 순서만 본다.
       const order = Object.keys(codes);
@@ -381,6 +382,15 @@ describe('관리자 웹 로그인 (e2e, DB)', () => {
       ]);
       expect(codes.MINIMUM_WAGE).toEqual([
         { value: 'HOURLY', label: '10320', order: 1 },
+      ]);
+      expect(codes.BONUS_TYPE).toEqual([
+        { value: 'PERFECT_ATTENDANCE', label: '만근상여', order: 1 },
+        { value: 'MANAGER_ALLOWANCE', label: '매니저수당', order: 2 },
+        { value: 'INCENTIVE', label: '인센티브', order: 3 },
+      ]);
+      expect(codes.TAX_FREE_LIMIT).toEqual([
+        { value: 'MEAL_ALLOWANCE', label: '200000', order: 1 },
+        { value: 'CAR_ALLOWANCE', label: '200000', order: 2 },
       ]);
     });
   });

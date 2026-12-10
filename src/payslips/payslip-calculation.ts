@@ -56,7 +56,7 @@ export interface PayslipBasis {
 }
 
 /**
- * 명세서 하나의 기본급 · 주휴수당 · 연장수당(WHALEERP-227). 급여 기간에 걸친 근로계약의 시급 · 월 기본시간 · 월간
+ * 명세서 하나의 기본급 · 주휴수당 · 연장근로수당(WHALEERP-227). 급여 기간에 걸친 근로계약의 시급 · 월 기본시간 · 월간
  * 연장 · 요일별 근무(날마다 그날 효력이 있는 계약, 2026-10-26)와 그 직원 레코드의 입사일 · 퇴직일 · 출퇴근 기록으로 셈한다.
  *
  * 하루 근무는 그날(한국) 출근한 기록과 그 짝 퇴근 사이의 분 합에서 휴게를 뺀 것이다. 휴게는 그날 근무스케줄의 휴게 분,
@@ -242,7 +242,7 @@ export const basisOf = (
 });
 
 /**
- * 관리자가 계산값과 다른 금액으로 고친 계산 항목 줄 — 시간은 계산 때 값 그대로, 식은 「직접 입력」(연장수당은 「8.0시간 · 직접 입력」).
+ * 관리자가 계산값과 다른 금액으로 고친 계산 항목 줄 — 시간은 계산 때 값 그대로, 식은 「직접 입력」(연장근로수당은 「8.0시간 · 직접 입력」).
  * 고친 금액과 맞지 않는 식을 직원에게 보이지 않는다(WHALEERP-755, 2026-11-20 김지영)
  */
 export const enteredBasis = (
@@ -261,3 +261,40 @@ export const ENTERED_HOURS_ITEM_CODES = [
   'NIGHT_WORK_PAY',
   'HOLIDAY_WORK_PAY',
 ] as const;
+
+/**
+ * 참조 근로계약의 금액을 채우는 비과세 지급 항목과 그 계약 칸(PAY-24, WHALEERP-815) — 이 금액은 adjustedAmount(시스템 계산이
+ * 아닌 줄의 입력 칸, 임시저장 nextValue 와 같은 칸)에 들어간다.
+ */
+const CONTRACT_ALLOWANCE_FIELDS = {
+  MEAL_ALLOWANCE: 'mealAllowanceAmount',
+  CAR_ALLOWANCE: 'carAllowanceAmount',
+  CHILDCARE_ALLOWANCE: 'childcareAllowanceAmount',
+} as const satisfies Record<string, keyof Prisma.ContractSelect>;
+type ContractAllowanceField =
+  (typeof CONTRACT_ALLOWANCE_FIELDS)[keyof typeof CONTRACT_ALLOWANCE_FIELDS];
+
+/** 계약에서 읽는 세 금액 칸 — FIELDS 와 같은 칸이어야 한다(빠지거나 남는 칸이 있으면 컴파일 오류) */
+export const CONTRACT_ALLOWANCE_SELECT = {
+  mealAllowanceAmount: true,
+  carAllowanceAmount: true,
+  childcareAllowanceAmount: true,
+} as const satisfies Record<ContractAllowanceField, true>;
+
+export type ContractAllowances = Prisma.ContractGetPayload<{
+  select: typeof CONTRACT_ALLOWANCE_SELECT;
+}>;
+
+/** 그 항목의 참조 계약 금액. 세 항목이 아니거나, 계약이 없거나, 계약 칸이 비면 null(미입력) — 0 은 0 이다 */
+export const contractAllowanceOf = (
+  itemCode: string,
+  contract: ContractAllowances | null,
+): number | null => {
+  const field = (
+    CONTRACT_ALLOWANCE_FIELDS as Record<
+      string,
+      ContractAllowanceField | undefined
+    >
+  )[itemCode];
+  return field ? (contract?.[field] ?? null) : null;
+};

@@ -1,10 +1,10 @@
 ---
 type: API Endpoint
 title: Contracts API
-description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice; admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
+description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET /contracts/tax-free-limits (식대 · 자가운전보조금 비과세 상한), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice and /contracts/templates (작성 템플릿 저장 · 불러오기); admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T07:24:43Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T04:38:17Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -13,11 +13,11 @@ sources:
   - id: contracts-controller
     resource: ../../src/contracts/contracts.controller.ts
     title: ContractsController
-    last_modified: 2026-12-04T07:46:37Z
+    last_modified: 2026-12-09T01:35:04Z
   - id: contracts-service
     resource: ../../src/contracts/contracts.service.ts
     title: ContractsService
-    last_modified: 2026-12-07T06:02:44Z
+    last_modified: 2026-12-09T01:35:04Z
   - id: minimum-wage
     resource: ../../src/contracts/minimum-wage.ts
     title: 최저임금 공통코드 · 수습 중 시급 검사
@@ -26,6 +26,14 @@ sources:
     resource: ../../prisma/migrations/20261030145813_team3_minimum_wage_code/migration.sql
     title: 최저임금 공통코드 데이터 마이그레이션
     last_modified: 2026-10-30T07:40:00Z
+  - id: tax-free-limit
+    resource: ../../src/contracts/tax-free-limit.ts
+    title: 비과세 상한 공통코드 · 식대 · 자가운전보조금 상한 검사 (WHALEERP-817)
+    last_modified: 2026-12-09T01:35:04Z
+  - id: tax-free-limit-migration
+    resource: ../../prisma/migrations/20261209103219_team3_tax_free_limit_code/migration.sql
+    title: 비과세 상한 공통코드 데이터 마이그레이션
+    last_modified: 2026-12-09T01:35:04Z
   - id: contract-duplicates
     resource: ../../src/contracts/contract-duplicates.ts
     title: 계약 중복 검사 (WHALEERP-129)
@@ -45,7 +53,7 @@ sources:
   - id: contract-template
     resource: ../../src/contracts/contract-template.ts
     title: 근로계약서 조항 템플릿 (WHALEERP-131)
-    last_modified: 2026-12-07T07:24:43Z
+    last_modified: 2026-12-09T04:38:17Z
   - id: contract-files
     resource: ../../src/contracts/contract-files.service.ts
     title: 보낸 원본 · 처리 완료본 만들기 · 채우기 배치 (WHALEERP-131)
@@ -53,7 +61,7 @@ sources:
   - id: contract-response-dto
     resource: ../../src/contracts/dto/contract.response.dto.ts
     title: 근로계약 응답 DTO — 목록 statusCounts · staffJoinState · staffRetired · endReason, 상세 칸 · histories endReason
-    last_modified: 2026-12-07T07:24:43Z
+    last_modified: 2026-12-08T05:29:57Z
   - id: list-query
     resource: ../../src/contracts/dto/list-contracts-query.dto.ts
     title: ListContractsQueryDto
@@ -61,7 +69,7 @@ sources:
   - id: create-dto
     resource: ../../src/contracts/dto/create-contract.dto.ts
     title: CreateContractDto
-    last_modified: 2026-12-07T07:24:43Z
+    last_modified: 2026-12-08T05:31:56Z
   - id: admin-scope
     resource: ../../src/admin-scope/admin-scope.service.ts
     title: AdminScopeService
@@ -73,7 +81,7 @@ sources:
   - id: my-contract-views
     resource: ../../src/contracts/my-contract-views.service.ts
     title: 직원 앱 근로계약 목록 · 상세 (WHALEERP-610)
-    last_modified: 2026-12-07T01:35:11Z
+    last_modified: 2026-12-08T07:18:14Z
   - id: contracts-menu
     resource: ../../src/contracts/contracts-menu.ts
     title: 근로계약 관리 메뉴 상수(CONTRACTS_MENU) — 서비스의 권한 재확인과 직원 목록 · 상세의 workDays 판정이 같이 쓴다
@@ -94,6 +102,18 @@ sources:
     resource: ../../src/contracts/contract-purge.ts
     title: 퇴직자 근로계약 파기 contract-purge (WHALEERP-645)
     last_modified: 2026-11-03T07:54:27Z
+  - id: contract-templates-service
+    resource: ../../src/contracts/contract-templates.service.ts
+    title: 근로계약서 작성 템플릿 저장 · 불러오기 (WHALEERP-816)
+    last_modified: 2026-12-09T01:35:04Z
+  - id: contract-templates-controller
+    resource: ../../src/contracts/contract-templates.controller.ts
+    title: ContractTemplatesController — /contracts/templates
+    last_modified: 2026-12-08T02:26:54Z
+  - id: contract-templates-migration
+    resource: ../../prisma/migrations/20261208110641_team3_contract_templates/migration.sql
+    title: contract_templates · contract_template_work_days (WHALEERP-816)
+    last_modified: 2026-12-08T02:26:54Z
 ---
 
 # What it is
@@ -497,6 +517,20 @@ check never turns off silently. Without 수습 or 시급 the code is not read; i
 (August) and before 1 January. `GET /contracts/minimum-wage` (작성 or 수정 권한) returns
 `{ hourlyWage, problem }` — the current value, or `hourlyWage: null` with the 400 sentence — for the
 작성 화면's 시급 help and 수습 check.
+
+**비과세 상한** (WHALEERP-817, 2026-12-09 김민식 — 최저임금처럼 공통코드 값 하나, 시행일별 이력 없음). `mealAllowanceAmount`
+(식대) and `carAllowanceAmount` (자가운전보조금) are each at most the **current** 월 상한: 공통코드 `TAX_FREE_LIMIT` · 상세
+`MEAL_ALLOWANCE` · `CAR_ALLOWANCE` (플랫폼고정, BP000000 원본, 상세 코드 = 급여 항목 코드), 코드명 = 원, digits only (`200000`;
+`src/contracts/tax-free-limit.ts`). 육아수당 has no 상한 — it is 자녀 1명당, so the 작성 화면 only explains it in a help tip.
+`POST` · `PUT` (임시저장 too) answer 400 「식대는 월 200,000원 이하로 입력하세요.」 / 「자가운전보조금은 …」 above it; the
+관리자 웹 does not accept a larger value, so this is the last line. Each item is judged on its own (code-review): a missing / 사용 중지 / non-numeric code blocks only a save that puts a value in **that** item, with that cause
+(「비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)가 없어 / 사용 중지되어 / 의 코드명이 숫자가 아니어서 비과세 금액을 확인할 수
+없습니다. 플랫폼 관리자에게 문의해 주세요.」) — 임시저장 is still saved, as for 최저임금. With neither amount (0 or empty) the code is
+not read. Template saves (`/contracts/templates`) check the same 상한 so a loaded template never fills more than the form accepts;
+a broken code does not block them. Contracts already above the 상한 are not migrated (2026-12-09 김민식 — 무시); saving one again
+needs the value lowered. Migration `20261209103219_team3_tax_free_limit_code` seeds 200,000원 each. `GET /contracts/tax-free-limits`
+(작성 or 수정 권한) returns `{ mealAllowanceAmount, carAllowanceAmount, problem }` — an item whose code cannot be used is null, and
+`problem` joins those items' 400 sentences — for the 작성 화면's input limit. 급여명세서 has its own `GET /payslips/tax-free-limits` ([Payslips](/api/payslips.md)).
 
 **초대 유형 is decided, not sent.** On 초안 저장 (a new `POST`, or a `PUT` that
 leaves 임시저장) the newest account with that phone decides it: none → 가입 초대
@@ -1278,7 +1312,7 @@ apply to reading.
   본인 대조) — the 날인 요청 팝업 (WHALEERP-148) picks these. Order (user decision 2026-12-04), in four groups:
   awaiting by nearest deadline; 수정 요청; 서명 완료 (근무 중); then every finished row — 거부 · 만료 · 종료, a
   서명 대기 that can no longer be signed (deadline passed or 퇴직) and a 퇴직 record's 서명 완료 (not 재직 중 by
-  `employedOn`; 퇴직 never closes a signed contract) — latest first by `workEndDate` when set, else
+  `employedOn`; left only before 퇴직 확정 or on legacy data, since 퇴직 확정 ends it — WHALEERP-820) — latest first by `workEndDate` when set, else
   `endDate`, else the KST day of `processedAt` (`sentAt`). Ties, and the 수정 요청 · 서명 완료 groups, go by
   `processedAt` newest, then `contractId` desc.
   `workEndDate` (근무 종료일, WHALEERP-798) is set for contracts whose work ended — 종료 closed from 서명 완료 (the
@@ -1292,7 +1326,8 @@ apply to reading.
   with none of those, the `sentAt` day, then `startDate`. A 종료 closed before it was ever signed (퇴직 · 폐점 ·
   탈퇴 closing pending contracts, 대체) never ran, so it gets null and sorts by `endDate` or its closing day — its
   closing day can be before `startDate`.
-  A record that retired before its 서명 완료 started never worked it: null, still in the finished group. Likewise
+  A record that retired before its 서명 완료 started never worked it: null, still in the finished group — also once
+  that contract is 종료 (퇴직 확정 closes it, WHALEERP-820; before, a 종료 there fell back to its other dates). Likewise
   any computed date before `startDate` (signed, then ended or renewed before it started) gives null, so the app
   never shows an end before the start.
   `workEndDate` is on the list only — the detail keeps showing the agreed period (`endDate`). It is computed for the list, not stored: `endDate` is the
@@ -1333,7 +1368,13 @@ apply to reading.
   교부한다」 (2026-11-19, the same term as the PDF 사업주 칸; it was 「사용자는 …」). One
   addition: an old contract with no 주휴일 but 주 15시간 이상 says 「주휴일이 정해지지 않았다.」 instead of the 15시간 미만
   sentence, which would contradict its own 제3조. 제3조's hours use `weeklyMinutesOf` / `dayMinutesOf`
-  (`contract-terms.ts`), the same calculation as the save check.
+  (`contract-terms.ts`), the same calculation as the save check. 제5조 of a 정직원 contract with a 시급 adds
+  「월급(세전)」 right after 시급 — 「2,626,811원(기본급 … + 고정 연장근로수당 … + 야간근로 가산수당 … + 비과세 …)」
+  (WHALEERP-817, 2026-12-09 김민식). It is the 관리자 작성 화면's `fullTimePay` again: 시간 × 시급 × 배율 (기본 1 · 연장 1.5 ·
+  야간 가산 0.5) rounded per line, plus the three 비과세 칸. Nothing is stored (CTR-20) — a signed contract's values do not
+  change, so neither does the amount; but a change to this formula would re-render signed contracts in the app (not their
+  PDFs), like any wording change. Zero parts are left out, 기본급 always shown; 파트타이머 (hours vary) and contracts without
+  시급 or 월 기본시간 (old ones from before the 2026-11-10 required check) get no 월급 line.
 - Reads run in one transaction only so Prisma sends the relation queries one after another (PGlite e2e).
 - **`GET /me/contracts/:contractId/documents/:contractDocumentId/download-url`** (WHALEERP-146 종이 계약
   날인본 · 임금계약서, 149 처리 완료본 내보내기; `MyContractDocumentsController`, its own controller so the 날인
@@ -1486,6 +1527,65 @@ gone, so the two must ship back to back: api alone breaks the old front's 작성
 이어 쓰기 screens (its 404 is not caught, the error screen shows) until front
 follows.[^contracts-service]
 
+# 작성 템플릿: /contracts/templates (WHALEERP-816)
+
+The 작성 화면 saves a named set of 근로 조건 and loads it back (2026-12-08 김민식). `GET /contracts/templates` lists them
+grouped by 근무지 — `{ groups: [{ storeId, storeName, items: [{ contractTemplateId, name, storeId, storeName, employmentType,
+wageAmount, modifiedAt, modifiedBy }] }] }`, the group without a 근무지 (`storeId: null`) first, then by store name (store id on a
+tie), each group's items by name (the 팝업 shows them 점포별로 묶어, 2026-12-08 김민식);
+`GET /contracts/templates/:id` adds every field plus `workDays` (HH:mm, same shape as the contract detail); `POST` saves,
+`PUT /:id` overwrites (every field takes the body's value — a field left out is cleared — and the 근무 요일 are replaced),
+`DELETE /:id` removes the row (204; `contract_template_work_days` go with it by `ON DELETE CASCADE`). All five take 근로계약
+작성 **or** 수정 permission, the tab BP, admin tokens only.[^contract-templates-controller]
+
+What a template holds is the contract's 근로 조건 — 근무지 (`store_id`, may be empty) · 근무 장소 · 고용 형태 · 직무 · 근무 요일과
+시간 · 주휴일 · 시급 · 비과세 수당 · 월 고정 연장근로 · 기본시간 중 야간근로 · 지급 월 · 지급일 · 지급 방식 · 수습 · 연차 · 퇴직금 조항 ·
+4대보험. Not the 당사자 (이름 · 번호 · 생년월일 · 성별 · 외국인), not the 계약 기간, not 월 기본시간 (the screen recomputes it from the
+근무, a read-only field since WHALEERP-804), not 계약 방식. This is unrelated to `contract-template.ts` (WHALEERP-131), which is
+the 조항 wording every contract is drawn with.[^contract-templates-migration]
+
+Traps:
+
+- **Registration order is the route.** `ContractTemplatesController` (`@Controller('contracts/templates')`) must come
+  before `ContractsController` in `ContractsModule.controllers`: Nest matches in registration order, and
+  `GET /contracts/:contractId` would read `templates` as a contract id and 404 through `ContractIdPipe`. A controller spec
+  pins the order; the DB e2e fails with 404 if it is swapped (checked).
+- **Who sees a template**: the tab BP's templates whose 근무지 is empty or one of the admin's 근무지 choices — the same
+  per-store rule as `GET /contracts/store-options` (managed, and for 본사 역할 직영 only) but **without** the 운영 중 filter, so a
+  template keeps working while its store is 미운영 and the screen drops a 근무지 that is not in its choices. A template
+  outside that set is 404 for read, overwrite and delete; saving one with such a 근무지 is 404 `근무지 점포를 찾을 수 없습니다.`.
+- **Deleting a store deletes its templates** (2026-12-08 김민식): 점포 관리 `DELETE /stores/:id` `deleteMany`s the store's
+  `contract_templates` in the same transaction, the 근무 요일 going by cascade; a BP 삭제 deletes **all** of the BP's templates,
+  근무지 or not (nobody can pick a deleted BP). Save and overwrite lock the tab BP row and then the 근무지 store row `FOR SHARE`
+  first (`lockLiveScope`; 근무지 left out or `null` locks only the BP) and 404 if either was deleted meanwhile, so a save racing
+  a BP or store delete either waits and 404s or is seen and deleted by it. A deleted store drops out
+  of every scope (manageable stores exclude deleted ones), so a template left behind could be neither seen nor removed and its
+  name would hold the BP's unique index for good — every save of that name a 409 with `null`. 폐점 (`CLOSED`, not deleted)
+  keeps them.
+- **Checks are the 임시저장's**: formats and ranges (30분 단위 · 정수 범위 · 1000자; no NUL in the text fields — `NO_NUL`,
+  PostgreSQL refuses it; `workDays` items must be objects — `ValidateNested({ each })` walks into a nested array and passes
+  it, so `[[]]` was a 500), plus the same-weekday / 시업 · 종업 · 휴게
+  checks (`checkWorkDay`, exported from the contract service) and 수습 기간 · 감액률 together. 최저임금, 주휴일 (15시간) and 수습
+  (정직원 · 1년) are checked when a contract is saved with those values — a template outlives the 최저임금 it was saved under.
+  The DB repeats the ranges as CHECKs (contracts' own, prefixed `contract_templates_`).
+- **Name clash is checked before writing.** The name is unique per BP (`contract_templates_bp_code_id_name_key`, names
+  trimmed · NFC by the DTO). Save and overwrite look the name up first and answer 409 `CONTRACT_TEMPLATE_NAME_TAKEN`
+  with `contractTemplateId` = that template when the caller can see it (the screen offers to overwrite it with `PUT`) or
+  `null` when it cannot (another 점포's template — pick another name). A save that loses a race to the unique index gets the
+  same 409 with `null` and does not re-read: on the PGlite e2e database a read right after the failed insert came back
+  empty, and re-reading only to fill an id is not worth that. Only a P2002 on `contract_templates_bp_code_id_name_key`
+  (the pg adapter's `driverAdapterError.cause.constraint.index`, as `bp-admins` reads its email key) becomes that 409.
+- **Overwrite locks the template row before the 근무 요일**: BP · store `FOR SHARE` → `contract_templates … FOR UPDATE` →
+  re-read it under the caller's scope (moved out of scope meanwhile → 404) → delete and re-insert the days. Delete likewise
+  deletes by id **and** the scope, so a template moved out of scope meanwhile is a 404, not deleted. Two overwrites of one template then queue on the row; deleting the days first let the second miss
+  the first's new rows and hit the `(contract_template_id, weekday)` key.[^contract-templates-service]
+- **`PayMethod`'s OpenAPI description** comes from the first DTO field that names the enum, and the template controller is
+  now registered first — so the template DTOs carry the same `급여 지급 방식 — 계좌 · 현금` comment; without it the shared
+  `PayMethod` schema lost its description.
+
+[^contract-templates-service]: 근로계약서 작성 템플릿 저장 · 불러오기 (WHALEERP-816)
+[^contract-templates-controller]: ContractTemplatesController — /contracts/templates
+[^contract-templates-migration]: contract_templates · contract_template_work_days (WHALEERP-816)
 [^create-dto]: CreateContractDto
 [^contract-purge]: 퇴직자 근로계약 파기 contract-purge (WHALEERP-645)
 [^contracts-controller]: ContractsController

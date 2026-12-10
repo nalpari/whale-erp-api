@@ -769,6 +769,8 @@ export class BpMastersService {
           { field: '삭제', beforeValue: bp.tradeName, afterValue: null },
         ]);
       }
+      // 근로계약서 작성 템플릿은 모두 지운다(WHALEERP-816, 2026-12-08 김민식) — 지운 BP 는 아무도 고를 수 없어 남기면 쓸 데가 없다
+      await tx.contractTemplate.deleteMany({ where: { bpCodeId } });
       await tx.adminAccount.updateMany({
         where: { bpCodeId, ...masterOnly },
         data: { isDeleted: true, updatedBy: callerId },

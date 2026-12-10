@@ -4,12 +4,16 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T09:02:57Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-09T01:06:58Z }
 sources:
   - id: payslip-work-breakdown
-    resource: ../../prisma/migrations/20261207174143_team3_payslip_work_breakdown/migration.sql
+    resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
     title: 파트타이머 급여명세서 일자별 근무 내역 payslip_work_days · payslip_work_weeks (WHALEERP-794, PAY-23)
     last_modified: 2026-12-07T09:02:57Z
+  - id: contract-templates
+    resource: ../../prisma/migrations/20261208110641_team3_contract_templates/migration.sql
+    title: 근로계약서 작성 템플릿 contract_templates · contract_template_work_days (WHALEERP-816)
+    last_modified: 2026-12-08T02:26:54Z
   - id: contract-end-reason
     resource: ../../prisma/migrations/20261203104252_team3_contract_end_reason/migration.sql
     title: 근로계약 종료 이유 end_reason · 대체한 새 계약 replaced_by_contract_id (WHALEERP-786)
@@ -101,19 +105,19 @@ sources:
   - id: physical-erd
     resource: ../../docs/raw/2026-10-06-3팀-물리-ERD.md
     title: 3팀 물리 ERD 테이블 정의서
-    last_modified: 2026-11-11T00:17:00Z
+    last_modified: 2026-12-09T01:01:27Z
   - id: physical-sql
     resource: ../../docs/raw/2026-10-06-3팀-schema.sql
     title: 3팀 물리 스키마 DDL
-    last_modified: 2026-12-03T05:19:40Z
+    last_modified: 2026-12-09T01:01:27Z
   - id: physical-model
     resource: ../../docs/erd-physical/_model.py
     title: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-    last_modified: 2026-12-03T05:19:40Z
+    last_modified: 2026-12-09T01:01:27Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 48개 + 1팀 27개)
-    last_modified: 2026-12-03T05:19:40Z
+    last_modified: 2026-12-09T01:01:26Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -239,8 +243,19 @@ NULL means the app still asks — every account that existed before is NULL) and
 `account_id` (`location_consents`). Written by hand into the migration and the 3팀 section of `schema.prisma`, like
 `bulk_exports` at first; `_model.py` · `docs/raw` · the front logical catalog have not caught up yet.
 
+**근로계약서 작성 템플릿 are two hand-written tables** (WHALEERP-816, 2026-12-08 김민식).
+`20261208110641_team3_contract_templates` adds `contract_templates` (`bp_code_id` → 1팀 `bp_codes`, `name` varchar(50) unique per
+BP, `store_id` → 1팀 `stores` nullable, the contract's 근로 조건 columns all nullable with the contracts' types and enums,
+`created_by` · `modified_by` → 1팀 `admin_accounts`, `created_at` · `modified_at`; no `is_deleted` — nothing points at a template,
+so deleting removes the row, and deleting a store deletes its templates in the app — WHALEERP-816 decision) and `contract_template_work_days` (same shape as `contract_work_days`, FK to the template
+**`ON DELETE CASCADE`** — the second non-`RESTRICT` foreign key, since the days are part of the template). Twelve CHECKs copy
+the contracts' ranges (wage, allowances, hours, 지급일, 수습 and its pair, the work-day time rules, plus a non-blank name).
+[^contract-templates] Written by hand into the migration and the 3팀 section of `schema.prisma` (the header counts became
+CHECK 90 · 1팀 외래키 43), like `bulk_exports`; `_model.py` · `docs/raw` · the front logical catalog have not caught up yet.
+Checked by applying every migration to a PGlite database and running the DB e2e (`contract-templates-db`).
+
 **A part-timer payslip keeps its 일자별 근무 내역** (WHALEERP-794, 운영 정책 PAY-23 · 명세 S-DOVWAR, 2026-12-07 사용자 승인).
-`20261207174143_team3_payslip_work_breakdown` adds enum `payslip_weekly_holiday_status` (지급 · 소정 주 15시간 미만 · 소정근로일 결근 ·
+`20261210114237_team3_payslip_work_breakdown` adds enum `payslip_weekly_holiday_status` (지급 · 소정 주 15시간 미만 · 소정근로일 결근 ·
 근로계약 기간 밖 날 포함 · 앞 달 명세서에서 지급 · 다음 달 명세서에서 셈) and two child tables of `payslips`, both FK RESTRICT like
 the other four: `payslip_work_days` (one row per day in the pay period the staff checked in, 0분 included — minutes, overtime minutes,
 that day's 시급, 기본분, 연장분, 금액; unique `(payslip_id, work_date)`) and `payslip_work_weeks` (one row per Monday-to-Sunday week the
@@ -328,7 +343,7 @@ defaults, enums, keys, internal relations, uniques, and indexes matched (checked
 **Never run `pnpm db:migrate` (`prisma migrate dev`) against this schema.**
 Diffing a database built from all migration SQL plus the 3팀 DDL against
 `schema.prisma`, Prisma wants to drop the 28 foreign keys into 1팀 tables and the
-`NULLS NOT DISTINCT` unique — all deliberately SQL-only, so a generated
+two `NULLS NOT DISTINCT` uniques — all deliberately SQL-only, so a generated
 migration would remove real constraints. Migrations here are written from the
 DDL and applied with `pnpm db:deploy`.
 
@@ -338,7 +353,7 @@ and queries filtering or writing them failed with
 had no `@@map` while its migration named the types `use_status`, … (an
 unfiltered `findMany` worked, which is why it went unnoticed). 3팀 added the
 eight `@@map` lines (재영's approval, 1팀 전달 사항 16); after that the diff is the
-29 intentional items only and those queries pass — plus, since 2026-10-15, the
+30 intentional items only and those queries pass — plus, since 2026-10-15, the
 no-op `SET DEFAULT now()` on `leads.created_at` (see 「`leads.created_at` is filled
 by the database」). The 3팀 Prisma generator
 rewrites only its own section, so the lines survive a re-run.
@@ -363,7 +378,7 @@ operating data uses it, so `20261027145718_team3_attendance_review_reasons` only
 
 # What Prisma will not carry
 
-98 constraints exist only in SQL and live in the migration SQL — the generator
+99 constraints exist only in SQL and live in the migration SQL — the generator
 writes them there, and `db:pull` would lose them. The
 34 foreign keys to 1팀 tables are the largest group; the rest:
 
@@ -371,8 +386,9 @@ writes them there, and `db:pull` would lose them. The
   `payslips.net_pay_amount = gross_pay_amount - total_deduction_amount`.
 - **Partial unique indexes** (3) — e.g. one active location consent per account
   (`WHERE withdrawn_at IS NULL`), invitation tokens only where present.
-- **A `NULLS NOT DISTINCT` unique** (1) — `post_audiences`, so audiences without
-  an add-on product cannot repeat either.
+- **`NULLS NOT DISTINCT` uniques** (2) — `post_audiences`, so audiences without
+  an add-on product cannot repeat either; `payslip_items` (명세서, 항목, 상여 종류
+  코드, WHALEERP-796), so lines without a 상여 종류 stay one per item.
 - **The overlap exclusion on `work_schedules`** (1) — a staff member's schedules may
   not overlap unless deleted. It needs the `btree_gist` extension, which the DDL
   creates; a migration that forgets the extension fails on that one statement.
@@ -844,3 +860,4 @@ table where it has them; the rest (`invitation_channel`,
 [^account-status-migration]: 계정 상태에 탈퇴를 더하는 마이그레이션 (2026-10-07)
 [^bulk-exports]: 직원 자료 일괄 저장 테이블 (WHALEERP-336)
 [^account-terms-agreements]: 직원 계정 약관 동의 이력 (WHALEERP-774)
+[^contract-templates]: 근로계약서 작성 템플릿 (WHALEERP-816)

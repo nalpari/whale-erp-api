@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
@@ -74,13 +75,20 @@ const BREAKDOWN: PayBreakdown = {
   ],
 };
 
+/** 근로계약의 식대 · 자가운전보조금 · 육아수당 칸이 빈 계약(ContractAllowances) */
+const NO_ALLOWANCES = {
+  mealAllowanceAmount: null,
+  carAllowanceAmount: null,
+  childcareAllowanceAmount: null,
+};
+
 const staff = (over: object = {}) => ({
   staffMemberId: 30,
   storeId: 5,
   name: '서지안',
   employmentType: 'FULL_TIME',
   retiredDate: null,
-  contracts: [{ contractId: 7, employmentType: 'PART_TIME' }],
+  contracts: [{ contractId: 7, employmentType: 'PART_TIME', ...NO_ALLOWANCES }],
   payslips: [],
   ...over,
 });
@@ -265,6 +273,13 @@ describe('PayslipDraftService', () => {
       const { contracts } = staffWhere().select;
       expect(contracts.where).toEqual({
         startDate: { lte: d('2026-10-31') },
+        // 급여 기간 시작 전에 퇴직한 레코드는 빠진다 — 말일 퇴직의 계약을 다음 날 0시에 닫아도 다음 달에 잡히지 않게(WHALEERP-820)
+        staffMember: {
+          OR: [
+            { retiredDate: null },
+            { retiredDate: { gte: d('2026-10-01') } },
+          ],
+        },
         OR: [
           {
             status: 'SIGNED',
@@ -544,12 +559,13 @@ describe('PayslipDraftService', () => {
       expect(created().data).not.toHaveProperty('payslipWorkWeeks');
     });
 
-    it('항목은 사용 중인 급여 항목의 지급 · 기본 공제(파트타이머는 원천징수도), 금액 없이 미입력으로 만든다', async () => {
+    it('항목은 사용 중인 급여 항목의 지급 · 기본 공제(파트타이머는 원천징수도), 금액 없이 미입력으로 만든다 — 상여(BONUS) 줄은 만들지 않는다(상여 추가로 붙인다, WHALEERP-796)', async () => {
       await service.create(9, 30, '2026-10');
       expect(prisma.payslipItemMaster.findMany).toHaveBeenCalledWith({
         where: {
           isActive: true,
           category: { in: ['EARNING', 'BASIC', 'WITHHOLDING'] },
+          itemCode: { not: 'BONUS' },
         },
         orderBy: [{ sortOrder: 'asc' }, { payslipItemMasterId: 'asc' }],
         select: {
@@ -586,7 +602,11 @@ describe('PayslipDraftService', () => {
 
     it('정직원은 원천징수 항목을 만들지 않고 3.3% 를 끈 채로 시작한다', async () => {
       prisma.staffMember.findMany.mockResolvedValue([
-        staff({ contracts: [{ contractId: 7, employmentType: 'FULL_TIME' }] }),
+        staff({
+          contracts: [
+            { contractId: 7, employmentType: 'FULL_TIME', ...NO_ALLOWANCES },
+          ],
+        }),
       ]);
       await service.create(9, 30, '2026-10');
       const { data } = created();
@@ -598,7 +618,11 @@ describe('PayslipDraftService', () => {
 
     it('계약 유형이 비어 있으면 직원 레코드의 고용 형태를 쓴다', async () => {
       prisma.staffMember.findMany.mockResolvedValue([
-        staff({ contracts: [{ contractId: 7, employmentType: null }] }),
+        staff({
+          contracts: [
+            { contractId: 7, employmentType: null, ...NO_ALLOWANCES },
+          ],
+        }),
       ]);
       await service.create(9, 30, '2026-10');
       expect(created().data.employmentType).toBe('FULL_TIME');
@@ -672,8 +696,8 @@ describe('PayslipDraftService', () => {
       prisma.staffMember.findMany.mockResolvedValue([
         staff({
           contracts: [
-            { contractId: 8, employmentType: 'PART_TIME' },
-            { contractId: 7, employmentType: 'PART_TIME' },
+            { contractId: 8, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
+            { contractId: 7, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
           ],
         }),
       ]);
@@ -699,8 +723,8 @@ describe('PayslipDraftService', () => {
       prisma.staffMember.findMany.mockResolvedValue([
         staff({
           contracts: [
-            { contractId: 8, employmentType: 'PART_TIME' },
-            { contractId: 7, employmentType: 'PART_TIME' },
+            { contractId: 8, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
+            { contractId: 7, employmentType: 'PART_TIME', ...NO_ALLOWANCES },
           ],
         }),
       ]);
@@ -724,6 +748,254 @@ describe('PayslipDraftService', () => {
       await expect(service.create(9, 30, '2026-10')).rejects.toBeInstanceOf(
         ConflictException,
       );
+    });
+  });
+
+  describe('식대 · 자가운전보조금 · 육아수당 — 참조 계약 금액(PAY-24, WHALEERP-815)', () => {
+    const ALLOWANCE_MASTERS = [
+      MASTERS[0],
+      MASTERS[1],
+      {
+        payslipItemMasterId: 10,
+        itemCode: 'CAR_ALLOWANCE',
+        name: '자가운전보조금',
+        category: 'EARNING',
+        isTaxFree: true,
+      },
+      {
+        payslipItemMasterId: 11,
+        itemCode: 'CHILDCARE_ALLOWANCE',
+        name: '육아수당',
+        category: 'EARNING',
+        isTaxFree: true,
+      },
+      ...MASTERS.slice(2),
+    ];
+    const contract = (over: object = {}) => ({
+      contractId: 7,
+      employmentType: 'FULL_TIME',
+      mealAllowanceAmount: 200_000,
+      carAllowanceAmount: 100_000,
+      childcareAllowanceAmount: 100_000,
+      ...over,
+    });
+    const itemOf = (id: number) =>
+      created().data.payslipItems.createMany.data.find(
+        (i) => i.payslipItemMasterId === id,
+      );
+
+    beforeEach(() => {
+      prisma.payslipItemMaster.findMany.mockResolvedValue(ALLOWANCE_MASTERS);
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({ contracts: [contract()] }),
+      ]);
+      calculate.mockResolvedValue({ ...NOTHING, basePay: 650_000 });
+    });
+
+    it('작성 대상을 읽을 때 계약의 세 금액을 함께 읽는다 — 쿼리가 늘지 않는다', async () => {
+      await service.create(9, 30, '2026-10');
+      expect(
+        (staffWhere().select.contracts as unknown as { select: object }).select,
+      ).toEqual({
+        contractId: true,
+        employmentType: true,
+        mealAllowanceAmount: true,
+        carAllowanceAmount: true,
+        childcareAllowanceAmount: true,
+      });
+    });
+
+    it('세 줄을 계약 금액으로 채운다 — 고친 값 칸에, 넣은 것으로, 계산값 · 시간 · 계산식 없이. 지급 총액 = 실지급액 = 계산 항목 + 세 금액', async () => {
+      await service.create(9, 30, '2026-10');
+      const filled = (id: number, amount: number) => ({
+        payslipItemMasterId: id,
+        itemCategory: 'EARNING',
+        itemName: expect.any(String) as unknown,
+        isTaxFree: true,
+        calculatedAmount: null,
+        adjustedAmount: amount,
+        isEntered: true,
+        workMinutes: null,
+        calculationText: null,
+      });
+      expect(itemOf(9)).toEqual(filled(9, 200_000));
+      expect(itemOf(10)).toEqual(filled(10, 100_000));
+      expect(itemOf(11)).toEqual(filled(11, 100_000));
+      // 계산 항목은 그대로
+      expect(itemOf(1)).toMatchObject({
+        calculatedAmount: 650_000,
+        adjustedAmount: null,
+        isEntered: true,
+      });
+      expect(created().data).toMatchObject({
+        grossPayAmount: 1_050_000,
+        totalDeductionAmount: 0,
+        netPayAmount: 1_050_000,
+      });
+      // 처리 이력은 「초안 생성」 한 줄뿐 — 계약에서 가져왔다는 줄을 따로 두지 않는다
+      expect(created().data.payslipLogs.create).toMatchObject({
+        summary: '초안 생성',
+      });
+    });
+
+    it('계약 칸이 비면(null) 미입력, 0 이면 0 을 넣은 것으로 — 합계에는 넣은 금액만', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: null,
+              carAllowanceAmount: 0,
+              childcareAllowanceAmount: 150_000,
+            }),
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-10');
+      expect(itemOf(9)).toMatchObject({
+        calculatedAmount: null,
+        adjustedAmount: null,
+        isEntered: false,
+      });
+      expect(itemOf(10)).toMatchObject({
+        calculatedAmount: null,
+        adjustedAmount: 0,
+        isEntered: true,
+      });
+      expect(itemOf(11)).toMatchObject({
+        adjustedAmount: 150_000,
+        isEntered: true,
+      });
+      expect(created().data).toMatchObject({
+        grossPayAmount: 800_000,
+        netPayAmount: 800_000,
+      });
+    });
+
+    it('기간 중 계약 변경이면 나누지 않고 참조 계약(가장 늦게 시작한 계약) 금액 — 「기간 중 계약 변경」 사유는 붙는다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({ contractId: 8, mealAllowanceAmount: 200_000 }),
+            contract({ contractId: 7, mealAllowanceAmount: 100_000 }),
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-10');
+      expect(created().data.contractId).toBe(8);
+      expect(itemOf(9)).toMatchObject({ adjustedAmount: 200_000 });
+      expect(
+        created().data.payslipReviewReasons.createMany.data.map(
+          (r) => r.reviewReason,
+        ),
+      ).toEqual(['CONTRACT_CHANGED']);
+    });
+
+    it('정직원 — 원천징수 줄 없이 3.3% 꺼짐, 세 줄은 채운다', async () => {
+      await service.create(9, 30, '2026-10');
+      const { data } = created();
+      expect(data.isWithholdingApplied).toBe(false);
+      expect(
+        data.payslipItems.createMany.data.map((i) => i.itemCategory),
+      ).not.toContain('WITHHOLDING');
+      expect(itemOf(9)).toMatchObject({ adjustedAmount: 200_000 });
+    });
+
+    it('파트타이머 — 고용 형태로 가르지 않고 똑같이 채우고, 3.3% 켬이어도 지급 총액에 세 금액이 들어간다(PAY-03)', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({ contracts: [contract({ employmentType: 'PART_TIME' })] }),
+      ]);
+      await service.create(9, 30, '2026-10');
+      const { data } = created();
+      expect(data).toMatchObject({
+        employmentType: 'PART_TIME',
+        isWithholdingApplied: true,
+        grossPayAmount: 1_050_000,
+        netPayAmount: 1_050_000,
+      });
+      expect(itemOf(11)).toMatchObject({ adjustedAmount: 100_000 });
+      expect(itemOf(28)).toMatchObject({ isEntered: false });
+    });
+
+    it('계산 항목을 셈할 수 없어도(고용 형태가 섞인 기간 등) 세 줄은 계약 금액으로 채운다', async () => {
+      calculate.mockResolvedValue(NOTHING);
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({ contractId: 8, employmentType: 'PART_TIME' }),
+            contract({ contractId: 7, employmentType: 'FULL_TIME' }),
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-10');
+      expect(itemOf(1)).toMatchObject({ isEntered: false });
+      expect(itemOf(9)).toMatchObject({ adjustedAmount: 200_000 });
+      expect(created().data).toMatchObject({
+        grossPayAmount: 400_000,
+        netPayAmount: 400_000,
+      });
+    });
+
+    it('계산 항목 + 세 금액이 Int 범위를 넘으면 400 「금액 합계가 너무 큽니다.」 — 만들지 않는다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: 2_147_483_647 - 650_000 - 200_000 + 1,
+            }),
+          ],
+        }),
+      ]);
+      const result = service.create(9, 30, '2026-10');
+      await expect(result).rejects.toBeInstanceOf(BadRequestException);
+      await expect(result).rejects.toThrow('금액 합계가 너무 큽니다.');
+      expect(prisma.payslip.create).not.toHaveBeenCalled();
+    });
+
+    it('합계가 정확히 Int 최댓값이면 만든다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: 2_147_483_647 - 650_000 - 200_000,
+            }),
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-10');
+      expect(created().data).toMatchObject({
+        grossPayAmount: 2_147_483_647,
+        netPayAmount: 2_147_483_647,
+      });
+    });
+
+    it('일괄 초안도 같은 값으로 만든다', async () => {
+      await service.bulkCreate(9, '2026-10');
+      expect(itemOf(9)).toMatchObject({
+        adjustedAmount: 200_000,
+        isEntered: true,
+      });
+      expect(itemOf(10)).toMatchObject({ adjustedAmount: 100_000 });
+      expect(itemOf(11)).toMatchObject({ adjustedAmount: 100_000 });
+      expect(created().data).toMatchObject({
+        grossPayAmount: 1_050_000,
+        netPayAmount: 1_050_000,
+      });
+    });
+
+    it('일괄 초안도 합계가 Int 범위를 넘으면 400 — 건너뛰지 않는다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            contract({
+              mealAllowanceAmount: 2_147_483_647 - 650_000 - 200_000 + 1,
+            }),
+          ],
+        }),
+      ]);
+      const result = service.bulkCreate(9, '2026-10');
+      await expect(result).rejects.toBeInstanceOf(BadRequestException);
+      await expect(result).rejects.toThrow('금액 합계가 너무 큽니다.');
+      expect(prisma.payslip.create).not.toHaveBeenCalled();
     });
   });
 

@@ -9,6 +9,12 @@ import {
   needsLocationReconsent,
 } from './location-consent-state';
 import { currentLocationTermsVersion } from './location-terms';
+import {
+  currentStaffTerms,
+  outdatedStaffTerms,
+  staffTermsLogs,
+  staffTermsTypeCode,
+} from './staff-terms';
 
 @Injectable()
 export class MyProfileService {
@@ -67,6 +73,16 @@ export class MyProfileService {
       throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
     const locationConsent = locationConsentOf(account.locationConsents);
     const termsVersion = await currentLocationTermsVersion(this.prisma);
+    // 다시 동의할 약관(WHALEERP-818) — 동의한 적이 있는 계정만 본다. 시행 중인 필수 약관이 없으면 받을 수 없으니 묻지 않는다
+    const staffTerms = account.termsAgreedAt
+      ? await currentStaffTerms(this.prisma)
+      : null;
+    const reagreementTerms = staffTerms
+      ? outdatedStaffTerms(
+          staffTerms,
+          await staffTermsLogs(this.prisma, accountId),
+        )
+      : [];
 
     return {
       accountId: account.accountId,
@@ -90,6 +106,7 @@ export class MyProfileService {
         needsReconsent: needsLocationReconsent(locationConsent, termsVersion),
       },
       needsTermsAgreement: account.termsAgreedAt === null,
+      reagreementTermsTypeCodes: reagreementTerms.map(staffTermsTypeCode),
       // 바꾼 적이 없으면 가입 때 정한 비밀번호다.
       passwordChangedAt:
         account.accountChangeHistories[0]?.changedAt ?? account.createdAt,

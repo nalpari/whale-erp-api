@@ -44,6 +44,7 @@ export const DETAIL_SELECT = {
   // 4대보험 가입 여부(payslipInsurance)를 셀 직원 레코드 — 응답에는 싣지 않는다
   staffMemberId: true,
   isWithholdingApplied: true,
+  isPremiumApplied: true,
   // 상세 응답에는 싣지 않는다 — PDF 의 직원 이름 · 파일 이름에만 쓴다
   staffMember: { select: { name: true } },
   payslipItems: {
@@ -182,6 +183,8 @@ export class MyPayslipsService {
       detail: {
         ...toSummary(row, names(row.storeId)),
         isWithholdingApplied: row.isWithholdingApplied,
+        // 검토 중이면 항목처럼 싣지 않는다 — 키는 두고 null(PAY-20, WHALEERP-813)
+        isPremiumApplied: row.status === 'SENT' ? row.isPremiumApplied : null,
         ...insurance,
         items: row.status === 'SENT' ? items : [],
         // 일자별 근무 내역(WHALEERP-794) — 검토 중이면 items 와 같이 싣지 않는다(PAY-20)

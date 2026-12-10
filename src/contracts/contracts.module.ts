@@ -14,6 +14,8 @@ import { ContractFilesService } from './contract-files.service';
 import { ContractNoticeService } from './contract-notice.service';
 import { ContractPurgeScheduler, ContractPurgeService } from './contract-purge';
 import { ContractSendController } from './contract-send.controller';
+import { ContractTemplatesController } from './contract-templates.controller';
+import { ContractTemplatesService } from './contract-templates.service';
 import { ContractSendService } from './contract-send.service';
 import { ContractsController } from './contracts.controller';
 import { ContractsService } from './contracts.service';
@@ -36,7 +38,9 @@ import { MyContractsService } from './my-contracts.service';
     AlimtalkModule,
     NotificationsModule,
   ],
+  // 템플릿(contracts/templates)은 근로계약(contracts/:contractId)보다 먼저 — Nest 는 등록 순서대로 경로를 맞춘다
   controllers: [
+    ContractTemplatesController,
     ContractsController,
     ContractSendController,
     MyContractsController,
@@ -45,6 +49,7 @@ import { MyContractsService } from './my-contracts.service';
   ],
   providers: [
     ContractsService,
+    ContractTemplatesService,
     ContractDeliveryService,
     ContractSendService,
     MyContractsService,

@@ -15,7 +15,7 @@ import { StaffMemberPayrollAccountDto } from '../../staff-members/dto/staff-memb
 
 /** 공용 enum 스키마 PayslipReviewReason 의 설명 — 이 enum 을 쓰는 칸의 설명이 공용 스키마에 올라가지 않게 두 칸 모두 같은 값을 준다 */
 const REVIEW_REASON_ENUM_DESCRIPTION =
-  '급여명세서 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함';
+  '급여명세서 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함';
 
 /** 일자별 근무 내역의 날짜 줄(WHALEERP-794, S-DOVWAR) — 금액은 계산에 쓴 원 단위 값(PAY-23) */
 export class PayslipWorkDayDto {
@@ -75,7 +75,7 @@ export class PayslipWorkWeekDto {
 }
 
 /**
- * 파트타이머 명세서 일자별 근무 내역(WHALEERP-794, S-DOVWAR · PAY-23). 날짜 줄(+ 앞 달 근무 연장 가산) 합 = 기본급 + 연장수당,
+ * 파트타이머 명세서 일자별 근무 내역(WHALEERP-794, S-DOVWAR · PAY-23). 날짜 줄(+ 앞 달 근무 연장 가산) 합 = 기본급 + 연장근로수당,
  * 주휴 줄 합 = 주휴수당(계산값 기준). 소계 · 주휴 시간 · 안내 여부는 api 가 셈하고 화면은 그대로 쓴다
  */
 export class PayslipWorkBreakdownDto {
@@ -84,8 +84,8 @@ export class PayslipWorkBreakdownDto {
   /** 급여 소계 = Σ weeks.totalAmount */
   totalAmount: number;
   /**
-   * 표 아래 「계산값 기준 내역이며 고친 금액과 다를 수 있습니다」를 보일지. 기본급 · 주휴수당 · 연장수당 줄 가운데 고친 값이 있거나,
-   * Σ 기본분 ≠ 기본급 계산값 · Σ 연장분 + Σ 앞 달 연장 가산 ≠ 연장수당 계산값 · Σ 주휴 ≠ 주휴수당 계산값이면 true(세 줄 가운데 없는 줄 ·
+   * 표 아래 「계산값 기준 내역이며 고친 금액과 다를 수 있습니다」를 보일지. 기본급 · 주휴수당 · 연장근로수당 줄 가운데 고친 값이 있거나,
+   * Σ 기본분 ≠ 기본급 계산값 · Σ 연장분 + Σ 앞 달 연장 가산 ≠ 연장근로수당 계산값 · Σ 주휴 ≠ 주휴수당 계산값이면 true(세 줄 가운데 없는 줄 ·
    * 계산값 null 도 true)
    */
   isDifferentFromItems: boolean;
@@ -127,8 +127,8 @@ export class PayslipListItemDto {
   /** 발송일 — 성공한 발송 이력 중 가장 늦은 시각. 발송 전이면 null */
   lastSentAt: Date | null;
   /**
-   * 검토 대기 사유(WHALEERP-234) — 확인하지 않은 검토 사유와 공제 미입력(공제 칸으로 판정, 운영 정책 v221 PAY-06). 하나라도
-   * 있으면 검토 대기다. 사유 다섯 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함 — 의
+   * 검토 대기 사유(WHALEERP-234) — 확인하지 않은 검토 사유와 금액 미입력(공제 칸 · 붙인 상여 줄로 판정, 운영 정책 PAY-06 · WHALEERP-796). 하나라도
+   * 있으면 검토 대기다. 사유 다섯 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함 — 의
    * 순서. 작성 중 · 검토 중이 아니면 빈 배열, 가린 줄은 null
    */
   @ApiProperty({
@@ -155,7 +155,7 @@ export class PayslipListResponseDto {
   total: number;
   /** 그 달 · 관리 범위의 상태 건수. 상태 필터와 상관없고 점포 · 직원명 필터는 따른다 — 직원명으로 거르면 가린 줄은 빼고, 아니면 가린 줄도 센다 */
   statusCounts: PayslipStatusCountsDto;
-  /** 그 달 · 고른 점포(직원명으로 거르면 그 이름)의 검토 대기 명세서 수 — 본사 역할에게 가린 줄은 세지 않는다(ATT-30, 운영 정책 v218 — 검토 대기(근태 이상 · 공제 미입력) 여부가 드러나지 않게). 관리자 웹 건수 줄의 「검토 대기 N」 꼬리표 */
+  /** 그 달 · 고른 점포(직원명으로 거르면 그 이름)의 검토 대기 명세서 수 — 본사 역할에게 가린 줄은 세지 않는다(ATT-30, 운영 정책 v218 — 검토 대기(근태 이상 · 금액 미입력) 여부가 드러나지 않게). 관리자 웹 건수 줄의 「검토 대기 N」 꼬리표 */
   reviewPendingCount: number;
 }
 
@@ -174,15 +174,17 @@ export class PayslipItemDto {
   calculatedAmount: number | null;
   /** 관리자 수정값 */
   adjustedAmount: number | null;
-  /** 입력 여부 — 공제 미입력과 0 을 가른다 */
+  /** 입력 여부 — 미입력과 0 을 가른다 */
   isEntered: boolean;
-  /** 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근무수당은 관리자가 넣은 값. 없으면 null(WHALEERP-755) */
+  /** 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근로수당은 관리자가 넣은 값. 없으면 null(WHALEERP-755) */
   workMinutes: number | null;
   /**
-   * 한 줄 계산식(「8.0시간 × 10,320원 × 1.5배」, WHALEERP-755). 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」(연장수당은
-   * 「8.0시간 · 직접 입력」), 야간 · 휴일근무수당은 「2.0시간」. 계산하지 않은 줄 · 2026-11-24 전에 만든 줄은 null
+   * 한 줄 계산식(「8.0시간 × 10,320원 × 1.5배」, WHALEERP-755). 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」(연장근로수당은
+   * 「8.0시간 · 직접 입력」), 야간 · 휴일근로수당은 「2.0시간」. 계산하지 않은 줄 · 2026-11-24 전에 만든 줄은 null
    */
   calculationText: string | null;
+  /** 상여 종류 코드(BONUS_TYPE 상세 코드) — 종류를 골라 붙인 상여 줄만. 다른 줄 · 종류 없는 옛 「상여」 줄은 null(WHALEERP-796). 상여 줄은 itemCode 가 BONUS, 종류 이름은 itemName */
+  bonusTypeCode: string | null;
 }
 
 export class PayslipReviewReasonDto {

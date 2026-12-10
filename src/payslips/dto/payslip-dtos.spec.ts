@@ -86,7 +86,7 @@ describe('SavePayslipDto (금액 저장)', () => {
   );
 
   it.each([undefined, null, 0, 30, 61, 44_640])(
-    '근무시간 %p 분은 받는다 — 30분 단위는 야간 · 휴일근무수당 줄만 서비스가 본다(WHALEERP-755, PR #317 리뷰)',
+    '근무시간 %p 분은 받는다 — 30분 단위는 야간 · 휴일근로수당 줄만 서비스가 본다(WHALEERP-755, PR #317 리뷰)',
     (workMinutes) =>
       expect(save({ amount: 0, workMinutes }).failed).toEqual([]),
   );
@@ -121,6 +121,18 @@ describe('SavePayslipDto (금액 저장)', () => {
     expect(await out({ workMinutes: null })).toBeNull();
     expect(await out({ workMinutes: 120 })).toBe(120);
   });
+
+  it.each([undefined, null, 'PERFECT_ATTENDANCE', 'A', `A${'B'.repeat(19)}`])(
+    '상여 종류 코드 %p 는 받는다(WHALEERP-796)',
+    (bonusTypeCode) =>
+      expect(save({ amount: 0, bonusTypeCode }).failed).toEqual([]),
+  );
+
+  it.each(['', 'perfect', '1BONUS', 'A-B', `A${'B'.repeat(20)}`, 3])(
+    '상여 종류 코드 %p 는 400 — 대문자로 시작하는 대문자 · 숫자 · 밑줄 20자까지',
+    (bonusTypeCode) =>
+      expect(save({ amount: 0, bonusTypeCode }).failed).toEqual(['items']),
+  );
 
   it('금액 칸이 아예 없으면 400', () => {
     const dto = plainToInstance(SavePayslipDto, {

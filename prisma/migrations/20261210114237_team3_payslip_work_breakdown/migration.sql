@@ -1,6 +1,6 @@
 -- 파트타이머 급여명세서 일자별 근무 내역 payslip_work_days · payslip_work_weeks (WHALEERP-794 · 운영 정책 PAY-23 · 명세 S-DOVWAR).
 --
--- 파트타이머 명세서의 기본급 · 연장수당 · 주휴수당은 날마다(기본분 · 연장분 각각) · 주마다(주휴) 원 단위 HALF_UP 한 값의 합이다(PAY-23).
+-- 파트타이머 명세서의 기본급 · 연장근로수당 · 주휴수당은 날마다(기본분 · 연장분 각각) · 주마다(주휴) 원 단위 HALF_UP 한 값의 합이다(PAY-23).
 -- 그 줄을 계산에 쓴 원 단위 값 그대로 저장해 관리자 웹 · 직원 앱 · 명세서 PDF 가 같은 표를 보인다. 초안 생성 · 「출퇴근으로 다시 계산」 ·
 -- 가산 스위치 변경 때 지우고 새로 쓰고, 손수정 · 확정 · 발송 · 출퇴근 보정으로는 바뀌지 않는다. 정직원 · 세 금액 미계산(고용 형태 섞임 ·
 -- 시급 없음) 명세서와 이 기능 전에 만든 명세서는 행이 없다(되채우지 않는다). 주 소계 · 주휴 시간(÷ 5) · 급여 소계 · 요일은 저장하지
@@ -79,7 +79,7 @@ COMMENT ON COLUMN "payslip_work_weeks"."week_start_date" IS '주 시작일 — �
 COMMENT ON COLUMN "payslip_work_weeks"."worked_minutes" IS '주간 근무 분 — 그 주 급여 기간 안 날의 근무 분 합. 앞 달 날 근무는 넣지 않는다';
 COMMENT ON COLUMN "payslip_work_weeks"."prior_month_overtime_minutes" IS '앞 달 근무 연장 분 — 앞 달 날에 매긴 주 40시간 초과 연장. 이 달이 달 걸친 주 전체를 맡을 때만';
 COMMENT ON COLUMN "payslip_work_weeks"."prior_month_overtime_hourly_wage" IS '앞 달 근무 연장 시급 — 그 연장이 매겨진 앞 달 날 가운데 가장 늦은 날의 시급. 연장 분이 0 이면 NULL';
-COMMENT ON COLUMN "payslip_work_weeks"."prior_month_overtime_amount" IS '앞 달 근무 연장 가산 — 앞 달 날마다 HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 의 합, 연장수당에 든다. 가산 끔이면 0. 계산에 쓴 원 단위 값';
+COMMENT ON COLUMN "payslip_work_weeks"."prior_month_overtime_amount" IS '앞 달 근무 연장 가산 — 앞 달 날마다 HALF_UP(분 × 시급 × (배율 − 1) ÷ 60) 의 합, 연장근로수당에 든다. 가산 끔이면 0. 계산에 쓴 원 단위 값';
 COMMENT ON COLUMN "payslip_work_weeks"."weekly_holiday_status" IS '주휴 지급 여부 — 지급 · 소정 주 15시간 미만 · 소정근로일 결근 · 근로계약 기간 밖 날 포함 · 앞 달 명세서에서 지급 · 다음 달 명세서에서 셈';
 COMMENT ON COLUMN "payslip_work_weeks"."prior_month_worked_minutes" IS '주휴에 넣은 앞 달 근무 분 — 하루 연장 뺀, 40시간 상한 전. 지급이고 그 주에 앞 달 날이 들어갔을 때만';
 COMMENT ON COLUMN "payslip_work_weeks"."weekly_holiday_base_minutes" IS '주휴 기준 분 — min(그 주 근무 − 하루 연장, 2400). 지급이 아니면 0';

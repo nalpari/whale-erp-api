@@ -51,6 +51,8 @@ import {
   CreatedContractResponseDto,
 } from './dto/create-contract.dto';
 import { MinimumWageResponseDto } from './dto/minimum-wage.response.dto';
+import { TaxFreeLimitsResponseDto } from './dto/tax-free-limits.response.dto';
+import { taxFreeLimitsResponse } from './tax-free-limit';
 import { ListContractsQueryDto } from './dto/list-contracts-query.dto';
 import { ListStoreOptionsQueryDto } from './dto/list-store-options-query.dto';
 import { StoreOptionListResponseDto } from './dto/store-option.response.dto';
@@ -283,6 +285,17 @@ export class ContractsController {
     return 'problem' in minimum
       ? { hourlyWage: null, problem: minimum.problem }
       : { hourlyWage: minimum.hourlyWage, problem: null };
+  }
+
+  /**
+   * 지금 식대 · 자가운전보조금 월 비과세 상한(공통코드 TAX_FREE_LIMIT) — 작성 · 이어 쓰기 화면이 두 칸의 입력 상한으로 쓴다
+   * (WHALEERP-817). 저장도 같은 값으로 다시 본다. `:contractId` 보다 먼저 둔다.
+   */
+  @Get('tax-free-limits')
+  @MenuPermission(['create', 'update'])
+  @ApiOkResponse({ type: TaxFreeLimitsResponseDto })
+  async taxFreeLimits(): Promise<TaxFreeLimitsResponseDto> {
+    return taxFreeLimitsResponse(await this.contracts.taxFreeLimits());
   }
 
   /** 작성 화면을 다시 채울 값 — 작성 중 근로계약서 이어 쓰기 */

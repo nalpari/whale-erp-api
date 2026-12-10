@@ -84,6 +84,7 @@ describe('MyPayslipsService', () => {
           summary({
             staffMemberId: 30,
             isWithholdingApplied: true,
+            isPremiumApplied: true,
             payslipItems: [item],
             staffMember: { name: '유하람' },
             payslipWorkDays: [],
@@ -393,6 +394,7 @@ describe('MyPayslipsService', () => {
       await expect(service.findOne(3, 40, NOW)).resolves.toEqual({
         ...shown,
         isWithholdingApplied: true,
+        isPremiumApplied: true,
         isHealthPensionInsured: true,
         isEmploymentInjuryInsured: true,
         items: [
@@ -420,10 +422,29 @@ describe('MyPayslipsService', () => {
         workMinutes: true,
         calculationText: true,
       });
+      expect(select.isPremiumApplied).toBe(true);
       expect(select.payslipItems.orderBy).toEqual([
         { payslipItemMaster: { sortOrder: 'asc' } },
         { payslipItemId: 'asc' },
       ]);
+    });
+
+    it('가산을 끈 발송 명세서는 isPremiumApplied false — 앱 · PDF 가 지급 아래 안내 문장을 보인다(PAY-05, WHALEERP-813)', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(
+        summary({
+          staffMemberId: 30,
+          isWithholdingApplied: true,
+          isPremiumApplied: false,
+          payslipItems: [item],
+          staffMember: { name: '유하람' },
+          payslipWorkDays: [],
+          payslipWorkWeeks: [],
+        }),
+      );
+      await expect(service.findOne(3, 40, NOW)).resolves.toMatchObject({
+        correcting: false,
+        isPremiumApplied: false,
+      });
     });
   });
 
@@ -545,14 +566,17 @@ describe('MyPayslipsService', () => {
         summary({
           status: 'CONFIRMED',
           isWithholdingApplied: true,
+          isPremiumApplied: false,
           payslipItems: [item],
           staffMember: { name: '유하람' },
         }),
       );
+      // 가산 적용 값도 항목처럼 싣지 않는다 — 키는 두고 null(PAY-20, WHALEERP-813)
       await expect(service.findOne(3, 40, NOW)).resolves.toMatchObject({
         status: 'CONFIRMED',
         correcting: true,
         netPayAmount: null,
+        isPremiumApplied: null,
         items: [],
       });
     });

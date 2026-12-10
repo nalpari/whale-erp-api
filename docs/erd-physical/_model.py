@@ -241,8 +241,11 @@ ADD = {
                       ("item_name", "", "비과세 여부", "bool", "is_tax_free", "발송 당시 값을 박아 둔다"),
                       # 임금명세서 기재사항(근로기준법 시행령 제27조의2 5호) — 계산방법과 연장 · 야간 · 휴일근로 시간 수. 기간 중 시급이 바뀌면
                       # 금액만으로 식을 다시 만들 수 없고 발송한 문서의 식은 바뀌지 않아야 해서 api 가 만들어 박아 둔다 (WHALEERP-755, 2026-11-20 김지영)
-                      (None, "", "근무시간", "int", "work_minutes", "계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근무수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24)"),
-                      (None, "", "계산식", "text", "calculation_text", "한 줄 계산식 — 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」. 계산하지 않으면 NULL (WHALEERP-755, 2026-11-24)")],
+                      (None, "", "근무시간", "int", "work_minutes", "계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근로수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24)"),
+                      (None, "", "계산식", "text", "calculation_text", "한 줄 계산식 — 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」. 계산하지 않으면 NULL (WHALEERP-755, 2026-11-24)"),
+                      # 상여는 상여 종류(BP 공통코드 BONUS_TYPE)마다 한 줄 — 종류 이름은 item_name 에 붙일 때 이름으로 박는다. code_items 는 키가
+                      # (group, item, bp) 이고 BP 가 지울 수 있어 외래키를 걸지 않는다 (WHALEERP-796, 2026-12-08)
+                      (None, "", "상여 종류 코드", "text", "bonus_type_code", "BONUS_TYPE 상세 코드, 상여 줄만. 이름은 item_name 에 붙일 때 이름. 옛 상여 줄은 NULL. (명세서, 항목, 이 칸)은 SQL 전용 NULLS NOT DISTINCT 고유 인덱스 (WHALEERP-796, 2026-12-08)")],
     "notification_recipients": [(None, "", "생성 일시", "datetime", "created_at", "")],
     "posts": [(None, "FK", "등록 관리자", "id", "created_by", ""),
               (None, "", "등록 일시", "datetime", "created_at", "")],
@@ -371,7 +374,7 @@ ENUMS = {
     ("payslip_items", "item_category"): ("payslip_item_category", ["EARNING", "BASIC", "ADDITIONAL", "WITHHOLDING"],
                                          "지급 · 기본 공제 · 추가 공제 · 원천징수"),
     ("payslip_review_reasons", "review_reason"): ("payslip_review_reason", ["MISSING_ATTENDANCE", "AFTER_CONTRACT_END", "CONTRACT_CHANGED", "DEDUCTION_MISSING", "ATTENDANCE_NEEDS_REVIEW"],
-                                                  "출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함"),
+                                                  "출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함"),
     ("payslip_dispatches", "channel"): ("payslip_dispatch_channel", ["EMAIL", "PUSH"], "이메일 · 앱 푸시"),
     ("payslip_dispatches", "status"): _SEND,
     ("payslip_logs", "log_type"): ("payslip_log_type", ["DRAFT", "EDIT", "CONFIRM", "CANCEL_CONFIRMATION", "SEND"],
@@ -467,6 +470,8 @@ PHYS = {
     ("payslip_item_masters", "is_active"): {"default": "true"},
     # 한 줄 계산식 — 화면 한 줄 · PDF 한 줄에 드는 길이로 막는다 (WHALEERP-755)
     ("payslip_items", "calculation_text"): {"type": "varchar(200)"},
+    # 상여 종류 코드 — 공통코드 상세 코드 길이 (WHALEERP-796)
+    ("payslip_items", "bonus_type_code"): {"type": "varchar(20)"},
 }
 
 # PK · 외래키 말고는 NOT NULL 을 두지 않는 테이블. 근로계약서를 다 채우지 않고 임시저장할 수 있게 한다(2026-10-08).
@@ -542,7 +547,6 @@ UNIQUES = [
     ("invitations", ["invitation_token"], '"invitation_token" IS NOT NULL', "토큰은 가입 초대·재초대만"),
     ("location_consents", ["account_id"], '"withdrawn_at" IS NULL', "철회하지 않은 동의는 계정당 하나"),
     ("payslips", ["staff_member_id", "period_start_date", "period_end_date"], None, "같은 기간 중복 생성 차단"),
-    ("payslip_items", ["payslip_id", "payslip_item_master_id"], None, "명세서 한 장에 같은 항목 한 줄"),
     ("payslip_item_masters", ["item_code"], None, "항목 코드 (2026-10-07 재영)"),
     ("password_reset_links", ["token_hash"], None, "링크는 토큰 해시로 찾는다"),
     ("post_attachments", ["post_id", "sort_order"], '"is_deleted" = false',
@@ -559,7 +563,7 @@ UNIQUES = [
     ("alimtalk_send_logs", ["reference_key"], None, "결과 리포트의 REFKEY 로 이력 한 행을 찾는다 (PR #6 팀 리뷰)"),
 ]
 # 고유 인덱스 이름이 63바이트를 넘을 때만 따로 정한다(넘으면 PostgreSQL 이 오류 없이 자른다). 기본은 {table}_{cols}_key.
-KEY_NAMES = {}
+KEY_NAMES = {("payslip_items", ("payslip_id", "payslip_item_master_id", "bonus_type_code")): "payslip_items_payslip_id_master_id_bonus_type_code_key"}
 # 고유 인덱스에서 칸 대신 식으로 거는 것 (테이블, 칸) → 식. 길어질 수 있는 키를 btree 한 행 한도(약 2.7KB) 아래로 묶는다 —
 # 일괄 저장 범위 키는 점포 수만큼 길어진다(전체 점포면 수백 개).
 KEY_EXPR = {("bulk_exports", "scope_key"): 'md5("scope_key")'}
@@ -572,6 +576,8 @@ def key_name(table, cols):
 UNIQUES_NND = [
     ("post_audiences", ["post_id", "audience_type", "service_code"], 'true',
      "게시물마다 대상 한 번. 부가서비스가 아닌 대상(service_code NULL)끼리도 겹치지 않게 NULLS NOT DISTINCT"),
+    ("payslip_items", ["payslip_id", "payslip_item_master_id", "bonus_type_code"], 'true',
+     "명세서 한 장에 같은 항목 한 줄, 상여만 종류마다 한 줄 — 종류 없는 줄(NULL)끼리도 겹치지 않게 NULLS NOT DISTINCT (WHALEERP-796)"),
 ]
 
 # CHECK 제약: (테이블, 이름 접미, 식)

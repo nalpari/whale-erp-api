@@ -487,6 +487,8 @@ export class BulkExportsService {
       const detail = {
         ...toSummary(row, names(row.storeId)),
         isWithholdingApplied: row.isWithholdingApplied,
+        // 발송 완료만 읽으므로 늘 true/false — 가산을 끈 명세서면 지급 아래 안내 문장(PAY-05, WHALEERP-813)
+        isPremiumApplied: row.isPremiumApplied,
         ...insuranceOf(row),
         items,
         // 일자별 근무 내역(WHALEERP-794) — 발송 완료 명세서만 담으므로 직원 앱 PDF 와 같다

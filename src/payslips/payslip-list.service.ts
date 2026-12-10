@@ -35,10 +35,11 @@ import {
   PayslipSummaryResponseDto,
 } from './dto/payslip.response.dto';
 import {
+  BONUS_ITEM_CODE,
   dateOnly,
   EMPLOYMENT_INJURY_ITEM_CODES,
   HEALTH_PENSION_ITEM_CODES,
-  isShown,
+  isAmountMissing,
   ITEM_ORDER,
   monthRange,
   pickedStores,
@@ -68,8 +69,8 @@ import {
 const STATUSES = Object.values(PayslipStatus);
 
 /**
- * 검토 대기 사유 다섯 — 이 순서로 보인다(WHALEERP-234). 공제 미입력(DEDUCTION_MISSING)은 사유 행으로 남기지 않고 공제 칸으로
- * 판정한다(운영 정책 v221 PAY-06) — 확정은 지금처럼 막는다.
+ * 검토 대기 사유 다섯 — 이 순서로 보인다(WHALEERP-234). 금액 미입력(DEDUCTION_MISSING — 표시 이름 「금액 미입력」)은 사유 행으로
+ * 남기지 않고 공제 칸 · 종류 있는 상여 줄로 판정한다(운영 정책 PAY-06, WHALEERP-796) — 확정은 지금처럼 막는다.
  */
 export const REVIEW_PENDING_REASONS = [
   'MISSING_ATTENDANCE',
@@ -79,15 +80,15 @@ export const REVIEW_PENDING_REASONS = [
   'ATTENDANCE_NEEDS_REVIEW',
 ] as const satisfies readonly PayslipReviewReasonValue[];
 
-/** 사유 행으로 남는 검토 대기 사유 — 공제 미입력 말고 넷 */
+/** 사유 행으로 남는 검토 대기 사유 — 금액 미입력 말고 넷 */
 const STORED_REVIEW_REASONS = REVIEW_PENDING_REASONS.filter(
   (r) => r !== 'DEDUCTION_MISSING',
 );
 
 /**
- * 공제 미입력 — 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세 대신 원천징수, 4대보험은 근로계약에서
- * 가입한 것만 — WHALEERP-756. 미가입이어도 0 아닌 금액 줄은 보이지만 미입력 줄은 금액이 없어 숨는다) 중 넣지 않은 줄이 있다.
- * 확정이 막는 조건(PayslipEditService.confirm, `isShown`)과 같다. 가입 여부는
+ * 금액 미입력 — 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세 대신 원천징수, 4대보험은 근로계약에서
+ * 가입한 것만 — WHALEERP-756. 미가입이어도 0 아닌 금액 줄은 보이지만 미입력 줄은 금액이 없어 숨는다) 또는 종류 있는 상여 줄(옛
+ * 「상여」 줄은 세지 않는다 — WHALEERP-796, PAY-06 · PAY-21 2026-12-10 재영) 중 넣지 않은 줄이 있다. 확정이 막는 조건(PayslipEditService.confirm, `isAmountMissing`)과 같다. 가입 여부는
  * 명세서 행의 급여 기간으로 셀 수 없어 그 달의 급여 기간(1일 ~ 말일 — 명세서는 늘 그렇다, payslip-draft payPeriod)으로 센다.
  */
 function deductionMissing(month: string): Prisma.PayslipWhereInput {
@@ -139,13 +140,19 @@ function deductionMissing(month: string): Prisma.PayslipWhereInput {
           },
         },
       }),
+      // 종류 있는 상여 줄만 — 종류 없는 옛 「상여」 줄은 세지 않는다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10 재영). 카테고리는
+      // 보지 않는다(`isAmountMissing` 과 같은 식)
+      unentered({
+        bonusTypeCode: { not: null },
+        payslipItemMaster: { itemCode: BONUS_ITEM_CODE },
+      }),
     ],
   };
 }
 
 /**
- * 검토 대기 — 확인하지 않은 검토 사유가 남았거나 공제가 비어 있는 작성 중 · 검토 중 명세서(검토 대기는 상태가 아니라 분류다,
- * 2026-10-26). 확정이 사유를 모두 확인하고 공제 미입력을 막으므로 확정 · 발송된 명세서는 검토 대기가 아니지만, 그 규칙에 기대지
+ * 검토 대기 — 확인하지 않은 검토 사유가 남았거나 금액 미입력(공제 칸 · 종류 있는 상여 줄)인 작성 중 · 검토 중 명세서(검토 대기는 상태가 아니라 분류다,
+ * 2026-10-26). 확정이 사유를 모두 확인하고 금액 미입력을 막으므로 확정 · 발송된 명세서는 검토 대기가 아니지만, 그 규칙에 기대지
  * 않고 상태로도 거른다
  */
 const reviewPending = (month: string): Prisma.PayslipWhereInput => ({
@@ -168,7 +175,7 @@ const attendanceConfirmed = (
   reasons: { reviewReason: PayslipReviewReasonValue }[],
 ) => !reasons.some((r) => r.reviewReason === 'MISSING_ATTENDANCE');
 
-/** 확인하지 않은 검토 사유와 공제 미입력을 정해진 순서로, 한 번씩 */
+/** 확인하지 않은 검토 사유와 금액 미입력을 정해진 순서로, 한 번씩 */
 const pendingReasonsOf = (
   reasons: { reviewReason: PayslipReviewReasonValue }[],
   deductionMissing: boolean,
@@ -193,13 +200,23 @@ const LIST_SELECT = {
     where: { acknowledgedAt: null },
     select: { reviewReason: true },
   },
-  // 넣지 않은 공제 줄 — 보이는 줄인지는 3.3% 적용 여부 · 4대보험 가입 여부로 가린다(공제 미입력 검토 대기)
+  // 넣지 않은 공제 · 종류 있는 상여 줄 — 공제가 보이는 줄인지는 3.3% 적용 여부 · 4대보험 가입 여부로 가린다(금액 미입력 검토 대기, WHALEERP-796)
   isWithholdingApplied: true,
   payslipItems: {
-    where: { isEntered: false, itemCategory: { not: 'EARNING' } },
+    where: {
+      isEntered: false,
+      OR: [
+        { itemCategory: { not: 'EARNING' } },
+        {
+          bonusTypeCode: { not: null },
+          payslipItemMaster: { itemCode: BONUS_ITEM_CODE },
+        },
+      ],
+    },
     select: {
       itemCategory: true,
-      // 미입력 줄만 읽으니 금액은 늘 비었다 — 보이는 줄 판정(isShown)이 금액을 보는 모양이라 같이 읽는다
+      bonusTypeCode: true,
+      // 미입력 줄만 읽으니 금액은 늘 비었다 — 판정(isAmountMissing)이 금액을 보는 모양이라 같이 읽는다
       isEntered: true,
       adjustedAmount: true,
       calculatedAmount: true,
@@ -248,6 +265,7 @@ const DETAIL_SELECT = {
       isEntered: true,
       workMinutes: true,
       calculationText: true,
+      bonusTypeCode: true,
       payslipItemMaster: { select: { itemCode: true } },
     },
   },
@@ -403,7 +421,7 @@ export class PayslipListService {
           orderBy: { status: 'asc' },
         }),
         // 검토 대기 건수는 가린 줄을 빼고 센다 — 가린 줄을 세면 「검토 대기만」 목록과의 차이로 가린 직원의 검토 대기(근태 이상 ·
-        // 공제 미입력) 여부가 드러난다(ATT-30, 운영 정책 v218, PR #169 리뷰)
+        // 금액 미입력) 여부가 드러난다(ATT-30, 운영 정책 v218, PR #169 리뷰)
         this.prisma.payslip.count({
           where: {
             AND: [
@@ -438,7 +456,7 @@ export class PayslipListService {
       );
     const editable = (r: (typeof rows)[number]) =>
       r.status === 'DRAFTING' || r.status === 'REVIEWING';
-    // 공제 미입력을 가를 가입 여부 — 가린 줄 · 검토 대기가 될 수 없는 줄은 읽지 않는다. 쪽 전체를 한 번에(줄마다 읽지 않게)
+    // 금액 미입력을 가를 가입 여부 — 가린 줄 · 검토 대기가 될 수 없는 줄은 읽지 않는다. 쪽 전체를 한 번에(줄마다 읽지 않게)
     const insuranceOf = await payslipInsuranceMany(
       this.prisma,
       rows.filter((r) => !masked(r) && editable(r)),
@@ -476,7 +494,7 @@ export class PayslipListService {
           ? pendingReasonsOf(
               r.payslipReviewReasons,
               r.payslipItems.some((l) =>
-                isShown(l, r.isWithholdingApplied, insuranceOf(r)),
+                isAmountMissing(l, r.isWithholdingApplied, insuranceOf(r)),
               ),
             )
           : [],

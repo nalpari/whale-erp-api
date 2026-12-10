@@ -13,6 +13,7 @@ import {
   periodContractIds,
 } from './payslip-attendance-reasons';
 import { calculatePayslip } from './payslip-calculation';
+import { CodesService } from '../codes/codes.service';
 import { PayslipEditService } from './payslip-edit.service';
 import { PayslipListService } from './payslip-list.service';
 import { payslipInsurance, payslipInsuranceMany } from './payslip-insurance';
@@ -78,6 +79,7 @@ const UPDATED = '2026-10-19T01:00:00.000Z';
 
 const located = (over: object = {}) => ({
   storeId: 5,
+  contractId: 7,
   staffMemberId: 30,
   status: 'DRAFTING',
   employmentType: 'PART_TIME',
@@ -110,6 +112,7 @@ const line = (
   isEntered: false,
   workMinutes: null,
   calculationText: null,
+  bonusTypeCode: null,
   payslipItemMaster: m,
   ...over,
 });
@@ -123,12 +126,12 @@ const SETTLEMENT = master(18, 'YEAR_END_SETTLEMENT');
 const STOCK = master(27, 'STOCK_OPTION');
 const BIZ_TAX = master(28, 'BUSINESS_INCOME_TAX');
 
+// 새 초안에는 상여 줄이 없다(WHALEERP-796) — 상여 줄은 시험마다 붙인다
 const lines = () => [
   line(101, 'EARNING', '기본급', BASE, {
     calculatedAmount: 1_000_000,
     isEntered: true,
   }),
-  line(108, 'EARNING', '상여', BONUS),
   line(109, 'EARNING', '식대', MEAL),
   line(112, 'BASIC', '국민연금', PENSION),
   line(116, 'BASIC', '소득세', INCOME_TAX),
@@ -138,13 +141,29 @@ const lines = () => [
     isEntered: true,
   }),
 ];
+/** 배포 전에 만든 종류 없는 옛 「상여」 줄(미입력) */
+const OLD_BONUS = () => line(108, 'EARNING', '상여', BONUS);
+/** 종류를 골라 붙인 상여 줄 */
+const bonusLine = (
+  id: number,
+  bonusTypeCode: string,
+  itemName: string,
+  over: object = {},
+) => line(id, 'EARNING', itemName, BONUS, { bonusTypeCode, ...over });
+/** 기본 줄에 상여 줄을 더한다 — 급여 항목 순서대로 기본급(1) 다음 · 식대(9) 앞(상여 8) */
+const withLines = (...extra: ReturnType<typeof line>[]) => {
+  const [base, ...rest] = lines();
+  return [base, ...extra, ...rest];
+};
 
 describe('PayslipEditService', () => {
   let service: PayslipEditService;
   let scope: { getManageableStores: jest.Mock };
   let detail: { findOne: jest.Mock };
+  let codes: { forBpId: jest.Mock };
   let prisma: {
     $transaction: jest.Mock;
+    $executeRaw: jest.Mock;
     payslip: {
       findFirst: jest.Mock;
       findUnique: jest.Mock;
@@ -157,7 +176,8 @@ describe('PayslipEditService', () => {
       create: jest.Mock;
       deleteMany: jest.Mock;
     };
-    payslipItemMaster: { findMany: jest.Mock };
+    payslipItemMaster: { findMany: jest.Mock; findUniqueOrThrow: jest.Mock };
+    store: { findUniqueOrThrow: jest.Mock };
     payslipReviewReason: {
       updateMany: jest.Mock;
       findMany: jest.Mock;
@@ -167,6 +187,7 @@ describe('PayslipEditService', () => {
     payslipLog: { create: jest.Mock };
     payslipWorkDay: { deleteMany: jest.Mock; createMany: jest.Mock };
     payslipWorkWeek: { deleteMany: jest.Mock; createMany: jest.Mock };
+    codeItem: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -184,8 +205,18 @@ describe('PayslipEditService', () => {
       }),
     };
     detail = { findOne: jest.fn().mockResolvedValue({ payslipId: 40 }) };
+    // 명세서 점포(5)의 BP(2)가 쓰는 상여 종류 — CodesService 의 BP 공통코드 읽기(사용 중 · 표시 순서)
+    codes = {
+      forBpId: jest.fn().mockResolvedValue({
+        BONUS_TYPE: [
+          { value: 'PERFECT_ATTENDANCE', label: '만근상여', order: 1 },
+          { value: 'INCENTIVE', label: '인센티브', order: 2 },
+        ],
+      }),
+    };
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       payslip: {
         findFirst: jest.fn().mockResolvedValue(located()),
         findUnique: jest.fn().mockResolvedValue({ status: 'DRAFTING' }),
@@ -207,6 +238,14 @@ describe('PayslipEditService', () => {
             isTaxFree: false,
           },
         ]),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          payslipItemMasterId: 8,
+          isTaxFree: false,
+          isActive: true,
+        }),
+      },
+      store: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ bpCodeId: 2 }),
       },
       payslipReviewReason: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -223,6 +262,18 @@ describe('PayslipEditService', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      // 비과세 상한 공통코드 TAX_FREE_LIMIT(WHALEERP-817) — 식대 · 자가운전보조금 각 200,000원
+      codeItem: {
+        findMany: jest.fn().mockResolvedValue(
+          ['MEAL_ALLOWANCE', 'CAR_ALLOWANCE'].map((itemCode) => ({
+            itemCode,
+            label: '200000',
+            status: 'ACTIVE',
+            isDeleted: false,
+            codeGroup: { status: 'ACTIVE', isDeleted: false },
+          })),
+        ),
+      },
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -230,6 +281,7 @@ describe('PayslipEditService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: AdminScopeService, useValue: scope },
         { provide: PayslipListService, useValue: detail },
+        { provide: CodesService, useValue: codes },
       ],
     }).compile();
     service = module.get(PayslipEditService);
@@ -327,6 +379,7 @@ describe('PayslipEditService', () => {
     });
 
     it('지급 · 공제 값을 넣고 합계를 다시 셈한다 — 0 과 미입력을 가른다', async () => {
+      prisma.payslipItem.findMany.mockResolvedValue(withLines(OLD_BONUS()));
       await save({
         isWithholdingApplied: false,
         items: [
@@ -485,7 +538,80 @@ describe('PayslipEditService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    // 식대 · 자가운전보조금은 월 비과세 상한(공통코드 TAX_FREE_LIMIT, 200,000원) 이하(WHALEERP-817). 고친 값만 본다 —
+    // 근로계약에서 옮겨 온 기존 초과 값은 그대로 두고 다른 칸을 저장할 수 있다(2026-12-09 김민식, 기존 초과분 무시)
+    describe('비과세 상한', () => {
+      it('식대를 상한과 같게 고치면 저장한다', async () => {
+        await save({ items: [{ payslipItemMasterId: 9, amount: 200_000 }] });
+        expect(prisma.payslipItem.update).toHaveBeenCalledWith({
+          where: { payslipItemId: 109 },
+          data: { adjustedAmount: 200_000, isEntered: true },
+        });
+      });
+
+      it('식대를 1원 넘게 고치면 400 이고 고치지 않는다', async () => {
+        await expect(
+          save({ items: [{ payslipItemMasterId: 9, amount: 200_001 }] }),
+        ).rejects.toThrow('식대는 월 200,000원 이하로 입력하세요.');
+        expect(prisma.payslip.update).not.toHaveBeenCalled();
+      });
+
+      // 계약에서 옮겨 온 금액은 adjustedAmount 에 들어 있다(PAY-24)
+      it('이미 상한을 넘은 식대를 그대로 돌려보내면 보지 않는다', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          lines().map((l) =>
+            l.payslipItemId === 109
+              ? { ...l, adjustedAmount: 250_000, isEntered: true }
+              : l,
+          ),
+        );
+        await save({
+          items: [
+            { payslipItemMasterId: 12, amount: 100_000 },
+            { payslipItemMasterId: 9, amount: 250_000 },
+          ],
+        });
+        expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+        expect(prisma.payslip.update).toHaveBeenCalled();
+      });
+
+      it('식대 · 자가운전보조금을 고치지 않으면 공통코드를 읽지 않는다', async () => {
+        await save({ items: [{ payslipItemMasterId: 12, amount: 100_000 }] });
+        expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+      });
+
+      it('상한 공통코드를 쓸 수 없으면 식대를 고친 저장은 400', async () => {
+        prisma.codeItem.findMany.mockResolvedValue([]);
+        await expect(
+          save({ items: [{ payslipItemMasterId: 9, amount: 1_000 }] }),
+        ).rejects.toThrow(
+          '비과세 상한 공통코드(TAX_FREE_LIMIT · MEAL_ALLOWANCE)',
+        );
+      });
+
+      // 상여 줄은 비과세 상한 대상이 아니다 — 상한 검사가 상여 붙이기보다 먼저 돌고, 둘 다 동작한다(WHALEERP-796 · 817)
+      it('상여 줄만 붙이면 공통코드를 읽지 않고, 식대가 넘으면 상여를 붙이기 전에 400', async () => {
+        const bonus = {
+          payslipItemMasterId: 8,
+          bonusTypeCode: 'PERFECT_ATTENDANCE',
+          amount: 300_000,
+        };
+        await save({ items: [bonus] });
+        expect(prisma.codeItem.findMany).not.toHaveBeenCalled();
+        expect(prisma.payslipItem.create).toHaveBeenCalledTimes(1);
+
+        prisma.payslipItem.create.mockClear();
+        await expect(
+          save({
+            items: [bonus, { payslipItemMasterId: 9, amount: 200_001 }],
+          }),
+        ).rejects.toThrow('식대는 월 200,000원 이하로 입력하세요.');
+        expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+      });
+    });
+
     it('바꾼 것을 처리 이력(수정)에 한 줄로 남긴다 — 상태는 그대로', async () => {
+      prisma.payslipItem.findMany.mockResolvedValue(withLines(OLD_BONUS()));
       await save({
         isPremiumApplied: false,
         items: [
@@ -545,6 +671,295 @@ describe('PayslipEditService', () => {
       expect(detail.findOne).toHaveBeenLastCalledWith(9, 40, bp);
     });
 
+    describe('상여 줄 — 상여 종류마다 한 줄, 보낸 목록이 곧 붙은 목록(WHALEERP-796)', () => {
+      const creates = () =>
+        prisma.payslipItem.create.mock.calls.map(
+          (c: [{ data: object }]) => c[0].data,
+        );
+
+      it('이 명세서에 없는 종류 코드는 명세서 BP 의 사용 중인 상여 종류면 지금 코드명으로 붙인다 — 붙일 때 금액은 이력에 따로 적지 않는다', async () => {
+        // 트랜잭션 클라이언트를 구별할 수 있게 — 같은 mock 을 담은 다른 객체
+        const tx = { ...prisma };
+        prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+          fn(tx),
+        );
+        await save({
+          items: [
+            { payslipItemMasterId: 27, amount: 5_000 },
+            {
+              payslipItemMasterId: 8,
+              bonusTypeCode: 'PERFECT_ATTENDANCE',
+              amount: 30_000,
+            },
+            {
+              payslipItemMasterId: 8,
+              bonusTypeCode: 'INCENTIVE',
+              amount: null,
+            },
+          ],
+        });
+        // 명세서 점포의 BP 로 읽는다 — 탭 BP 가 아니다
+        expect(prisma.store.findUniqueOrThrow).toHaveBeenCalledWith({
+          where: { storeId: 5 },
+          select: { bpCodeId: true },
+        });
+        // 상여 종류도 저장 트랜잭션 안에서 읽는다 — 연결을 하나 더 빌리지 않게
+        expect(codes.forBpId).toHaveBeenCalledWith(2, ['BONUS_TYPE'], tx);
+        expect(creates()).toEqual([
+          {
+            payslipId: 40,
+            payslipItemMasterId: 8,
+            itemCategory: 'EARNING',
+            itemName: '만근상여',
+            isTaxFree: false,
+            calculatedAmount: null,
+            adjustedAmount: 30_000,
+            isEntered: true,
+            bonusTypeCode: 'PERFECT_ATTENDANCE',
+          },
+          {
+            payslipId: 40,
+            payslipItemMasterId: 8,
+            itemCategory: 'EARNING',
+            itemName: '인센티브',
+            isTaxFree: false,
+            calculatedAmount: null,
+            adjustedAmount: null,
+            isEntered: false,
+            bonusTypeCode: 'INCENTIVE',
+          },
+        ]);
+        // 상여는 지급 — 지급 총액에 든다(미입력은 0 으로 센다)
+        expect(call(prisma.payslip.update).data).toMatchObject({
+          grossPayAmount: 1_030_000,
+        });
+        expect(logSummary()).toBe('상여 추가 만근상여 · 상여 추가 인센티브');
+        // 추가 공제 마스터로 찾지 않는다
+        expect(prisma.payslipItemMaster.findMany).not.toHaveBeenCalled();
+      });
+
+      it('이미 붙은 상여 줄은 금액만 고친다 — 종류가 사용 중지 · 이름이 바뀌었어도 허용, 이름은 그대로', async () => {
+        codes.forBpId.mockResolvedValue({ BONUS_TYPE: [] });
+        prisma.payslipItem.findMany.mockResolvedValue(
+          withLines(bonusLine(130, 'MANAGER_ALLOWANCE', '매니저수당')),
+        );
+        await save({
+          items: [
+            { payslipItemMasterId: 27, amount: 5_000 },
+            {
+              payslipItemMasterId: 8,
+              bonusTypeCode: 'MANAGER_ALLOWANCE',
+              amount: 50_000,
+            },
+          ],
+        });
+        expect(call(prisma.payslipItem.update)).toEqual({
+          where: { payslipItemId: 130 },
+          data: { adjustedAmount: 50_000, isEntered: true },
+        });
+        expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+        expect(prisma.payslipItem.deleteMany).not.toHaveBeenCalled();
+        expect(logSummary()).toBe('매니저수당 미입력 → 50,000원');
+      });
+
+      it('안 보낸 상여 줄(종류 있는 줄 · 옛 줄)은 지운다 — 사용 중지된 종류도 뺄 수 있다', async () => {
+        codes.forBpId.mockResolvedValue({ BONUS_TYPE: [] });
+        prisma.payslipItem.findMany.mockResolvedValue(
+          withLines(
+            OLD_BONUS(),
+            bonusLine(130, 'MANAGER_ALLOWANCE', '매니저수당', {
+              adjustedAmount: 10_000,
+              isEntered: true,
+            }),
+          ),
+        );
+        await save({ items: [{ payslipItemMasterId: 27, amount: 5_000 }] });
+        expect(call(prisma.payslipItem.deleteMany)).toEqual({
+          where: { payslipItemId: { in: [108, 130] } },
+        });
+        expect(logSummary()).toBe('상여 삭제 상여 · 상여 삭제 매니저수당');
+        // 지운 줄은 합계에서 빠진다
+        expect(call(prisma.payslip.update).data).toMatchObject({
+          grossPayAmount: 1_000_000,
+        });
+      });
+
+      it('남은 옛 「상여」 줄은 (BONUS, 코드 없음)으로 보내면 금액을 고친다', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          withLines(
+            OLD_BONUS(),
+            bonusLine(130, 'INCENTIVE', '인센티브', {
+              adjustedAmount: 1,
+              isEntered: true,
+            }),
+          ),
+        );
+        await save({
+          items: [
+            { payslipItemMasterId: 27, amount: 5_000 },
+            { payslipItemMasterId: 8, bonusTypeCode: null, amount: 70_000 },
+            { payslipItemMasterId: 8, bonusTypeCode: 'INCENTIVE', amount: 1 },
+          ],
+        });
+        expect(call(prisma.payslipItem.update)).toEqual({
+          where: { payslipItemId: 108 },
+          data: { adjustedAmount: 70_000, isEntered: true },
+        });
+        expect(prisma.payslipItem.update).toHaveBeenCalledTimes(1);
+        expect(logSummary()).toBe('상여 미입력 → 70,000원');
+      });
+
+      it('같은 (항목, 종류)를 두 번 보내면 400 — 종류가 다르면 두 줄이다', async () => {
+        await expect(
+          save({
+            items: [
+              {
+                payslipItemMasterId: 8,
+                bonusTypeCode: 'INCENTIVE',
+                amount: 1,
+              },
+              {
+                payslipItemMasterId: 8,
+                bonusTypeCode: 'INCENTIVE',
+                amount: 2,
+              },
+            ],
+          }),
+        ).rejects.toThrow('같은 항목을 두 번 보냈습니다.');
+        await expect(
+          save({
+            items: [
+              { payslipItemMasterId: 12, amount: 1 },
+              { payslipItemMasterId: 12, bonusTypeCode: null, amount: 2 },
+            ],
+          }),
+        ).rejects.toThrow('같은 항목을 두 번 보냈습니다.');
+      });
+
+      it('상여가 아닌 항목에 상여 종류를 실으면 400', async () => {
+        await expect(
+          save({
+            items: [
+              {
+                payslipItemMasterId: 12,
+                bonusTypeCode: 'INCENTIVE',
+                amount: 1,
+              },
+            ],
+          }),
+        ).rejects.toThrow('상여가 아닌 항목에는 상여 종류를 넣을 수 없습니다.');
+        expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['사용 중지 · BP 에 없는 종류', 'MANAGER_ALLOWANCE'],
+        ['없는 코드', 'NOPE'],
+      ])('%s 를 새로 붙이려 하면 400', async (_, bonusTypeCode) => {
+        await expect(
+          save({
+            items: [{ payslipItemMasterId: 8, bonusTypeCode, amount: 1 }],
+          }),
+        ).rejects.toThrow(
+          '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+        );
+        expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+      });
+
+      describe('상여 급여 항목(BONUS)이 사용 중지면', () => {
+        beforeEach(() => {
+          prisma.payslipItemMaster.findUniqueOrThrow.mockResolvedValue({
+            payslipItemMasterId: 8,
+            isTaxFree: false,
+            isActive: false,
+          });
+        });
+
+        it('사용 중인 종류라도 새로 붙이면 400', async () => {
+          await expect(
+            save({
+              items: [
+                {
+                  payslipItemMasterId: 8,
+                  bonusTypeCode: 'INCENTIVE',
+                  amount: 1,
+                },
+              ],
+            }),
+          ).rejects.toThrow(
+            '붙일 수 없는 상여 종류가 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+          );
+          expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+        });
+
+        it('이미 붙은 상여 줄의 금액 수정 · 빼기는 허용한다', async () => {
+          prisma.payslipItem.findMany.mockResolvedValue(
+            withLines(
+              bonusLine(130, 'INCENTIVE', '인센티브'),
+              bonusLine(131, 'MANAGER_ALLOWANCE', '매니저수당', {
+                adjustedAmount: 10_000,
+                isEntered: true,
+              }),
+            ),
+          );
+          await save({
+            items: [
+              { payslipItemMasterId: 27, amount: 5_000 },
+              {
+                payslipItemMasterId: 8,
+                bonusTypeCode: 'INCENTIVE',
+                amount: 50_000,
+              },
+            ],
+          });
+          expect(call(prisma.payslipItem.update)).toEqual({
+            where: { payslipItemId: 130 },
+            data: { adjustedAmount: 50_000, isEntered: true },
+          });
+          expect(call(prisma.payslipItem.deleteMany)).toEqual({
+            where: { payslipItemId: { in: [131] } },
+          });
+          expect(prisma.payslipItem.create).not.toHaveBeenCalled();
+        });
+      });
+
+      it('명세서의 BP 가 없거나 지워졌으면 붙일 수 있는 종류가 없다(400)', async () => {
+        codes.forBpId.mockResolvedValue(null);
+        await expect(
+          save({
+            items: [
+              {
+                payslipItemMasterId: 8,
+                bonusTypeCode: 'INCENTIVE',
+                amount: 1,
+              },
+            ],
+          }),
+        ).rejects.toThrow('붙일 수 없는 상여 종류가 있습니다.');
+      });
+
+      it('이 명세서에 옛 줄이 없는데 (BONUS, 코드 없음)을 보내면 400 — 종류 없는 줄은 새로 못 붙인다', async () => {
+        prisma.payslipItemMaster.findMany.mockResolvedValue([]);
+        await expect(
+          save({ items: [{ payslipItemMasterId: 8, amount: 1 }] }),
+        ).rejects.toThrow(
+          '붙일 수 없는 급여 항목이 있습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+        );
+        expect(call(prisma.payslipItemMaster.findMany).where).toEqual({
+          payslipItemMasterId: { in: [8] },
+          isActive: true,
+          category: 'ADDITIONAL',
+        });
+      });
+
+      it('상여 종류를 싣지 않으면 상여 종류를 읽지 않는다', async () => {
+        await save({ items: [{ payslipItemMasterId: 27, amount: 5_000 }] });
+        expect(codes.forBpId).not.toHaveBeenCalled();
+        expect(
+          prisma.payslipItemMaster.findUniqueOrThrow,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
     it('가산 적용을 그대로 두면 다시 계산하지 않는다', async () => {
       await save();
       expect(calculate).not.toHaveBeenCalled();
@@ -555,7 +970,7 @@ describe('PayslipEditService', () => {
       const NIGHT = master(4, 'NIGHT_WORK_PAY');
       const HOLIDAY = master(5, 'HOLIDAY_WORK_PAY');
       const overtime = (over: object = {}) =>
-        line(103, 'EARNING', '연장수당', OVERTIME, {
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
           calculatedAmount: 123_840,
           isEntered: true,
           workMinutes: 480,
@@ -574,7 +989,7 @@ describe('PayslipEditService', () => {
             (c) => (c.where as { payslipItemId: number }).payslipItemId === id,
           )?.data;
 
-      it('계산값과 다른 금액으로 고치면 시간은 그대로, 식은 「직접 입력」 — 연장수당은 시간을 앞에, 기본급은 「직접 입력」만', async () => {
+      it('계산값과 다른 금액으로 고치면 시간은 그대로, 식은 「직접 입력」 — 연장근로수당은 시간을 앞에, 기본급은 「직접 입력」만', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
           line(101, 'EARNING', '기본급', BASE, {
             calculatedAmount: 1_000_000,
@@ -638,7 +1053,7 @@ describe('PayslipEditService', () => {
         });
       });
 
-      it('가산을 끄면 연장수당 식도 새 계산의 「× 1배」로 — 고친 연장수당은 새 시간으로 「직접 입력」', async () => {
+      it('가산을 끄면 연장근로수당 식도 새 계산의 「× 1배」로 — 고친 연장근로수당은 새 시간으로 「직접 입력」', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([overtime()]);
         calculate.mockResolvedValue(
           pay({
@@ -669,10 +1084,10 @@ describe('PayslipEditService', () => {
         });
       });
 
-      it('야간 · 휴일근무수당은 넣은 시간을 남기고 식은 「2.0시간」 — 금액이 있는데 시간이 없으면 400', async () => {
+      it('야간 · 휴일근로수당은 넣은 시간을 남기고 식은 「2.0시간」 — 금액이 있는데 시간이 없으면 400', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
-          line(104, 'EARNING', '야간수당', NIGHT),
-          line(105, 'EARNING', '휴일근무수당', HOLIDAY),
+          line(104, 'EARNING', '야간근로수당', NIGHT),
+          line(105, 'EARNING', '휴일근로수당', HOLIDAY),
         ]);
         await expect(
           save({
@@ -681,7 +1096,7 @@ describe('PayslipEditService', () => {
             ],
           }),
         ).rejects.toThrow(
-          '야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
+          '야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
         );
         await expect(
           save({
@@ -696,7 +1111,7 @@ describe('PayslipEditService', () => {
             items: [{ payslipItemMasterId: 4, amount: 30_000, workMinutes: 0 }],
           }),
         ).rejects.toThrow(
-          '야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
+          '야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
         );
 
         await save({
@@ -722,13 +1137,13 @@ describe('PayslipEditService', () => {
 
       it('근무시간 키가 없으면(옛 관리자 화면) 저장된 시간을 그대로 두고 검사하지 않는다 — 금액만 고쳐도 저장된다(최종 게이트)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
-          line(104, 'EARNING', '야간수당', NIGHT, {
+          line(104, 'EARNING', '야간근로수당', NIGHT, {
             adjustedAmount: 30_000,
             isEntered: true,
             workMinutes: 120,
             calculationText: '2.0시간',
           }),
-          line(105, 'EARNING', '휴일근무수당', HOLIDAY, {
+          line(105, 'EARNING', '휴일근로수당', HOLIDAY, {
             adjustedAmount: 20_000,
             isEntered: true,
           }),
@@ -739,7 +1154,7 @@ describe('PayslipEditService', () => {
             { payslipItemMasterId: 5, amount: 20_000 },
           ],
         });
-        // 금액만 바뀌고 시간 · 식은 쓰지 않는다. 시간 없는 휴일근무수당도 막지 않는다(확정이 막는다)
+        // 금액만 바뀌고 시간 · 식은 쓰지 않는다. 시간 없는 휴일근로수당도 막지 않는다(확정이 막는다)
         expect(dataOf(104)).toEqual({
           adjustedAmount: 40_000,
           isEntered: true,
@@ -747,10 +1162,10 @@ describe('PayslipEditService', () => {
         expect(dataOf(105)).toBeUndefined();
       });
 
-      it('30분 단위는 야간 · 휴일근무수당만 본다 — 다른 줄에 실린 시간(연장수당 61분)은 무시하고 저장된다(PR #317 리뷰)', async () => {
+      it('30분 단위는 야간 · 휴일근로수당만 본다 — 다른 줄에 실린 시간(연장근로수당 61분)은 무시하고 저장된다(PR #317 리뷰)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue([
           overtime(),
-          line(104, 'EARNING', '야간수당', NIGHT),
+          line(104, 'EARNING', '야간근로수당', NIGHT),
         ]);
         await expect(
           save({
@@ -759,14 +1174,14 @@ describe('PayslipEditService', () => {
             ],
           }),
         ).rejects.toThrow(
-          '야간 · 휴일근무수당 근무시간은 30분 단위로 입력해 주세요.',
+          '야간 · 휴일근로수당 근무시간은 30분 단위로 입력해 주세요.',
         );
 
         prisma.payslipItem.update.mockClear();
         await save({
           items: [{ payslipItemMasterId: 3, amount: 130_000, workMinutes: 61 }],
         });
-        // 연장수당의 시간은 계산 때 값(480분) 그대로 — 보낸 61분은 쓰지 않는다
+        // 연장근로수당의 시간은 계산 때 값(480분) 그대로 — 보낸 61분은 쓰지 않는다
         expect(dataOf(103)).toEqual({
           adjustedAmount: 130_000,
           isEntered: true,
@@ -784,7 +1199,7 @@ describe('PayslipEditService', () => {
           adjustedAmount: 950_000,
           isEntered: true,
         }),
-        line(103, 'EARNING', '연장수당', OVERTIME, {
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
           calculatedAmount: 30_000,
           isEntered: true,
           ...over,
@@ -797,7 +1212,7 @@ describe('PayslipEditService', () => {
             (c) => (c.where as { payslipItemId: number }).payslipItemId === id,
           );
 
-      it('연장수당만 그 값으로 다시 계산한다 — 고친 기본급은 그대로, 바꾸기 전과 같은 값을 보낸 연장수당은 새 계산값(WHALEERP-227)', async () => {
+      it('연장근로수당만 그 값으로 다시 계산한다 — 고친 기본급은 그대로, 바꾸기 전과 같은 값을 보낸 연장근로수당은 새 계산값(WHALEERP-227)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(withOvertime());
         calculate.mockResolvedValue(
           pay({ basePay: 1_100_000, overtimePay: 20_000 }),
@@ -829,11 +1244,11 @@ describe('PayslipEditService', () => {
         });
         expect(updateOf(101)).toBeUndefined();
         expect(logSummary()).toBe(
-          '가산 적용 해제 · 연장수당 30,000원 → 20,000원',
+          '가산 적용 해제 · 연장근로수당 30,000원 → 20,000원',
         );
       });
 
-      it('관리자가 고친 연장수당은 남긴다', async () => {
+      it('관리자가 고친 연장근로수당은 남긴다', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(withOvertime());
         calculate.mockResolvedValue(pay({ overtimePay: 20_000 }));
         await save({
@@ -852,7 +1267,7 @@ describe('PayslipEditService', () => {
         });
       });
 
-      it('앞서 고쳐 저장한 연장수당은 칸을 그대로 돌려보내도 지킨다 — 새 계산값이 없어도(고용형태 혼합) 미입력으로 돌아가지 않는다(PR #159 리뷰)', async () => {
+      it('앞서 고쳐 저장한 연장근로수당은 칸을 그대로 돌려보내도 지킨다 — 새 계산값이 없어도(고용형태 혼합) 미입력으로 돌아가지 않는다(PR #159 리뷰)', async () => {
         prisma.payslipItem.findMany.mockResolvedValue(
           withOvertime({ calculatedAmount: null, adjustedAmount: 50_000 }),
         );
@@ -889,6 +1304,18 @@ describe('PayslipEditService', () => {
   describe('recalculate (출퇴근으로 다시 계산, WHALEERP-227)', () => {
     const recalculate = () =>
       service.recalculate(9, 40, { updatedAt: UPDATED });
+    // 식대 · 자가운전보조금 · 육아수당의 참조 계약 금액(WHALEERP-815) — 기본은 모두 빈 칸(미입력 그대로)
+    let contract: { findUnique: jest.Mock };
+    beforeEach(() => {
+      contract = {
+        findUnique: jest.fn().mockResolvedValue({
+          mealAllowanceAmount: null,
+          carAllowanceAmount: null,
+          childcareAllowanceAmount: null,
+        }),
+      };
+      Object.assign(prisma, { contract });
+    });
 
     it('작성 중 · 검토 중만 — 확정 · 발송 완료는 409', async () => {
       prisma.payslip.findFirst.mockResolvedValue(located({ status: 'SENT' }));
@@ -934,6 +1361,33 @@ describe('PayslipEditService', () => {
       expect(logSummary()).toBe(
         '출퇴근으로 다시 계산 · 기본급 900,000원 → 1,050,000원',
       );
+    });
+
+    it('상여 줄(종류 있는 줄 · 옛 줄)은 건드리지 않는다 — 비어 있어도 계약 금액으로 채우지 않는다(WHALEERP-796)', async () => {
+      contract.findUnique.mockResolvedValue({
+        mealAllowanceAmount: 200_000,
+        carAllowanceAmount: 200_000,
+        childcareAllowanceAmount: 200_000,
+      });
+      prisma.payslipItem.findMany.mockResolvedValue([
+        line(101, 'EARNING', '기본급', BASE, {
+          calculatedAmount: 1_000_000,
+          isEntered: true,
+        }),
+        OLD_BONUS(),
+        bonusLine(130, 'INCENTIVE', '인센티브', {
+          adjustedAmount: 30_000,
+          isEntered: true,
+        }),
+        bonusLine(131, 'PERFECT_ATTENDANCE', '만근상여'),
+      ]);
+      await recalculate();
+      expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+      expect(prisma.payslipItem.deleteMany).not.toHaveBeenCalled();
+      expect(call(prisma.payslip.update).data).toMatchObject({
+        grossPayAmount: 1_030_000,
+      });
+      expect(logSummary()).toBe('출퇴근으로 다시 계산');
     });
 
     it('시간 · 계산식도 새 계산으로 바꾼다 — 「직접 입력」도 계산식으로 돌아간다(WHALEERP-755)', async () => {
@@ -1041,6 +1495,150 @@ describe('PayslipEditService', () => {
         '출퇴근으로 다시 계산 · 기간 중 계약 변경 추가',
       );
     });
+
+    describe('식대 · 자가운전보조금 · 육아수당 — 미입력인 칸만 참조 계약 금액으로(PAY-24, WHALEERP-815)', () => {
+      const CAR = master(10, 'CAR_ALLOWANCE');
+      const CHILDCARE = master(11, 'CHILDCARE_ALLOWANCE');
+      const allowanceLines = (meal: object = {}, car: object = {}) => [
+        line(101, 'EARNING', '기본급', BASE, {
+          calculatedAmount: 1_000_000,
+          isEntered: true,
+        }),
+        line(109, 'EARNING', '식대', MEAL, meal),
+        line(110, 'EARNING', '자가운전보조금', CAR, car),
+        line(111, 'EARNING', '육아수당', CHILDCARE),
+        line(112, 'BASIC', '국민연금', PENSION, {
+          adjustedAmount: 45_000,
+          isEntered: true,
+        }),
+      ];
+
+      beforeEach(() => {
+        contract.findUnique.mockResolvedValue({
+          mealAllowanceAmount: 200_000,
+          carAllowanceAmount: 100_000,
+          childcareAllowanceAmount: null,
+        });
+        prisma.payslipItem.findMany.mockResolvedValue(allowanceLines());
+      });
+
+      it('명세서에 저장된 참조 계약(contractId)의 금액을 읽는다 — 급여 기간의 계약을 새로 고르지 않는다', async () => {
+        contractIdsOf.mockResolvedValue([8, 7]);
+        await recalculate();
+        expect(
+          (
+            call(prisma.payslip.findFirst) as unknown as {
+              select: Record<string, unknown>;
+            }
+          ).select.contractId,
+        ).toBe(true);
+        expect(contract.findUnique).toHaveBeenCalledWith({
+          where: { contractId: 7 },
+          select: {
+            mealAllowanceAmount: true,
+            carAllowanceAmount: true,
+            childcareAllowanceAmount: true,
+          },
+        });
+      });
+
+      it('미입력인 줄을 계약 금액으로 채우고 합계를 다시 셈하고 이력에 남긴다 — 계약 칸이 비면 미입력 그대로, 이력 없음', async () => {
+        await recalculate();
+        const updates = prisma.payslipItem.update.mock.calls.map(
+          (c: [Args]) => c[0],
+        );
+        expect(updates).toEqual([
+          {
+            where: { payslipItemId: 109 },
+            data: { adjustedAmount: 200_000, isEntered: true },
+          },
+          {
+            where: { payslipItemId: 110 },
+            data: { adjustedAmount: 100_000, isEntered: true },
+          },
+        ]);
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_300_000,
+          totalDeductionAmount: 45_000,
+          netPayAmount: 1_255_000,
+        });
+        expect(logSummary()).toBe(
+          '출퇴근으로 다시 계산 · 식대 미입력 → 200,000원 · 자가운전보조금 미입력 → 100,000원',
+        );
+      });
+
+      it('관리자가 넣은 값(고친 값 · 0)은 덮지 않는다', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          allowanceLines(
+            { adjustedAmount: 150_000, isEntered: true },
+            { adjustedAmount: 0, isEntered: true },
+          ),
+        );
+        await recalculate();
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_150_000,
+          totalDeductionAmount: 45_000,
+          netPayAmount: 1_105_000,
+        });
+        expect(logSummary()).toBe('출퇴근으로 다시 계산');
+      });
+
+      it('계약 금액 0 은 0 으로 채운다', async () => {
+        contract.findUnique.mockResolvedValue({
+          mealAllowanceAmount: null,
+          carAllowanceAmount: null,
+          childcareAllowanceAmount: 0,
+        });
+        await recalculate();
+        expect(call(prisma.payslipItem.update)).toEqual({
+          where: { payslipItemId: 111 },
+          data: { adjustedAmount: 0, isEntered: true },
+        });
+        expect(logSummary()).toBe(
+          '출퇴근으로 다시 계산 · 육아수당 미입력 → 0원',
+        );
+      });
+
+      it('계산 항목의 기존 동작(고친 값 버림)과 함께 — 이력은 줄 순서대로, 검토 사유 변경은 그 뒤', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue(
+          allowanceLines().map((l) =>
+            l.payslipItemId === 101 ? { ...l, adjustedAmount: 900_000 } : l,
+          ),
+        );
+        calculate.mockResolvedValue(pay({ basePay: 1_050_000 }));
+        prisma.payslipReviewReason.findMany.mockResolvedValue([
+          { reviewReason: 'MISSING_ATTENDANCE' },
+        ]);
+        await recalculate();
+        expect(call(prisma.payslipItem.update, 0)).toEqual({
+          where: { payslipItemId: 101 },
+          data: {
+            calculatedAmount: 1_050_000,
+            adjustedAmount: null,
+            isEntered: true,
+            workMinutes: null,
+            calculationText: null,
+          },
+        });
+        expect(logSummary()).toBe(
+          '출퇴근으로 다시 계산 · 기본급 900,000원 → 1,050,000원 · 식대 미입력 → 200,000원 · 자가운전보조금 미입력 → 100,000원 · 출퇴근 누락 해소',
+        );
+      });
+
+      it('확정 · 발송 명세서는 409 — 계약을 읽지도, 줄 · 합계 · 이력을 바꾸지도 않는다', async () => {
+        for (const status of ['CONFIRMED', 'SENT']) {
+          prisma.payslip.findFirst.mockResolvedValue(located({ status }));
+          await expect(recalculate()).rejects.toMatchObject({
+            response: { code: 'PAYSLIP_STATUS_CONFLICT', status },
+          });
+        }
+        expect(contract.findUnique).not.toHaveBeenCalled();
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(prisma.payslip.update).not.toHaveBeenCalled();
+        expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('confirm (확정, WHALEERP-230)', () => {
@@ -1111,7 +1709,59 @@ describe('PayslipEditService', () => {
       });
     });
 
-    it('금액이 있는 야간 · 휴일근무수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목 — 0원 · 시간 있는 줄은 막지 않는다(WHALEERP-755)', async () => {
+    it('빈 종류 있는 상여 줄도 금액 미입력 422 DEDUCTION_MISSING 과 그 항목 — 0 원은 넣은 것이다, 옛 「상여」 줄은 세지 않는다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10)', async () => {
+      const deductionsFilled = (l: ReturnType<typeof line>) =>
+        l.itemCategory === 'EARNING'
+          ? l
+          : { ...l, adjustedAmount: 0, isEntered: true };
+      prisma.payslipItem.findMany.mockResolvedValue(
+        withLines(
+          OLD_BONUS(),
+          bonusLine(130, 'PERFECT_ATTENDANCE', '만근상여'),
+          bonusLine(131, 'INCENTIVE', '인센티브', {
+            adjustedAmount: 0,
+            isEntered: true,
+          }),
+        ).map(deductionsFilled),
+      );
+      const error = await confirm().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(UnprocessableEntityException);
+      expect(error).toMatchObject({
+        response: {
+          statusCode: 422,
+          error: 'Unprocessable Entity',
+          code: 'DEDUCTION_MISSING',
+          message:
+            '비어 있는 금액이 있어 확정할 수 없습니다: 만근상여. 공제 대상이 아니면 0 을 넣고, 상여 줄은 금액을 넣거나 빼 주세요.',
+          items: [{ payslipItemId: 130, itemName: '만근상여' }],
+        },
+      });
+      expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+
+      prisma.payslipItem.findMany.mockResolvedValue(
+        withLines(
+          bonusLine(130, 'PERFECT_ATTENDANCE', '만근상여', {
+            adjustedAmount: 0,
+            isEntered: true,
+          }),
+        ).map(deductionsFilled),
+      );
+      await expect(confirm()).resolves.toEqual({ payslipId: 40 });
+    });
+
+    it('공제를 다 넣었으면 빈 옛 「상여」 줄만 남아도 확정한다 — 옛 줄은 「상여 추가」로 붙인 줄이 아니다(WHALEERP-796, PAY-06 · PAY-21 2026-12-10)', async () => {
+      prisma.payslipItem.findMany.mockResolvedValue(
+        withLines(OLD_BONUS()).map((l) =>
+          l.itemCategory === 'EARNING'
+            ? l
+            : { ...l, adjustedAmount: 0, isEntered: true },
+        ),
+      );
+      await expect(confirm()).resolves.toEqual({ payslipId: 40 });
+      expect(prisma.payslipLog.create).toHaveBeenCalled();
+    });
+
+    it('금액이 있는 야간 · 휴일근로수당에 근무시간이 없으면 422 WORK_HOURS_MISSING 과 그 항목 — 0원 · 시간 있는 줄은 막지 않는다(WHALEERP-755)', async () => {
       const NIGHT = master(4, 'NIGHT_WORK_PAY');
       const HOLIDAY = master(5, 'HOLIDAY_WORK_PAY');
       const filled = lines().map((l) =>
@@ -1121,11 +1771,11 @@ describe('PayslipEditService', () => {
       );
       prisma.payslipItem.findMany.mockResolvedValue([
         ...filled,
-        line(104, 'EARNING', '야간수당', NIGHT, {
+        line(104, 'EARNING', '야간근로수당', NIGHT, {
           adjustedAmount: 30_000,
           isEntered: true,
         }),
-        line(105, 'EARNING', '휴일근무수당', HOLIDAY, {
+        line(105, 'EARNING', '휴일근로수당', HOLIDAY, {
           adjustedAmount: 0,
           isEntered: true,
         }),
@@ -1136,8 +1786,8 @@ describe('PayslipEditService', () => {
         response: {
           code: 'WORK_HOURS_MISSING',
           message:
-            '근무시간이 없어 확정할 수 없습니다: 야간수당. 야간 · 휴일근무수당은 근무시간을 함께 입력해 주세요.',
-          items: [{ payslipItemId: 104, itemName: '야간수당' }],
+            '근무시간이 없어 확정할 수 없습니다: 야간근로수당. 야간 · 휴일근로수당은 근무시간을 함께 입력해 주세요.',
+          items: [{ payslipItemId: 104, itemName: '야간근로수당' }],
         },
       });
       expect(prisma.payslipLog.create).not.toHaveBeenCalled();
@@ -1145,12 +1795,12 @@ describe('PayslipEditService', () => {
       // 0 시간도 막는다(재영 리뷰) — 0원 · 0 시간 줄은 막지 않는다
       prisma.payslipItem.findMany.mockResolvedValue([
         ...filled,
-        line(104, 'EARNING', '야간수당', NIGHT, {
+        line(104, 'EARNING', '야간근로수당', NIGHT, {
           adjustedAmount: 30_000,
           isEntered: true,
           workMinutes: 0,
         }),
-        line(105, 'EARNING', '휴일근무수당', HOLIDAY, {
+        line(105, 'EARNING', '휴일근로수당', HOLIDAY, {
           adjustedAmount: 0,
           isEntered: true,
           workMinutes: 0,
@@ -1159,13 +1809,13 @@ describe('PayslipEditService', () => {
       await expect(confirm()).rejects.toMatchObject({
         response: {
           code: 'WORK_HOURS_MISSING',
-          items: [{ payslipItemId: 104, itemName: '야간수당' }],
+          items: [{ payslipItemId: 104, itemName: '야간근로수당' }],
         },
       });
 
       prisma.payslipItem.findMany.mockResolvedValue([
         ...filled,
-        line(104, 'EARNING', '야간수당', NIGHT, {
+        line(104, 'EARNING', '야간근로수당', NIGHT, {
           adjustedAmount: 30_000,
           isEntered: true,
           workMinutes: 120,
@@ -1347,6 +1997,61 @@ describe('PayslipEditService', () => {
         response: { code: 'PAYSLIP_STATUS_CONFLICT' },
       });
     });
+
+    // 마이그레이션 때 확정 · 발송이던 명세서의 옛 이름을 검토 중이 되며 맞춘다(PL-KMIP89 PAY-02, WHALEERP-811)
+    const raws = () =>
+      (
+        prisma.$executeRaw.mock.calls as [TemplateStringsArray, ...unknown[]][]
+      ).map(([sql, ...values]) => ({ sql: sql.join('?'), values }));
+    it('확정 · 발송 완료 모두 같은 트랜잭션에서 그 명세서의 네 항목 코드 줄 이름 · 「기간 중 계약 변경」 사유 글자를 고친다(확인 표시를 풀기 전)', async () => {
+      for (const status of ['CONFIRMED', 'SENT']) {
+        prisma.payslip.findFirst.mockResolvedValue(located({ status }));
+        prisma.$executeRaw.mockClear();
+        prisma.payslipReviewReason.updateMany.mockClear();
+        await expect(cancel()).resolves.toEqual({ payslipId: 40 });
+        const [items, reasons] = raws();
+        expect(raws()).toHaveLength(2);
+        expect(items.values).toEqual([40]);
+        expect(items.sql).toContain('UPDATE "payslip_items"');
+        expect(items.sql).toContain('SET "item_name" = m."name"');
+        expect(items.sql).toContain(
+          `m."item_code" IN ('OVERTIME_PAY', 'NIGHT_WORK_PAY', 'HOLIDAY_WORK_PAY', 'EXTRA_WORK_PAY')`,
+        );
+        expect(reasons.values).toEqual([40]);
+        expect(reasons.sql).toContain('UPDATE "payslip_review_reasons"');
+        expect(reasons.sql).toContain(`"review_reason" = 'CONTRACT_CHANGED'`);
+        expect(reasons.sql).toContain(
+          `'기본급 · 주휴수당 · 연장수당은', '기본급 · 주휴수당 · 연장근로수당은'`,
+        );
+        expect(reasons.sql).toContain(
+          `'연장수당을 계산하지', '연장근로수당을 계산하지'`,
+        );
+        const order = prisma.$executeRaw.mock.invocationCallOrder;
+        expect(order[1]).toBeLessThan(
+          prisma.payslipReviewReason.updateMany.mock.invocationCallOrder[0],
+        );
+        expect(
+          prisma.payslip.updateMany.mock.invocationCallOrder.at(-1),
+        ).toBeLessThan(order[0]);
+      }
+    });
+
+    it('잡지 못하면(그사이 고침 409) 이름 · 사유를 고치지 않는다', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(
+        located({ status: 'CONFIRMED' }),
+      );
+      prisma.payslip.updateMany.mockResolvedValueOnce({ count: 0 });
+      prisma.payslip.findUnique.mockResolvedValueOnce({
+        status: 'CONFIRMED',
+        updatedAt: new Date(),
+        sendingStartedAt: null,
+      });
+      await expect(cancel()).rejects.toMatchObject({
+        response: { code: 'PAYSLIP_STALE' },
+      });
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+    });
     it('발송 중(발송 중 표시가 5분 안)이면 409 PAYSLIP_SENDING — 취소된 금액이 메일 첨부로 나가지 않게(WHALEERP-766)', async () => {
       prisma.payslip.findFirst.mockResolvedValue(located({ status: 'SENT' }));
       prisma.payslip.updateMany.mockResolvedValueOnce({ count: 0 });
@@ -1393,6 +2098,12 @@ describe('PayslipEditService', () => {
               adjustedAmount: 100,
               isEntered: true,
             }),
+            bonusLine(6, 'PERFECT_ATTENDANCE', '만근상여', {
+              adjustedAmount: 30_000,
+              isEntered: true,
+            }),
+            // 넣지 않은 상여 줄은 싣지 않는다
+            bonusLine(7, 'INCENTIVE', '인센티브'),
             line(3, 'EARNING', '식대', MEAL),
             line(4, 'BASIC', '국민연금', PENSION, {
               adjustedAmount: 0,
@@ -1416,6 +2127,15 @@ describe('PayslipEditService', () => {
               itemName: '상여',
               itemCategory: 'EARNING',
               amount: 100,
+              bonusTypeCode: null,
+            },
+            {
+              payslipItemMasterId: 8,
+              itemCode: 'BONUS',
+              itemName: '만근상여',
+              itemCategory: 'EARNING',
+              amount: 30_000,
+              bonusTypeCode: 'PERFECT_ATTENDANCE',
             },
             {
               payslipItemMasterId: 12,
@@ -1423,6 +2143,7 @@ describe('PayslipEditService', () => {
               itemName: '국민연금',
               itemCategory: 'BASIC',
               amount: 0,
+              bonusTypeCode: null,
             },
             {
               payslipItemMasterId: 27,
@@ -1430,6 +2151,7 @@ describe('PayslipEditService', () => {
               itemName: '스톡옵션',
               itemCategory: 'ADDITIONAL',
               amount: 7,
+              bonusTypeCode: null,
             },
           ],
         },
@@ -1445,6 +2167,62 @@ describe('PayslipEditService', () => {
         .mockResolvedValueOnce(located())
         .mockResolvedValueOnce(null);
       expect(await service.previousValues(9, 40)).toEqual({ previous: null });
+    });
+  });
+
+  describe('bonusTypes (상여 추가 팝업의 상여 종류, WHALEERP-796)', () => {
+    it('명세서 점포 BP 의 사용 중인 상여 종류를 표시 순서대로, 상여 급여 항목 id 와 함께', async () => {
+      const bp = { bpCodeId: 99, isPlatformCaller: false };
+      expect(await service.bonusTypes(9, 40, bp)).toEqual({
+        payslipItemMasterId: 8,
+        items: [
+          { bonusTypeCode: 'PERFECT_ATTENDANCE', name: '만근상여' },
+          { bonusTypeCode: 'INCENTIVE', name: '인센티브' },
+        ],
+      });
+      // 탭 BP(99)가 아니라 명세서 점포(5)의 BP(2)
+      expect(prisma.store.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { storeId: 5 },
+        select: { bpCodeId: true },
+      });
+      expect(codes.forBpId).toHaveBeenCalledWith(2, ['BONUS_TYPE'], prisma);
+      expect(prisma.payslipItemMaster.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { itemCode: 'BONUS' },
+        select: { payslipItemMasterId: true, isTaxFree: true, isActive: true },
+      });
+    });
+
+    it('상여 급여 항목(BONUS)이 사용 중지면 종류는 빈 목록 — 항목 id 는 그대로', async () => {
+      prisma.payslipItemMaster.findUniqueOrThrow.mockResolvedValue({
+        payslipItemMasterId: 8,
+        isTaxFree: false,
+        isActive: false,
+      });
+      expect(await service.bonusTypes(9, 40)).toEqual({
+        payslipItemMasterId: 8,
+        items: [],
+      });
+    });
+
+    it('명세서 상태와 관계없이 준다 · 사용 중인 종류가 없으면 빈 목록', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(located({ status: 'SENT' }));
+      codes.forBpId.mockResolvedValue({ BONUS_TYPE: [] });
+      expect(await service.bonusTypes(9, 40)).toEqual({
+        payslipItemMasterId: 8,
+        items: [],
+      });
+    });
+
+    it('없음 · 범위 밖 · 가림은 상세와 같은 404', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(null);
+      await expect(service.bonusTypes(9, 40)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      prisma.payslip.findFirst.mockResolvedValue(located({ storeId: 6 }));
+      await expect(service.bonusTypes(9, 40)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(codes.forBpId).not.toHaveBeenCalled();
     });
   });
 
@@ -1473,6 +2251,18 @@ describe('PayslipEditService', () => {
   });
 
   describe('일자별 근무 내역(WHALEERP-794, S-DOVWAR 「규칙」)', () => {
+    // 다시 계산이 참조 계약의 식대 · 자가운전보조금 · 육아수당을 읽는다(WHALEERP-815) — 모두 빈 칸
+    beforeEach(() => {
+      Object.assign(prisma, {
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            mealAllowanceAmount: null,
+            carAllowanceAmount: null,
+            childcareAllowanceAmount: null,
+          }),
+        },
+      });
+    });
     const BREAKDOWN = {
       days: [
         {
@@ -1562,7 +2352,7 @@ describe('PayslipEditService', () => {
       untouched();
       // 되돌리기 — 식을 다시 만들려고 셈하지만 계산값을 채우는 일이 아니다
       prisma.payslipItem.findMany.mockResolvedValue([
-        line(103, 'EARNING', '연장수당', OVERTIME, {
+        line(103, 'EARNING', '연장근로수당', OVERTIME, {
           calculatedAmount: 30_000,
           adjustedAmount: 40_000,
           isEntered: true,

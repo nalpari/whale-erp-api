@@ -30,6 +30,7 @@ import {
 } from '../admin-scope/hq-sharing';
 import { bankNameOf } from '../common/bank-name';
 import { dateOnly } from '../common/date-only';
+import { addDays, kstDayStart } from '../staff-members/kst-date';
 import {
   decryptPersonalData,
   staffTaxProfileAad,
@@ -93,6 +94,12 @@ import {
   needsProbationWageCheck,
   readMinimumWage,
 } from './minimum-wage';
+import {
+  checkTaxFreeLimits,
+  needsTaxFreeLimitCheck,
+  readTaxFreeLimits,
+  type TaxFreeLimits,
+} from './tax-free-limit';
 import {
   ContractDetailDto,
   ContractListResponseDto,
@@ -339,7 +346,7 @@ export function ageOn(birth: string, on: string): number {
 }
 
 // HH:mm 은 글자 비교가 시각 비교와 같다.
-function checkWorkDay(d: ContractWorkDayDto) {
+export function checkWorkDay(d: ContractWorkDayDto) {
   if (d.endTime <= d.startTime)
     throw new BadRequestException(
       `${d.weekday}: 종업은 시업보다 뒤여야 합니다.`,
@@ -879,12 +886,27 @@ async function renewalOf(
       '재계약은 직전 계약과 같은 휴대전화번호로만 할 수 있습니다.',
     );
   // 직전 계약은 그 사람의 가장 최근 체결이어야 한다 — 더 늦게 시작한 체결 완료가 있는데 옛 계약에 이으면, 새 계약이 시작해도
-  // 하루 배치는 옛 계약만 닫아 지금 체결 완료와 새 계약이 함께 남는다(api #157 셀프 리뷰)
+  // 하루 배치는 옛 계약만 닫아 지금 체결 완료와 새 계약이 함께 남는다(api #157 셀프 리뷰). 퇴직한 레코드는 퇴직 확정이 체결 완료를
+  // 모두 닫으므로(WHALEERP-820) 퇴직 확정 때 체결 완료였던 계약 — 퇴직일 다음 날 한국 0시 뒤에 시스템이 체결 완료에서 닫은 것 — 도
+  // 본다. 아니면 이 검사가 늘 통과한다. 그보다 먼저 닫힌 계약(오래전에 기간이 끝난 것)은 지금처럼 치지 않는다(PR #352 리뷰 · PR-Agent)
+  const closedAtRetirement = s.retiredDate && {
+    status: 'ENDED' as const,
+    contractStatusHistories: {
+      some: {
+        fromStatus: 'SIGNED' as const,
+        toStatus: 'ENDED' as const,
+        actor: 'SYSTEM' as const,
+        changedAt: { gte: kstDayStart(addDays(s.retiredDate, 1)) },
+      },
+    },
+  };
   const later = await db.contract.findFirst({
     where: {
       contractId: { notIn: [previousContractId, ...replacing] },
       staffMemberId: s.staffMemberId,
-      status: 'SIGNED',
+      ...(s.employmentStatus === 'RETIRED' && closedAtRetirement
+        ? { OR: [{ status: 'SIGNED' }, closedAtRetirement] }
+        : { status: 'SIGNED' }),
       // 직전 계약의 시작일이 비었으면(옛 계약) 시작일이 있는 체결 완료만 늦은 것으로 본다 — 둘 다 비면 서로 때문에 막히지 않게
       startDate: previous.startDate
         ? { gt: previous.startDate }
@@ -1130,6 +1152,17 @@ export class ContractsService {
     checkProbationWage(dto, await this.minimumWage(), !!dto.isTemporarySave);
   }
 
+  /** 지금 식대 · 자가운전보조금 비과세 상한 — 작성 화면이 입력 상한으로 쓴다(WHALEERP-817) */
+  taxFreeLimits(): Promise<TaxFreeLimits> {
+    return readTaxFreeLimits(this.prisma);
+  }
+
+  /** 식대 · 자가운전보조금이 비과세 상한 이하인지 — 값이 있을 때만 공통코드를 읽는다 */
+  private async checkTaxFreeLimits(dto: CreateContractDto): Promise<void> {
+    if (!needsTaxFreeLimitCheck(dto)) return;
+    checkTaxFreeLimits(dto, await this.taxFreeLimits(), !!dto.isTemporarySave);
+  }
+
   /**
    * 쓰기 트랜잭션을 돌리고, 실패하면 그 안에서 올린 날인본을 저장소에서 지운다(첨부 저장소 규칙 — put 뒤 DB 저장이
    * 실패하면 delete). 날인본이 없으면 저장소를 부르지 않는다(설정이 없는 환경에서도 전자계약은 저장된다).
@@ -1311,6 +1344,7 @@ export class ContractsService {
       await this.scopedContractOf(adminAccountId, dto.previousContractId, bp);
     // 공통코드를 읽어야 해 범위(403 · 404) 뒤에 본다 — 범위 밖 요청이 최저임금 400 을 먼저 받지 않게
     await this.checkProbationWage(dto);
+    await this.checkTaxFreeLimits(dto);
     const fields = contractFields(dto);
     const now = new Date();
 
@@ -1987,6 +2021,7 @@ export class ContractsService {
       throw new ForbiddenException(PHONE_CHANGE_FORBIDDEN);
     // 공통코드를 읽어야 해 범위(403 · 404) 뒤에 본다
     await this.checkProbationWage(dto);
+    await this.checkTaxFreeLimits(dto);
     const now = new Date();
 
     const { result, pending } = await this.withDocuments<{

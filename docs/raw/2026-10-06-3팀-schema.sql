@@ -79,8 +79,8 @@ CREATE TYPE "payslip_status" AS ENUM ('DRAFTING', 'REVIEWING', 'CONFIRMED', 'SEN
 COMMENT ON TYPE "payslip_status" IS '작성 중 · 검토 중 · 확정 · 발송 완료';
 CREATE TYPE "payslip_item_category" AS ENUM ('EARNING', 'BASIC', 'ADDITIONAL', 'WITHHOLDING');  -- 지급 · 기본 공제 · 추가 공제 · 원천징수
 COMMENT ON TYPE "payslip_item_category" IS '지급 · 기본 공제 · 추가 공제 · 원천징수';
-CREATE TYPE "payslip_review_reason" AS ENUM ('MISSING_ATTENDANCE', 'AFTER_CONTRACT_END', 'CONTRACT_CHANGED', 'DEDUCTION_MISSING', 'ATTENDANCE_NEEDS_REVIEW');  -- 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함
-COMMENT ON TYPE "payslip_review_reason" IS '출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 공제 미입력 · 확인 필요 기록 포함';
+CREATE TYPE "payslip_review_reason" AS ENUM ('MISSING_ATTENDANCE', 'AFTER_CONTRACT_END', 'CONTRACT_CHANGED', 'DEDUCTION_MISSING', 'ATTENDANCE_NEEDS_REVIEW');  -- 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함
+COMMENT ON TYPE "payslip_review_reason" IS '출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함';
 CREATE TYPE "payslip_dispatch_channel" AS ENUM ('EMAIL', 'PUSH');  -- 이메일 · 앱 푸시
 COMMENT ON TYPE "payslip_dispatch_channel" IS '이메일 · 앱 푸시';
 CREATE TYPE "dispatch_result" AS ENUM ('SUCCEEDED', 'FAILED');  -- 성공 · 실패
@@ -652,6 +652,7 @@ CREATE TABLE "payslip_items" (
     "is_entered" BOOLEAN NOT NULL DEFAULT false,
     "work_minutes" INTEGER,
     "calculation_text" VARCHAR(200),
+    "bonus_type_code" VARCHAR(20),
 
     CONSTRAINT "payslip_items_pkey" PRIMARY KEY ("payslip_item_id")
 );
@@ -1063,7 +1064,6 @@ CREATE UNIQUE INDEX "auth_sessions_refresh_token_hash_key" ON "auth_sessions" ("
 CREATE UNIQUE INDEX "invitations_invitation_token_key" ON "invitations" ("invitation_token") WHERE "invitation_token" IS NOT NULL;  -- 토큰은 가입 초대·재초대만
 CREATE UNIQUE INDEX "location_consents_account_id_key" ON "location_consents" ("account_id") WHERE "withdrawn_at" IS NULL;  -- 철회하지 않은 동의는 계정당 하나
 CREATE UNIQUE INDEX "payslips_staff_member_id_period_start_date_period_end_date_key" ON "payslips" ("staff_member_id", "period_start_date", "period_end_date");  -- 같은 기간 중복 생성 차단
-CREATE UNIQUE INDEX "payslip_items_payslip_id_payslip_item_master_id_key" ON "payslip_items" ("payslip_id", "payslip_item_master_id");  -- 명세서 한 장에 같은 항목 한 줄
 CREATE UNIQUE INDEX "payslip_item_masters_item_code_key" ON "payslip_item_masters" ("item_code");  -- 항목 코드 (2026-10-07 재영)
 CREATE UNIQUE INDEX "password_reset_links_token_hash_key" ON "password_reset_links" ("token_hash");  -- 링크는 토큰 해시로 찾는다
 CREATE UNIQUE INDEX "post_attachments_post_id_sort_order_key" ON "post_attachments" ("post_id", "sort_order") WHERE "is_deleted" = false;  -- 공지 하나에 지우지 않은 첨부의 자리 하나 — 자리 1~5 CHECK 와 함께 공지당 5개를 DB 가 막는다 (WHALEERP-272)
@@ -1075,6 +1075,7 @@ CREATE UNIQUE INDEX "notifications_dedupe_key_key" ON "notifications" ("dedupe_k
 CREATE UNIQUE INDEX "notification_templates_template_code_key" ON "notification_templates" ("template_code");  -- 화면·로그·문의 대응에서 템플릿 하나를 가리키는 코드 (2026-10-07 재영)
 CREATE UNIQUE INDEX "alimtalk_send_logs_reference_key_key" ON "alimtalk_send_logs" ("reference_key");  -- 결과 리포트의 REFKEY 로 이력 한 행을 찾는다 (PR #6 팀 리뷰)
 CREATE UNIQUE INDEX "post_audiences_post_id_audience_type_service_code_key" ON "post_audiences" ("post_id", "audience_type", "service_code") NULLS NOT DISTINCT;  -- 게시물마다 대상 한 번. 부가서비스가 아닌 대상(service_code NULL)끼리도 겹치지 않게 NULLS NOT DISTINCT
+CREATE UNIQUE INDEX "payslip_items_payslip_id_master_id_bonus_type_code_key" ON "payslip_items" ("payslip_id", "payslip_item_master_id", "bonus_type_code") NULLS NOT DISTINCT;  -- 명세서 한 장에 같은 항목 한 줄, 상여만 종류마다 한 줄 — 종류 없는 줄(NULL)끼리도 겹치지 않게 NULLS NOT DISTINCT (WHALEERP-796)
 
 -- ── 외래키 (ON DELETE RESTRICT — 삭제는 is_deleted 로 하는 논리 삭제다. _model.FK_ON_DELETE 에 적은 것만 다르다) ──
 ALTER TABLE "identity_verifications" ADD CONSTRAINT "identity_verifications_account_id_fkey" FOREIGN KEY ("account_id") REFERENCES "accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
@@ -1606,15 +1607,16 @@ COMMENT ON COLUMN "payslip_items"."is_tax_free" IS '비과세 여부 — 발송 
 COMMENT ON COLUMN "payslip_items"."calculated_amount" IS '시스템 계산값 — 지급 항목만';
 COMMENT ON COLUMN "payslip_items"."adjusted_amount" IS '관리자 수정값';
 COMMENT ON COLUMN "payslip_items"."is_entered" IS '입력 여부 — 공제 미입력과 0 구분 (논리 entered)';
-COMMENT ON COLUMN "payslip_items"."work_minutes" IS '근무시간 — 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근무수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24) (물리에서 추가)';
+COMMENT ON COLUMN "payslip_items"."work_minutes" IS '근무시간 — 계산 · 입력에 쓴 시간(분) — 기본급(파트타이머) · 주휴 · 연장은 계산 때, 야간 · 휴일근로수당은 관리자가 넣는다 (WHALEERP-755, 2026-11-24) (물리에서 추가)';
 COMMENT ON COLUMN "payslip_items"."calculation_text" IS '계산식 — 한 줄 계산식 — 관리자가 계산값과 다른 금액으로 고치면 「직접 입력」. 계산하지 않으면 NULL (WHALEERP-755, 2026-11-24) (물리에서 추가)';
+COMMENT ON COLUMN "payslip_items"."bonus_type_code" IS '상여 종류 코드 — BONUS_TYPE 상세 코드, 상여 줄만. 이름은 item_name 에 붙일 때 이름. 옛 상여 줄은 NULL. (명세서, 항목, 이 칸)은 SQL 전용 NULLS NOT DISTINCT 고유 인덱스 (WHALEERP-796, 2026-12-08) (물리에서 추가)';
 COMMENT ON TABLE "payslip_item_masters" IS '급여 항목';
 COMMENT ON COLUMN "payslip_item_masters"."payslip_item_master_id" IS '급여 항목 ID';
 COMMENT ON COLUMN "payslip_item_masters"."item_code" IS '항목 코드 — 고유, 영문 대문자(예: BASE_PAY)';
 COMMENT ON COLUMN "payslip_item_masters"."name" IS '항목 이름';
 COMMENT ON COLUMN "payslip_item_masters"."category" IS '구분 — 지급·기본 공제·추가 공제·원천징수';
 COMMENT ON COLUMN "payslip_item_masters"."is_tax_free" IS '비과세 여부 — 식대·자가운전보조금·육아수당';
-COMMENT ON COLUMN "payslip_item_masters"."is_system_calculated" IS '시스템 계산 여부 — 기본급·주휴수당·연장수당';
+COMMENT ON COLUMN "payslip_item_masters"."is_system_calculated" IS '시스템 계산 여부 — 기본급·주휴수당·연장근로수당';
 COMMENT ON COLUMN "payslip_item_masters"."sort_order" IS '순서';
 COMMENT ON COLUMN "payslip_item_masters"."is_active" IS '사용 여부 — 플랫폼 관리자가 관리(PAY-21)';
 COMMENT ON TABLE "payslip_review_reasons" IS '검토 대기 사유';
@@ -1636,7 +1638,7 @@ COMMENT ON COLUMN "payslip_logs"."payslip_id" IS '급여명세서';
 COMMENT ON COLUMN "payslip_logs"."log_type" IS '유형 — 초안 생성·수정·확정·확정 취소·발송 (draft·edit·confirm·cancel·send)';
 COMMENT ON COLUMN "payslip_logs"."from_status" IS '변경 전 상태 — 상태가 바뀐 경우만';
 COMMENT ON COLUMN "payslip_logs"."to_status" IS '변경 후 상태 — 확정 취소는 검토 중으로';
-COMMENT ON COLUMN "payslip_logs"."summary" IS '내용 — 저장할 때 시스템이 만든 한 줄. 예: 연장수당 96,000원 → 128,000원';
+COMMENT ON COLUMN "payslip_logs"."summary" IS '내용 — 저장할 때 시스템이 만든 한 줄. 예: 연장근로수당 96,000원 → 128,000원';
 COMMENT ON COLUMN "payslip_logs"."changed_by" IS '처리 주체';
 COMMENT ON COLUMN "payslip_logs"."changed_at" IS '처리 일시';
 COMMENT ON TABLE "notifications" IS '알림';
