@@ -21,7 +21,7 @@ sources:
   - id: my-payslips-service
     resource: ../../src/payslips/my-payslips.service.ts
     title: MyPayslipsService (직원 앱 — 발송 완료 · 본인 · 3년). DETAIL_SELECT · toSummary 는 직원 자료 일괄 저장도 쓴다
-    last_modified: 2026-11-24T04:35:46Z
+    last_modified: 2026-12-08T06:57:36Z
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
@@ -49,11 +49,11 @@ sources:
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
-    last_modified: 2026-11-24T02:51:52Z
+    last_modified: 2026-12-08T06:57:36Z
   - id: pdf
     resource: ../../src/payslips/payslip-pdf.ts
     title: 직원 앱 명세서 PDF(칸 모델 · pdfkit 렌더 · 파일 이름)
-    last_modified: 2026-11-24T04:35:46Z
+    last_modified: 2026-12-08T06:57:36Z
   - id: purge
     resource: ../../src/payslips/payslip-purge.ts
     title: 급여명세서 보존 기간 파기 payslip-purge (WHALEERP-649)
@@ -201,8 +201,9 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
   따로 받은 날순으로 세운다.
 * `stores` — 받은 적이 있는 점포 모두(필터 전, 퇴직한 곳 포함), 이름순. 필터 칩이 쓴다.
 
-한 사람 몫은 3년치라 한 번에 읽어 메모리에서 거른다. 상세는 목록 줄에 `isWithholdingApplied` · `isHealthPensionInsured` ·
-`isEmploymentInjuryInsured`(「4대보험 가입 여부」) · `items` 를 더한다.
+한 사람 몫은 3년치라 한 번에 읽어 메모리에서 거른다. 상세는 목록 줄에 `isWithholdingApplied` · `isPremiumApplied` · `isHealthPensionInsured` ·
+`isEmploymentInjuryInsured`(「4대보험 가입 여부」) · `items` 를 더한다. `isPremiumApplied`(가산 적용, PAY-05)는 그 명세서에 저장된 값이고
+검토 중이면 금액처럼 키는 두고 null 이다(PAY-20, WHALEERP-813) — false 면 앱이 지급 표 아래 가산 미적용 안내 문장을 보인다. 목록 줄에는 싣지 않는다.
 처리 이력은 발송 · 확정 취소만(PAY-1), 관리자 이름 없이, 최근 것이 위다. 앱은 가장 최근 발송 한 줄만 「발송」으로 보이고
 「재발송」을 따로 적지 않는다(PAY-20).
 항목은 저장된 줄을 모두 준다 — 원천징수를 켰을 때 소득세 줄 · 가입하지 않은 4대보험 줄을 숨기는 규칙은 화면 몫이라 `itemCode` 를 함께 준다.
@@ -551,7 +552,9 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 내용은 직원 앱 상세와 같은 칸 · 같은 금액 규칙이다(다시 보낸 명세서도 발송일과 끝 안내를 넣는 점만 다르다 — 상세는 데모 resent 대로 뺀다, `payslipPdfModel` — 단위 테스트는 이 칸 모델을 본다): 제목 「급여명세서」, 급여 기간
 (「2026년 9월 1일 – 9월 30일」), 직원 · 근무지 · 계약 유형(`DB_ENUMS` 한글) · 발송일(마지막 SEND, 한국 날짜 — 두 번 이상이어도
 「다시 발송」은 적지 않는다, PAY-20), 지급 항목 표(비과세 표시) · 공제 항목 표(원천징수 둘은 3.3% 적용일 때만, 그때 소득세 · 지방소득세는 뺀다. 4대보험은 계약에서 가입한 것과 미가입이어도 0 아닌 금액이 든 것(`isItemCodeShown`, WHALEERP-756) —
-원천징수 줄에 「끝자리 세무 확인 대기(PAY-7)」, 그 밖에 안내가 없는 지급 줄은 이름 아래 작은 글자로 계산식 `calculationText` — WHALEERP-755), 지급 합계 · 공제 합계 · 실지급액(저장된 합계 값). 줄 금액은 `adjustedAmount ??
+원천징수 줄에 「끝자리 세무 확인 대기(PAY-7)」, 그 밖에 안내가 없는 지급 줄은 이름 아래 작은 글자로 계산식 `calculationText` — WHALEERP-755), 지급 합계 · 공제 합계 · 실지급액(저장된 합계 값). 가산을 끈(`isPremiumApplied === false`) 명세서는 지급 합계 줄 아래 · 「공제 항목」 위에
+작은 회색 글자로 「상시 근로자 5인 미만 사업장으로 연장 · 야간 · 휴일근로 가산수당을 적용하지 않았습니다.」(`PREMIUM_OFF_NOTE`, 관리자 검토 화면 ·
+직원 앱 상세와 같은 글자 — PAY-05, WHALEERP-813)를 넣는다(칸 `earningsNote`). 내려받기 · 메일 첨부(잡은 행의 값) · 일괄 저장 모두 같다. 줄 금액은 `adjustedAmount ??
 calculatedAmount ?? 0`, 「1,000원」 형식. 「입금」이라는 말은 쓰지 않고 끝에 「급여 지급은 이 명세서로 처리하지 않습니다」를 둔다.
 
 직원 자료 일괄 저장([Bulk exports](/api/bulk-exports.md))도 이 PDF 를 쓴다. 그 점포 범위의 발송 완료(`SENT`) 명세서를 같은 `DETAIL_SELECT` 로 읽고 `toSummary` 와 같은 상세로 바꿔 그린다. 그래서 상세의 모양을 바꾸면 zip 안의 PDF 도 바뀐다. 확정을 취소해 검토 중인 명세서는 담지 않는다.

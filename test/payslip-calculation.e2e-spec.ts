@@ -411,6 +411,10 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(200);
     expect(basis(mine.body as { items: Detail['items'] })).toEqual(basis(d));
+    // 가산 적용도 관리자 상세에 저장된 그 값(PAY-05, WHALEERP-813)
+    expect(
+      (mine.body as { isPremiumApplied: boolean | null }).isPremiumApplied,
+    ).toBe(d.isPremiumApplied);
     await request(app.getHttpServer())
       .get(`/me/payslips/${payslipId}/pdf`)
       .set('Authorization', `Bearer ${staffToken}`)

@@ -29210,6 +29210,11 @@
             "type": "boolean",
             "description": "3.3% 원천징수 적용 — 원천징수 · 소득세 줄을 어떻게 보일지 화면이 정한다"
           },
+          "isPremiumApplied": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "연장 · 야간 · 휴일 가산 적용(PAY-05) — 이 명세서에 저장된 값. false 면 화면 · PDF 가 지급 항목 아래에\n가산 미적용 안내 문장을 보인다. 검토 중(correcting)이면 null — 고치는 중인 값을 싣지 않는다(PAY-20)"
+          },
           "isHealthPensionInsured": {
             "type": "boolean",
             "description": "건강보험 · 국민연금 가입 — 급여 기간에 효력이 있던 근로계약 중 하나라도 체크했으면 true. false 면 국민연금 · 건강보험 ·\n장기요양보험 줄 가운데 금액이 비었거나 0 원인 줄을 보이지 않는다 — 0 아닌 금액이 든 줄은 미가입이어도 보인다(WHALEERP-756)"
@@ -29242,6 +29247,7 @@
           "sentAt",
           "logs",
           "isWithholdingApplied",
+          "isPremiumApplied",
           "isHealthPensionInsured",
           "isEmploymentInjuryInsured",
           "items"

@@ -4,12 +4,12 @@ title: Bulk exports (직원 자료 일괄 저장)
 description: BP 마스터 · 가맹마스터가 업무 범위 직원의 근로계약서 · 출퇴근 기록 · 급여명세서 · 근무스케줄을 zip 하나로 받는다 — 1분 배치가 만들고 7일 보관, 같은 BP · 같은 권한 유형 · 점포를 모두 관리하는 마스터가 목록 · 내려받기를 쓰고, 알림은 없다.
 tags: [admin, staff, batch, storage, zip, team3]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-24T04:14:32Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T06:57:36Z }
 sources:
   - id: bulk-exports-service
     resource: ../../src/bulk-exports/bulk-exports.service.ts
     title: BulkExportsService — preview · request · list · download · processPending · purgeExpiredFiles · buildArchive
-    last_modified: 2026-11-24T02:51:52Z
+    last_modified: 2026-12-08T06:57:36Z
   - id: bulk-export-policy
     resource: ../../src/bulk-exports/bulk-export-policy.ts
     title: 담을 직원 · 범위 · 볼 수 있는가 · 파일 이름
@@ -91,6 +91,8 @@ list. Empty means every store the caller manages.
   The payslip PDFs also hide the 4대보험 lines the contract did not check when they are blank or 0원 (a non-zero amount stays visible), as the staff app does — the archive reads
   the period contracts' insurance checks once per pay period (`payslipInsuranceMany`, WHALEERP-756); only the two
   booleans are read from `contracts`, nothing else.
+  A payslip saved with 가산 off (`is_premium_applied = false`) carries the same 가산 미적용 note under 지급 합계 as the
+  staff app's export (`isPremiumApplied` in `DETAIL_SELECT`, PAY-05, WHALEERP-813).
   Two stores whose folder names come out the same (same name, or a 본사 「[본사] 상호」 and a shop literally named so)
   get `_{storeId}` appended so their staff folders do not share a store folder.
   A name made only of dots (`.`, `..`) becomes `_`, so an unzip tool cannot climb out of the folder (zip-slip).
