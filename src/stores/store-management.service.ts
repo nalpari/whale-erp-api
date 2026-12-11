@@ -222,6 +222,8 @@ const DETAIL_SELECT = {
       isRegularHoliday: true,
       openTime: true,
       closeTime: true,
+      isOpen24Hours: true,
+      closesNextDay: true,
       breakStartTime: true,
       breakEndTime: true,
     },
@@ -1720,6 +1722,8 @@ function hourPlanOf(row: {
   isRegularHoliday: boolean;
   openTime: Date | null;
   closeTime: Date | null;
+  isOpen24Hours: boolean;
+  closesNextDay: boolean;
   breakStartTime: Date | null;
   breakEndTime: Date | null;
 }): BusinessHourPlan {
@@ -1728,6 +1732,8 @@ function hourPlanOf(row: {
     isRegularHoliday: row.isRegularHoliday,
     openTime: hhmmOf(row.openTime),
     closeTime: hhmmOf(row.closeTime),
+    isOpen24Hours: row.isOpen24Hours,
+    closesNextDay: row.closesNextDay,
     breakStartTime: hhmmOf(row.breakStartTime),
     breakEndTime: hhmmOf(row.breakEndTime),
   };
@@ -1748,6 +1754,8 @@ async function writeHours(
         isRegularHoliday: h.isRegularHoliday,
         openTime: time(h.openTime),
         closeTime: time(h.closeTime),
+        isOpen24Hours: h.isOpen24Hours,
+        closesNextDay: h.closesNextDay,
         breakStartTime: time(h.breakStartTime),
         breakEndTime: time(h.breakEndTime),
         createdBy: by,

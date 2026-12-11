@@ -32484,7 +32484,16 @@
           },
           "closeTime": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "익일 마감이면 다음 날 시각이라 openTime 보다 이르다"
+          },
+          "isOpen24Hours": {
+            "type": "boolean",
+            "description": "24시간 영업 — openTime · closeTime 은 null"
+          },
+          "closesNextDay": {
+            "type": "boolean",
+            "description": "익일 마감 — closeTime 이 다음 날 시각"
           },
           "breakStartTime": {
             "type": "string",
@@ -32501,6 +32510,8 @@
           "isRegularHoliday",
           "openTime",
           "closeTime",
+          "isOpen24Hours",
+          "closesNextDay",
           "breakStartTime",
           "breakEndTime"
         ]
@@ -32514,7 +32525,7 @@
           },
           "endTime": {
             "type": "string",
-            "description": "HH:MM"
+            "description": "HH:MM — startTime 보다 이르면 자정을 넘는 브레이크(익일)"
           }
         },
         "required": [
@@ -32985,6 +32996,16 @@
               }
             ]
           },
+          "isOpen24Hours": {
+            "type": "boolean",
+            "description": "24시간 영업 — 시각은 null 로 보낸다. 생략하면 false",
+            "default": false
+          },
+          "closesNextDay": {
+            "type": "boolean",
+            "description": "익일 마감 — 끝 시각이 다음 날(끝 < 시작, 예: 18:00 ~ 익일 02:00). 끝 = 시작(하루 내내)은 isOpen24Hours 로 보낸다. 생략하면 false",
+            "default": false
+          },
           "isRegularHoliday": {
             "type": "boolean",
             "description": "정기 휴무"
@@ -33017,7 +33038,7 @@
           },
           "endTime": {
             "type": "string",
-            "description": "10분 단위 HH:MM, 시작보다 뒤.",
+            "description": "10분 단위 HH:MM, 시작과 다르다. 시작보다 이르면 자정을 넘는 브레이크 — 묶음의 영업 요일이 모두 익일 마감 · 24시간일 때만 받는다.",
             "example": "16:30"
           }
         },
