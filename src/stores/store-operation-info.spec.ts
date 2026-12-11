@@ -389,6 +389,22 @@ describe('store-operation-info', () => {
         ).toBe(nextDayClosed);
       });
 
+      it('24시간 요일의 브레이크가 자정(00:00)에 끝나면 다음 날 영업을 보지 않는다', () => {
+        // 금요일 24시간 · 토요일 09:00 — 23:00~00:00 은 금요일 안에서 끝난다
+        expect(() =>
+          planBusinessHours(
+            week({
+              MON: allDay,
+              TUE: allDay,
+              WED: allDay,
+              THU: allDay,
+              FRI: allDay,
+            }),
+            { weekday: { startTime: '23:00', endTime: '00:00' } },
+          ),
+        ).not.toThrow();
+      });
+
       it('익일 마감 요일의 같은 날 브레이크는 영업 시작 · 마감 경계와 같아도 된다', () => {
         const night = {
           closesNextDay: true,

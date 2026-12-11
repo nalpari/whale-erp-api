@@ -4,7 +4,7 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-11T00:30:00Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
@@ -65,7 +65,7 @@ sources:
   - id: save-store-dto
     resource: ../../src/stores/dto/save-store.dto.ts
     title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto · ReorderStoreSubImagesDto
-    last_modified: 2026-12-02T01:32:00Z
+    last_modified: 2026-12-11T00:30:00Z
   - id: list-stores-query
     resource: ../../src/stores/dto/list-stores-query.dto.ts
     title: ListStoresQueryDto · StoreExcelQueryDto · StoreHistoryPageDto
@@ -73,7 +73,7 @@ sources:
   - id: store-response
     resource: ../../src/stores/dto/store.response.dto.ts
     title: 목록 · 상세 · 이력 · 이미지 · 서브 이미지 · 운영정보 · 인증 결과 · 수정 결과 응답
-    last_modified: 2026-12-02T01:32:00Z
+    last_modified: 2026-12-11T00:30:00Z
   - id: stores-module
     resource: ../../src/stores/stores.module.ts
     title: StoresModule — StorageModule, NtsModule verifier provider, StoreClosingsModule
@@ -85,7 +85,7 @@ sources:
   - id: stores-db-e2e
     resource: ../../test/stores-db.e2e-spec.ts
     title: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만
-    last_modified: 2026-12-02T01:32:00Z
+    last_modified: 2026-12-11T00:30:00Z
   - id: stores-e2e
     resource: ../../test/stores.e2e-spec.ts
     title: DB 없는 e2e — 쿼리 · 본문 변환, 가드 연동, 뺀 bpCodeId 쿼리의 400
@@ -498,7 +498,8 @@ Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, fron
   earlier than the start means 익일 (23:30 ~ 익일 00:30), with no extra field, and is taken only when every
   open day of the group is a 24-hour or next-day-close day — on a next-day-close day its start must be in the
   evening piece and its end in the after-midnight piece; on a 24-hour day its end falls on the next day's early hours,
-  so the next day (Sunday → Monday) must be 24-hour or open at 00:00 until that end — else 400 「주말 브레이크 타임의 끝
+  so the next day (Sunday → Monday) must be 24-hour or open at 00:00 until that end (a break ending exactly at 00:00
+  stops at midnight and is not checked — 23:50 is the last slot, so 00:00 is the only way to rest until the day ends) — else 400 「주말 브레이크 타임의 끝
   (익일 00:30)이 다음 날 영업시간 밖입니다.」. The group value also lands on days without hours, so such rows can hold a
   crossing break too. Otherwise 400 「평일 브레이크 타임의 끝은 시작보다 뒤여야
   합니다. 자정을 넘는 브레이크 타임은 익일 마감 · 24시간 영업 요일에만 넣습니다.」; start = end is 400
