@@ -100,7 +100,8 @@ export interface PayInput {
   leadingFrom?: string | null;
   /**
    * 기간 뒤 날(마지막 날 다음 날)이 다른 고용 형태다(뒤 경계, PAY-25) — 달 중간 고용 형태 변경의 앞 장, 또는 다음 달 1일 계약과 형태가
-   * 다를 때. 마지막 주를 다음 달 · 다음 장으로 넘기지 않고 그 장 날만으로 판정한다(못 채우면 「소정 주 15시간 미만」 · 「결근」)
+   * 다를 때. 마지막 주를 다음 달 · 다음 장으로 넘기지 않고 이 장이 판정한다(못 채우면 「소정 주 15시간 미만」 · 「결근」). 같은 형태
+   * 앞 날(앞 달)은 달 걸친 주 규칙대로 — 앞 달이 맡지 않았으면 함께 본다
    */
   trailingBoundary?: boolean;
 }
@@ -383,7 +384,8 @@ function holidayQualifies(input: PayInput, days: readonly string[]): boolean {
 /**
  * 급여 기간에 걸친 주(월~일)마다 이 기간이 맡는 몫(PAY-04, 2026-10-26 재영). 달을 걸친 주는 앞 달 몫의 날만으로 주휴 조건을
  * 채우면 앞 달이, 못 채우면 다음 달이 주 전체로 맡는다 — 앞 달 명세서는 다음 달 기록 없이 정할 수 있다.
- * 고용 형태 경계(PAY-25)에서는 넘기지 않는다 — 앞 경계면 첫 주에 앞 날을 더하지 않고, 뒤 경계면 마지막 주를 그 장 날만으로 맡는다.
+ * 고용 형태 경계(PAY-25)에서는 넘기지 않는다 — 앞 경계면 첫 주에 앞 날을 더하지 않고, 뒤 경계면 마지막 주를 다음 장으로 넘기지
+ * 않고 맡는다(첫 주이기도 하면 같은 형태 앞 날은 앞 달이 맡지 않았을 때 함께 본다).
  * - `days` 주휴 조건 · 주 40시간을 볼 날. 맡지 않는 주는 빈 배열이다.
  * - `settled` 앞 달이 맡은 주의 앞 달 몫 — 주 40시간 연장은 주 전체 몫에서 앞 달이 이미 센 만큼을 빼고 센다.
  */
@@ -408,14 +410,19 @@ function weeksOf(
     const inside = week.filter(
       (d) => d >= input.periodStart && d <= input.periodEnd,
     );
-    if (week[6] > input.periodEnd)
-      // 다음 달에 걸친 주 — 이 달 몫으로 조건을 채울 때만 이 달이 맡는다. 뒤 경계면 넘길 곳이 없어 늘 이 장 날만으로 맡는다
+    if (week[6] > input.periodEnd && input.trailingBoundary)
+      // 뒤 경계 주 — 넘길 곳이 없어 이 장이 맡는다. 같은 형태 앞 날(앞 달)은 달 걸친 주 규칙 그대로(PAY-25): 앞 달 몫으로 조건을
+      // 채웠으면 앞 달이 맡았고, 아니면 앞 달이 넘긴 것이라 앞 날과 이 장 날을 함께 본다(예: 8/31 · 9/1 파트, 9/2 정직원 — 9월 파트 장이 16시간으로)
+      out.push(
+        before.length && holidayQualifies(input, before)
+          ? { monday, days: [], settled: before }
+          : { monday, days: [...before, ...inside], settled: null },
+      );
+    else if (week[6] > input.periodEnd)
+      // 다음 달에 걸친 주 — 이 달 몫으로 조건을 채울 때만 이 달이 맡는다
       out.push({
         monday,
-        days:
-          input.trailingBoundary || holidayQualifies(input, inside)
-            ? inside
-            : [],
+        days: holidayQualifies(input, inside) ? inside : [],
         settled: null,
       });
     else if (before.length && holidayQualifies(input, before))

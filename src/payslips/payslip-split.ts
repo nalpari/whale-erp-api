@@ -134,12 +134,13 @@ export async function employmentBoundaries(
           })
         : [];
     for (let day = monday; day < start; day = addDay(day, 1)) {
-      const own = splitSegments(
-        rows.map((r) => segmentContractOf(r, day)),
-        day,
-        day,
-        sheet.employmentType,
-      ).at(-1);
+      // 그날 효력이 있는 계약만 — 뒤에 시작하는 계약(예: 12/30 첫 입사)을 앞 날의 후보로 삼으면 빈 구간이 422 로 막힌다
+      const effective = rows
+        .map((r) => segmentContractOf(r, day))
+        .filter((c) => c.start <= day && (c.end === null || c.end >= day));
+      const own = splitSegments(effective, day, day, sheet.employmentType).at(
+        -1,
+      );
       if (own && own.employmentType !== sheet.employmentType)
         leadingFrom = addDay(day, 1);
       if (day === ymd(before)) prev = own;

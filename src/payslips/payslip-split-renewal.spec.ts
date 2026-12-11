@@ -595,6 +595,85 @@ describe('재계약으로 고용 형태가 바뀐 달 — 직전 계약의 하�
     });
   });
 
+  describe('PR #359 PR Agent(88f60062) 재현', () => {
+    it('8/31(월) · 9/1 파트 소정 8시간 근무, 9/2 정직원 전환 — 8월 장은 그 주를 9월로 넘기고, 9월 파트 장(9/1)은 같은 형태 앞 날 8/31 과 함께 16시간으로 주휴 판정(PAY-25 같은 형태는 달 걸친 주 규칙)', async () => {
+      const part8h = part(7, {
+        ...closedAt('2026-09-02'),
+        startDate: d('2026-08-01'),
+        contractWorkDays: WEEKDAYS.map((weekday) => ({
+          weekday,
+          startTime: time('09:00'),
+          endTime: time('17:00'),
+          breakStartTime: null,
+          breakEndTime: null,
+        })),
+      });
+      const db = fakeDb(
+        [part8h, full(8, { startDate: d('2026-09-02') })],
+        [
+          {
+            from: '2026-08-31',
+            to: '2026-09-01',
+            checkIn: '09:00',
+            checkOut: '17:00',
+          },
+          {
+            from: '2026-09-02',
+            to: '2026-09-30',
+            checkIn: '09:00',
+            checkOut: '18:00',
+          },
+        ],
+      );
+      const weekOf = (
+        pay: Awaited<ReturnType<typeof calculatePayslip>>,
+        monday: string,
+      ) => pay.breakdown!.weeks.find((w) => w.weekStartDate === monday)!;
+      const [aug] = await sheetsOf(db, '2026-08-01', '2026-08-31', 'PART_TIME');
+      expect(weekOf(aug.pay, '2026-08-31').weeklyHolidayStatus).toBe(
+        'COUNTED_IN_NEXT_MONTH',
+      );
+      const sep = await sheetsOf(db, '2026-09-01', '2026-09-30', 'PART_TIME');
+      expect(sep.map((x) => [x.segment.start, x.segment.end])).toEqual([
+        ['2026-09-01', '2026-09-01'],
+        ['2026-09-02', '2026-09-30'],
+      ]);
+      expect(weekOf(sep[0].pay, '2026-08-31')).toMatchObject({
+        weeklyHolidayStatus: 'PAID',
+        weeklyHolidayBaseMinutes: 960,
+        priorMonthWorkedMinutes: 480,
+      });
+    });
+
+    it('12/30 첫 입사(계약 12/30 시작) 직원의 1월 장 — 효력 없는 앞 날(12/28 · 29)은 건너뛰어 경계 계산 · 계산이 422 없이 된다', async () => {
+      const db = fakeDb(
+        [part(8, { startDate: d('2026-12-30') })],
+        [
+          {
+            from: '2026-12-30',
+            to: '2027-01-08',
+            checkIn: '10:00',
+            checkOut: '16:00',
+          },
+        ],
+      );
+      await expect(
+        employmentBoundaries(db as never, {
+          staffMemberId: 30,
+          periodStartDate: d('2027-01-01'),
+          periodEndDate: d('2027-01-31'),
+          employmentType: 'PART_TIME',
+        }),
+      ).resolves.toEqual({
+        leadingBoundary: false,
+        trailingBoundary: false,
+        leadingFrom: null,
+      });
+      const [jan] = await sheetsOf(db, '2027-01-01', '2027-01-31', 'PART_TIME');
+      expect(jan.pay.basePay).not.toBeNull();
+    });
+  });
+
   it('계약 사이 빈 날 출근 — 파트(~ 12/5) · 정직원(12/10 ~) 사이 12/8 출근은 앞(파트) 장의 「계약 만료 후 기록」(실제 사유 함수)', async () => {
     const db = fakeDb(
       [
