@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-10T07:17:35Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-11T09:30:00Z }
 sources:
   - id: pay-calculation
     resource: ../../src/payslips/pay-calculation.ts
@@ -547,8 +547,7 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
    `급여월`(급여 기간 시작 달, 「7월」 — NTF-20) · `링크`(버튼, `STAFF_APP_URL` 의 origin + `/pay/{payslipId}` — 직원 근무 앱 명세서
    상세). `sentBy` 는 보낸 관리자. **그 명세서 PDF 를 첨부한다**(운영 정책 PAY-08, WHALEERP-766) — 잡은 뒤에 `DETAIL_SELECT` 로
    다시 읽어 직원 앱 내보내기와 같은 생성기(`payslipPdfModel` · `renderPayslipPdf`) · 같은 파일 이름(`급여명세서_YYYY-MM_이름.pdf`)으로
-   그린다. 보낸 뒤 직원 앱에서 내려받는 것과 같게 발송 완료 · 발송일(잡은 시각, 한국 날짜)로 그리므로 다시 보내면 지금 값 · 이번
-   발송일이다. PDF 를 만들지 못하면(읽기 실패 · 금액 없음 · 글꼴 등) 첨부 없이 보내고, 처리 이력 `SEND` 문구 끝에
+   그린다. 보낸 뒤 직원 앱에서 내려받는 것과 같게 그리므로 다시 보내면 지금 값이다(PDF 에 발송일은 싣지 않는다, 2026-12-11). PDF 를 만들지 못하면(읽기 실패 · 금액 없음 · 글꼴 등) 첨부 없이 보내고, 처리 이력 `SEND` 문구 끝에
    「· 명세서 PDF 첨부 실패」를 붙이고(오류 원문은 관리자 화면에 보이지 않게 넣지 않는다) `payslip PDF NOT ATTACHED` error 로그에 원문을 남긴다 — 발송 이력
    `payslip_dispatches` 에는 사유 칸이 없어서다. 메일 자체가 실패하면 처리 이력이 없으므로 이 문구도 없다.
 4. 성공이면 한 트랜잭션에서 발송 완료(확정 · 발송 완료이고 잡은 `updatedAt` 그대로일 때만 — 그사이 확정이 취소됐거나 취소 뒤 다시 확정됐으면 상태는 두고 이력만. 보낸 메일과 다른 값이 직원 앱에 보이지 않게), 발송 이력(EMAIL ·
@@ -601,16 +600,17 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 `Content-Disposition: attachment; filename="payslip_YYYY-MM_{id}.pdf"; filename*=UTF-8''급여명세서_YYYY-MM_{이름}.pdf`(RFC 5987, `'()*`
 까지 인코딩, 이름의 경로 · 따옴표 · 제어 문자는 밑줄), `Cache-Control: private, no-store`.
 
-내용은 직원 앱 상세와 같은 칸 · 같은 금액 규칙이다(다시 보낸 명세서도 발송일과 끝 안내를 넣는 점만 다르다 — 상세는 데모 resent 대로 뺀다, `payslipPdfModel` — 단위 테스트는 이 칸 모델을 본다): 제목 「급여명세서」, 급여 기간
-(「2026년 9월 1일 – 9월 30일」), 직원 · 근무지 · 계약 유형(`DB_ENUMS` 한글) · 발송일(마지막 SEND, 한국 날짜 — 두 번 이상이어도
-「다시 발송」은 적지 않는다, PAY-20), 지급 항목 표(비과세 표시) · 공제 항목 표(원천징수 둘은 3.3% 적용일 때만, 그때 소득세 · 지방소득세는 뺀다. 4대보험은 계약에서 가입한 것과 미가입이어도 0 아닌 금액이 든 것(`isItemCodeShown`, WHALEERP-756) —
-원천징수 줄에 「끝자리 세무 확인 대기(PAY-7)」, 그 밖에 안내가 없는 지급 줄은 이름 아래 작은 글자로 계산식 `calculationText` — WHALEERP-755), 지급 합계 · 공제 합계 · 실지급액(저장된 합계 값). 가산을 끈(`isPremiumApplied === false`) 명세서는 지급 합계 줄 아래 · 「공제 항목」 위에
-작은 회색 글자로 「상시 근로자 5인 미만 사업장으로 연장 · 야간 · 휴일근로 가산수당을 적용하지 않았습니다.」(`PREMIUM_OFF_NOTE`, 관리자 검토 화면 ·
-직원 앱 상세와 같은 글자 — PAY-05, WHALEERP-813)를 넣는다(칸 `earningsNote`). 내려받기 · 메일 첨부(잡은 행의 값) · 일괄 저장 모두 같다. 줄 금액은 `adjustedAmount ??
-calculatedAmount ?? 0`, 「1,000원」 형식. 파트타이머는 지급 항목 위에 「일자별 근무 내역」 표(WHALEERP-794 — 열 날짜(요일) · 근무시간 · 시급 · 금액,
-주마다 맨 앞 주 머리 줄 「11/30 – 12/6」(날짜 줄 없는 주에도, 다음 줄과 함께 쪽 넘김, `week: true`), 날짜 줄 「12/1 (화)」 · 「6.5 h (연장 1 h)」, 주마다 앞 달 근무 연장 가산(금액이 있을 때만) · 주간 소계 · 주휴 수당(「3.1 h (앞 달 근무 10 h 포함)」,
-안 주면 0원과 까닭) · 주간 소계(주휴 포함), 맨 아래 급여 소계, `isDifferentFromItems` 면 안내 문구. 줄이 넘치면 다음 장에 머리줄부터). 내역이
-없으면 모델에 칸이 없다(정직원 PDF 그대로). 「입금」이라는 말은 쓰지 않고 끝에 「급여 지급은 이 명세서로 처리하지 않습니다」를 둔다.
+내용은 관리자 웹 [급여명세서 미리보기] · 직원 앱 상세와 같은 차례 · 표 · 색이다(2026-12-11 통합테스트 사용자 지정 — 전엔 이름 · 금액 두 칸 목록 · 발송일 ·
+끝 안내). 칸 모델 `payslipPdfModel`(단위 테스트는 이 모델을 본다)과 표 줄 `payslip-pdf-sheet.ts`(관리자 front `work-breakdown.ts` · `calcRows`, 직원 앱
+`src/lib/work-breakdown.ts` 를 옮긴 것 — 셋 중 하나를 고치면 나머지도 같이): 제목 「이름 · 2026년 9월 급여명세서」 · 아래 「근무지 · 산정 기간 2026-09-01 ~ 2026-09-30」 →
+파트타이머는 「일자별 근무 내역」(날짜 「2026-09-07」 · 요일 · 비고 · 근무시간 · 시급 · 금액, 급여월 1일 ~ 말일 모든 날짜 — 근무하지 않은 날 「-」, 주마다 앞 달 근무 연장 가산 ·
+주간 소계 · 주휴 수당(「10월 근무 N h 포함」 · 「미지급 · 까닭」) · 주간 소계(주휴 포함), 앞 · 다음 달 명세서가 맡는 주는 「주간 소계 -」 한 줄, 맨 아래 기본급 · 연장근로수당 ·
+주휴수당 · 급여 소계 — 지급 항목 금액(고친 값)에 맞추고 급여 소계는 셋의 합, 줄이 넘치면 다음 장에 열 이름 줄부터. 내역이 없으면 `work: null`) → 지급 항목 | 공제 항목 한 표
+(`isItemCodeShown` 으로 보이는 줄 중 금액 0 인 줄은 빼고, 비과세는 이름 뒤 「(비과세)」, 금액 `adjustedAmount ?? calculatedAmount`, 「1,000 원」) · 지급액계 · 공제액계 ·
+실지급액(저장된 합계 값, 짙은 줄) → 가산을 끈(`isPremiumApplied === false`) 명세서는 작은 회색 글자 `PREMIUM_OFF_NOTE`(칸 `premiumNote`, PAY-05 · WHALEERP-813) →
+「※ 계산 방법」(칸 `calc` — 근로기준법 시행령 제27조의2: 기본급 · 주휴수당 「시간 × 시급」, 연장근로수당 「시간 × 시급 × 1.5배 · 1배」, 고친 금액 · 야간 · 휴일근로수당은
+「시간 · 사업장 지급 금액」, 사업소득세 「지급액계 × 3%」 · 지방소득세 「사업소득세 × 10%」(10원 미만 버림 값과 다르면 「사업장 공제 금액」), 식이 없는 줄은 두지 않는다).
+A4 · 여백 40pt · 화면 px × 0.7. 내려받기 · 메일 첨부(잡은 행의 값) · 일괄 저장 모두 같다.
 
 직원 자료 일괄 저장([Bulk exports](/api/bulk-exports.md))도 이 PDF 를 쓴다. 그 점포 범위의 발송 완료(`SENT`) 명세서를 같은 `DETAIL_SELECT` 로 읽고 `toSummary` 와 같은 상세로 바꿔 그린다. 그래서 상세의 모양을 바꾸면 zip 안의 PDF 도 바뀐다. 확정을 취소해 검토 중인 명세서는 담지 않는다.
 
