@@ -2981,7 +2981,7 @@ model StoreBusinessHour {
   closesNextDay    Boolean   @default(false) @map("closes_next_day")
   /// 브레이크 타임 시작 — 평일 · 주말 묶음 값을 요일마다 넣는다
   breakStartTime   DateTime? @map("break_start_time") @db.Time(6)
-  /// 브레이크 타임 끝 — 시작보다 이르면 자정을 넘는 브레이크(익일 마감 · 24시간 요일만)
+  /// 브레이크 타임 끝 — 시작보다 이르면 자정을 넘는 브레이크. 묶음의 영업 요일이 모두 익일 마감 · 24시간일 때만 받고, 그 묶음의 시각 없는 요일 행에도 같은 값이 들어간다
   breakEndTime     DateTime? @map("break_end_time") @db.Time(6)
   /// 등록 일시
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)

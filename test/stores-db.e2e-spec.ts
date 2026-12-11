@@ -876,9 +876,9 @@ describe('점포 정보 관리 (e2e, DB)', () => {
         ...formOf(await detail(storeId)),
         businessHours: week,
         breakTimes: {
-          weekday: { startTime: '01:00', endTime: '01:30' },
-          // 자정을 넘는 브레이크 — 토 24시간 · 일 익일 마감이라 받는다(break_pair 가 끝 < 시작을 받는지)
-          weekend: { startTime: '23:30', endTime: '00:30' },
+          // 자정을 넘는 브레이크 — 월~금 모두 익일 마감이라 받는다(break_pair 가 끝 < 시작을 받는지)
+          weekday: { startTime: '23:30', endTime: '00:30' },
+          weekend: { startTime: '01:00', endTime: '01:30' },
         },
       })
       .expect(200);
@@ -890,8 +890,8 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       closeTime: '03:00',
       isOpen24Hours: false,
       closesNextDay: true,
-      breakStartTime: '01:00',
-      breakEndTime: '01:30',
+      breakStartTime: '23:30',
+      breakEndTime: '00:30',
     });
     expect(saved.businessHours[5]).toMatchObject({
       dayOfWeek: 'SAT',
@@ -899,12 +899,12 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       closeTime: null,
       isOpen24Hours: true,
       closesNextDay: false,
-      breakStartTime: '23:30',
-      breakEndTime: '00:30',
+      breakStartTime: '01:00',
+      breakEndTime: '01:30',
     });
     expect(saved.breakTimes).toEqual({
-      weekday: { startTime: '01:00', endTime: '01:30' },
-      weekend: { startTime: '23:30', endTime: '00:30' },
+      weekday: { startTime: '23:30', endTime: '00:30' },
+      weekend: { startTime: '01:00', endTime: '01:30' },
     });
     const history = await prisma.storeChangeHistory.findFirst({
       where: { storeId, field: '영업시간' },
@@ -916,7 +916,7 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       orderBy: { changeId: 'desc' },
     });
     expect(breakHistory?.afterValue).toBe(
-      '평일 01:00~01:30 / 주말 23:30~익일 00:30',
+      '평일 23:30~익일 00:30 / 주말 01:00~01:30',
     );
 
     // 금요일 익일 03:00 마감인데 토요일이 02:00 에 열면 400 — 아무것도 바뀌지 않는다

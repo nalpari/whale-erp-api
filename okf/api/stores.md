@@ -497,7 +497,10 @@ Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, fron
   (18:00 ~ 익일 03:00 takes 01:00 ~ 01:30). **A break may cross midnight** (user decision 2026-12-10): an end
   earlier than the start means 익일 (23:30 ~ 익일 00:30), with no extra field, and is taken only when every
   open day of the group is a 24-hour or next-day-close day — on a next-day-close day its start must be in the
-  evening piece and its end in the after-midnight piece. Otherwise 400 「평일 브레이크 타임의 끝은 시작보다 뒤여야
+  evening piece and its end in the after-midnight piece; on a 24-hour day its end falls on the next day's early hours,
+  so the next day (Sunday → Monday) must be 24-hour or open at 00:00 until that end — else 400 「주말 브레이크 타임의 끝
+  (익일 00:30)이 다음 날 영업시간 밖입니다.」. The group value also lands on days without hours, so such rows can hold a
+  crossing break too. Otherwise 400 「평일 브레이크 타임의 끝은 시작보다 뒤여야
   합니다. 자정을 넘는 브레이크 타임은 익일 마감 · 24시간 영업 요일에만 넣습니다.」; start = end is 400
   「… 브레이크 타임의 시작과 끝이 같습니다.」. The history writes it `주말 23:30~익일 00:30`. The detail rebuilds `breakTimes` from the rows
   (a group whose rows disagree reads as null) and also shows each day's `breakStartTime` · `breakEndTime`

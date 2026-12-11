@@ -33003,7 +33003,7 @@
           },
           "closesNextDay": {
             "type": "boolean",
-            "description": "익일 마감 — 끝 시각이 다음 날(끝 < 시작, 예: 18:00 ~ 익일 02:00). 생략하면 false",
+            "description": "익일 마감 — 끝 시각이 다음 날(끝 < 시작, 예: 18:00 ~ 익일 02:00). 끝 = 시작(하루 내내)은 isOpen24Hours 로 보낸다. 생략하면 false",
             "default": false
           },
           "isRegularHoliday": {
@@ -33038,7 +33038,7 @@
           },
           "endTime": {
             "type": "string",
-            "description": "10분 단위 HH:MM, 시작과 다르다. 시작보다 이르면 자정을 넘는 브레이크(익일 마감 · 24시간 요일만).",
+            "description": "10분 단위 HH:MM, 시작과 다르다. 시작보다 이르면 자정을 넘는 브레이크 — 묶음의 영업 요일이 모두 익일 마감 · 24시간일 때만 받는다.",
             "example": "16:30"
           }
         },

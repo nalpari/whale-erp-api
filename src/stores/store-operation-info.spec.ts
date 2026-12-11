@@ -288,9 +288,11 @@ describe('store-operation-info', () => {
       });
 
       it('자정을 넘는 브레이크 타임(끝 < 시작)을 24시간 · 익일 마감 요일에서 받는다', () => {
-        const rows = planBusinessHours(week({ SAT: allDay, SUN: allDay }), {
-          weekend: { startTime: '23:30', endTime: '00:30' },
-        });
+        // 일요일 브레이크의 끝은 월요일 새벽이라 월요일도 24시간
+        const rows = planBusinessHours(
+          week({ SAT: allDay, SUN: allDay, MON: allDay }),
+          { weekend: { startTime: '23:30', endTime: '00:30' } },
+        );
         expect(rows[5]).toMatchObject({
           breakStartTime: '23:30',
           breakEndTime: '00:30',
@@ -300,10 +302,26 @@ describe('store-operation-info', () => {
           openTime: '18:00',
           closeTime: '03:00',
         };
+        // 24시간 일요일 다음 월요일이 00:00 에 열면 된다
         expect(() =>
-          planBusinessHours(week({ SAT: night, SUN: allDay }), {
-            weekend: { startTime: '23:30', endTime: '00:30' },
-          }),
+          planBusinessHours(
+            week({
+              SAT: night,
+              SUN: allDay,
+              MON: { openTime: '00:00', closeTime: '18:00' },
+            }),
+            { weekend: { startTime: '23:30', endTime: '00:30' } },
+          ),
+        ).not.toThrow();
+        // 익일 마감 요일은 자기 자정 뒤 구간이라 시각 없는 요일이 섞여도 된다
+        expect(() =>
+          planBusinessHours(
+            week({
+              SAT: night,
+              SUN: { openTime: null, closeTime: null, isRegularHoliday: true },
+            }),
+            { weekend: { startTime: '23:30', endTime: '00:30' } },
+          ),
         ).not.toThrow();
         // 익일 마감 경계와 같아도 된다
         expect(() =>
@@ -330,6 +348,62 @@ describe('store-operation-info', () => {
               }),
             ),
           ).toBe('주말 브레이크 타임은 그 요일 영업시간 안이어야 합니다.');
+      });
+
+      it('24시간 요일의 자정을 넘는 브레이크는 다음 날 00:00 부터 끝까지 영업해야 한다', () => {
+        const nextDayClosed =
+          '주말 브레이크 타임의 끝(익일 00:30)이 다음 날 영업시간 밖입니다.';
+        // 일요일 24시간 → 월요일은 09:00 에 연다
+        expect(
+          message(() =>
+            planBusinessHours(week({ SAT: allDay, SUN: allDay }), {
+              weekend: { startTime: '23:30', endTime: '00:30' },
+            }),
+          ),
+        ).toBe(nextDayClosed);
+        // 월요일이 00:00 에 열어도 끝(00:30)보다 먼저 닫는다
+        expect(
+          message(() =>
+            planBusinessHours(
+              week({
+                SAT: allDay,
+                SUN: allDay,
+                MON: { openTime: '00:00', closeTime: '00:20' },
+              }),
+              { weekend: { startTime: '23:30', endTime: '00:30' } },
+            ),
+          ),
+        ).toBe(nextDayClosed);
+        // 토요일 24시간 → 일요일은 시각이 없다
+        expect(
+          message(() =>
+            planBusinessHours(
+              week({
+                SAT: allDay,
+                SUN: { openTime: null, closeTime: null },
+                MON: allDay,
+              }),
+              { weekend: { startTime: '23:30', endTime: '00:30' } },
+            ),
+          ),
+        ).toBe(nextDayClosed);
+      });
+
+      it('익일 마감 요일의 같은 날 브레이크는 영업 시작 · 마감 경계와 같아도 된다', () => {
+        const night = {
+          closesNextDay: true,
+          openTime: '18:00',
+          closeTime: '03:00',
+        };
+        for (const range of [
+          { startTime: '18:00', endTime: '19:00' },
+          { startTime: '02:00', endTime: '03:00' },
+        ])
+          expect(() =>
+            planBusinessHours(week({ SAT: night, SUN: night }), {
+              weekend: range,
+            }),
+          ).not.toThrow();
       });
 
       it('묶음에 같은 날 마감 요일이 있으면 자정을 넘는 브레이크 타임은 400', () => {
@@ -529,9 +603,10 @@ describe('store-operation-info', () => {
 
     it('브레이크 타임 — 자정을 넘으면 끝에 「익일」을 붙인다', () => {
       const allDay = { isOpen24Hours: true, openTime: null, closeTime: null };
-      const rows = planBusinessHours(week({ SAT: allDay, SUN: allDay }), {
-        weekend: { startTime: '23:30', endTime: '00:30' },
-      });
+      const rows = planBusinessHours(
+        week({ SAT: allDay, SUN: allDay, MON: allDay }),
+        { weekend: { startTime: '23:30', endTime: '00:30' } },
+      );
       expect(breakTimesText(rows)).toBe('평일 - / 주말 23:30~익일 00:30');
     });
 

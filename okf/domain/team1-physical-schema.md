@@ -255,7 +255,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   IMMEDIATE`**, not a unique index, so one `UPDATE` can swap sub image orders. New tables
   `store_business_hours` (PK `store_id` × `day_of_week` of enum `weekday`, TIME columns, CHECKs
   `store_business_hours_open_close_pair` · `store_business_hours_break_pair` — pairs, end after start,
-  so nothing past midnight — until 2026-12-10, when `closes_next_day` widened the first, below) and `store_amenities` (PK store × enum `store_amenity`, 17 values with
+  so nothing past midnight — until 2026-12-10, when the overnight migration widened both, below) and `store_amenities` (PK store × enum `store_amenity`, 17 values with
   `COMMENT ON TYPE`; no `is_deleted`, replaced as a set like `post_audiences`). Six SQL-only
   constraints in all, one dropped; the `*_by` foreign keys into `admin_accounts` are SQL-only and stay
   plain `Int`.[^store-operation-info-migration]

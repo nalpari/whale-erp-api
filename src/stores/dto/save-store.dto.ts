@@ -90,7 +90,8 @@ export class StoreFloorInputDto {
 const TIME_MESSAGE = '시각은 10분 단위 HH:MM 입니다.';
 
 /**
- * 요일 하나의 영업시간. 정기 휴무 요일도 시각을 받는다. 시작 · 끝은 함께 넣고, 끝은 시작보다 뒤(같은 날 안)여야 한다.
+ * 요일 하나의 영업시간. 정기 휴무 요일도 시각을 받는다. 시작 · 끝은 함께 넣고, 끝은 시작보다 뒤(같은 날 안)여야 한다 — 익일 마감이면
+ * 시작보다 이르다.
  * 24시간 영업은 isOpen24Hours 에 시각 없이, 자정을 넘기는 영업은 closesNextDay 에 끝 < 시작으로 보낸다. 일곱 요일을 함께
  * 보내야 하는 것, 시각의 앞뒤, 전날 익일 마감과의 겹침은 서비스가 본다.
  */
@@ -123,7 +124,7 @@ export class StoreBusinessHourInputDto {
   @IsBoolean()
   isOpen24Hours?: boolean;
 
-  /** 익일 마감 — 끝 시각이 다음 날(끝 < 시작, 예: 18:00 ~ 익일 02:00). 생략하면 false */
+  /** 익일 마감 — 끝 시각이 다음 날(끝 < 시작, 예: 18:00 ~ 익일 02:00). 끝 = 시작(하루 내내)은 isOpen24Hours 로 보낸다. 생략하면 false */
   @ApiProperty({ required: false, default: false })
   @IsOptional()
   @IsBoolean()
@@ -136,7 +137,7 @@ export class StoreBreakTimeInputDto {
   @Matches(TEN_MINUTE_TIME, { message: TIME_MESSAGE })
   startTime: string;
 
-  /** 10분 단위 HH:MM, 시작과 다르다. 시작보다 이르면 자정을 넘는 브레이크(익일 마감 · 24시간 요일만). @example 16:30 */
+  /** 10분 단위 HH:MM, 시작과 다르다. 시작보다 이르면 자정을 넘는 브레이크 — 묶음의 영업 요일이 모두 익일 마감 · 24시간일 때만 받는다. @example 16:30 */
   @Matches(TEN_MINUTE_TIME, { message: TIME_MESSAGE })
   endTime: string;
 }

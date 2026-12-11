@@ -18,7 +18,7 @@ export const STORE_AMENITIES = Object.values(StoreAmenityValue);
  */
 export const STORE_SUB_IMAGE_MAX = 9;
 
-/** 10분 단위 HH:MM, 00:00~23:50. 자정을 넘기는 영업은 시각 대신 익일 마감(closesNextDay)으로 받는다. */
+/** 10분 단위 HH:MM, 00:00~23:50(24:00 없음). 자정을 넘기는 영업은 closesNextDay 와 시작보다 이른 끝 시각으로, 브레이크는 끝 < 시작으로 받는다. */
 export const TEN_MINUTE_TIME = /^([01][0-9]|2[0-3]):[0-5]0$/;
 
 /** 브레이크 타임 묶음 — 평일(월~금) · 주말(토 · 일). 요청은 묶음 값 하나, 저장은 그 요일 행마다 같은 값이다. */
@@ -67,14 +67,15 @@ export type BusinessHourPlan = {
 /**
  * 요청의 영업시간 · 브레이크 타임을 요일 행으로 만든다. 어기면 400 이다.
  * - 영업시간은 보내지 않거나(빈 목록 — 행 없음) 월~일 일곱 요일을 함께 보낸다.
- * - 정기 휴무 요일도 시각을 받는다. 시작 · 끝은 함께, 끝은 시작보다 뒤(같은 날 안)다.
+ * - 정기 휴무 요일도 시각을 받는다. 시작 · 끝은 함께, 끝은 시작보다 뒤(같은 날 안)다 — 익일 마감이면 시작보다 이르다.
  * - 24시간 영업(isOpen24Hours)은 시각 없이, 익일 마감(closesNextDay)은 끝이 시작보다 이른 시각으로 받는다. 둘은 함께
  *   지정하지 못하고, 익일 마감의 끝 = 시작은 24시간 영업으로 넣게 한다(2026-12-10 front 요청).
  * - 전날 익일 마감이 오늘 영업 시작보다 늦으면 받지 않는다(일요일 → 월요일 포함). 오늘이 24시간이거나 시각이 없으면 보지 않는다.
  * - 브레이크 타임은 묶음마다 하나 — 그 묶음 요일 행마다(휴무 요일 포함) 같은 값을 넣는다. 묶음에서 영업하는 요일(시각이 있거나
  *   24시간)마다 영업시간 안이어야 하고, 그런 요일이 하나도 없으면 받지 않는다. 익일 마감 요일은 자정 뒤 구간도 영업시간이고,
  *   24시간 요일은 어느 시각이든 된다. 끝이 시작보다 이른 브레이크는 자정을 넘는 것으로 보고, 묶음의 영업 요일이 모두 익일 마감이거나
- *   24시간일 때만 받는다(2026-12-10 사용자 결정). 시작 = 끝은 받지 않는다.
+ *   24시간일 때만 받는다(2026-12-10 사용자 결정). 24시간 요일의 자정을 넘는 브레이크는 끝부분이 다음 날 새벽이라, 다음 날이
+ *   24시간이거나 00:00 에 열어 그 끝까지 영업해야 한다. 시작 = 끝은 받지 않는다.
  */
 export function planBusinessHours(
   hours: BusinessHourInput[],
@@ -173,6 +174,22 @@ export function planBusinessHours(
     if (open.some((r) => !breakFits(r, value)))
       throw new BadRequestException(
         `${label} 브레이크 타임은 그 요일 영업시간 안이어야 합니다.`,
+      );
+    // 24시간 요일의 자정을 넘는 브레이크는 끝부분이 다음 날 새벽이다 — 다음 날이 24시간이거나 00:00 에 열어 끝까지
+    // 영업해야 한다(익일 마감 요일은 자기 자정 뒤 구간이라 breakFits 가 이미 봤다). 일요일 다음은 월요일.
+    if (
+      crossesMidnight &&
+      open.some((r) => {
+        if (!r.isOpen24Hours) return false;
+        const next = rows[(rows.indexOf(r) + 1) % rows.length];
+        return !(
+          next.isOpen24Hours ||
+          (next.openTime === '00:00' && next.closeTime! >= value.endTime)
+        );
+      })
+    )
+      throw new BadRequestException(
+        `${label} 브레이크 타임의 끝(익일 ${value.endTime})이 다음 날 영업시간 밖입니다.`,
       );
     for (const r of group) {
       r.breakStartTime = value.startTime;
