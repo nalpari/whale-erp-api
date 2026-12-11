@@ -54,6 +54,7 @@ import {
   renderPayslipPdf,
 } from './payslip-pdf';
 import {
+  dateOnly,
   monthRange,
   pickedStores,
   SENDING_STALE_MS,
@@ -63,6 +64,13 @@ import {
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { targetStores } from '../admin-scope/target-stores';
 import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
+import {
+  isFirstSend,
+  payMonthLabel,
+  sendGroups,
+  siblingNotConfirmedMessage,
+  unconfirmedSiblings,
+} from './payslip-split';
 
 /** 직원 앱의 명세서 상세 경로(직원 근무 앱 `/pay/[payslipId]`). */
 const STAFF_APP_PAYSLIP_PATH = '/pay/';
@@ -72,7 +80,10 @@ const TARGET_SELECT = {
   status: true,
   updatedAt: true,
   storeId: true,
+  staffMemberId: true,
   periodStartDate: true,
+  periodEndDate: true,
+  employmentType: true,
   staffMember: {
     select: {
       name: true,
@@ -106,6 +117,8 @@ const FAILURE_MESSAGE: Record<PayslipSendFailure, string> = {
   MAIL_FAILED:
     '메일을 보내지 못했습니다. 발송 이력을 확인한 뒤 다시 보내 주세요.',
   MASKED: '본사 제공 동의가 없는 직원이라 보낼 수 없습니다.',
+  // 실제 문장은 덜 확정된 장의 형태 · 기간으로 만든다(siblingNotConfirmedMessage)
+  SPLIT_SIBLING_NOT_CONFIRMED: '같은 달 명세서를 먼저 확정해 주세요.',
 };
 
 type Delivery = { ok: true } | { ok: false; reason: PayslipSendFailure };
@@ -236,6 +249,12 @@ export class PayslipSendService {
       this.prisma,
       rows.map((r) => r.storeId),
     );
+    // 같은 달 묶음(PAY-25) — 처음 보내는데 덜 확정된 묶음의 확정 장은 보내지 않는다
+    const groups = await sendGroups(
+      this.prisma,
+      [...new Set(rows.map((r) => r.staffMemberId))],
+      dto.month,
+    );
     const masked: PayslipSendResultDto['failed'] = [];
     for (const r of rows) {
       if (hidden(r.storeId, hqSharingConsentedOf(r.staffMember))) {
@@ -244,6 +263,18 @@ export class PayslipSendService {
           staffName: null,
           reason: 'MASKED',
           message: FAILURE_MESSAGE.MASKED,
+        });
+        continue;
+      }
+      const pending = unconfirmedSiblings(
+        groups.filter((g) => g.staffMemberId === r.staffMemberId),
+      );
+      if (pending.length > 0) {
+        result.failed.push({
+          payslipId: r.payslipId,
+          staffName: r.staffMember.name,
+          reason: 'SPLIT_SIBLING_NOT_CONFIRMED',
+          message: siblingNotConfirmedMessage(pending),
         });
         continue;
       }
@@ -301,12 +332,50 @@ export class PayslipSendService {
     if (target.status !== from) throw statusConflict(target.status);
     if (!isSameMillisecond(target.updatedAt, dto.updatedAt)) throw stale();
 
+    // 처음 보냄이면 같은 달 장이 모두 확정 · 발송이어야 하고 확정 장을 함께 보낸다(PAY-25). 다시 보내기 · 모든 장을 보낸 뒤는 이 장만
+    let together: Target[] = [];
+    if (from === 'CONFIRMED') {
+      const group = await sendGroups(
+        this.prisma,
+        [target.staffMemberId],
+        dateOnly(target.periodStartDate).slice(0, 7),
+      );
+      const pending = unconfirmedSiblings(group);
+      if (pending.length > 0)
+        throw new UnprocessableEntityException({
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+          error: 'Unprocessable Entity',
+          code: 'SPLIT_SIBLING_NOT_CONFIRMED',
+          message: siblingNotConfirmedMessage(pending),
+          payslipIds: pending.map((g) => g.payslipId),
+        });
+      const otherIds = isFirstSend(group)
+        ? group
+            .filter(
+              (g) =>
+                g.status === 'CONFIRMED' && g.payslipId !== target.payslipId,
+            )
+            .map((g) => g.payslipId)
+        : [];
+      if (otherIds.length > 0)
+        together = await this.prisma.payslip.findMany({
+          where: { payslipId: { in: otherIds }, status: 'CONFIRMED' },
+          orderBy: [{ periodStartDate: 'asc' }, { payslipId: 'asc' }],
+          select: TARGET_SELECT,
+        });
+    }
+
     const names = await storeNames(this.prisma, [target.storeId]);
     const delivery = await this.deliver(
       adminAccountId,
       target,
       names(target.storeId),
     );
+    // 함께 보내는 장 — 이 장을 보낸 뒤에만(이 장이 실패하면 함께 보내지 않고 모두 확정 그대로, 고친 뒤 이 장 [발송]으로 다시 함께 보낸다).
+    // 함께 보내는 장이 실패하면 그 장은 확정 그대로 · 발송 이력 실패로 남고 응답은 이 장의 결과다(그 장의 [발송]으로 다시 보낸다)
+    if (delivery.ok)
+      for (const other of together)
+        await this.deliverTogether(adminAccountId, other, names(other.storeId));
     if (!delivery.ok) {
       const body = (status: HttpStatus, error: string) => ({
         statusCode: status,
@@ -338,6 +407,46 @@ export class PayslipSendService {
       }
     }
     return this.detail.findOne(adminAccountId, payslipId, bp);
+  }
+
+  /**
+   * 함께 보내는 장 하나(PAY-25) — 결과를 버리지 않는다. 실패(ok:false)나 예외면 payslipId · 사유를 로그와 발송 이력(실패)에 남기고 던지지
+   * 않는다 — 대상 장은 이미 보냈으니 응답은 대상 장 결과다. 그 장은 확정 그대로라 그 장 [발송]으로 다시 보낸다(그때는 그 장만).
+   * 메일 실패(MAIL_FAILED)는 deliver 가 이미 실패 이력을 남겼다.
+   */
+  private async deliverTogether(
+    adminAccountId: number,
+    t: Target,
+    storeName: string,
+  ): Promise<void> {
+    const at = `payslip=${t.payslipId}`;
+    let reason: string;
+    try {
+      const result = await this.deliver(adminAccountId, t, storeName);
+      if (result.ok) return;
+      reason = result.reason;
+      this.logger.warn(`payslip sibling NOT SENT ${at} reason=${reason}`);
+      if (reason === 'MAIL_FAILED') return;
+    } catch (e) {
+      reason = errorKind(e);
+      this.logger.error(
+        `payslip sibling NOT SENT ${at} ${reason}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+    await this.prisma.payslipDispatch
+      .create({
+        data: {
+          payslipId: t.payslipId,
+          channel: 'EMAIL',
+          status: 'FAILED',
+          sentBy: adminAccountId,
+        },
+      })
+      .catch((logError: unknown) =>
+        this.logger.error(
+          `payslip dispatch FAILED row not written ${at} ${errorKind(logError)}`,
+        ),
+      );
   }
 
   /** 한 장 보내기. 설정 · 받는 곳이 없으면 쓰지 않고 실패. 그 밖은 클래스 주석의 순서. */
@@ -402,8 +511,8 @@ export class PayslipSendService {
         variables: {
           직원이름: t.staffMember.name,
           근무지: storeName,
-          // 문구의 달은 급여 기간 시작 달이다(NTF-20)
-          급여월: `${t.periodStartDate.getUTCMonth() + 1}월`,
+          // 문구의 달은 급여 기간 시작 달이다(NTF-20). 나눈 장은 장 이름(PAY-25)
+          급여월: payMonthLabel(t),
           링크: new URL(
             `${STAFF_APP_PAYSLIP_PATH}${t.payslipId}`,
             this.appUrl,
@@ -499,7 +608,7 @@ export class PayslipSendService {
             relatedType: 'PAYSLIP',
             relatedId: t.payslipId,
             variables: {
-              급여월: `${t.periodStartDate.getUTCMonth() + 1}월`,
+              급여월: payMonthLabel(t),
               근무지: storeName,
             },
           });

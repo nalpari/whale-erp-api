@@ -35,6 +35,7 @@ const detail = (
   periodStartDate: '2026-07-01',
   periodEndDate: '2026-07-31',
   employmentType: 'PART_TIME',
+  isSplit: false,
   status: 'SENT',
   correcting: false,
   grossPayAmount: 1_250_000,
@@ -329,6 +330,33 @@ describe('payslip PDF', () => {
     // 파일 이름에 쓸 수 없는 글자는 밑줄로
     expect(payslipPdfFileName(detail(), '유/하"람').name).toBe(
       '급여명세서_2026-07_유_하_람.pdf',
+    );
+  });
+
+  it('고용 형태가 바뀌어 나눈 장 — 파일 이름에 형태, 제목에 형태 · 기간(PAY-25)', () => {
+    const split = detail({
+      periodStartDate: '2026-12-01',
+      periodEndDate: '2026-12-06',
+      employmentType: 'PART_TIME',
+      isSplit: true,
+    });
+    expect(payslipPdfFileName(split, '유하람')).toEqual({
+      name: '급여명세서_2026-12_파트타이머_유하람.pdf',
+      ascii: 'payslip_2026-12_40.pdf',
+    });
+    expect(payslipPdfModel(split, '유하람').title).toBe(
+      '2026년 12월 · 파트타이머(12/1 ~ 12/6) 급여명세서',
+    );
+    const fullTime = detail({
+      periodStartDate: '2026-12-07',
+      periodEndDate: '2026-12-31',
+      employmentType: 'FULL_TIME',
+    });
+    expect(payslipPdfFileName(fullTime, '유하람').name).toBe(
+      '급여명세서_2026-12_정직원_유하람.pdf',
+    );
+    expect(payslipPdfModel(fullTime, '유하람').title).toBe(
+      '2026년 12월 · 정직원(12/7 ~ 12/31) 급여명세서',
     );
   });
 

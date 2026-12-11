@@ -10,14 +10,25 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   attendanceReviewReasons,
   confirmableFrom,
+  MIXED_EMPLOYMENT_DETAIL,
+  OLD_MIXED_EMPLOYMENT_DETAIL,
   periodContractIds,
 } from './payslip-attendance-reasons';
+import type { SplitSheet } from './payslip-split';
 import { calculatePayslip, payInputOf } from './payslip-calculation';
 import { CodesService } from '../codes/codes.service';
 import { PayslipEditService } from './payslip-edit.service';
 import { PayslipListService } from './payslip-list.service';
 import { payslipInsurance, payslipInsuranceMany } from './payslip-insurance';
 import { workBreakdownOf } from './payslip-shared';
+import { createDraftSheet, loadDraftMasters } from './payslip-draft-sheet';
+import {
+  employmentBoundaries,
+  loadSegments,
+  loadSplitGroup,
+  monthSheetRanges,
+  sheetNeedsSplit,
+} from './payslip-split';
 
 // 4대보험 가입 여부를 어느 계약에서 세는지는 payslip-insurance.spec 이 본다. 여기서는 기본으로 둘 다 가입(줄이 모두 보이는 예전
 // 동작)이고, 미가입은 그 시험에서 바꾼다(WHALEERP-756)
@@ -37,8 +48,48 @@ const NOT_INSURED = {
 const insuranceOne = payslipInsurance as jest.Mock;
 const insuranceMany = payslipInsuranceMany as jest.Mock;
 beforeEach(() => {
-  insuranceOne.mockReset().mockResolvedValue(BOTH_INSURED);
+  insuranceOne.mockReset().mockResolvedValue(NOT_INSURED);
   insuranceMany.mockReset().mockResolvedValue(() => BOTH_INSURED);
+});
+
+// 여기서 흉내 내는 것(PAY-25): 구간 나누기(splitSegments)와 고용 형태 경계 · needsSplit · 같은 달 묶음 읽기(loadSplitGroup)는
+// payslip-split.spec, loadSegments 와 재계약 하루 겹침 계산은 payslip-split-renewal.spec 이 본다. monthSheetRanges 는 이 파일에서만 흉내 낸다.
+// 기본은 나누지 않는 달 — 구간 하나 · 경계 없음 · 같은 달 다른 장 없음 · 섞이지 않음. 나누는 시험에서 바꾼다
+jest.mock('./payslip-split', () => ({
+  ...jest.requireActual<object>('./payslip-split'),
+  loadSegments: jest.fn(),
+  employmentBoundaries: jest.fn(),
+  monthSheetRanges: jest.fn(),
+  sheetNeedsSplit: jest.fn(),
+  loadSplitGroup: jest.fn(),
+}));
+const segmentsOf = loadSegments as jest.Mock;
+const boundariesOf = employmentBoundaries as jest.Mock;
+const sheetRanges = monthSheetRanges as jest.Mock;
+const needsSplit = sheetNeedsSplit as jest.Mock;
+const splitGroup = loadSplitGroup as jest.Mock;
+const NO_BOUNDARY = { leadingBoundary: false, trailingBoundary: false };
+beforeEach(() => {
+  segmentsOf.mockReset().mockResolvedValue([]);
+  boundariesOf.mockReset().mockResolvedValue(NO_BOUNDARY);
+  sheetRanges.mockReset().mockResolvedValue(null);
+  needsSplit.mockReset().mockResolvedValue(false);
+  splitGroup.mockReset().mockResolvedValue([]);
+});
+
+// 나머지 구간의 새 초안(다시 계산의 나누기)은 초안 작성과 같은 함수다 — 만드는 규칙은 payslip-draft.service.spec 이 본다
+jest.mock('./payslip-draft-sheet', () => ({
+  ...jest.requireActual<object>('./payslip-draft-sheet'),
+  createDraftSheet: jest.fn(),
+  loadDraftMasters: jest.fn(),
+}));
+const draftSheet = createDraftSheet as jest.Mock;
+const draftMasters = loadDraftMasters as jest.Mock;
+beforeEach(() => {
+  draftSheet
+    .mockReset()
+    .mockResolvedValue({ payslipId: 41, hasMissingAttendance: false });
+  draftMasters.mockReset().mockResolvedValue([]);
 });
 
 // 금액 계산(WHALEERP-227)은 pay-calculation.spec 이 본다. 여기서는 계산값이 줄 · 합계 · 이력으로 옮겨지는지만 본다.
@@ -1457,6 +1508,7 @@ describe('PayslipEditService', () => {
       ]);
       await recalculate();
       expect(attendanceReasons).toHaveBeenCalledWith(prisma, {
+        leadingBoundary: false,
         staffMemberId: 30,
         contractIds: [7],
         periodStartDate: d('2026-10-01'),
@@ -1719,14 +1771,12 @@ describe('PayslipEditService', () => {
     it('보이는 공제(기본 · 붙인 추가, 3.3% 를 켜면 소득세 · 지방소득세 대신 원천징수)가 비어 있으면 422 와 그 항목', async () => {
       const error = await confirm().catch((e: unknown) => e);
       expect(error).toBeInstanceOf(UnprocessableEntityException);
-      // 3.3% 켜짐: 소득세는 빠지고 국민연금 · 사업소득세가 비어 있다. 스톡옵션은 넣었다
+      // 3.3% 켜짐: 소득세는 빠지고 사업소득세가 비어 있다(4대보험 미가입이라 국민연금 줄은 보지 않는다 — 가입 계약은 3.3% 를 켤 수
+      // 없다, PAY-03). 스톡옵션은 넣었다
       expect(error).toMatchObject({
         response: {
           code: 'DEDUCTION_MISSING',
-          items: [
-            { payslipItemId: 112, itemName: '국민연금' },
-            { payslipItemId: 128, itemName: '사업소득세(3%)' },
-          ],
+          items: [{ payslipItemId: 128, itemName: '사업소득세(3%)' }],
         },
       });
     });
@@ -1910,11 +1960,10 @@ describe('PayslipEditService', () => {
         expect(await missingIds()).toEqual([114]);
       });
 
-      it('3.3% 를 켜도 가입한 보험 줄은 그대로 본다 — 3.3% 와 가입이 함께여도 확정은 막지 않는다(화면이 안내만)', async () => {
+      it('4대보험 가입 계약인데 3.3% 가 켜졌으면 공제를 다 넣었어도 422 WITHHOLDING_NOT_ALLOWED — 확정하지 않는다(PAY-03, WHALEERP-821)', async () => {
         prisma.payslip.findFirst.mockResolvedValue(
           located({ isWithholdingApplied: true }),
         );
-        insuranceOne.mockResolvedValue(BOTH_INSURED);
         prisma.payslipItem.findMany.mockResolvedValue([
           ...INSURANCE_LINES.map((l) => ({
             ...l,
@@ -1926,7 +1975,22 @@ describe('PayslipEditService', () => {
             isEntered: true,
           }),
         ]);
-        await expect(confirm()).resolves.toEqual({ payslipId: 40 });
+        for (const insured of [
+          BOTH_INSURED,
+          { isHealthPensionInsured: true, isEmploymentInjuryInsured: false },
+          { isHealthPensionInsured: false, isEmploymentInjuryInsured: true },
+        ]) {
+          insuranceOne.mockResolvedValue(insured);
+          await expect(confirm()).rejects.toMatchObject({
+            response: {
+              statusCode: 422,
+              code: 'WITHHOLDING_NOT_ALLOWED',
+              message:
+                '4대보험에 가입한 근로계약이라 3.3% 원천징수를 적용할 수 없습니다. 소득세 · 지방소득세로 공제해 주세요.',
+            },
+          });
+        }
+        expect(prisma.payslip.update).not.toHaveBeenCalled();
       });
     });
 
@@ -2031,8 +2095,15 @@ describe('PayslipEditService', () => {
         prisma.$executeRaw.mockClear();
         prisma.payslipReviewReason.updateMany.mockClear();
         await expect(cancel()).resolves.toEqual({ payslipId: 40 });
-        const [items, reasons] = raws();
-        expect(raws()).toHaveLength(2);
+        const [items, reasons, mixed] = raws();
+        expect(raws()).toHaveLength(3);
+        // 섞인 고용 형태 사유는 마이그레이션 20261211144139 와 같이 옛 글자만 지금 글자로(PAY-25)
+        expect(mixed.sql).toContain('UPDATE "payslip_review_reasons"');
+        expect(mixed.values).toEqual([
+          MIXED_EMPLOYMENT_DETAIL,
+          40,
+          OLD_MIXED_EMPLOYMENT_DETAIL,
+        ]);
         expect(items.values).toEqual([40]);
         expect(items.sql).toContain('UPDATE "payslip_items"');
         expect(items.sql).toContain('SET "item_name" = m."name"');
@@ -2049,7 +2120,7 @@ describe('PayslipEditService', () => {
           `'연장수당을 계산하지', '연장근로수당을 계산하지'`,
         );
         const order = prisma.$executeRaw.mock.invocationCallOrder;
-        expect(order[1]).toBeLessThan(
+        expect(order[2]).toBeLessThan(
           prisma.payslipReviewReason.updateMany.mock.invocationCallOrder[0],
         );
         expect(
@@ -2178,8 +2249,10 @@ describe('PayslipEditService', () => {
           ],
         },
       });
+      // 같은 고용 형태 · 그 달 1일보다 앞선 것만 — 같은 달 다른 장 · 다른 형태 명세서의 공제를 끌어오지 않는다(PAY-25)
       expect(call(prisma.payslip.findFirst, 1).where).toEqual({
         staffMemberId: 30,
+        employmentType: 'PART_TIME',
         periodStartDate: { lt: d('2026-10-01') },
       });
     });
@@ -3073,6 +3146,885 @@ describe('PayslipEditService', () => {
         expect(logSummary()).toBe(
           '가산 적용 해제 · 연장근로수당 30,000원 → 0원',
         );
+      });
+    });
+  });
+
+  describe('고용 형태가 바뀐 달 · 4대보험과 3.3%(PAY-25 · PAY-03, WHALEERP-821)', () => {
+    const WITHHOLDING_MESSAGE =
+      '4대보험에 가입한 근로계약이라 3.3% 원천징수를 적용할 수 없습니다. 소득세 · 지방소득세로 공제해 주세요.';
+
+    describe('임시저장 400 WITHHOLDING_NOT_ALLOWED', () => {
+      it('4대보험 가입 계약(고용보험 · 산재만이어도)에 3.3% 를 켜면 400 — 고치지 않는다', async () => {
+        insuranceOne.mockResolvedValue({
+          isHealthPensionInsured: false,
+          isEmploymentInjuryInsured: true,
+        });
+        await expect(save()).rejects.toMatchObject({
+          response: {
+            statusCode: 400,
+            code: 'WITHHOLDING_NOT_ALLOWED',
+            message: WITHHOLDING_MESSAGE,
+          },
+        });
+        expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
+        expect(insuranceOne).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({
+            staffMemberId: 30,
+            periodStartDate: d('2026-10-01'),
+            periodEndDate: d('2026-10-31'),
+          }),
+        );
+      });
+
+      it('끄는 저장은 받는다 — 이미 켜진 옛 명세서도', async () => {
+        insuranceOne.mockResolvedValue(BOTH_INSURED);
+        await expect(save({ isWithholdingApplied: false })).resolves.toEqual({
+          payslipId: 40,
+        });
+      });
+    });
+
+    describe('확정', () => {
+      const bp = { bpCodeId: 2, isPlatformCaller: false };
+      const confirm = () => service.confirm(9, 40, { updatedAt: UPDATED }, bp);
+      const filled = () =>
+        lines().map((l) =>
+          l.itemCategory === 'EARNING'
+            ? l
+            : { ...l, adjustedAmount: 0, isEntered: true },
+        );
+      beforeEach(() => {
+        jest.useFakeTimers({
+          now: new Date('2026-11-01T15:00:00Z'),
+          doNotFake: ['nextTick', 'setImmediate'],
+        });
+        prisma.payslipItem.findMany.mockResolvedValue(filled());
+      });
+      afterEach(() => jest.useRealTimers());
+
+      it('나누지 않은 섞인 장은 422 PAYSLIP_NEEDS_SPLIT — 확정 가능일 전이어도 먼저, 상태는 그대로', async () => {
+        needsSplit.mockResolvedValue(true);
+        confirmable.mockResolvedValue('2026-12-01');
+        await expect(confirm()).rejects.toMatchObject({
+          response: {
+            statusCode: 422,
+            code: 'PAYSLIP_NEEDS_SPLIT',
+            message:
+              '고용 형태가 바뀐 달입니다. 「출퇴근으로 다시 계산」으로 명세서를 나눈 뒤 확정해 주세요.',
+          },
+        });
+        expect(needsSplit).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ staffMemberId: 30, status: 'DRAFTING' }),
+        );
+        expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+      });
+
+      it('나눈 장은 같은 달 마지막 장의 확정할 수 있는 날부터 — 그 전이면 나눈 장 문구', async () => {
+        prisma.payslip.findFirst
+          .mockResolvedValueOnce(
+            located({
+              periodEndDate: d('2026-10-06'),
+              isWithholdingApplied: false,
+            }),
+          )
+          .mockResolvedValueOnce({
+            periodStartDate: d('2026-10-07'),
+            periodEndDate: d('2026-10-31'),
+            employmentType: 'FULL_TIME',
+          });
+        confirmable.mockResolvedValue('2026-11-03');
+        await expect(confirm()).rejects.toMatchObject({
+          response: {
+            code: 'PERIOD_NOT_ENDED',
+            message:
+              '아직 확정할 수 없습니다. 2026-11-03 부터 확정할 수 있습니다 — 고용 형태가 바뀌어 나눈 명세서는 같은 달 마지막 장(10월 · 정직원(10/7 ~ 10/31))의 확정할 수 있는 날부터 함께 확정합니다.',
+          },
+        });
+        // 마지막 장의 기간 계약 · 기간 끝으로 판정한다
+        expect(contractIdsOf).toHaveBeenCalledWith(
+          prisma,
+          30,
+          d('2026-10-07'),
+          d('2026-10-31'),
+        );
+        expect(confirmable).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ periodEndDate: d('2026-10-31') }),
+        );
+      });
+
+      it('4대보험 미가입이면 3.3% 켠 채 확정한다', async () => {
+        await expect(confirm()).resolves.toEqual({ payslipId: 40 });
+      });
+    });
+
+    describe('다시 계산 때 나누기', () => {
+      const recalculate = () =>
+        service.recalculate(9, 40, { updatedAt: UPDATED });
+      let contract: { findUnique: jest.Mock };
+      beforeEach(() => {
+        contract = {
+          findUnique: jest.fn().mockResolvedValue({
+            mealAllowanceAmount: 200_000,
+            carAllowanceAmount: null,
+            childcareAllowanceAmount: null,
+          }),
+        };
+        Object.assign(prisma, { contract });
+        // 10/1 ~ 10/31 섞인 장(참조 계약 = 파트 7) — 파트 10/1 ~ 10/6 · 정직원 10/7 ~ 10/31
+        segmentsOf.mockResolvedValue([
+          {
+            start: '2026-10-01',
+            end: '2026-10-06',
+            employmentType: 'PART_TIME',
+            contractId: 7,
+            contractIds: [7],
+          },
+          {
+            start: '2026-10-07',
+            end: '2026-10-31',
+            employmentType: 'FULL_TIME',
+            contractId: 8,
+            contractIds: [8],
+          },
+        ]);
+      });
+
+      it('이 장은 참조 계약의 구간으로 줄이고 나머지 구간은 같은 트랜잭션에서 새 초안 — 이력 「명세서 나눔」', async () => {
+        await expect(recalculate()).resolves.toEqual({ payslipId: 40 });
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(segmentsOf).toHaveBeenCalledWith(
+          prisma,
+          30,
+          d('2026-10-01'),
+          d('2026-10-31'),
+          'PART_TIME',
+        );
+        expect(prisma.payslip.update).toHaveBeenCalledWith({
+          where: { payslipId: 40 },
+          data: {
+            periodStartDate: d('2026-10-01'),
+            periodEndDate: d('2026-10-06'),
+            attendanceStartDate: d('2026-10-01'),
+            attendanceEndDate: d('2026-10-06'),
+          },
+        });
+        // 줄인 기간으로 계산 · 검토 사유
+        expect(calculate).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({
+            periodStartDate: d('2026-10-01'),
+            periodEndDate: d('2026-10-06'),
+            employmentType: 'PART_TIME',
+          }),
+        );
+        expect(attendanceReasons).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ periodEndDate: d('2026-10-06') }),
+        );
+        expect(logSummary()).toMatch(
+          /^명세서 나눔 · 10\/1 ~ 10\/31 → 10\/1 ~ 10\/6 · 출퇴근으로 다시 계산/,
+        );
+        const split = [
+          {
+            start: '2026-10-01',
+            end: '2026-10-06',
+            employmentType: 'PART_TIME',
+          },
+          {
+            start: '2026-10-07',
+            end: '2026-10-31',
+            employmentType: 'FULL_TIME',
+          },
+        ];
+        expect(draftSheet).toHaveBeenCalledTimes(1);
+        expect(draftSheet).toHaveBeenCalledWith(prisma, 9, [], {
+          staffMemberId: 30,
+          storeId: 5,
+          segment: expect.objectContaining({
+            start: '2026-10-07',
+            employmentType: 'FULL_TIME',
+            contractId: 8,
+          }) as unknown,
+          allowances: {
+            mealAllowanceAmount: 200_000,
+            carAllowanceAmount: null,
+            childcareAllowanceAmount: null,
+          },
+          monthStart: d('2026-10-01'),
+          split,
+          summary:
+            '초안 생성 · 명세서 나눔(10월 · 파트타이머(10/1 ~ 10/6)에서)',
+        });
+        expect(contract.findUnique).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { contractId: 8 } }),
+        );
+        // 이 장의 「기간 중 계약 변경」도 같은 달 장들을 적는다
+        expect(prisma.payslipReviewReason.createMany).toHaveBeenCalledWith({
+          data: [
+            expect.objectContaining({
+              payslipId: 40,
+              reviewReason: 'CONTRACT_CHANGED',
+              detail: expect.stringContaining(
+                '고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 10/1 ~ 10/6 · 정직원 10/7 ~ 10/31)',
+              ) as unknown,
+            }),
+          ],
+        });
+      });
+
+      it('이미 나눈 묶음에 장이 늘면 같은 달 다른 작성 중 · 검토 중 장의 나눈 장 사유 기간 목록도 새 기간으로(계약 수 문장은 그대로, 리뷰)', async () => {
+        // 이 장(정직원 10/7 ~ 10/31)에 10/20 파트 계약 — 같은 달 파트 장(10/1 ~ 10/6)이 이미 있다
+        prisma.payslip.findFirst.mockResolvedValue(
+          located({
+            contractId: 8,
+            employmentType: 'FULL_TIME',
+            periodStartDate: d('2026-10-07'),
+          }),
+        );
+        segmentsOf.mockResolvedValue([
+          {
+            start: '2026-10-07',
+            end: '2026-10-19',
+            employmentType: 'FULL_TIME',
+            contractId: 8,
+            contractIds: [8],
+          },
+          {
+            start: '2026-10-20',
+            end: '2026-10-31',
+            employmentType: 'PART_TIME',
+            contractId: 9,
+            contractIds: [9],
+          },
+        ]);
+        sheetRanges.mockResolvedValue([
+          {
+            start: '2026-10-01',
+            end: '2026-10-06',
+            employmentType: 'PART_TIME',
+          },
+          {
+            start: '2026-10-07',
+            end: '2026-10-19',
+            employmentType: 'FULL_TIME',
+          },
+        ]);
+        const tail =
+          ' 이 명세서 기간에 적용된 근로계약이 2건이어서, 날짜별로 해당 계약을 기준으로 나누어 계산했습니다.';
+        const update = jest.fn();
+        Object.assign(prisma.payslipReviewReason, { update });
+        prisma.payslipReviewReason.findMany.mockImplementation(
+          ({ where }: { where: { payslip?: object } }) =>
+            Promise.resolve(
+              where.payslip
+                ? [
+                    {
+                      payslipReviewReasonId: 77,
+                      detail:
+                        '급여 기간 중 고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 10/1 ~ 10/6 · 정직원 10/7 ~ 10/31). 공제는 [합계로 나눠 넣기]에 그달 합계를 넣어 나눠 주세요.' +
+                        tail,
+                    },
+                  ]
+                : [],
+            ),
+        );
+        await recalculate();
+        expect(prisma.payslipReviewReason.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              reviewReason: 'CONTRACT_CHANGED',
+              payslip: expect.objectContaining({
+                staffMemberId: 30,
+                payslipId: { not: 40 },
+                status: { in: ['DRAFTING', 'REVIEWING'] },
+              }) as unknown,
+            },
+          }),
+        );
+        expect(update).toHaveBeenCalledWith({
+          where: { payslipReviewReasonId: 77 },
+          data: {
+            detail:
+              '급여 기간 중 고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 10/1 ~ 10/6 · 정직원 10/7 ~ 10/19 · 파트타이머 10/20 ~ 10/31). 공제는 [합계로 나눠 넣기]에 그달 합계를 넣어 나눠 주세요.' +
+              tail,
+          },
+        });
+      });
+
+      it('참조 계약이 어느 구간에도 없으면(더는 기간에 효력이 없음) 같은 형태의 마지막 구간으로 정하고 참조 계약을 그 구간 것으로 바꿔 이력에 남긴다(리뷰)', async () => {
+        prisma.payslip.findFirst.mockResolvedValue(located({ contractId: 99 }));
+        await recalculate();
+        expect(prisma.payslip.update).toHaveBeenCalledWith({
+          where: { payslipId: 40 },
+          data: {
+            periodStartDate: d('2026-10-01'),
+            periodEndDate: d('2026-10-06'),
+            attendanceStartDate: d('2026-10-01'),
+            attendanceEndDate: d('2026-10-06'),
+            contractId: 7,
+            employmentType: 'PART_TIME',
+          },
+        });
+        expect(logSummary()).toMatch(
+          /^명세서 나눔 · 10\/1 ~ 10\/31 → 10\/1 ~ 10\/6 · 참조 계약 변경 · 계약 99 → 7\(파트타이머\) · 출퇴근으로 다시 계산/,
+        );
+        // 식대 등은 바꾼 참조 계약에서
+        expect(contract.findUnique).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { contractId: 7 } }),
+        );
+      });
+
+      it('참조 계약이 든 구간이면 참조 계약 · 고용 형태를 바꾸지 않는다', async () => {
+        await recalculate();
+        const data = (
+          prisma.payslip.update.mock.calls as [{ data: object }][]
+        )[0][0].data;
+        expect(data).not.toHaveProperty('contractId');
+        expect(logSummary()).not.toContain('참조 계약 변경');
+      });
+
+      it('나눌 때 넣은 줄(공제 · 야간 등 isEntered)은 그대로 남는다 — 지우거나 덮지 않는다', async () => {
+        const NIGHT = master(4, 'NIGHT_WORK_PAY');
+        prisma.payslipItem.findMany.mockResolvedValue([
+          line(112, 'BASIC', '국민연금', PENSION, {
+            adjustedAmount: 50_000,
+            isEntered: true,
+          }),
+          line(104, 'EARNING', '야간근로수당', NIGHT, {
+            adjustedAmount: 30_000,
+            isEntered: true,
+            workMinutes: 120,
+          }),
+        ]);
+        await recalculate();
+        const touched = (
+          prisma.payslipItem.update.mock.calls as [
+            { where: { payslipItemId: number } },
+          ][]
+        ).map(([a]) => a.where.payslipItemId);
+        expect(touched).not.toContain(112);
+        expect(touched).not.toContain(104);
+        expect(prisma.payslipItem.deleteMany).not.toHaveBeenCalled();
+      });
+
+      it('나눈 직후 이 장의 계약 목록은 그 구간의 계약 — 기간 전체 계약(periodContractIds)을 다시 넣지 않는다(재계약 첫날 겹침, 2026-12-11 대조)', async () => {
+        contractIdsOf.mockResolvedValue([8, 7]);
+        await recalculate();
+        expect(calculate).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ contractIds: [7] }),
+        );
+        expect(attendanceReasons).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ contractIds: [7] }),
+        );
+      });
+
+      it('나누지 않는 장(구간 하나)은 그 구간의 계약 목록으로 계산한다', async () => {
+        segmentsOf.mockResolvedValue([
+          {
+            start: '2026-10-01',
+            end: '2026-10-31',
+            employmentType: 'PART_TIME',
+            contractId: 7,
+            contractIds: [7],
+          },
+        ]);
+        contractIdsOf.mockResolvedValue([8, 7]);
+        await recalculate();
+        expect(draftSheet).not.toHaveBeenCalled();
+        expect(calculate).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ contractIds: [7] }),
+        );
+      });
+
+      it('참조 계약이 든 구간이 이 장 — 참조 계약이 정직원이면 뒤 구간으로 줄이고 앞 구간을 새로 만든다', async () => {
+        prisma.payslip.findFirst.mockResolvedValue(
+          located({ contractId: 8, employmentType: 'FULL_TIME' }),
+        );
+        await recalculate();
+        expect(call(prisma.payslip.update).data).toMatchObject({
+          periodStartDate: d('2026-10-07'),
+          periodEndDate: d('2026-10-31'),
+        });
+        expect(draftSheet).toHaveBeenCalledWith(
+          prisma,
+          9,
+          [],
+          expect.objectContaining({
+            segment: expect.objectContaining({
+              start: '2026-10-01',
+              end: '2026-10-06',
+              employmentType: 'PART_TIME',
+            }) as unknown,
+            summary: '초안 생성 · 명세서 나눔(10월 · 정직원(10/7 ~ 10/31)에서)',
+          }),
+        );
+      });
+
+      it('구간이 하나면 기간을 바꾸지 않고 새 장도 만들지 않는다', async () => {
+        segmentsOf.mockResolvedValue([]);
+        await recalculate();
+        expect(draftSheet).not.toHaveBeenCalled();
+        expect(prisma.payslip.update).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              attendanceStartDate: expect.anything() as unknown,
+            }) as unknown,
+          }),
+        );
+        expect(logSummary()).toMatch(/^출퇴근으로 다시 계산/);
+      });
+    });
+
+    describe('[합계로 나눠 넣기] splitDeductions', () => {
+      const lineOf = (
+        payslipItemId: number,
+        m: ReturnType<typeof master>,
+        itemName: string,
+        over: object = {},
+      ) => ({
+        payslipItemId,
+        payslipItemMasterId: m.payslipItemMasterId,
+        itemCategory: 'BASIC' as const,
+        itemName,
+        isTaxFree: false,
+        isEntered: false,
+        adjustedAmount: null,
+        calculatedAmount: null,
+        payslipItemMaster: { itemCode: m.itemCode },
+        ...over,
+      });
+      const PT_UPDATED = new Date('2026-11-02T01:00:00.000Z');
+      const FT_UPDATED = new Date('2026-11-02T02:00:00.000Z');
+      const sheet = (over: Partial<SplitSheet> = {}) =>
+        ({
+          payslipId: 40,
+          staffMemberId: 30,
+          periodStartDate: d('2026-10-01'),
+          periodEndDate: d('2026-10-06'),
+          employmentType: 'PART_TIME',
+          status: 'DRAFTING',
+          isWithholdingApplied: false,
+          grossPayAmount: 1_000_000,
+          totalDeductionAmount: 0,
+          netPayAmount: 1_000_000,
+          updatedAt: PT_UPDATED,
+          payslipItems: [
+            lineOf(112, PENSION, '국민연금'),
+            lineOf(116, INCOME_TAX, '소득세'),
+          ],
+          taxableGrossAmount: 1_000_000,
+          insurance: BOTH_INSURED,
+          ...over,
+        }) as SplitSheet;
+      const ftSheet = (over: Partial<SplitSheet> = {}) =>
+        sheet({
+          payslipId: 41,
+          periodStartDate: d('2026-10-07'),
+          periodEndDate: d('2026-10-31'),
+          employmentType: 'FULL_TIME',
+          grossPayAmount: 2_200_000,
+          netPayAmount: 2_200_000,
+          updatedAt: FT_UPDATED,
+          payslipItems: [
+            lineOf(212, PENSION, '국민연금', {
+              isEntered: true,
+              adjustedAmount: 30_000,
+            }),
+            lineOf(216, INCOME_TAX, '소득세'),
+          ],
+          // 식대 200,000 은 비과세라 과세 지급액에 들지 않는다 — 비율은 1 : 2 그대로
+          taxableGrossAmount: 2_000_000,
+          ...over,
+        });
+      const sheets = [
+        { payslipId: 40, updatedAt: PT_UPDATED.toISOString() },
+        { payslipId: 41, updatedAt: FT_UPDATED.toISOString() },
+      ];
+      const body = (over: object = {}) => ({
+        sheets,
+        totals: [
+          { payslipItemMasterId: 12, amount: 150_000 },
+          { payslipItemMasterId: 16, amount: 74_350 },
+        ],
+        ...over,
+      });
+      const split = (over: object = {}) =>
+        service.splitDeductions(9, 40, body(over));
+      const AFTER = new Date('2026-11-02T03:00:00.000Z');
+
+      beforeEach(() => {
+        prisma.payslip.findFirst.mockResolvedValue(
+          located({
+            periodEndDate: d('2026-10-06'),
+            isWithholdingApplied: false,
+          }),
+        );
+        splitGroup.mockResolvedValue([sheet(), ftSheet()]);
+        Object.assign(prisma.payslip, {
+          findMany: jest.fn().mockResolvedValue([
+            { payslipId: 40, updatedAt: AFTER },
+            { payslipId: 41, updatedAt: AFTER },
+          ]),
+        });
+        Object.assign(prisma.payslipItemMaster, {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ payslipItemMasterId: 14, name: '고용보험' }]),
+        });
+      });
+
+      it('dryRun — 과세 지급액 비율로 나눈 결과만, 아무것도 저장하지 않는다', async () => {
+        const result = await split({ dryRun: true });
+        expect(result).toEqual({
+          dryRun: true,
+          taxableGrossTotal: 3_000_000,
+          sheets: [
+            {
+              payslipId: 40,
+              periodStartDate: '2026-10-01',
+              periodEndDate: '2026-10-06',
+              employmentType: 'PART_TIME',
+              taxableGrossAmount: 1_000_000,
+              updatedAt: PT_UPDATED,
+            },
+            {
+              payslipId: 41,
+              periodStartDate: '2026-10-07',
+              periodEndDate: '2026-10-31',
+              employmentType: 'FULL_TIME',
+              taxableGrossAmount: 2_000_000,
+              updatedAt: FT_UPDATED,
+            },
+          ],
+          allocations: [
+            {
+              payslipItemMasterId: 12,
+              itemCode: 'NATIONAL_PENSION',
+              itemName: '국민연금',
+              total: 150_000,
+              shares: [
+                {
+                  payslipId: 40,
+                  amount: 50_000,
+                  previousAmount: null,
+                  isRemainder: false,
+                },
+                {
+                  payslipId: 41,
+                  amount: 100_000,
+                  previousAmount: 30_000,
+                  isRemainder: true,
+                },
+              ],
+            },
+            {
+              payslipItemMasterId: 16,
+              itemCode: 'INCOME_TAX',
+              itemName: '소득세',
+              total: 74_350,
+              shares: [
+                {
+                  payslipId: 40,
+                  amount: 24_783,
+                  previousAmount: null,
+                  isRemainder: false,
+                },
+                {
+                  payslipId: 41,
+                  amount: 49_567,
+                  previousAmount: null,
+                  isRemainder: true,
+                },
+              ],
+            },
+          ],
+        });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+        expect(splitGroup).toHaveBeenCalledWith(prisma, 30, d('2026-10-01'));
+      });
+
+      it('저장 — 장마다 updatedAt 으로 잡고 공제 칸 · 합계를 고치고, 장마다 처리 이력(값이 같은 항목은 적지 않는다)', async () => {
+        const result = await split();
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(2);
+        expect(call(prisma.payslip.updateMany, 0).where).toEqual({
+          payslipId: 40,
+          status: { in: ['DRAFTING', 'REVIEWING'] },
+          updatedAt: {
+            gte: PT_UPDATED,
+            lt: new Date(PT_UPDATED.getTime() + 1),
+          },
+        });
+        expect(
+          (prisma.payslipItem.update.mock.calls as Args[][]).map(([a]) => [
+            a.where,
+            a.data,
+          ]),
+        ).toEqual([
+          [{ payslipItemId: 112 }, { adjustedAmount: 50_000, isEntered: true }],
+          [{ payslipItemId: 116 }, { adjustedAmount: 24_783, isEntered: true }],
+          [
+            { payslipItemId: 212 },
+            { adjustedAmount: 100_000, isEntered: true },
+          ],
+          [{ payslipItemId: 216 }, { adjustedAmount: 49_567, isEntered: true }],
+        ]);
+        expect(
+          (prisma.payslipLog.create.mock.calls as Args[][]).map(([a]) => [
+            a.data.payslipId,
+            a.data.logType,
+            a.data.summary,
+          ]),
+        ).toEqual([
+          [
+            40,
+            'EDIT',
+            '합계로 나눠 넣기 · 국민연금 미입력 → 50,000원 · 소득세 미입력 → 24,783원',
+          ],
+          [
+            41,
+            'EDIT',
+            '합계로 나눠 넣기 · 국민연금 30,000원 → 100,000원 · 소득세 미입력 → 49,567원',
+          ],
+        ]);
+        // 장마다 합계 · 실지급액을 다시 셈한다
+        expect(
+          (prisma.payslip.update.mock.calls as Args[][]).map(([a]) => a.where),
+        ).toEqual([{ payslipId: 40 }, { payslipId: 41 }]);
+        expect(result.dryRun).toBe(false);
+        expect(result.sheets.map((x) => x.updatedAt)).toEqual([AFTER, AFTER]);
+      });
+
+      it('계약 사례 4 — 4대보험 150,000 · 소득세 74,350 · 지방소득세 7,430 을 넣으면 장마다 공제 총액 · 실지급 922,741 / 1,845,479(합 2,768,220)', async () => {
+        const LOCAL_TAX = master(17, 'LOCAL_INCOME_TAX');
+        const deductions = (base: number) => [
+          lineOf(base + 12, PENSION, '국민연금'),
+          lineOf(base + 16, INCOME_TAX, '소득세'),
+          lineOf(base + 17, LOCAL_TAX, '지방소득세'),
+        ];
+        splitGroup.mockResolvedValue([
+          sheet({ payslipItems: deductions(100) }),
+          ftSheet({
+            grossPayAmount: 2_000_000,
+            netPayAmount: 2_000_000,
+            payslipItems: deductions(200),
+            taxableGrossAmount: 2_000_000,
+          }),
+        ]);
+        // 저장된 줄 — 나눠 넣은 칸이 반영된 채 합계를 다시 센다
+        const stored: Record<number, ReturnType<typeof line>[]> = {
+          40: [
+            line(101, 'EARNING', '기본급', BASE, {
+              calculatedAmount: 1_000_000,
+              isEntered: true,
+            }),
+            line(112, 'BASIC', '국민연금', PENSION),
+            line(116, 'BASIC', '소득세', INCOME_TAX),
+            line(117, 'BASIC', '지방소득세', LOCAL_TAX),
+          ],
+          41: [
+            line(201, 'EARNING', '기본급', BASE, {
+              calculatedAmount: 2_000_000,
+              isEntered: true,
+            }),
+            line(212, 'BASIC', '국민연금', PENSION),
+            line(216, 'BASIC', '소득세', INCOME_TAX),
+            line(217, 'BASIC', '지방소득세', LOCAL_TAX),
+          ],
+        };
+        prisma.payslipItem.update.mockImplementation(
+          ({
+            where,
+            data,
+          }: {
+            where: { payslipItemId: number };
+            data: object;
+          }) => {
+            for (const list of Object.values(stored))
+              for (const l of list)
+                if (l.payslipItemId === where.payslipItemId)
+                  Object.assign(l, data);
+            return Promise.resolve({});
+          },
+        );
+        prisma.payslipItem.findMany.mockImplementation(
+          ({ where }: { where: { payslipId: number } }) =>
+            Promise.resolve(stored[where.payslipId] ?? []),
+        );
+        await split({
+          totals: [
+            { payslipItemMasterId: 12, amount: 150_000 },
+            { payslipItemMasterId: 16, amount: 74_350 },
+            { payslipItemMasterId: 17, amount: 7_430 },
+          ],
+        });
+        const totals = (prisma.payslip.update.mock.calls as Args[][]).map(
+          ([a]) => [a.where, a.data],
+        );
+        expect(totals).toEqual([
+          [
+            { payslipId: 40 },
+            {
+              grossPayAmount: 1_000_000,
+              totalDeductionAmount: 77_259,
+              netPayAmount: 922_741,
+            },
+          ],
+          [
+            { payslipId: 41 },
+            {
+              grossPayAmount: 2_000_000,
+              totalDeductionAmount: 154_521,
+              netPayAmount: 1_845_479,
+            },
+          ],
+        ]);
+        expect(922_741 + 1_845_479).toBe(2_768_220);
+      });
+
+      it('이미 같은 값이 들어 있는 항목은 이력에 적지 않고, 모두 같으면 그 장 이력도 남기지 않는다', async () => {
+        splitGroup.mockResolvedValue([
+          sheet({
+            payslipItems: [
+              lineOf(112, PENSION, '국민연금', {
+                isEntered: true,
+                adjustedAmount: 50_000,
+              }),
+            ],
+          }),
+          ftSheet({
+            payslipItems: [
+              lineOf(212, PENSION, '국민연금', {
+                isEntered: true,
+                adjustedAmount: 100_000,
+              }),
+            ],
+          }),
+        ]);
+        await split({ totals: [{ payslipItemMasterId: 12, amount: 150_000 }] });
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+      });
+
+      it('한 장이라도 그사이 바뀌었으면 409 PAYSLIP_STALE — 어느 장도 고치지 않는다', async () => {
+        prisma.payslip.updateMany
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ count: 0 });
+        await expect(split()).rejects.toMatchObject({
+          response: { code: 'PAYSLIP_STALE' },
+        });
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+        expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+      });
+
+      it('같은 항목 두 번 400 SPLIT_ITEM_DUPLICATED · 나눈 장이 아니면 422 NOT_SPLIT_PAYSLIP', async () => {
+        await expect(
+          split({
+            totals: [
+              { payslipItemMasterId: 12, amount: 1 },
+              { payslipItemMasterId: 12, amount: 2 },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          response: {
+            statusCode: 400,
+            code: 'SPLIT_ITEM_DUPLICATED',
+            message: '같은 항목을 두 번 보냈습니다.',
+          },
+        });
+        prisma.payslip.findFirst.mockResolvedValue(located());
+        await expect(split()).rejects.toMatchObject({
+          response: {
+            statusCode: 422,
+            code: 'NOT_SPLIT_PAYSLIP',
+            message: '고용 형태가 바뀌어 나눈 명세서에서만 쓸 수 있습니다.',
+          },
+        });
+      });
+
+      it('같은 달에 확정 · 발송한 장이 있으면 409 SPLIT_SHEET_NOT_EDITABLE(payslipIds) — dryRun 도', async () => {
+        splitGroup.mockResolvedValue([
+          sheet(),
+          ftSheet({ status: 'CONFIRMED' }),
+        ]);
+        await expect(split({ dryRun: true })).rejects.toMatchObject({
+          response: {
+            statusCode: 409,
+            code: 'SPLIT_SHEET_NOT_EDITABLE',
+            message:
+              '같은 달 명세서 가운데 확정 · 발송한 장이 있어 나눠 넣을 수 없습니다. 확정 취소 뒤 다시 나눠 넣어 주세요.',
+            payslipIds: [41],
+          },
+        });
+      });
+
+      it('sheets 가 같은 달 장 목록과 다르면 409 SPLIT_SHEETS_MISMATCH', async () => {
+        await expect(split({ sheets: [sheets[0]] })).rejects.toMatchObject({
+          response: {
+            statusCode: 409,
+            code: 'SPLIT_SHEETS_MISMATCH',
+            message:
+              '같은 달 명세서 목록이 바뀌었습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+          },
+        });
+        await expect(
+          split({ sheets: [...sheets, { payslipId: 99, updatedAt: UPDATED }] }),
+        ).rejects.toMatchObject({
+          response: { code: 'SPLIT_SHEETS_MISMATCH' },
+        });
+      });
+
+      it('나눠 넣을 수 없는 항목이면 400 SPLIT_ITEM_NOT_ALLOWED 와 이름 — 파트 장 3.3% 켬 · 미가입이면 참여 장이 하나라 4대보험 · 소득세도', async () => {
+        await expect(
+          split({ totals: [{ payslipItemMasterId: 14, amount: 1 }] }),
+        ).rejects.toMatchObject({
+          response: {
+            statusCode: 400,
+            code: 'SPLIT_ITEM_NOT_ALLOWED',
+            message: '나눠 넣을 수 없는 항목입니다: 고용보험.',
+          },
+        });
+        splitGroup.mockResolvedValue([
+          sheet({
+            isWithholdingApplied: true,
+            insurance: NOT_INSURED,
+          }),
+          ftSheet(),
+        ]);
+        prisma.payslipItemMaster.findMany.mockResolvedValue([
+          { payslipItemMasterId: 12, name: '국민연금' },
+          { payslipItemMasterId: 16, name: '소득세' },
+        ]);
+        await expect(split()).rejects.toMatchObject({
+          response: {
+            code: 'SPLIT_ITEM_NOT_ALLOWED',
+            message: '나눠 넣을 수 없는 항목입니다: 국민연금, 소득세.',
+          },
+        });
+      });
+
+      it('참여 장 과세 지급액 합계가 0원이면 422 TAXABLE_TOTAL_ZERO', async () => {
+        splitGroup.mockResolvedValue([
+          sheet({ taxableGrossAmount: 0 }),
+          ftSheet({ taxableGrossAmount: 0 }),
+        ]);
+        await expect(split({ dryRun: true })).rejects.toMatchObject({
+          response: {
+            statusCode: 422,
+            code: 'TAXABLE_TOTAL_ZERO',
+            message: '과세 지급액 합계가 0원이라 나눌 수 없습니다.',
+          },
+        });
       });
     });
   });

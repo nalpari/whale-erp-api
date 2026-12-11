@@ -18,7 +18,6 @@ import { adminNames } from '../common/admin-names';
 import { containsText } from '../common/contains-text';
 import { PERSONAL_DATA_KEY } from '../common/personal-data-key.provider';
 import { PrismaService } from '../prisma/prisma.service';
-import { addDays } from '../staff-members/kst-date';
 import {
   NO_PAYROLL_ACCOUNT,
   readPayrollAccount,
@@ -42,15 +41,24 @@ import {
   isAmountMissing,
   ITEM_ORDER,
   monthRange,
+  type PayslipInsurance,
   pickedStores,
   REPLACED_BY_WITHHOLDING,
   storeFieldsOf,
   storeInfoOf,
+  taxableGrossOf,
   WORK_BREAKDOWN_SELECT,
   workBreakdownOf,
 } from './payslip-shared';
 import {
-  insuredWhere,
+  deductionSplitOf,
+  groupConfirmableFrom,
+  isSplitPeriod,
+  loadSplitGroup,
+  sheetNeedsSplit,
+} from './payslip-split';
+import {
+  insuredPayslipIds,
   payslipInsurance,
   payslipInsuranceMany,
 } from './payslip-insurance';
@@ -61,10 +69,6 @@ import {
 import { CONTRACTS_MENU } from '../contracts/contracts-menu';
 import { targetStores } from '../admin-scope/target-stores';
 import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
-import {
-  confirmableFrom,
-  periodContractIds,
-} from './payslip-attendance-reasons';
 
 const STATUSES = Object.values(PayslipStatus);
 
@@ -89,11 +93,12 @@ const STORED_REVIEW_REASONS = REVIEW_PENDING_REASONS.filter(
  * 금액 미입력 — 보이는 공제(기본 공제 · 붙인 추가 공제, 3.3% 를 켜면 소득세 · 지방소득세 대신 원천징수, 4대보험은 근로계약에서
  * 가입한 것만 — WHALEERP-756. 미가입이어도 0 아닌 금액 줄은 보이지만 미입력 줄은 금액이 없어 숨는다) 또는 종류 있는 상여 줄(옛
  * 「상여」 줄은 세지 않는다 — WHALEERP-796, PAY-06 · PAY-21 2026-12-10 재영) 중 넣지 않은 줄이 있다. 확정이 막는 조건(PayslipEditService.confirm, `isAmountMissing`)과 같다. 가입 여부는
- * 명세서 행의 급여 기간으로 셀 수 없어 그 달의 급여 기간(1일 ~ 말일 — 명세서는 늘 그렇다, payslip-draft payPeriod)으로 센다.
+ * where 에서 명세서 행의 기간 · 계약 목록으로 셀 수 없어, 미리 장의 계약 목록으로 가른 명세서 id(`insuredPayslipIds` — 상세 · 확정의 `payslipInsurance`
+ * 와 같은 판정)로 받는다 — 고용 형태가 바뀐 달은 장마다 기간이 달라서다(PAY-25).
  */
-function deductionMissing(month: string): Prisma.PayslipWhereInput {
-  const { gte, lt } = monthRange(month);
-  const end = addDays(lt, -1);
+function deductionMissing(
+  insured: Record<keyof PayslipInsurance, number[]>,
+): Prisma.PayslipWhereInput {
   const unentered = (
     line: Prisma.PayslipItemWhereInput,
   ): Prisma.PayslipWhereInput => ({
@@ -116,13 +121,13 @@ function deductionMissing(month: string): Prisma.PayslipWhereInput {
       },
       {
         AND: [
-          insuredWhere('isHealthPensionInsured', gte, end),
+          { payslipId: { in: insured.isHealthPensionInsured } },
           unentered(basic(HEALTH_PENSION_ITEM_CODES)),
         ],
       },
       {
         AND: [
-          insuredWhere('isEmploymentInjuryInsured', gte, end),
+          { payslipId: { in: insured.isEmploymentInjuryInsured } },
           unentered(basic(EMPLOYMENT_INJURY_ITEM_CODES)),
         ],
       },
@@ -155,7 +160,9 @@ function deductionMissing(month: string): Prisma.PayslipWhereInput {
  * 2026-10-26). 확정이 사유를 모두 확인하고 금액 미입력을 막으므로 확정 · 발송된 명세서는 검토 대기가 아니지만, 그 규칙에 기대지
  * 않고 상태로도 거른다
  */
-const reviewPending = (month: string): Prisma.PayslipWhereInput => ({
+const reviewPending = (
+  insured: Record<keyof PayslipInsurance, number[]>,
+): Prisma.PayslipWhereInput => ({
   status: { in: ['DRAFTING', 'REVIEWING'] },
   OR: [
     {
@@ -166,7 +173,7 @@ const reviewPending = (month: string): Prisma.PayslipWhereInput => ({
         },
       },
     },
-    deductionMissing(month),
+    deductionMissing(insured),
   ],
 });
 
@@ -387,13 +394,18 @@ export class PayslipListService {
         : allStores;
     // 검토 대기로 거르는 것도 개인 칸 필터다 — 가린 줄이 검토 대기인지 드러나지 않게 상태 필터처럼 동의한 직원만 남긴다
     const pendingOnly = query.reviewPending === true;
+    // 금액 미입력의 4대보험 가입 — 장 기간 계약으로 미리 가른다(검토 대기 필터 · 건수가 쓴다)
+    const insured = await insuredPayslipIds(this.prisma, {
+      ...allStores,
+      ...period,
+    });
     const where: Prisma.PayslipWhereInput = {
       AND: [
         filtersStatus || name || pendingOnly ? consentedOnly : allStores,
         period,
         ...(name ? [name] : []),
         ...(filtersStatus ? [{ status: { in: status } }] : []),
-        ...(pendingOnly ? [reviewPending(query.month)] : []),
+        ...(pendingOnly ? [reviewPending(insured)] : []),
       ],
     };
     const countWhere: Prisma.PayslipWhereInput = name
@@ -406,8 +418,14 @@ export class PayslipListService {
       await this.prisma.$transaction([
         this.prisma.payslip.findMany({
           where,
-          // 화면은 직원 이름순이다. 가린 줄도 이름 자리에 선다 — 이름 첫 글자 언저리가 드러나는 것은 받아들인다.
-          orderBy: [{ staffMember: { name: 'asc' } }, { payslipId: 'asc' }],
+          // 화면은 직원 이름순이다. 가린 줄도 이름 자리에 선다 — 이름 첫 글자 언저리가 드러나는 것은 받아들인다. 같은 직원의 같은 달
+          // 장(고용 형태가 바뀌어 나눈 장, PAY-25)은 기간 순으로 붙이고, 같은 이름 다른 직원이 섞이지 않게 직원 ID 로 먼저 가른다
+          orderBy: [
+            { staffMember: { name: 'asc' } },
+            { staffMemberId: 'asc' },
+            { periodStartDate: 'asc' },
+            { payslipId: 'asc' },
+          ],
           skip: (page - 1) * pageSize,
           take: pageSize,
           select: LIST_SELECT,
@@ -428,7 +446,7 @@ export class PayslipListService {
               consentedOnly,
               period,
               ...(name ? [name] : []),
-              reviewPending(query.month),
+              reviewPending(insured),
             ],
           },
         }),
@@ -467,6 +485,7 @@ export class PayslipListService {
         ...storeFieldsOf(infoOf(r.storeId)),
         periodStartDate: dateOnly(r.periodStartDate),
         periodEndDate: dateOnly(r.periodEndDate),
+        isSplit: isSplitPeriod(r.periodStartDate, r.periodEndDate),
       };
       if (masked(r))
         return {
@@ -614,41 +633,59 @@ export class PayslipListService {
         p.staffMemberId,
         bp,
       ));
-    const [changedByName, confirmable, insurance, account] = await Promise.all([
-      adminNames(
-        this.prisma,
-        p.payslipLogs.map((l) => l.changedBy),
-      ),
-      // 확정할 수 있는 첫날 — 확정(confirm)과 같은 판정. 화면이 그 전에는 [확정]을 막는다(WHALEERP-690). 확정할 수 없는 상태면 null
-      p.status === 'DRAFTING' || p.status === 'REVIEWING'
-        ? periodContractIds(
-            this.prisma,
-            p.staffMemberId,
-            p.periodStartDate,
-            p.periodEndDate,
-          ).then((contractIds) =>
-            confirmableFrom(this.prisma, {
-              staffMemberId: p.staffMemberId,
-              contractIds,
-              periodEndDate: p.periodEndDate,
-            }),
-          )
-        : null,
-      // 4대보험 가입 여부 — 화면이 공제 줄을 보이고 감춘다(WHALEERP-756). 가림을 정한 뒤라 가린 명세서에는 읽지 않는다
-      payslipInsurance(this.prisma, p),
-      canViewPayrollAccount
-        ? readPayrollAccount(
-            this.prisma,
-            this.key,
-            p.staffMemberId,
-            this.logger,
-          )
-        : NO_PAYROLL_ACCOUNT,
-    ]);
+    const isSplit = isSplitPeriod(p.periodStartDate, p.periodEndDate);
+    const [changedByName, confirmable, insurance, account, needsSplit, group] =
+      await Promise.all([
+        adminNames(
+          this.prisma,
+          p.payslipLogs.map((l) => l.changedBy),
+        ),
+        // 확정할 수 있는 첫날 — 확정(confirm)과 같은 판정. 화면이 그 전에는 [확정]을 막는다(WHALEERP-690). 나눈 장이면 같은 달 마지막
+        // 장 기준(PAY-25). 확정할 수 없는 상태면 null
+        p.status === 'DRAFTING' || p.status === 'REVIEWING'
+          ? groupConfirmableFrom(this.prisma, p).then((r) => r.from)
+          : null,
+        // 4대보험 가입 여부 — 화면이 공제 줄을 보이고 감춘다(WHALEERP-756). 가림을 정한 뒤라 가린 명세서에는 읽지 않는다
+        payslipInsurance(this.prisma, p),
+        canViewPayrollAccount
+          ? readPayrollAccount(
+              this.prisma,
+              this.key,
+              p.staffMemberId,
+              this.logger,
+            )
+          : NO_PAYROLL_ACCOUNT,
+        // 나누지 않은 섞인 장(PAY-25) — 확정(confirm)의 422 PAYSLIP_NEEDS_SPLIT 과 같은 함수
+        sheetNeedsSplit(this.prisma, p),
+        // 같은 달 묶음(나눈 장만) — 다른 장 카드 · 합계 · [합계로 나눠 넣기]
+        isSplit
+          ? loadSplitGroup(this.prisma, p.staffMemberId, p.periodStartDate)
+          : null,
+      ]);
     const items = p.payslipItems.map(({ payslipItemMaster, ...item }) => ({
       ...item,
       itemCode: payslipItemMaster.itemCode,
     }));
+    const siblings = (group ?? []).map((g) => ({
+      payslipId: g.payslipId,
+      periodStartDate: dateOnly(g.periodStartDate),
+      periodEndDate: dateOnly(g.periodEndDate),
+      employmentType: g.employmentType,
+      status: g.status,
+      taxableGrossAmount: g.taxableGrossAmount,
+      grossPayAmount: g.grossPayAmount,
+      totalDeductionAmount: g.totalDeductionAmount,
+      netPayAmount: g.netPayAmount,
+      updatedAt: g.updatedAt,
+    }));
+    const sumOf = (
+      key:
+        | 'taxableGrossAmount'
+        | 'grossPayAmount'
+        | 'totalDeductionAmount'
+        | 'netPayAmount',
+    ) => siblings.reduce((s, g) => s + g[key], 0);
+    const deductionSplit = group && deductionSplitOf(group);
     return {
       payslipId: p.payslipId,
       staffMemberId: p.staffMemberId,
@@ -665,6 +702,20 @@ export class PayslipListService {
       isPremiumApplied: p.isPremiumApplied,
       isWithholdingApplied: p.isWithholdingApplied,
       ...insurance,
+      isSplit,
+      taxableGrossAmount: taxableGrossOf(p.grossPayAmount, p.payslipItems),
+      needsSplit,
+      siblings,
+      splitTotals: group && {
+        taxableGrossAmount: sumOf('taxableGrossAmount'),
+        grossPayAmount: sumOf('grossPayAmount'),
+        totalDeductionAmount: sumOf('totalDeductionAmount'),
+        netPayAmount: sumOf('netPayAmount'),
+      },
+      deductionSplit: deductionSplit && {
+        items: deductionSplit.items,
+        isStale: deductionSplit.isStale,
+      },
       grossPayAmount: p.grossPayAmount,
       totalDeductionAmount: p.totalDeductionAmount,
       netPayAmount: p.netPayAmount,

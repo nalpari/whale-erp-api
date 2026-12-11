@@ -3,7 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { plainToInstance, type ClassConstructor } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreatePayslipDto, PayslipMonthDto } from './payslip-draft.dto';
-import { SavePayslipDto } from './payslip-edit.dto';
+import { SavePayslipDto, SplitPayslipDeductionsDto } from './payslip-edit.dto';
 import { PayslipListQueryDto } from './payslip-list.query.dto';
 import { SendPayslipsDto } from './payslip-send.dto';
 
@@ -205,5 +205,54 @@ describe('SendPayslipsDto · CreatePayslipDto · PayslipMonthDto', () => {
     expect(check(SendPayslipsDto, { month: '2026-00' }).failed).toEqual([
       'month',
     ]);
+  });
+});
+
+describe('SplitPayslipDeductionsDto ([합계로 나눠 넣기], PAY-25)', () => {
+  const UPDATED = '2026-10-19T01:00:00.000Z';
+  const body = (over: object = {}) => ({
+    sheets: [
+      { payslipId: 40, updatedAt: UPDATED },
+      { payslipId: 41, updatedAt: UPDATED },
+    ],
+    totals: [{ payslipItemMasterId: 12, amount: 150_000 }],
+    ...over,
+  });
+
+  it('장 둘 이상 · 항목 하나 이상, dryRun 은 빼도 된다 — 합계 0 도 받는다', () => {
+    expect(check(SplitPayslipDeductionsDto, body()).failed).toEqual([]);
+    expect(
+      check(
+        SplitPayslipDeductionsDto,
+        body({
+          dryRun: true,
+          totals: [{ payslipItemMasterId: 12, amount: 0 }],
+        }),
+      ).failed,
+    ).toEqual([]);
+  });
+
+  it('장이 하나 · 항목이 없음 · 음수 · 상한 초과 · dryRun 이 불리언이 아니면 400', () => {
+    const failed = (over: object) =>
+      check(SplitPayslipDeductionsDto, body(over)).failed;
+    expect(failed({ sheets: [{ payslipId: 40, updatedAt: UPDATED }] })).toEqual(
+      ['sheets'],
+    );
+    expect(failed({ totals: [] })).toEqual(['totals']);
+    expect(
+      failed({ totals: [{ payslipItemMasterId: 12, amount: -1 }] }),
+    ).toEqual(['totals']);
+    expect(
+      failed({ totals: [{ payslipItemMasterId: 12, amount: 100_000_001 }] }),
+    ).toEqual(['totals']);
+    expect(
+      failed({
+        sheets: [
+          { payslipId: 0, updatedAt: UPDATED },
+          { payslipId: 41, updatedAt: 'x' },
+        ],
+      }),
+    ).toEqual(['sheets']);
+    expect(failed({ dryRun: 'yes' })).toEqual(['dryRun']);
   });
 });

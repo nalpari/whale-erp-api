@@ -6,7 +6,12 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { PayslipItemCategory, PayslipStatus, Prisma } from '@prisma/client';
+import {
+  EmploymentType,
+  PayslipItemCategory,
+  PayslipStatus,
+  Prisma,
+} from '@prisma/client';
 import {
   AdminScopeService,
   hidesPersonalData,
@@ -19,12 +24,17 @@ import { CodesService } from '../codes/codes.service';
 import { sameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
-import { PayslipStatusChangeDto, SavePayslipDto } from './dto/payslip-edit.dto';
+import {
+  PayslipStatusChangeDto,
+  SavePayslipDto,
+  SplitPayslipDeductionsDto,
+} from './dto/payslip-edit.dto';
 import {
   PayslipAdditionalItemsResponseDto,
   PayslipBonusTypeDto,
   PayslipBonusTypesResponseDto,
   PayslipPreviousResponseDto,
+  SplitPayslipDeductionsResponseDto,
 } from './dto/payslip-edit.response.dto';
 import { PayslipDetailResponseDto } from './dto/payslip.response.dto';
 import { PayslipListService } from './payslip-list.service';
@@ -39,11 +49,31 @@ import {
 import {
   ATTENDANCE_REVIEW_REASONS,
   attendanceReviewReasons,
-  confirmableFrom,
+  MIXED_EMPLOYMENT_DETAIL,
+  OLD_MIXED_EMPLOYMENT_DETAIL,
   periodContractIds,
   contractsEmploymentMixed,
   reviewReasonsOf,
+  type SplitRange,
 } from './payslip-attendance-reasons';
+import { createDraftSheet, loadDraftMasters } from './payslip-draft-sheet';
+import {
+  allocateSplit,
+  employmentBoundaries,
+  groupConfirmableFrom,
+  isSplitPeriod,
+  loadSegments,
+  loadSplitGroup,
+  monthGroupWhere,
+  monthSheetRanges,
+  participantsOf,
+  rangeText,
+  refreshSplitDetails,
+  sheetNeedsSplit,
+  splitItemsOf,
+  splitLabel,
+  splitLineOf,
+} from './payslip-split';
 import {
   amountsOf,
   basisOf,
@@ -64,15 +94,17 @@ import {
   repriceOvertime,
   withHours,
 } from './pay-calculation';
-import { payslipInsurance } from './payslip-insurance';
+import { isInsured, payslipInsurance } from './payslip-insurance';
 import { PAYSLIP_NOT_FOUND_MESSAGE } from './payslip-menu';
 import {
   amountOf,
   BONUS_ITEM_CODE,
   dateOnly,
+  EMPLOYMENT_LABEL,
   isAmountMissing,
   isShown,
   ITEM_ORDER,
+  monthRange,
   notSendingSince,
   type PayslipInsurance,
   replaceWorkBreakdown,
@@ -124,6 +156,36 @@ export const stale = () =>
     message:
       '그사이 다른 관리자가 이 급여명세서를 고쳤습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
   });
+
+/** 4대보험 가입 계약에 3.3% — 임시저장 400 · 확정 422 의 같은 글자(PAY-03, WHALEERP-821) */
+const WITHHOLDING_NOT_ALLOWED_MESSAGE =
+  '4대보험에 가입한 근로계약이라 3.3% 원천징수를 적용할 수 없습니다. 소득세 · 지방소득세로 공제해 주세요.';
+
+const unprocessable = (code: string, message: string, extra: object = {}) =>
+  new UnprocessableEntityException({
+    statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+    error: 'Unprocessable Entity',
+    code,
+    message,
+    ...extra,
+  });
+const badRequest = (code: string, message: string) =>
+  new BadRequestException({
+    statusCode: HttpStatus.BAD_REQUEST,
+    error: 'Bad Request',
+    code,
+    message,
+  });
+const conflict = (code: string, message: string, extra: object = {}) =>
+  new ConflictException({
+    statusCode: HttpStatus.CONFLICT,
+    error: 'Conflict',
+    code,
+    message,
+    ...extra,
+  });
+
+const utcDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 const LINE_SELECT = {
   payslipItemId: true,
@@ -274,7 +336,10 @@ export class PayslipEditService {
     };
   }
 
-  /** 같은 직원(레코드)의 지난 명세서 — 급여 기간이 앞선 것 중 가장 늦은 것의 공제와 관리자가 넣는 지급 값. */
+  /**
+   * 같은 직원(레코드)의 지난 명세서 — 같은 고용 형태이고 그 장의 달 1일보다 앞선 것 중 가장 늦은 것의 공제와 관리자가 넣는 지급 값.
+   * 같은 달 다른 장 · 다른 형태 명세서의 공제를 끌어오지 않는다(PAY-25 · S-DOVWAR 기본안).
+   */
   async previousValues(
     adminAccountId: number,
     payslipId: number,
@@ -284,7 +349,10 @@ export class PayslipEditService {
     const previous = await this.prisma.payslip.findFirst({
       where: {
         staffMemberId: current.staffMemberId,
-        periodStartDate: { lt: current.periodStartDate },
+        employmentType: current.employmentType,
+        periodStartDate: {
+          lt: monthRange(dateOnly(current.periodStartDate).slice(0, 7)).gte,
+        },
       },
       orderBy: [{ periodStartDate: 'desc' }, { payslipId: 'desc' }],
       select: {
@@ -355,6 +423,15 @@ export class PayslipEditService {
     if (dto.isWithholdingApplied && current.employmentType !== 'PART_TIME')
       throw new BadRequestException(
         '3.3% 원천징수는 파트타이머 명세서에만 적용할 수 있습니다.',
+      );
+    // 4대보험 가입 계약은 3.3% 불가(PAY-03) — 지금 값이 이미 켜진 옛 명세서도 켠 채로는 저장하지 않는다(끄는 저장만 받는다)
+    if (
+      dto.isWithholdingApplied &&
+      isInsured(await payslipInsurance(this.prisma, current))
+    )
+      throw badRequest(
+        'WITHHOLDING_NOT_ALLOWED',
+        WITHHOLDING_NOT_ALLOWED_MESSAGE,
       );
     // 키는 (급여 항목, 상여 종류 코드) — lineKey
     const wanted = new Map<
@@ -760,6 +837,12 @@ export class PayslipEditService {
    * 계산하면 경고가 풀린다.
    * 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(PAY-24) — 참조 계약은 명세서에 저장된 계약이고,
    * 넣은 칸(계약에서 왔든 관리자가 넣었든, 0 포함)은 덮지 않는다.
+   *
+   * 고용 형태가 섞인 장이면 나눈다(PAY-25, WHALEERP-821) — 그 장 기간 안에서 구간 나누기를 돌려 구간이 둘 이상이면, 이 장은 참조 계약이
+   * 든 구간으로 기간 · 출퇴근 참조 기간을 줄여 관리자가 넣은 값을 지닌 채 다시 계산하고(참조 계약 · 고용 형태 그대로), 나머지 구간은 새
+   * 초안(작성 중, 초안 생성과 같은 규칙)으로 같은 트랜잭션에서 만든다. 다른 장의 기간은 건드리지 않는다. 이력은 이 장 「명세서 나눔 ·
+   * 12/1 ~ 12/31 → 12/7 ~ 12/31 · 출퇴근으로 다시 계산 · …」, 새 장 「초안 생성 · 명세서 나눔(12월 · 정직원(12/7 ~ 12/31)에서)」.
+   * 3.3% 값은 다시 계산이 바꾸지 않는다(가입 계약이면 확정이 막아 알린다, PAY-03).
    */
   async recalculate(
     adminAccountId: number,
@@ -774,15 +857,66 @@ export class PayslipEditService {
       await this.claim(tx, payslipId, current.status, dto.updatedAt, {
         updatedAt: new Date(),
       });
-      const contractIds = await this.contractIdsOf(tx, current);
-      const pay = await calculatePayslip(tx, { ...current, contractIds });
+      // 나누기(PAY-25) — 이 장 기간 안에서 고용 형태가 바뀌면 이 장은 참조 계약이 든 구간으로 줄이고 나머지 구간은 아래에서 새 초안
+      const segments = await loadSegments(
+        tx,
+        current.staffMemberId,
+        current.periodStartDate,
+        current.periodEndDate,
+        current.employmentType,
+      );
+      // 이 장 구간 — 참조 계약이 든 구간, 없으면 계약 목록에 참조 계약이 든 구간. 둘 다 못 찾으면(참조 계약이 더는 기간에 효력이
+      // 없음) 같은 형태의 마지막 구간 · 마지막 구간으로 정하고 참조 계약 · 고용 형태를 그 구간 것으로 바꿔 이력에 남긴다(옛 계약을
+      // 조용히 가리키지 않게)
+      const own =
+        segments.length > 1
+          ? (segments.find((g) => g.contractId === current.contractId) ??
+            segments.find((g) => g.contractIds.includes(current.contractId)) ??
+            segments
+              .filter((g) => g.employmentType === current.employmentType)
+              .at(-1) ??
+            segments.at(-1)!)
+          : null;
+      const moved =
+        own && !own.contractIds.includes(current.contractId) ? own : null;
+      const others = own ? segments.filter((g) => g !== own) : [];
+      const sheet = own
+        ? {
+            ...current,
+            periodStartDate: utcDate(own.start),
+            periodEndDate: utcDate(own.end),
+            ...(moved && {
+              contractId: moved.contractId,
+              employmentType: moved.employmentType,
+            }),
+          }
+        : current;
+      if (own)
+        await tx.payslip.update({
+          where: { payslipId },
+          data: {
+            periodStartDate: sheet.periodStartDate,
+            periodEndDate: sheet.periodEndDate,
+            attendanceStartDate: sheet.periodStartDate,
+            attendanceEndDate: sheet.periodEndDate,
+            ...(moved && {
+              contractId: sheet.contractId,
+              employmentType: sheet.employmentType,
+            }),
+          },
+        });
+      // 나눈 직후면 이 장 구간의 계약 목록 그대로
+      const contractIds = own
+        ? own.contractIds
+        : await this.contractIdsOf(tx, sheet);
+      const pay = await calculatePayslip(tx, { ...sheet, contractIds });
       const fresh = amountsOf(pay);
       // 일자별 근무 내역도 새 계산으로(WHALEERP-794) — 내역이 없으면(정직원 · 섞임 · 시급 없음) 지우기만
       await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
       const changes: string[] = [];
       const lines: Line[] = [];
       const contract = await tx.contract.findUnique({
-        where: { contractId: current.contractId },
+        where: { contractId: sheet.contractId },
         select: CONTRACT_ALLOWANCE_SELECT,
       });
       for (const l of await this.lines(tx, payslipId)) {
@@ -834,15 +968,39 @@ export class PayslipEditService {
         data: totalsOf(
           lines,
           current.isWithholdingApplied,
-          await payslipInsurance(tx, current),
+          await payslipInsurance(tx, sheet),
         ),
       });
+      // 같은 달 장들의 기간 · 형태 — 나눈 장 사유 문구(이 장을 줄인 뒤 · 새 장을 만들기 전이라 새 구간을 더한다)
+      const ranges = await monthSheetRanges(
+        tx,
+        current.staffMemberId,
+        current.periodStartDate,
+      );
+      const split: SplitRange[] | null =
+        ranges || others.length
+          ? [
+              ...(ranges ?? [
+                {
+                  start: dateOnly(sheet.periodStartDate),
+                  end: dateOnly(sheet.periodEndDate),
+                  employmentType: sheet.employmentType,
+                },
+              ]),
+              ...others.map((g) => ({
+                start: g.start,
+                end: g.end,
+                employmentType: g.employmentType,
+              })),
+            ].sort((a, b) => a.start.localeCompare(b.start))
+          : null;
       changes.push(
         ...(await this.refreshReviewReasons(
           tx,
           payslipId,
-          current,
+          sheet,
           contractIds,
+          split,
         )),
       );
       await tx.payslipLog.create({
@@ -851,10 +1009,51 @@ export class PayslipEditService {
           logType: 'EDIT',
           fromStatus: null,
           toStatus: null,
-          summary: ['출퇴근으로 다시 계산', ...changes].join(' · '),
+          summary: [
+            ...(own
+              ? [
+                  `명세서 나눔 · ${rangeText(current.periodStartDate, current.periodEndDate)} → ${rangeText(own.start, own.end)}`,
+                ]
+              : []),
+            ...(moved
+              ? [
+                  `참조 계약 변경 · 계약 ${current.contractId} → ${moved.contractId}(${EMPLOYMENT_LABEL[moved.employmentType]})`,
+                ]
+              : []),
+            '출퇴근으로 다시 계산',
+            ...changes,
+          ].join(' · '),
           changedBy: adminAccountId,
         },
       });
+      if (own && others.length) {
+        const masters = await loadDraftMasters(tx);
+        const from = splitLabel(own.start, own.end, sheet.employmentType);
+        for (const segment of others)
+          await createDraftSheet(tx, adminAccountId, masters, {
+            staffMemberId: current.staffMemberId,
+            storeId: current.storeId,
+            segment,
+            allowances: await tx.contract.findUnique({
+              where: { contractId: segment.contractId },
+              select: CONTRACT_ALLOWANCE_SELECT,
+            }),
+            monthStart: monthRange(
+              dateOnly(current.periodStartDate).slice(0, 7),
+            ).gte,
+            split,
+            summary: `초안 생성 · 명세서 나눔(${from}에서)`,
+          });
+        // 이미 나눈 묶음에 장이 늘었으면 다른 장 사유의 기간 목록도 새 기간으로
+        if (split)
+          await refreshSplitDetails(
+            tx,
+            current.staffMemberId,
+            current.periodStartDate,
+            payslipId,
+            split,
+          );
+      }
     });
     return this.detail.findOne(adminAccountId, payslipId, bp);
   }
@@ -884,19 +1083,30 @@ export class PayslipEditService {
         confirmedAt: now,
         confirmedBy: adminAccountId,
       });
-      // 확정할 수 있는 날은 트랜잭션 안에서 본다 — 밖에서 본 뒤 그사이 퇴직일을 지우면 기간 중에 확정되지 않게(막히면 되돌린다)
-      const from = await confirmableFrom(tx, {
-        ...current,
-        contractIds: await this.contractIdsOf(tx, current),
-      });
+      // 나누지 않은 섞인 장은 확정하지 않는다(2026-12-11 사용자 결정) — 상세 needsSplit 과 같은 함수, 트랜잭션 안에서 본다(밖에서 본 뒤
+      // 그사이 다른 형태 계약이 체결돼도 섞인 채 확정되지 않게)
+      if (await sheetNeedsSplit(tx, current))
+        throw unprocessable(
+          'PAYSLIP_NEEDS_SPLIT',
+          '고용 형태가 바뀐 달입니다. 「출퇴근으로 다시 계산」으로 명세서를 나눈 뒤 확정해 주세요.',
+        );
+      // 확정할 수 있는 날은 트랜잭션 안에서 본다 — 밖에서 본 뒤 그사이 퇴직일을 지우면 기간 중에 확정되지 않게(막히면 되돌린다).
+      // 나눈 장은 같은 달 마지막 장 기준(PAY-25)
+      const { from, lastLabel } = await groupConfirmableFrom(tx, current);
       if (dateOnly(kstToday(now)) < from)
-        throw new UnprocessableEntityException({
-          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-          error: 'Unprocessable Entity',
-          code: 'PERIOD_NOT_ENDED',
-          message: `아직 확정할 수 없습니다. ${from} 부터 확정할 수 있습니다 — 급여 기간 마지막 날(그 전에 퇴직하거나 계약이 끝나면 그날. 진행 중인 갱신 계약이 있으면 급여 기간 마지막 날)이 지나야 합니다.`,
-        });
+        throw unprocessable(
+          'PERIOD_NOT_ENDED',
+          lastLabel
+            ? `아직 확정할 수 없습니다. ${from} 부터 확정할 수 있습니다 — 고용 형태가 바뀌어 나눈 명세서는 같은 달 마지막 장(${lastLabel})의 확정할 수 있는 날부터 함께 확정합니다.`
+            : `아직 확정할 수 없습니다. ${from} 부터 확정할 수 있습니다 — 급여 기간 마지막 날(그 전에 퇴직하거나 계약이 끝나면 그날. 진행 중인 갱신 계약이 있으면 급여 기간 마지막 날)이 지나야 합니다.`,
+        );
       const insurance = await payslipInsurance(tx, current);
+      // 4대보험 가입 계약인데 3.3% 가 켜진 채(작성 뒤 계약 변경 · 규칙 전 명세서, PAY-03)
+      if (current.isWithholdingApplied && isInsured(insurance))
+        throw unprocessable(
+          'WITHHOLDING_NOT_ALLOWED',
+          WITHHOLDING_NOT_ALLOWED_MESSAGE,
+        );
       const lines = await this.lines(tx, payslipId);
       // 금액 미입력 — 보이는 공제와 종류 있는 상여 줄(WHALEERP-796, 옛 「상여」 줄 제외 — PAY-06 · PAY-21 2026-12-10). 목록의 검토 대기와 같은 판정
       const missing = lines.filter((l) =>
@@ -953,6 +1163,188 @@ export class PayslipEditService {
   }
 
   /**
+   * [합계로 나눠 넣기](PAY-25, WHALEERP-821) — 고용 형태가 바뀌어 나눈 달의 공제를, 관리자가 넣은 그달 합계를 장들의 과세 지급액 비율로
+   * 나눠 같은 달 모든 장의 그 공제 칸에 넣는다(요율은 셈하지 않는다 — PAY-03). `:id` 는 묶음의 아무 장이고, 나누기 셈은 여기 한 곳이다
+   * (`allocateSplit` — 화면은 dryRun 결과를 보인다). 저장은 모든 장을 한 트랜잭션에서, 장마다 updatedAt 을 조건으로 잡아(PAYSLIP_STALE)
+   * 공제 칸 · 합계 · 실지급액을 고치고 장마다 처리 이력(수정) 「합계로 나눠 넣기 · 국민연금 미입력 → 50,000원 · …」(값이 같은 항목은
+   * 적지 않는다)을 남긴다. 합계는 저장하지 않는다. 범위 · 가림 404 는 다른 수정 경로와 같다(같은 직원이라 묶음 전체가 같다).
+   */
+  async splitDeductions(
+    adminAccountId: number,
+    payslipId: number,
+    dto: SplitPayslipDeductionsDto,
+    bp?: TargetBpContext,
+  ): Promise<SplitPayslipDeductionsResponseDto> {
+    const current = await this.locate(adminAccountId, payslipId, bp);
+    const masterIds = dto.totals.map((t) => t.payslipItemMasterId);
+    if (new Set(masterIds).size !== masterIds.length)
+      throw badRequest(
+        'SPLIT_ITEM_DUPLICATED',
+        '같은 항목을 두 번 보냈습니다.',
+      );
+    if (!isSplitPeriod(current.periodStartDate, current.periodEndDate))
+      throw unprocessable(
+        'NOT_SPLIT_PAYSLIP',
+        '고용 형태가 바뀌어 나눈 명세서에서만 쓸 수 있습니다.',
+      );
+    const dryRun = dto.dryRun ?? false;
+
+    // 묶음을 읽고 검사 · 나누기 — 저장은 트랜잭션 안에서 같은 순서로 다시 본다
+    const plan = async (db: Tx | PrismaService) => {
+      const group = await loadSplitGroup(
+        db,
+        current.staffMemberId,
+        current.periodStartDate,
+      );
+      const locked = group.filter((g) => !EDITABLE.includes(g.status));
+      if (locked.length > 0)
+        throw conflict(
+          'SPLIT_SHEET_NOT_EDITABLE',
+          '같은 달 명세서 가운데 확정 · 발송한 장이 있어 나눠 넣을 수 없습니다. 확정 취소 뒤 다시 나눠 넣어 주세요.',
+          { payslipIds: locked.map((g) => g.payslipId) },
+        );
+      const sent = new Set(dto.sheets.map((x) => x.payslipId));
+      if (
+        sent.size !== dto.sheets.length ||
+        sent.size !== group.length ||
+        group.some((g) => !sent.has(g.payslipId))
+      )
+        throw conflict(
+          'SPLIT_SHEETS_MISMATCH',
+          '같은 달 명세서 목록이 바뀌었습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
+        );
+      const items = splitItemsOf(group);
+      const unknown = masterIds.filter(
+        (id) => !items.some((i) => i.payslipItemMasterId === id),
+      );
+      if (unknown.length > 0) {
+        const names = new Map(
+          (
+            await db.payslipItemMaster.findMany({
+              where: { payslipItemMasterId: { in: unknown } },
+              select: { payslipItemMasterId: true, name: true },
+            })
+          ).map((m) => [m.payslipItemMasterId, m.name]),
+        );
+        throw badRequest(
+          'SPLIT_ITEM_NOT_ALLOWED',
+          `나눠 넣을 수 없는 항목입니다: ${unknown.map((id) => names.get(id) ?? String(id)).join(', ')}.`,
+        );
+      }
+      const allocations = dto.totals.map((t) => {
+        const item = items.find(
+          (i) => i.payslipItemMasterId === t.payslipItemMasterId,
+        )!;
+        const sheets = participantsOf(group, item);
+        if (sheets.reduce((sum, x) => sum + x.taxableGrossAmount, 0) <= 0)
+          throw unprocessable(
+            'TAXABLE_TOTAL_ZERO',
+            '과세 지급액 합계가 0원이라 나눌 수 없습니다.',
+          );
+        return {
+          payslipItemMasterId: item.payslipItemMasterId,
+          itemCode: item.itemCode,
+          itemName: item.itemName,
+          total: t.amount,
+          shares: allocateSplit(t.amount, sheets).map((share, i) => ({
+            ...share,
+            previousAmount: amountOf(splitLineOf(sheets[i], item.itemCode)!),
+          })),
+        };
+      });
+      return { group, allocations };
+    };
+    const response = (
+      { group, allocations }: Awaited<ReturnType<typeof plan>>,
+      updatedAt: (payslipId: number) => Date,
+    ): SplitPayslipDeductionsResponseDto => ({
+      dryRun,
+      taxableGrossTotal: group.reduce((s, g) => s + g.taxableGrossAmount, 0),
+      sheets: group.map((g) => ({
+        payslipId: g.payslipId,
+        periodStartDate: dateOnly(g.periodStartDate),
+        periodEndDate: dateOnly(g.periodEndDate),
+        employmentType: g.employmentType,
+        taxableGrossAmount: g.taxableGrossAmount,
+        updatedAt: updatedAt(g.payslipId),
+      })),
+      allocations,
+    });
+
+    if (dryRun) {
+      const planned = await plan(this.prisma);
+      return response(
+        planned,
+        (id) => planned.group.find((g) => g.payslipId === id)!.updatedAt,
+      );
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const planned = await plan(tx);
+      // 장마다 받은 updatedAt 으로 잡는다 — 하나라도 그사이 바뀌었으면 409 PAYSLIP_STALE 로 모두 되돌린다
+      const now = new Date();
+      for (const x of dto.sheets) {
+        const { count } = await tx.payslip.updateMany({
+          where: {
+            payslipId: x.payslipId,
+            status: { in: [...EDITABLE] },
+            updatedAt: sameMillisecond(x.updatedAt),
+          },
+          data: { updatedAt: now },
+        });
+        if (count === 0) throw stale();
+      }
+      for (const g of planned.group) {
+        const changes: string[] = [];
+        for (const a of planned.allocations) {
+          const share = a.shares.find((x) => x.payslipId === g.payslipId);
+          if (!share) continue;
+          const line = splitLineOf(g, a.itemCode)!;
+          if (share.previousAmount === share.amount && line.isEntered) continue;
+          await tx.payslipItem.update({
+            where: { payslipItemId: line.payslipItemId },
+            data: { adjustedAmount: share.amount, isEntered: true },
+          });
+          if (share.previousAmount !== share.amount)
+            changes.push(
+              `${line.itemName} ${won(share.previousAmount)} → ${won(share.amount)}`,
+            );
+        }
+        await tx.payslip.update({
+          where: { payslipId: g.payslipId },
+          data: totalsOf(
+            await this.lines(tx, g.payslipId),
+            g.isWithholdingApplied,
+            g.insurance,
+          ),
+        });
+        if (changes.length > 0)
+          await tx.payslipLog.create({
+            data: {
+              payslipId: g.payslipId,
+              logType: 'EDIT',
+              fromStatus: null,
+              toStatus: null,
+              summary: ['합계로 나눠 넣기', ...changes].join(' · '),
+              changedBy: adminAccountId,
+            },
+          });
+      }
+      const after = new Map(
+        (
+          await tx.payslip.findMany({
+            where: monthGroupWhere(
+              current.staffMemberId,
+              current.periodStartDate,
+            ),
+            select: { payslipId: true, updatedAt: true },
+          })
+        ).map((r) => [r.payslipId, r.updatedAt]),
+      );
+      return response(planned, (id) => after.get(id)!);
+    });
+  }
+
+  /**
    * 확정 취소. 확정 · 발송 완료(보낸 뒤에도)에서 검토 중으로 돌린다. 확정 일시 · 관리자를 비우고, 확정이 확인한 검토 사유를
    * 다시 확인 전으로 돌린다(운영 정책 v221 PAY-06).
    */
@@ -993,6 +1385,14 @@ export class PayslipEditService {
           '연장수당을 계산하지', '연장근로수당을 계산하지')
         WHERE "payslip_id" = ${payslipId}
           AND "review_reason" = 'CONTRACT_CHANGED'`;
+      // 섞인 고용 형태 사유도 마이그레이션 20261211144139 와 같이 지금 글자로(PAY-25) — 확정 · 발송이던 섞인 명세서는 옛 「직접 입력」
+      // 글자로 남아 있고, 검토 중이 되면 나누지 않은 섞인 장(needsSplit)이라 「출퇴근으로 다시 계산」으로 나누라고 알린다
+      await tx.$executeRaw`
+        UPDATE "payslip_review_reasons"
+        SET "detail" = ${MIXED_EMPLOYMENT_DETAIL}
+        WHERE "payslip_id" = ${payslipId}
+          AND "review_reason" = 'CONTRACT_CHANGED'
+          AND "detail" = ${OLD_MIXED_EMPLOYMENT_DETAIL}`;
       // 확정이 찍은 확인 표시를 푼다(사유를 확인하는 것은 확정뿐이다) — 다시 검토 중이 된 명세서가 남은 사유로 검토 대기에
       // 들게(운영 정책 v221 PAY-06)
       const { count } = await tx.payslipReviewReason.updateMany({
@@ -1016,21 +1416,34 @@ export class PayslipEditService {
     return this.detail.findOne(adminAccountId, payslipId, bp);
   }
 
-  /** 급여 기간에 걸친 체결 완료 근로계약 — 계산은 날마다 그날 계약으로 한다(2026-10-26) */
-  private contractIdsOf(
+  /**
+   * 장의 계약 목록(PAY-25) — 장 기간 구간(`loadSegments`)의 계약. 구간이 하나면 그 구간과 고용 형태가 같은 계약만(재계약 첫날 겹친
+   * 직전 계약이 섞이지 않게, 2026-12-11 대조), 아직 나누지 않은 섞인 장이면 모든 구간의 계약(지금처럼 섞인 채 — 계산하지 않는다)
+   */
+  private async contractIdsOf(
     tx: Tx,
     current: {
       staffMemberId: number;
       periodStartDate: Date;
       periodEndDate: Date;
+      employmentType: EmploymentType;
     },
   ): Promise<number[]> {
-    return periodContractIds(
+    const segments = await loadSegments(
       tx,
       current.staffMemberId,
       current.periodStartDate,
       current.periodEndDate,
+      current.employmentType,
     );
+    return segments.length === 1
+      ? segments[0].contractIds
+      : periodContractIds(
+          tx,
+          current.staffMemberId,
+          current.periodStartDate,
+          current.periodEndDate,
+        );
   }
 
   /**
@@ -1044,8 +1457,10 @@ export class PayslipEditService {
       staffMemberId: number;
       periodStartDate: Date;
       periodEndDate: Date;
+      employmentType: EmploymentType;
     },
     contractIds: readonly number[],
+    split: readonly SplitRange[] | null,
   ): Promise<string[]> {
     const where = {
       payslipId,
@@ -1061,9 +1476,12 @@ export class PayslipEditService {
         contractIds,
         periodStartDate: current.periodStartDate,
         periodEndDate: current.periodEndDate,
+        leadingBoundary: (await employmentBoundaries(tx, current))
+          .leadingBoundary,
       }),
       contractIds,
       await contractsEmploymentMixed(tx, contractIds),
+      split,
     );
     await tx.payslipReviewReason.deleteMany({ where });
     if (fresh.length)

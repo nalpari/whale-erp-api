@@ -43,11 +43,16 @@ import {
   PayslipCandidatesResponseDto,
   PayslipCreatedDto,
 } from './dto/payslip-draft.response.dto';
-import { PayslipStatusChangeDto, SavePayslipDto } from './dto/payslip-edit.dto';
+import {
+  PayslipStatusChangeDto,
+  SavePayslipDto,
+  SplitPayslipDeductionsDto,
+} from './dto/payslip-edit.dto';
 import {
   PayslipAdditionalItemsResponseDto,
   PayslipBonusTypesResponseDto,
   PayslipPreviousResponseDto,
+  SplitPayslipDeductionsResponseDto,
 } from './dto/payslip-edit.response.dto';
 import {
   PayslipListQueryDto,
@@ -134,8 +139,8 @@ export class PayslipsController {
   }
 
   /**
-   * 작성 대상 — 그 달(1일 ~ 말일) 관리 범위 직원의 유효 계약 · 이미 있는 명세서 · 출퇴근 기록 유무. `:id` 보다 먼저
-   * 선언해야 한다.
+   * 작성 대상 — 그 달(1일 ~ 말일) 관리 범위 직원의 유효 계약 · 이미 있는 명세서 · 출퇴근 기록 유무와 만들 장 목록(segments — 고용
+   * 형태가 바뀐 달은 구간마다 한 장, PAY-25). `:id` 보다 먼저 선언해야 한다.
    */
   @Get('candidates')
   @MenuPermission('create')
@@ -153,7 +158,7 @@ export class PayslipsController {
     return result;
   }
 
-  /** 직원 한 명의 초안. */
+  /** 직원 한 명의 초안 — 고용 형태가 바뀐 달은 구간마다 한 장씩 한 트랜잭션에서 만든다(PAY-25, payslipIds). */
   @Post()
   @MenuPermission('create')
   @ApiBadRequestResponse({
@@ -164,7 +169,7 @@ export class PayslipsController {
   })
   @ApiConflictResponse({
     description:
-      'PAYSLIP_EXISTS — 이 직원의 이 달 명세서가 이미 있음(본문 payslipId)',
+      'PAYSLIP_EXISTS — 이 직원의 이 달 장이 한 장이라도 있음(본문 payslipId = 기간이 가장 앞선 장)',
   })
   @ApiUnprocessableEntityResponse({
     description: 'NO_VALID_CONTRACT — 급여 기간에 유효한 근로계약 없음',
@@ -184,7 +189,7 @@ export class PayslipsController {
     return result;
   }
 
-  /** 관리 범위 작성 대상 모두의 초안. 이미 있음 · 계약 없음은 건너뛰고 skipped 에 담는다. */
+  /** 관리 범위 작성 대상 모두의 초안. created 는 장마다 한 줄(고용 형태가 바뀐 직원은 두 줄 이상), 이미 있음 · 계약 없음은 건너뛰고 skipped 에 직원마다 담는다. */
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('create')
@@ -257,7 +262,7 @@ export class PayslipsController {
     return item;
   }
 
-  /** 같은 직원의 지난 명세서 값(공제 · 관리자가 넣는 지급). 화면이 칸을 채울 뿐 저장하지 않는다. */
+  /** 같은 직원 · 같은 고용 형태의 그 달보다 앞선 명세서 값(공제 · 관리자가 넣는 지급, PAY-25). 화면이 칸을 채울 뿐 저장하지 않는다. */
   @Get(':id/previous-values')
   @MenuPermission('update')
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
@@ -288,7 +293,7 @@ export class PayslipsController {
   @Put(':id')
   @MenuPermission('update')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · 정직원 3.3% · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 정직원 3.3% · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약에 3.3%(끄는 저장만 받는다) · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({
@@ -304,7 +309,7 @@ export class PayslipsController {
     return found(await this.edits.save(user.id, routeId(rawId), dto, bp));
   }
 
-  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). */
+  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). 장 기간 안에 고용 형태가 섞였으면 나눈다 — 이 장은 참조 계약의 구간으로 줄이고 나머지 구간은 새 초안(PAY-25, 응답 siblings 에 보인다). */
   @Post(':id/recalculate')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
@@ -324,7 +329,7 @@ export class PayslipsController {
     );
   }
 
-  /** 확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터), 보이는 공제와 종류 있는 상여 줄 금액(옛 「상여」 줄 제외)이 모두 있어야 한다. 검토 사유는 확인한 것으로 남는다. */
+  /** 확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터, 나눈 장은 같은 달 마지막 장 기준), 보이는 공제와 종류 있는 상여 줄 금액(옛 「상여」 줄 제외)이 모두 있어야 한다. 나누지 않은 섞인 장 · 4대보험 가입 계약의 3.3% 는 확정하지 않는다. 검토 사유는 확인한 것으로 남는다. */
   @Post(':id/confirm')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
@@ -335,7 +340,7 @@ export class PayslipsController {
   })
   @ApiUnprocessableEntityResponse({
     description:
-      'PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전 · DEDUCTION_MISSING — 금액 미입력: 비어 있는 공제 · 종류 있는 상여 줄(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)',
+      'PAYSLIP_NEEDS_SPLIT — 고용 형태가 섞였는데 아직 나누지 않은 장(상세 needsSplit, 「출퇴근으로 다시 계산」으로 나눈다) · PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다. 나눈 장은 같은 달 마지막 장의 그날) 전 · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약인데 3.3% 가 켜짐 · DEDUCTION_MISSING — 금액 미입력: 비어 있는 공제 · 종류 있는 상여 줄(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)',
   })
   async confirm(
     @CurrentUser() user: AuthUser,
@@ -365,14 +370,19 @@ export class PayslipsController {
       await this.edits.cancelConfirmation(user.id, routeId(rawId), dto, bp),
     );
   }
-  /** 발송 — 확정만. 직원 앱 계정 이메일로 보내고(앱 푸시는 아직 없음) 발송 완료로 바꾼다. */
+  /**
+   * 발송 — 확정만. 직원 앱 계정 이메일로 보내고(앱 푸시는 아직 없음) 발송 완료로 바꾼다. 처음 보낼 때(같은 달 묶음에 보낸 적 없는 장이
+   * 있음) 같은 달 장이 모두 확정 · 발송이어야 하고, 확정인 장을 모두 함께 보낸다(PAY-25). 이 장 메일이 성공했을 때만 함께 보낸다(실패하면
+   * 모두 확정 그대로). 함께 보낸 장이 실패하면 그 장은 확정 그대로, 응답은 이 장의 결과. 모든 장을 한 번 이상 보냈으면 이 장만.
+   */
   @Post(':id/send')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({ description: SEND_CONFLICT })
   @ApiUnprocessableEntityResponse({
-    description: 'NO_EMAIL — 직원 앱 계정 없음(가입 전 · 탈퇴)',
+    description:
+      'NO_EMAIL — 직원 앱 계정 없음(가입 전 · 탈퇴) · SPLIT_SIBLING_NOT_CONFIRMED — 처음 보내는데 같은 달 다른 장이 확정 전(본문 payslipIds)',
   })
   @ApiServiceUnavailableResponse({ description: SEND_UNAVAILABLE })
   @ApiBadGatewayResponse({
@@ -387,7 +397,35 @@ export class PayslipsController {
     return found(await this.sends.send(user.id, routeId(rawId), dto, bp));
   }
 
-  /** 재발송 — 발송 완료만(관리자 확인을 거친 뒤 부른다). 재발송 템플릿으로 보낸다. */
+  /**
+   * [합계로 나눠 넣기](PAY-25) — 고용 형태가 바뀌어 나눈 달의 공제를, 그달 합계를 장들의 과세 지급액 비율로 나눠 같은 달 모든 장에 넣는다.
+   * dryRun 이면 저장하지 않고 나눈 결과만(창의 미리 보기). `:id` 는 같은 달 묶음의 아무 장.
+   */
+  @Post(':id/split-deductions')
+  @HttpCode(HttpStatus.OK)
+  @MenuPermission('update')
+  @ApiBadRequestResponse({
+    description: `본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  @ApiConflictResponse({
+    description:
+      'SPLIT_SHEET_NOT_EDITABLE — 같은 달에 확정 · 발송한 장이 있음(본문 payslipIds, dryRun 도) · SPLIT_SHEETS_MISMATCH — sheets 가 같은 달 장 목록과 다름 · PAYSLIP_STALE — 한 장이라도 updatedAt 이 다름(dryRun 은 보지 않는다)',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'NOT_SPLIT_PAYSLIP — 나눈 장이 아님 · TAXABLE_TOTAL_ZERO — 어떤 항목의 참여 장 과세 지급액 합계가 0원',
+  })
+  async splitDeductions(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Body() dto: SplitPayslipDeductionsDto,
+  ): Promise<SplitPayslipDeductionsResponseDto> {
+    return this.edits.splitDeductions(user.id, routeId(rawId), dto, bp);
+  }
+
+  /** 재발송 — 발송 완료만(관리자 확인을 거친 뒤 부른다). 재발송 템플릿으로 보낸다. 한 장만 보낸다. */
   @Post(':id/resend')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')

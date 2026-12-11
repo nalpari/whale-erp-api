@@ -16,6 +16,7 @@ import {
   WORK_BREAKDOWN_SELECT,
   workBreakdownOf,
 } from './payslip-shared';
+import { isSplitPeriod } from './payslip-split';
 
 /** PAY-4: 퇴직한 뒤에도 명세서를 만든 날부터 3년 동안 본다. */
 const RETENTION_YEARS = 3;
@@ -80,9 +81,9 @@ export class MyPayslipsService {
 
   /**
    * 목록. 받은 명세서는 근무지와 관계없이 모두 보인다(PAY-8). 맨 위 이번 달 합계와 점포 목록은 필터 전 전체로 세고,
-   * items 만 점포 · 연도(급여 기간)로 거른다(PAY-9 · PAY-10). 순서는 급여 기간 최신순, 같은 달이면 받은 날(가장 최근
-   * 발송, 다시 보냈으면 다시 보낸 날 — PAY-1 · PAY-20) 최신순이다 — 정정해 다시 보낸 지난달 명세서가 이번 달 위로 오지 않게
-   * (PAY-8, 2026-10-22 재영). 보존 기간 3년 안의 것이라 한 사람 몫을 한 번에 읽는다.
+   * items 만 점포 · 연도(급여 기간)로 거른다(PAY-9 · PAY-10). 순서는 급여 기간의 달 최신순, 같은 달이면 받은 날(가장 최근
+   * 발송, 다시 보냈으면 다시 보낸 날 — PAY-1 · PAY-20, 한국 날짜) 최신순, 같은 날이면 기간이 늦은 장부터다 — 정정해 다시 보낸 지난달
+   * 명세서가 이번 달 위로 오지 않게(PAY-8, 2026-10-22 재영), 고용 형태가 바뀌어 나눈 같은 달 두 장이 정직원 장부터 서게(PAY-25). 보존 기간 3년 안의 것이라 한 사람 몫을 한 번에 읽는다.
    */
   async list(
     accountId: number,
@@ -100,12 +101,19 @@ export class MyPayslipsService {
             rows.map((r) => r.storeId),
           )
         : () => '';
+    // 급여 기간의 달 → 받은 날(한국 날짜) → 기간 시작일 → ID, 모두 최신순(PAY-08) — 같은 달 같은 날 받은 두 장(고용 형태가 바뀌어 나눈 장,
+    // PAY-25)은 기간이 늦은 장부터, 한 장만 나중에 다시 보내면 그 장이 위
+    const sentDay = (p: MyPayslipSummaryDto) =>
+      p.sentAt ? dateOnly(kstToday(p.sentAt)) : '';
     const all = rows
       .map((r) => toSummary(r, names(r.storeId)))
       .sort(
         (a, b) =>
+          b.periodStartDate
+            .slice(0, 7)
+            .localeCompare(a.periodStartDate.slice(0, 7)) ||
+          sentDay(b).localeCompare(sentDay(a)) ||
           b.periodStartDate.localeCompare(a.periodStartDate) ||
-          (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0) ||
           b.payslipId - a.payslipId,
       );
 
@@ -223,6 +231,7 @@ export function toSummary(
     periodStartDate: dateOnly(r.periodStartDate),
     periodEndDate: dateOnly(r.periodEndDate),
     employmentType: r.employmentType,
+    isSplit: isSplitPeriod(r.periodStartDate, r.periodEndDate),
     status: r.status,
     correcting,
     grossPayAmount: correcting ? null : r.grossPayAmount,

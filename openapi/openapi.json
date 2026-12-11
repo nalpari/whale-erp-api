@@ -7813,7 +7813,7 @@
             "description": "없는 직원 · 관리 범위 밖 · 가려지는 직원(본사 제공 동의 없음) · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
           },
           "409": {
-            "description": "PAYSLIP_EXISTS — 이 직원의 이 달 명세서가 이미 있음(본문 payslipId)"
+            "description": "PAYSLIP_EXISTS — 이 직원의 이 달 장이 한 장이라도 있음(본문 payslipId = 기간이 가장 앞선 장)"
           },
           "422": {
             "description": "NO_VALID_CONTRACT — 급여 기간에 유효한 근로계약 없음"
@@ -7824,7 +7824,7 @@
             "bearer": []
           }
         ],
-        "summary": "직원 한 명의 초안.",
+        "summary": "직원 한 명의 초안 — 고용 형태가 바뀐 달은 구간마다 한 장씩 한 트랜잭션에서 만든다(PAY-25, payslipIds).",
         "tags": [
           "Payslips"
         ]
@@ -7947,7 +7947,7 @@
             "bearer": []
           }
         ],
-        "summary": "작성 대상 — 그 달(1일 ~ 말일) 관리 범위 직원의 유효 계약 · 이미 있는 명세서 · 출퇴근 기록 유무. `:id` 보다 먼저\n선언해야 한다.",
+        "summary": "작성 대상 — 그 달(1일 ~ 말일) 관리 범위 직원의 유효 계약 · 이미 있는 명세서 · 출퇴근 기록 유무와 만들 장 목록(segments — 고용\n형태가 바뀐 달은 구간마다 한 장, PAY-25). `:id` 보다 먼저 선언해야 한다.",
         "tags": [
           "Payslips"
         ]
@@ -8003,7 +8003,7 @@
             "bearer": []
           }
         ],
-        "summary": "관리 범위 작성 대상 모두의 초안. 이미 있음 · 계약 없음은 건너뛰고 skipped 에 담는다.",
+        "summary": "관리 범위 작성 대상 모두의 초안. created 는 장마다 한 줄(고용 형태가 바뀐 직원은 두 줄 이상), 이미 있음 · 계약 없음은 건너뛰고 skipped 에 직원마다 담는다.",
         "tags": [
           "Payslips"
         ]
@@ -8247,7 +8247,7 @@
             }
           },
           "400": {
-            "description": "본문 형식 오류 · 정직원 3.3% · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+            "description": "본문 형식 오류 · 정직원 3.3% · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약에 3.3%(끄는 저장만 받는다) · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · 플랫폼 계정의 X-Bp-Code-Id 누락"
           },
           "403": {
             "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
@@ -8318,7 +8318,7 @@
             "bearer": []
           }
         ],
-        "summary": "같은 직원의 지난 명세서 값(공제 · 관리자가 넣는 지급). 화면이 칸을 채울 뿐 저장하지 않는다.",
+        "summary": "같은 직원 · 같은 고용 형태의 그 달보다 앞선 명세서 값(공제 · 관리자가 넣는 지급, PAY-25). 화면이 칸을 채울 뿐 저장하지 않는다.",
         "tags": [
           "Payslips"
         ]
@@ -8439,7 +8439,7 @@
             "bearer": []
           }
         ],
-        "summary": "출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815).",
+        "summary": "출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). 장 기간 안에 고용 형태가 섞였으면 나눈다 — 이 장은 참조 계약의 구간으로 줄이고 나머지 구간은 새 초안(PAY-25, 응답 siblings 에 보인다).",
         "tags": [
           "Payslips"
         ]
@@ -8501,7 +8501,7 @@
             "description": "PAYSLIP_STATUS_CONFLICT — 작성 중 · 검토 중이 아님 · PAYSLIP_STALE — 그사이 누가 고침"
           },
           "422": {
-            "description": "PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다) 전 · DEDUCTION_MISSING — 금액 미입력: 비어 있는 공제 · 종류 있는 상여 줄(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)"
+            "description": "PAYSLIP_NEEDS_SPLIT — 고용 형태가 섞였는데 아직 나누지 않은 장(상세 needsSplit, 「출퇴근으로 다시 계산」으로 나눈다) · PERIOD_NOT_ENDED — 확정할 수 있는 날(퇴직일 · 마지막 계약 종료일 · 급여 기간 마지막 날 가운데 가장 빠른 날의 다음 날, 그 계약의 보낸 갱신(작성 중 제외)이 기간 안에 시작하면 계약 종료일은 보지 않는다. 나눈 장은 같은 달 마지막 장의 그날) 전 · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약인데 3.3% 가 켜짐 · DEDUCTION_MISSING — 금액 미입력: 비어 있는 공제 · 종류 있는 상여 줄(본문 items) · WORK_HOURS_MISSING — 금액이 있는데 근무시간이 빈 야간 · 휴일근로수당(본문 items)"
           }
         },
         "security": [
@@ -8509,7 +8509,7 @@
             "bearer": []
           }
         ],
-        "summary": "확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터), 보이는 공제와 종류 있는 상여 줄 금액(옛 「상여」 줄 제외)이 모두 있어야 한다. 검토 사유는 확인한 것으로 남는다.",
+        "summary": "확정 — 급여 기간이 끝나야 하고(그 전에 퇴직 · 계약 종료면 그 다음 날부터, 나눈 장은 같은 달 마지막 장 기준), 보이는 공제와 종류 있는 상여 줄 금액(옛 「상여」 줄 제외)이 모두 있어야 한다. 나누지 않은 섞인 장 · 4대보험 가입 계약의 3.3% 는 확정하지 않는다. 검토 사유는 확인한 것으로 남는다.",
         "tags": [
           "Payslips"
         ]
@@ -8638,7 +8638,7 @@
             "description": "PAYSLIP_STATUS_CONFLICT — 보낼 수 있는 상태가 아님 · PAYSLIP_STALE — 그사이 누가 고쳤거나 보내는 중"
           },
           "422": {
-            "description": "NO_EMAIL — 직원 앱 계정 없음(가입 전 · 탈퇴)"
+            "description": "NO_EMAIL — 직원 앱 계정 없음(가입 전 · 탈퇴) · SPLIT_SIBLING_NOT_CONFIRMED — 처음 보내는데 같은 달 다른 장이 확정 전(본문 payslipIds)"
           },
           "502": {
             "description": "SEND_FAILED — 메일 발송 실패(확정 그대로, 발송 이력에 실패)"
@@ -8652,7 +8652,77 @@
             "bearer": []
           }
         ],
-        "summary": "발송 — 확정만. 직원 앱 계정 이메일로 보내고(앱 푸시는 아직 없음) 발송 완료로 바꾼다.",
+        "summary": "발송 — 확정만. 직원 앱 계정 이메일로 보내고(앱 푸시는 아직 없음) 발송 완료로 바꾼다. 처음 보낼 때(같은 달 묶음에 보낸 적 없는 장이\n있음) 같은 달 장이 모두 확정 · 발송이어야 하고, 확정인 장을 모두 함께 보낸다(PAY-25). 이 장 메일이 성공했을 때만 함께 보낸다(실패하면\n모두 확정 그대로). 함께 보낸 장이 실패하면 그 장은 확정 그대로, 응답은 이 장의 결과. 모든 장을 한 번 이상 보냈으면 이 장만.",
+        "tags": [
+          "Payslips"
+        ]
+      }
+    },
+    "/payslips/{id}/split-deductions": {
+      "post": {
+        "operationId": "PayslipsController_splitDeductions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitPayslipDeductionsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPayslipDeductionsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
+          },
+          "404": {
+            "description": "없는 명세서 · 관리 범위 밖 · 가려지는 명세서 · ID 형식 오류 · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "SPLIT_SHEET_NOT_EDITABLE — 같은 달에 확정 · 발송한 장이 있음(본문 payslipIds, dryRun 도) · SPLIT_SHEETS_MISMATCH — sheets 가 같은 달 장 목록과 다름 · PAYSLIP_STALE — 한 장이라도 updatedAt 이 다름(dryRun 은 보지 않는다)"
+          },
+          "422": {
+            "description": "NOT_SPLIT_PAYSLIP — 나눈 장이 아님 · TAXABLE_TOTAL_ZERO — 어떤 항목의 참여 장 과세 지급액 합계가 0원"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[합계로 나눠 넣기](PAY-25) — 고용 형태가 바뀌어 나눈 달의 공제를, 그달 합계를 장들의 과세 지급액 비율로 나눠 같은 달 모든 장에 넣는다.\ndryRun 이면 저장하지 않고 나눈 결과만(창의 미리 보기). `:id` 는 같은 달 묶음의 아무 장.",
         "tags": [
           "Payslips"
         ]
@@ -8728,7 +8798,7 @@
             "bearer": []
           }
         ],
-        "summary": "재발송 — 발송 완료만(관리자 확인을 거친 뒤 부른다). 재발송 템플릿으로 보낸다.",
+        "summary": "재발송 — 발송 완료만(관리자 확인을 거친 뒤 부른다). 재발송 템플릿으로 보낸다. 한 장만 보낸다.",
         "tags": [
           "Payslips"
         ]
@@ -27727,6 +27797,10 @@
             "type": "string",
             "description": "급여 기간 종료일(YYYY-MM-DD)"
           },
+          "isSplit": {
+            "type": "boolean",
+            "description": "기간이 그 달 1일 ~ 말일이 아님 — 고용 형태가 바뀌어 나눈 장(PAY-25). 같은 직원의 같은 달 장은 기간 순으로 붙어 선다. 가린 줄(isMasked)도\n기간을 싣으므로 boolean"
+          },
           "isAttendanceConfirmed": {
             "type": "boolean",
             "nullable": true,
@@ -27751,6 +27825,7 @@
           "storeIsHq",
           "periodStartDate",
           "periodEndDate",
+          "isSplit",
           "isAttendanceConfirmed",
           "lastSentAt"
         ]
@@ -27860,6 +27935,36 @@
           "partTime"
         ]
       },
+      "PayslipSegmentDto": {
+        "type": "object",
+        "properties": {
+          "employmentType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
+          "periodStartDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "periodEndDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "contractId": {
+            "type": "number",
+            "description": "그 구간의 참조 계약(구간에 걸친 계약 가운데 가장 늦게 시작한 것)"
+          }
+        },
+        "required": [
+          "employmentType",
+          "periodStartDate",
+          "periodEndDate",
+          "contractId"
+        ]
+      },
       "PayslipCandidateDto": {
         "type": "object",
         "properties": {
@@ -27895,7 +28000,7 @@
           "payslipId": {
             "type": "number",
             "nullable": true,
-            "description": "이 달 명세서가 이미 있으면 그 ID — 새로 만들지 않는다"
+            "description": "그 달 그 직원 장이 한 장이라도 있으면 그중 기간이 가장 앞선 장 ID — 새로 만들지 않는다"
           },
           "hasAttendance": {
             "type": "boolean",
@@ -27905,6 +28010,13 @@
             "type": "string",
             "nullable": true,
             "description": "직원 레코드의 퇴직일(staff_members.retired_date, YYYY-MM-DD). 없으면 null. 화면은 오늘(한국) 전이면 「퇴직」, 오늘 이후면\n「퇴직 예정」으로 보인다 — 퇴직한 달 마지막 급여(근로기준법 제36조 14일 안 청산)를 가리려는 것이다"
+          },
+          "segments": {
+            "description": "구간 나누기 규칙(PAY-25)으로 만들 장, 기간 순. 계약이 없으면 []. 고용 형태가 바뀌지 않았으면 그 달 전체 한 줄 — 둘 이상이면\n고용 형태가 바뀐 달이라 장마다 따로 만든다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSegmentDto"
+            }
           }
         },
         "required": [
@@ -27917,7 +28029,8 @@
           "contractId",
           "payslipId",
           "hasAttendance",
-          "retiredDate"
+          "retiredDate",
+          "segments"
         ]
       },
       "PayslipCandidatesResponseDto": {
@@ -27967,11 +28080,20 @@
         "type": "object",
         "properties": {
           "payslipId": {
-            "type": "number"
+            "type": "number",
+            "description": "기간이 가장 앞선 장 — 화면이 이리로 간다"
+          },
+          "payslipIds": {
+            "description": "만든 장 모두, 기간 순. 나누지 않았으면 [payslipId]",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         },
         "required": [
-          "payslipId"
+          "payslipId",
+          "payslipIds"
         ]
       },
       "PayslipMonthDto": {
@@ -27989,6 +28111,13 @@
       "PayslipBulkCreatedItemDto": {
         "type": "object",
         "properties": {
+          "employmentType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
           "payslipId": {
             "type": "number"
           },
@@ -28000,14 +28129,30 @@
           },
           "hasMissingAttendance": {
             "type": "boolean",
-            "description": "출퇴근 기록이 없어 「출퇴근 누락」 검토 사유를 붙였는가"
+            "description": "그 장 기간에 출퇴근 기록이 없어 「출퇴근 누락」 검토 사유를 붙였는가"
+          },
+          "periodStartDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "periodEndDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "isSplit": {
+            "type": "boolean",
+            "description": "기간이 그 달 1일 ~ 말일이 아님(고용 형태가 바뀌어 나눈 장)"
           }
         },
         "required": [
+          "employmentType",
           "payslipId",
           "staffMemberId",
           "staffName",
-          "hasMissingAttendance"
+          "hasMissingAttendance",
+          "periodStartDate",
+          "periodEndDate",
+          "isSplit"
         ]
       },
       "PayslipSkipReason": {
@@ -28122,15 +28267,16 @@
           "NO_EMAIL",
           "CONFLICT",
           "MAIL_FAILED",
-          "MASKED"
+          "MASKED",
+          "SPLIT_SIBLING_NOT_CONFIRMED"
         ],
-        "description": "MAIL_NOT_CONFIGURED 메일 설정 없음 · APP_URL_NOT_CONFIGURED 직원 앱 주소 없음 · NO_EMAIL 직원 앱 계정 없음(가입 전 ·\n탈퇴) · CONFLICT 그사이 다른 요청이 고침 · MAIL_FAILED 메일 발송 실패 · MASKED 본사 제공 동의가 없어 이 관리자가 보낼 수 없음"
+        "description": "MAIL_NOT_CONFIGURED 메일 설정 없음 · APP_URL_NOT_CONFIGURED 직원 앱 주소 없음 · NO_EMAIL 직원 앱 계정 없음(가입 전 ·\n탈퇴) · CONFLICT 그사이 다른 요청이 고침 · MAIL_FAILED 메일 발송 실패 · MASKED 본사 제공 동의가 없어 이 관리자가 보낼 수 없음 ·\nSPLIT_SIBLING_NOT_CONFIRMED 처음 보내는데 같은 달(고용 형태가 바뀌어 나눈) 다른 장이 확정 전 — 장마다 한 줄(PAY-25)"
       },
       "PayslipSendFailedItemDto": {
         "type": "object",
         "properties": {
           "reason": {
-            "description": "MAIL_NOT_CONFIGURED 메일 설정 없음 · APP_URL_NOT_CONFIGURED 직원 앱 주소 없음 · NO_EMAIL 직원 앱 계정 없음(가입 전 ·\n탈퇴) · CONFLICT 그사이 다른 요청이 고침 · MAIL_FAILED 메일 발송 실패 · MASKED 본사 제공 동의가 없어 이 관리자가 보낼 수 없음",
+            "description": "MAIL_NOT_CONFIGURED 메일 설정 없음 · APP_URL_NOT_CONFIGURED 직원 앱 주소 없음 · NO_EMAIL 직원 앱 계정 없음(가입 전 ·\n탈퇴) · CONFLICT 그사이 다른 요청이 고침 · MAIL_FAILED 메일 발송 실패 · MASKED 본사 제공 동의가 없어 이 관리자가 보낼 수 없음 ·\nSPLIT_SIBLING_NOT_CONFIRMED 처음 보내는데 같은 달(고용 형태가 바뀌어 나눈) 다른 장이 확정 전 — 장마다 한 줄(PAY-25)",
             "allOf": [
               {
                 "$ref": "#/components/schemas/PayslipSendFailure"
@@ -28239,6 +28385,90 @@
           "mealAllowanceAmount",
           "carAllowanceAmount",
           "problem"
+        ]
+      },
+      "PayslipSplitTotalsDto": {
+        "type": "object",
+        "properties": {
+          "taxableGrossAmount": {
+            "type": "number"
+          },
+          "grossPayAmount": {
+            "type": "number"
+          },
+          "totalDeductionAmount": {
+            "type": "number"
+          },
+          "netPayAmount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "taxableGrossAmount",
+          "grossPayAmount",
+          "totalDeductionAmount",
+          "netPayAmount"
+        ]
+      },
+      "PayslipSplitItemCode": {
+        "type": "string",
+        "enum": [
+          "NATIONAL_PENSION",
+          "HEALTH_INSURANCE",
+          "LONG_TERM_CARE_INSURANCE",
+          "INCOME_TAX",
+          "LOCAL_INCOME_TAX"
+        ]
+      },
+      "PayslipSplitItemDto": {
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayslipSplitItemCode"
+              }
+            ]
+          },
+          "payslipItemMasterId": {
+            "type": "number"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "payslipIds": {
+            "description": "참여 장(그 공제 줄이 보이는 장), 기간 순 — 2장 이상일 때만 이 항목이 목록에 선다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "itemCode",
+          "payslipItemMasterId",
+          "itemName",
+          "payslipIds"
+        ]
+      },
+      "PayslipDeductionSplitDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "지금 나눠 넣을 수 있는 항목. 없으면 [] — 화면은 버튼을 끄고 「나눠 넣을 공제가 없습니다」",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSplitItemDto"
+            }
+          },
+          "isStale": {
+            "type": "boolean",
+            "description": "나눈 뒤 지급액이 바뀌어 공제가 과세 지급액 비율과 어긋났는가 — items 의 항목마다 참여 장이 모두 입력돼 있고, 그 합을 지금 과세\n지급액으로 다시 나눈 몫과 장별 금액이 하나라도 다르면 true. 막지 않고 안내만(기본안)"
+          }
+        },
+        "required": [
+          "items",
+          "isStale"
         ]
       },
       "PayslipWeeklyHolidayStatus": {
@@ -28413,6 +28643,66 @@
           "weeks",
           "totalAmount",
           "isDifferentFromItems"
+        ]
+      },
+      "PayslipSiblingDto": {
+        "type": "object",
+        "properties": {
+          "employmentType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayslipStatus"
+              }
+            ]
+          },
+          "payslipId": {
+            "type": "number"
+          },
+          "periodStartDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "periodEndDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "taxableGrossAmount": {
+            "type": "number",
+            "description": "과세 지급액 — 지급 총액에서 비과세 줄 금액을 뺀 값"
+          },
+          "grossPayAmount": {
+            "type": "number"
+          },
+          "totalDeductionAmount": {
+            "type": "number"
+          },
+          "netPayAmount": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "[합계로 나눠 넣기] 요청의 sheets[].updatedAt 에 그대로"
+          }
+        },
+        "required": [
+          "employmentType",
+          "status",
+          "payslipId",
+          "periodStartDate",
+          "periodEndDate",
+          "taxableGrossAmount",
+          "grossPayAmount",
+          "totalDeductionAmount",
+          "netPayAmount",
+          "updatedAt"
         ]
       },
       "PayslipContractDto": {
@@ -28683,6 +28973,26 @@
               }
             ]
           },
+          "splitTotals": {
+            "nullable": true,
+            "description": "나눈 장이면 siblings 합계, 아니면 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayslipSplitTotalsDto"
+              }
+            ]
+          },
+          "deductionSplit": {
+            "nullable": true,
+            "description": "나눈 장이면 [합계로 나눠 넣기] 정보, 아니면 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayslipDeductionSplitDto"
+              }
+            ]
+          },
           "payrollAccount": {
             "nullable": true,
             "description": "그 명세서 직원의 신고 정보 급여 계좌 — 은행 이름 · 계좌번호 전체(하이픈 없음, 가리지 않음). 급여를 보내는 화면에서 바로 복사하게\n싣는다(2026-11-30). 신고 정보가 없으면 null. canViewPayrollAccount 가 false 이면 신고 정보를 읽지 않고 항상 null. 풀 수 없으면 null 이고\npayrollAccountUnavailable 이 true",
@@ -28746,11 +29056,30 @@
           },
           "isHealthPensionInsured": {
             "type": "boolean",
-            "description": "건강보험 · 국민연금 가입 — 급여 기간에 효력이 있던 근로계약(체결 완료 · 체결 뒤 종료) 중 하나라도 체크했으면 true. false 면\n국민연금 · 건강보험 · 장기요양보험 줄 가운데 금액이 비었거나 0 원인 줄을 보이지 않고 확정에서도 세지 않는다 — 0 아닌 금액이 든 줄은\n미가입이어도 보이고 합계에 든다(WHALEERP-756)"
+            "description": "건강보험 · 국민연금 가입 — 장의 계약 목록(이 장 구간과 고용 형태가 같은, 장 기간에 효력이 있던 체결 완료 · 체결 뒤 종료 계약.\n나누기 전 섞인 장은 장 기간 계약 전부) 중 하나라도 체크했으면 true(PAY-25 · WHALEERP-821). false 면\n국민연금 · 건강보험 · 장기요양보험 줄 가운데 금액이 비었거나 0 원인 줄을 보이지 않고 확정에서도 세지 않는다 — 0 아닌 금액이 든 줄은\n미가입이어도 보이고 합계에 든다(WHALEERP-756)"
           },
           "isEmploymentInjuryInsured": {
             "type": "boolean",
-            "description": "고용보험 · 산재보험 가입 — 같은 계약 기준. false 면 고용보험 줄이 비었거나 0 원일 때 보이지 않고 확정에서도 세지 않는다(0 아닌 금액이면 보임, WHALEERP-756)"
+            "description": "고용보험 · 산재보험 가입 — 같은 계약(장의 계약 목록) 기준. false 면 고용보험 줄이 비었거나 0 원일 때 보이지 않고 확정에서도 세지 않는다(0 아닌 금액이면 보임, WHALEERP-756)"
+          },
+          "isSplit": {
+            "type": "boolean",
+            "description": "기간이 그 달 1일 ~ 말일이 아님 — 고용 형태가 바뀌어 나눈 장(PAY-25)"
+          },
+          "taxableGrossAmount": {
+            "type": "number",
+            "description": "이 장 과세 지급액 — 지급 총액에서 비과세 줄 금액을 뺀 값"
+          },
+          "needsSplit": {
+            "type": "boolean",
+            "description": "작성 중 · 검토 중이고 이 장 기간을 구간 나누기 규칙으로 자르면 둘 이상(옛 섞인 명세서 · 작성 뒤 다른 형태 계약 체결). 재계약 첫날\n하루 겹침은 섞임으로 보지 않는다. 화면은\n「출퇴근으로 다시 계산을 누르면 고용 형태별로 명세서를 나눕니다」를 보이고 [확정]을 끈다(true 면 확정 422 PAYSLIP_NEEDS_SPLIT,\n2026-12-11 사용자 결정). 확정 · 발송이면 false"
+          },
+          "siblings": {
+            "description": "나눈 장이면 같은 달 모든 장(자기 포함), 기간 순. 아니면 []",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSiblingDto"
+            }
           },
           "grossPayAmount": {
             "type": "number"
@@ -28782,7 +29111,7 @@
           "confirmableFrom": {
             "type": "string",
             "nullable": true,
-            "description": "확정할 수 있는 첫날(YYYY-MM-DD, 한국) — 확정의 422 PERIOD_NOT_ENDED 와 같은 판정이다(규칙은 그 422 설명). 작성 중 · 검토 중이\n아니면 null. 화면은 그 전에 [확정]을 막는다"
+            "description": "확정할 수 있는 첫날(YYYY-MM-DD, 한국) — 확정의 422 PERIOD_NOT_ENDED 와 같은 판정이다(규칙은 그 422 설명). 나눈 장이면 같은 달\n마지막 장의 확정할 수 있는 날이라 모든 장이 같은 값이다(PAY-25 · PAY-06). 작성 중 · 검토 중이 아니면 null. 화면은 그 전에 [확정]을 막는다"
           },
           "createdAt": {
             "format": "date-time",
@@ -28835,6 +29164,8 @@
         "required": [
           "employmentType",
           "status",
+          "splitTotals",
+          "deductionSplit",
           "payrollAccount",
           "workBreakdown",
           "payslipId",
@@ -28851,6 +29182,10 @@
           "isWithholdingApplied",
           "isHealthPensionInsured",
           "isEmploymentInjuryInsured",
+          "isSplit",
+          "taxableGrossAmount",
+          "needsSplit",
+          "siblings",
           "grossPayAmount",
           "totalDeductionAmount",
           "netPayAmount",
@@ -28941,7 +29276,7 @@
         "properties": {
           "previous": {
             "nullable": true,
-            "description": "같은 직원의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것). 없으면 null",
+            "description": "같은 직원 · 같은 고용 형태의, 그 장의 달 1일보다 앞선 명세서 가운데 가장 늦은 것. 없으면 null",
             "type": "object",
             "allOf": [
               {
@@ -29069,6 +29404,208 @@
           "updatedAt"
         ]
       },
+      "PayslipSplitSheetDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "description": "상세 siblings[].updatedAt 그대로",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "payslipId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "updatedAt",
+          "payslipId"
+        ]
+      },
+      "PayslipSplitTotalDto": {
+        "type": "object",
+        "properties": {
+          "payslipItemMasterId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "amount": {
+            "type": "number",
+            "description": "그달 합계(원). 0 이면 모든 참여 장에 0",
+            "minimum": 0,
+            "maximum": 100000000
+          }
+        },
+        "required": [
+          "payslipItemMasterId",
+          "amount"
+        ]
+      },
+      "SplitPayslipDeductionsDto": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "description": "true 면 저장하지 않고 나눈 결과만 돌려준다(창의 미리 보기). 기본 false"
+          },
+          "sheets": {
+            "description": "같은 달 모든 장 — 빠지거나 남는 장이 있으면 409 SPLIT_SHEETS_MISMATCH",
+            "minItems": 2,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSplitSheetDto"
+            }
+          },
+          "totals": {
+            "description": "나눌 항목마다 합계. 상세 deductionSplit.items 에 있는 항목만",
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSplitTotalDto"
+            }
+          }
+        },
+        "required": [
+          "sheets",
+          "totals"
+        ]
+      },
+      "PayslipSplitSheetResultDto": {
+        "type": "object",
+        "properties": {
+          "employmentType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentType"
+              }
+            ]
+          },
+          "payslipId": {
+            "type": "number"
+          },
+          "periodStartDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "periodEndDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "taxableGrossAmount": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "저장했으면 저장 뒤 값, dryRun 이면 그대로"
+          }
+        },
+        "required": [
+          "employmentType",
+          "payslipId",
+          "periodStartDate",
+          "periodEndDate",
+          "taxableGrossAmount",
+          "updatedAt"
+        ]
+      },
+      "PayslipSplitShareDto": {
+        "type": "object",
+        "properties": {
+          "payslipId": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "previousAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "지금 그 칸 값. 미입력이면 null"
+          },
+          "isRemainder": {
+            "type": "boolean",
+            "description": "끝전을 받은 장"
+          }
+        },
+        "required": [
+          "payslipId",
+          "amount",
+          "previousAmount",
+          "isRemainder"
+        ]
+      },
+      "PayslipSplitAllocationDto": {
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayslipSplitItemCode"
+              }
+            ]
+          },
+          "payslipItemMasterId": {
+            "type": "number"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "shares": {
+            "description": "참여 장, 기간 순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSplitShareDto"
+            }
+          }
+        },
+        "required": [
+          "itemCode",
+          "payslipItemMasterId",
+          "itemName",
+          "total",
+          "shares"
+        ]
+      },
+      "SplitPayslipDeductionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "taxableGrossTotal": {
+            "type": "number",
+            "description": "과세 지급액 합계(참여 장과 관계없이 묶음 전체) — 창의 「합계 기준」 표시용"
+          },
+          "sheets": {
+            "description": "기간 순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSplitSheetResultDto"
+            }
+          },
+          "allocations": {
+            "description": "totals 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipSplitAllocationDto"
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "taxableGrossTotal",
+          "sheets",
+          "allocations"
+        ]
+      },
       "MyPayslipThisMonthDto": {
         "type": "object",
         "properties": {
@@ -29168,6 +29705,10 @@
             "type": "string",
             "description": "YYYY-MM-DD"
           },
+          "isSplit": {
+            "type": "boolean",
+            "description": "기간이 그 달 1일 ~ 말일이 아님(고용 형태가 바뀌어 나눈 장, PAY-25). 앱은 라벨 규칙으로 제목을 만든다(「12월 · 파트타이머(12/1 ~ 12/6)」)"
+          },
           "correcting": {
             "type": "boolean",
             "description": "검토 중 — 보낸 뒤 확정을 취소해 관리자가 고치는 중이다. 금액 · 항목은 다시 보낼 때까지 싣지 않는다(null · 빈 목록)"
@@ -29220,6 +29761,7 @@
           "payslipId",
           "periodStartDate",
           "periodEndDate",
+          "isSplit",
           "correcting",
           "grossPayAmount",
           "totalDeductionAmount",
@@ -29245,7 +29787,7 @@
             }
           },
           "items": {
-            "description": "점포 · 연도로 거른 명세서, 급여 기간 최신순 · 같은 달이면 최근에 받은(발송일) 것이 위",
+            "description": "점포 · 연도로 거른 명세서, 급여 기간의 달 최신순 · 같은 달이면 최근에 받은(발송일, 한국 날짜) 것이 위 · 같은 날이면 기간이 늦은 장이 위",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MyPayslipSummaryDto"
@@ -29380,6 +29922,10 @@
             "type": "string",
             "description": "YYYY-MM-DD"
           },
+          "isSplit": {
+            "type": "boolean",
+            "description": "기간이 그 달 1일 ~ 말일이 아님(고용 형태가 바뀌어 나눈 장, PAY-25). 앱은 라벨 규칙으로 제목을 만든다(「12월 · 파트타이머(12/1 ~ 12/6)」)"
+          },
           "correcting": {
             "type": "boolean",
             "description": "검토 중 — 보낸 뒤 확정을 취소해 관리자가 고치는 중이다. 금액 · 항목은 다시 보낼 때까지 싣지 않는다(null · 빈 목록)"
@@ -29438,6 +29984,7 @@
           "payslipId",
           "periodStartDate",
           "periodEndDate",
+          "isSplit",
           "correcting",
           "grossPayAmount",
           "totalDeductionAmount",

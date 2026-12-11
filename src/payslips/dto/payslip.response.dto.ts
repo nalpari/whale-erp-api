@@ -13,6 +13,16 @@ import {
 } from '@prisma/client';
 import { StaffMemberPayrollAccountDto } from '../../staff-members/dto/staff-member-summary.response.dto';
 
+/** [합계로 나눠 넣기]로 나눌 수 있는 공제 항목 코드(PAY-25) — payslip-split SPLIT_ITEM_CODES 와 같은 순서 */
+export const PAYSLIP_SPLIT_ITEM_CODES = [
+  'NATIONAL_PENSION',
+  'HEALTH_INSURANCE',
+  'LONG_TERM_CARE_INSURANCE',
+  'INCOME_TAX',
+  'LOCAL_INCOME_TAX',
+] as const;
+export type PayslipSplitItemCode = (typeof PAYSLIP_SPLIT_ITEM_CODES)[number];
+
 /** 공용 enum 스키마 PayslipReviewReason 의 설명 — 이 enum 을 쓰는 칸의 설명이 공용 스키마에 올라가지 않게 두 칸 모두 같은 값을 준다 */
 const REVIEW_REASON_ENUM_DESCRIPTION =
   '급여명세서 검토 사유 — 출퇴근 누락 · 계약 만료 후 기록 · 기간 중 계약 변경 · 금액 미입력 · 확인 필요 기록 포함';
@@ -108,6 +118,11 @@ export class PayslipListItemDto {
   periodStartDate: string;
   /** 급여 기간 종료일(YYYY-MM-DD) */
   periodEndDate: string;
+  /**
+   * 기간이 그 달 1일 ~ 말일이 아님 — 고용 형태가 바뀌어 나눈 장(PAY-25). 같은 직원의 같은 달 장은 기간 순으로 붙어 선다. 가린 줄(isMasked)도
+   * 기간을 싣으므로 boolean
+   */
+  isSplit: boolean;
   @ApiProperty({
     enum: EmploymentType,
     enumName: 'EmploymentType',
@@ -250,6 +265,58 @@ export class PayslipContractDto {
   wageAmount: number | null;
 }
 
+/** 같은 달 장 하나(나눈 장의 다른 장 카드, PAY-25) */
+export class PayslipSiblingDto {
+  payslipId: number;
+  /** YYYY-MM-DD */
+  periodStartDate: string;
+  /** YYYY-MM-DD */
+  periodEndDate: string;
+  @ApiProperty({ enum: EmploymentType, enumName: 'EmploymentType' })
+  employmentType: EmploymentType;
+  @ApiProperty({ enum: PayslipStatus, enumName: 'PayslipStatus' })
+  status: PayslipStatus;
+  /** 과세 지급액 — 지급 총액에서 비과세 줄 금액을 뺀 값 */
+  taxableGrossAmount: number;
+  grossPayAmount: number;
+  totalDeductionAmount: number;
+  netPayAmount: number;
+  /** [합계로 나눠 넣기] 요청의 sheets[].updatedAt 에 그대로 */
+  updatedAt: Date;
+}
+
+/** 같은 달 장들의 합계 */
+export class PayslipSplitTotalsDto {
+  taxableGrossAmount: number;
+  grossPayAmount: number;
+  totalDeductionAmount: number;
+  netPayAmount: number;
+}
+
+/** [합계로 나눠 넣기]로 나눌 수 있는 공제 하나 */
+export class PayslipSplitItemDto {
+  payslipItemMasterId: number;
+  @ApiProperty({
+    enum: PAYSLIP_SPLIT_ITEM_CODES,
+    enumName: 'PayslipSplitItemCode',
+  })
+  itemCode: PayslipSplitItemCode;
+  itemName: string;
+  /** 참여 장(그 공제 줄이 보이는 장), 기간 순 — 2장 이상일 때만 이 항목이 목록에 선다 */
+  payslipIds: number[];
+}
+
+/** 나눈 장의 [합계로 나눠 넣기] 정보(PAY-25) */
+export class PayslipDeductionSplitDto {
+  /** 지금 나눠 넣을 수 있는 항목. 없으면 [] — 화면은 버튼을 끄고 「나눠 넣을 공제가 없습니다」 */
+  items: PayslipSplitItemDto[];
+  /**
+   * 나눈 뒤 지급액이 바뀌어 공제가 과세 지급액 비율과 어긋났는가 — items 의 항목마다 참여 장이 모두 입력돼 있고, 그 합을 지금 과세
+   * 지급액으로 다시 나눈 몫과 장별 금액이 하나라도 다르면 true. 막지 않고 안내만(기본안)
+   */
+  isStale: boolean;
+}
+
 /** 명세서 상세(GET /payslips/:id). 가려지는 명세서는 404 라 늘 직원 이름이 있다 */
 export class PayslipDetailResponseDto {
   payslipId: number;
@@ -276,13 +343,33 @@ export class PayslipDetailResponseDto {
   isPremiumApplied: boolean;
   isWithholdingApplied: boolean;
   /**
-   * 건강보험 · 국민연금 가입 — 급여 기간에 효력이 있던 근로계약(체결 완료 · 체결 뒤 종료) 중 하나라도 체크했으면 true. false 면
+   * 건강보험 · 국민연금 가입 — 장의 계약 목록(이 장 구간과 고용 형태가 같은, 장 기간에 효력이 있던 체결 완료 · 체결 뒤 종료 계약.
+   * 나누기 전 섞인 장은 장 기간 계약 전부) 중 하나라도 체크했으면 true(PAY-25 · WHALEERP-821). false 면
    * 국민연금 · 건강보험 · 장기요양보험 줄 가운데 금액이 비었거나 0 원인 줄을 보이지 않고 확정에서도 세지 않는다 — 0 아닌 금액이 든 줄은
    * 미가입이어도 보이고 합계에 든다(WHALEERP-756)
    */
   isHealthPensionInsured: boolean;
-  /** 고용보험 · 산재보험 가입 — 같은 계약 기준. false 면 고용보험 줄이 비었거나 0 원일 때 보이지 않고 확정에서도 세지 않는다(0 아닌 금액이면 보임, WHALEERP-756) */
+  /** 고용보험 · 산재보험 가입 — 같은 계약(장의 계약 목록) 기준. false 면 고용보험 줄이 비었거나 0 원일 때 보이지 않고 확정에서도 세지 않는다(0 아닌 금액이면 보임, WHALEERP-756) */
   isEmploymentInjuryInsured: boolean;
+  /** 기간이 그 달 1일 ~ 말일이 아님 — 고용 형태가 바뀌어 나눈 장(PAY-25) */
+  isSplit: boolean;
+  /** 이 장 과세 지급액 — 지급 총액에서 비과세 줄 금액을 뺀 값 */
+  taxableGrossAmount: number;
+  /**
+   * 작성 중 · 검토 중이고 이 장 기간을 구간 나누기 규칙으로 자르면 둘 이상(옛 섞인 명세서 · 작성 뒤 다른 형태 계약 체결). 재계약 첫날
+   * 하루 겹침은 섞임으로 보지 않는다. 화면은
+   * 「출퇴근으로 다시 계산을 누르면 고용 형태별로 명세서를 나눕니다」를 보이고 [확정]을 끈다(true 면 확정 422 PAYSLIP_NEEDS_SPLIT,
+   * 2026-12-11 사용자 결정). 확정 · 발송이면 false
+   */
+  needsSplit: boolean;
+  /** 나눈 장이면 같은 달 모든 장(자기 포함), 기간 순. 아니면 [] */
+  siblings: PayslipSiblingDto[];
+  /** 나눈 장이면 siblings 합계, 아니면 null */
+  @ApiProperty({ type: PayslipSplitTotalsDto, nullable: true })
+  splitTotals: PayslipSplitTotalsDto | null;
+  /** 나눈 장이면 [합계로 나눠 넣기] 정보, 아니면 null */
+  @ApiProperty({ type: PayslipDeductionSplitDto, nullable: true })
+  deductionSplit: PayslipDeductionSplitDto | null;
   grossPayAmount: number;
   totalDeductionAmount: number;
   /** 실지급액 */
@@ -295,8 +382,8 @@ export class PayslipDetailResponseDto {
   isAttendanceConfirmed: boolean;
   confirmedAt: Date | null;
   /**
-   * 확정할 수 있는 첫날(YYYY-MM-DD, 한국) — 확정의 422 PERIOD_NOT_ENDED 와 같은 판정이다(규칙은 그 422 설명). 작성 중 · 검토 중이
-   * 아니면 null. 화면은 그 전에 [확정]을 막는다
+   * 확정할 수 있는 첫날(YYYY-MM-DD, 한국) — 확정의 422 PERIOD_NOT_ENDED 와 같은 판정이다(규칙은 그 422 설명). 나눈 장이면 같은 달
+   * 마지막 장의 확정할 수 있는 날이라 모든 장이 같은 값이다(PAY-25 · PAY-06). 작성 중 · 검토 중이 아니면 null. 화면은 그 전에 [확정]을 막는다
    */
   confirmableFrom: string | null;
   createdAt: Date;

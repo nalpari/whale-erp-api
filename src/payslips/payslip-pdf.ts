@@ -6,6 +6,7 @@ import type {
   MyPayslipItemDto,
 } from './dto/my-payslip.response.dto';
 import { amountOf as lineAmountOf, isItemCodeShown } from './payslip-shared';
+import { EMPLOYMENT_LABEL, isSplitPeriod, splitLabel } from './payslip-split';
 
 // 직원 앱 「명세서 내보내기」(PAY-2)의 PDF. 직원 앱 급여 상세(whale-erp-staff `(app)/pay/[payslipId]`)와 같은 칸 · 같은 줄 규칙이다.
 // 가산을 끈 명세서는 지급 합계 아래 안내 문장 — 직원 앱 상세의 지급 표 아래와 같은 글자(PAY-05, WHALEERP-813).
@@ -215,7 +216,10 @@ export function payslipPdfModel(
     ),
   );
   return {
-    title: '급여명세서',
+    // 나눈 장은 제목에 형태 · 기간(PAY-25) — 「2026년 12월 · 파트타이머(12/1 ~ 12/6) 급여명세서」
+    title: isSplitPeriod(p.periodStartDate, p.periodEndDate)
+      ? `${p.periodStartDate.slice(0, 4)}년 ${splitLabel(p.periodStartDate, p.periodEndDate, p.employmentType)} 급여명세서`
+      : '급여명세서',
     info: [
       ['급여 기간', periodLabel(p.periodStartDate, p.periodEndDate)],
       ['직원', staffName],
@@ -246,17 +250,26 @@ export function payslipPdfModel(
 
 /**
  * 내려받을 파일 이름. name 은 `급여명세서_2026-07_유하람.pdf`(filename*), ascii 는 한글을 못 읽는 곳의 대신 이름(filename).
- * 파일 이름에 쓸 수 없는 글자(경로 · 따옴표 · 제어 문자)는 밑줄로 바꾼다.
+ * 고용 형태가 바뀌어 나눈 장은 형태를 넣어 `급여명세서_2026-12_파트타이머_유하람.pdf`(PAY-25 계약 형식) — 형태가 다른 장끼리만 이름이
+ * 갈린다. 같은 형태 장이 둘이면(파트 → 정직원 → 파트의 두 파트 장) name 은 같고 ascii(명세서 ID)만 갈린다. 파일 이름에 쓸 수 없는 글자(경로 · 따옴표 · 제어 문자)는 밑줄로 바꾼다.
  */
 export function payslipPdfFileName(
-  p: Pick<MyPayslipDetailResponseDto, 'payslipId' | 'periodStartDate'>,
+  p: {
+    payslipId: number;
+    periodStartDate: string;
+    periodEndDate: string;
+    employmentType: string;
+  },
   staffName: string,
 ): { name: string; ascii: string } {
   const month = p.periodStartDate.slice(0, 7);
   // eslint-disable-next-line no-control-regex
   const safe = staffName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  const type = isSplitPeriod(p.periodStartDate, p.periodEndDate)
+    ? `${(EMPLOYMENT_LABEL as Record<string, string>)[p.employmentType] ?? p.employmentType}_`
+    : '';
   return {
-    name: `급여명세서_${month}_${safe || p.payslipId}.pdf`,
+    name: `급여명세서_${month}_${type}${safe || p.payslipId}.pdf`,
     ascii: `payslip_${month}_${p.payslipId}.pdf`,
   };
 }

@@ -1774,3 +1774,218 @@ describe('repriceOvertime (가산만 바꾼 저장 — 저장된 표의 연장�
     expect(r.basis).toEqual({ minutes: 0, text: '0.0시간' });
   });
 });
+
+// 고용 형태가 바뀐 달(PAY-25, WHALEERP-821) — 2026-12(1일 화, 31일), 시급 12,000원, 정직원 월 기본시간 209시간, 파트 월 ~ 금 하루 6시간
+describe('calculatePay — 고용 형태가 바뀌어 나눈 장(PAY-25, WHALEERP-821)', () => {
+  const PART_DAYS = { MON: 360, TUE: 360, WED: 360, THU: 360, FRI: 360 };
+  const FULL_DAYS = { MON: 480, TUE: 480, WED: 480, THU: 480, FRI: 480 };
+  const part = (start: string, end: string | null): ContractTerms => ({
+    start,
+    end,
+    hourlyWage: 12_000,
+    baseHours: null,
+    contractDays: PART_DAYS,
+    includedOvertimeMinutes: 0,
+  });
+  const full = (start: string, end: string | null): ContractTerms => ({
+    start,
+    end,
+    hourlyWage: 12_000,
+    baseHours: 209,
+    contractDays: FULL_DAYS,
+    includedOvertimeMinutes: 0,
+  });
+  const sheet = (over: Partial<PayInput>): PayInput => ({
+    employmentType: 'PART_TIME',
+    contracts: [],
+    hiredDate: null,
+    retiredDate: null,
+    periodStart: '2026-12-01',
+    periodEnd: '2026-12-31',
+    worked: {},
+    isPremiumApplied: true,
+    ...over,
+  });
+  const weekStatus = (r: PayResult) =>
+    Object.fromEntries(
+      r.breakdown!.weeks.map((w) => [w.weekStartDate, w.weeklyHolidayStatus]),
+    );
+
+  it('사례 1 — 파트(~ 12/9) 장: 기본급 504,000 · 주휴 72,000 + 경계 주 43,200', () => {
+    const r = calculatePay(
+      sheet({
+        periodEnd: '2026-12-09',
+        contracts: [part('2026-11-01', '2026-12-09')],
+        worked: days('2026-11-30', '2026-12-09', [1, 2, 3, 4, 5], 360),
+        trailingBoundary: true,
+      }),
+    );
+    expect(r).toMatchObject({ basePay: 504_000, weeklyHolidayPay: 115_200 });
+    expect(r.basePay! + r.weeklyHolidayPay! + r.overtimePay!).toBe(619_200);
+  });
+
+  it('사례 1 — 정직원(12/10 ~) 장: 그 달 역일로 일할 1,779,871 · 「12,000원 × 월 209시간 × 22일 / 31일」', () => {
+    const r = calculatePay(
+      sheet({
+        employmentType: 'FULL_TIME',
+        periodStart: '2026-12-10',
+        contracts: [full('2026-12-10', null)],
+        worked: days('2026-12-10', '2026-12-31', [1, 2, 3, 4, 5], 480),
+        leadingBoundary: true,
+      }),
+    );
+    expect(r.basePay).toBe(1_779_871);
+    expect(r.basis.basePay.text).toBe('12,000원 × 월 209시간 × 22일 / 31일');
+  });
+
+  it('사례 2 — 파트(~ 12/8) 장: 경계 주는 파트 날 소정 12시간이라 주휴 0, 까닭 UNDER_15_HOURS', () => {
+    const r = calculatePay(
+      sheet({
+        periodEnd: '2026-12-08',
+        contracts: [part('2026-11-01', '2026-12-08')],
+        worked: days('2026-11-30', '2026-12-08', [1, 2, 3, 4, 5], 360),
+        trailingBoundary: true,
+      }),
+    );
+    expect(r).toMatchObject({ basePay: 432_000, weeklyHolidayPay: 72_000 });
+    expect(weekStatus(r)['2026-12-07']).toBe('UNDER_15_HOURS');
+  });
+
+  it('사례 2 — 정직원(12/9 ~) 장 1,860,774', () => {
+    expect(
+      calculatePay(
+        sheet({
+          employmentType: 'FULL_TIME',
+          periodStart: '2026-12-09',
+          contracts: [full('2026-12-09', null)],
+          leadingBoundary: true,
+        }),
+      ).basePay,
+    ).toBe(1_860_774);
+  });
+
+  it('사례 3 — 정직원(~ 12/16) 장 1,294,452', () => {
+    expect(
+      calculatePay(
+        sheet({
+          employmentType: 'FULL_TIME',
+          periodEnd: '2026-12-16',
+          contracts: [full('2026-01-01', '2026-12-16')],
+          trailingBoundary: true,
+        }),
+      ).basePay,
+    ).toBe(1_294_452);
+  });
+
+  it('사례 3 — 파트(12/17 ~) 장: 12/14 주는 정직원 날을 보지 않아 UNDER_15_HOURS, 12/28 주는 이 달이 맡아 57,600 — 지급 921,600', () => {
+    const r = calculatePay(
+      sheet({
+        periodStart: '2026-12-17',
+        contracts: [part('2026-12-17', null)],
+        worked: {
+          ...days('2026-12-14', '2026-12-16', [1, 2, 3], 480),
+          ...days('2026-12-17', '2026-12-31', [1, 2, 3, 4, 5], 360),
+        },
+        leadingBoundary: true,
+      }),
+    );
+    expect(r).toMatchObject({
+      basePay: 792_000,
+      weeklyHolidayPay: 129_600,
+      overtimePay: 0,
+    });
+    expect(weekStatus(r)).toEqual({
+      '2026-12-14': 'UNDER_15_HOURS',
+      '2026-12-21': 'PAID',
+      '2026-12-28': 'PAID',
+    });
+    expect(
+      r.breakdown!.weeks.find((w) => w.weekStartDate === '2026-12-28')!
+        .weeklyHolidayAmount,
+    ).toBe(57_600);
+  });
+
+  it('앞 경계가 없으면 12/14 주를 계약 밖 날로 본다(경계 표시가 판정을 바꾼다)', () => {
+    const r = calculatePay(
+      sheet({
+        periodStart: '2026-12-17',
+        contracts: [part('2026-12-17', null)],
+        worked: days('2026-12-14', '2026-12-31', [1, 2, 3, 4, 5], 360),
+      }),
+    );
+    expect(weekStatus(r)['2026-12-14']).toBe('OUTSIDE_CONTRACT');
+  });
+
+  it('1일 경계 — 11월 정직원 · 12월 파트: 11/30 ~ 12/6 주에 11/30 을 더하지 않는다(주휴)', () => {
+    const input = (leadingBoundary: boolean) =>
+      sheet({
+        contracts: [part('2026-12-01', null)],
+        leadingContracts: [full('2026-11-01', '2026-11-30')],
+        worked: {
+          '2026-11-30': 480,
+          ...days('2026-12-01', '2026-12-31', [1, 2, 3, 4, 5], 360),
+        },
+        leadingBoundary,
+      });
+    const week = (r: PayResult) =>
+      r.breakdown!.weeks.find((w) => w.weekStartDate === '2026-11-30')!;
+    const bounded = week(calculatePay(input(true)));
+    expect(bounded).toMatchObject({
+      weeklyHolidayStatus: 'PAID',
+      weeklyHolidayBaseMinutes: 4 * 360,
+      priorMonthWorkedMinutes: 0,
+    });
+    // 경계가 없으면 앞 달 날(11/30 정직원 8시간)이 주휴에 들어간다
+    expect(week(calculatePay(input(false))).weeklyHolidayBaseMinutes).toBe(
+      4 * 360 + 480,
+    );
+  });
+
+  it('1일 경계 — 주 40시간도 앞 달 날을 더하지 않는다', () => {
+    const input = (leadingBoundary: boolean) =>
+      sheet({
+        employmentType: 'FULL_TIME',
+        periodStart: '2026-12-10',
+        contracts: [full('2026-12-10', null)],
+        leadingContracts: [part('2026-11-01', '2026-12-09')],
+        worked: {
+          ...days('2026-12-07', '2026-12-09', [1, 2, 3], 360),
+          ...days('2026-12-10', '2026-12-13', [0, 4, 5, 6], 480),
+        },
+        leadingBoundary,
+      });
+    expect(calculatePay(input(true)).overtimeMinutes).toBe(0);
+    expect(calculatePay(input(false)).overtimeMinutes).toBe(600);
+  });
+
+  it('말일 경계 — 12월 정직원이 체결된 뒤 11월 파트 장: 11/30 ~ 12/6 주는 11월 날만으로 UNDER_15_HOURS(다음 달에서 셈 아님)', () => {
+    const input = (trailingBoundary: boolean) =>
+      sheet({
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        contracts: [part('2026-01-01', '2026-11-30')],
+        worked: days('2026-10-26', '2026-11-30', [1, 2, 3, 4, 5], 360),
+        trailingBoundary,
+      });
+    expect(weekStatus(calculatePay(input(true)))['2026-11-30']).toBe(
+      'UNDER_15_HOURS',
+    );
+    expect(weekStatus(calculatePay(input(false)))['2026-11-30']).toBe(
+      'COUNTED_IN_NEXT_MONTH',
+    );
+  });
+
+  it('뒤 경계 주에 그 장 날로 소정을 채웠는데 결근이면 ABSENT', () => {
+    const worked = days('2026-11-30', '2026-12-09', [1, 2, 3, 4, 5], 360);
+    delete worked['2026-12-08'];
+    const r = calculatePay(
+      sheet({
+        periodEnd: '2026-12-09',
+        contracts: [part('2026-11-01', '2026-12-09')],
+        worked,
+        trailingBoundary: true,
+      }),
+    );
+    expect(weekStatus(r)['2026-12-07']).toBe('ABSENT');
+  });
+});
