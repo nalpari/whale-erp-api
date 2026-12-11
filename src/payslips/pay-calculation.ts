@@ -94,6 +94,11 @@ export interface PayInput {
    */
   leadingBoundary?: boolean;
   /**
+   * 첫 주 앞 날을 이 날부터만 본다(결정 기록 13, `employmentBoundaries`) — 1일에 시작하는 장의 앞 달 날 가운데 이 장과 형태가 다른 날의
+   * 다음 날. 그보다 앞 날은 다른 형태 장의 몫이라 주휴 · 앞 달이 맡음 · 주 40시간 · 앞 달 근무 연장 가산에 넣지 않는다. 없으면 앞 날 전부
+   */
+  leadingFrom?: string | null;
+  /**
    * 기간 뒤 날(마지막 날 다음 날)이 다른 고용 형태다(뒤 경계, PAY-25) — 달 중간 고용 형태 변경의 앞 장, 또는 다음 달 1일 계약과 형태가
    * 다를 때. 마지막 주를 다음 달 · 다음 장으로 넘기지 않고 그 장 날만으로 판정한다(못 채우면 「소정 주 15시간 미만」 · 「결근」)
    */
@@ -392,7 +397,10 @@ function weeksOf(
     monday <= input.periodEnd;
     monday = addDay(monday, 7)
   ) {
-    const week = weekOf(monday);
+    // 앞 날은 이 장과 같은 형태가 이어진 날부터만(leadingFrom, 결정 기록 13)
+    const week = weekOf(monday).filter(
+      (d) => !input.leadingFrom || d >= input.leadingFrom,
+    );
     // 앞 경계면 앞 날은 다른 고용 형태의 날이라 보지 않는다
     const before = input.leadingBoundary
       ? []
@@ -456,7 +464,12 @@ function overtimeByDay(input: PayInput): Map<string, number> {
   for (const day of periodDays(input))
     add(day, (input.worked[day] ?? 0) - capOf(day));
   for (const { days, settled } of weeksOf(input)) {
-    const week = settled ? weekOf(settled[0]) : days;
+    // 앞 달이 맡은 주는 주 전체 몫(앞 날은 leadingFrom 부터, 결정 기록 13)에서 앞 달 몫을 뺀다
+    const week = settled
+      ? weekOf(mondayOf(settled[0])).filter(
+          (d) => !input.leadingFrom || d >= input.leadingFrom,
+        )
+      : days;
     let rest = settled
       ? weeklyOver(week) - weeklyOver(settled)
       : weeklyOver(days);

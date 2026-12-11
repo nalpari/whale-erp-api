@@ -90,7 +90,15 @@ const closedAt = (day: string): Partial<Row> => ({
 /** 계약 · 출퇴근을 흉내 낸 DB — 급여 기간 계약(validContractWhere)은 효력 기간이 겹치는 것, id 목록이면 그 계약 */
 const fakeDb = (
   contracts: Row[],
-  work: { from: string; to: string; checkIn: string; checkOut: string }[],
+  work: {
+    from: string;
+    to: string;
+    checkIn: string;
+    /** null 이면 퇴근 미등록 */
+    checkOut: string | null;
+    /** 토 · 일도 출근 */
+    weekends?: boolean;
+  }[],
 ) => {
   const checkIns: { attendanceRecordId: number; recordedAt: Date }[] = [];
   const checkOuts: { checkInAttendanceRecordId: number; recordedAt: Date }[] =
@@ -98,14 +106,15 @@ const fakeDb = (
   for (const w of work)
     for (let day = d(w.from); day <= d(w.to); day = d(nextDay(day))) {
       const dow = day.getUTCDay();
-      if (dow === 0 || dow === 6) continue;
+      if (!w.weekends && (dow === 0 || dow === 6)) continue;
       const id = checkIns.length + 1;
       const kst = (hhmm: string) => new Date(`${ymd(day)}T${hhmm}:00+09:00`);
       checkIns.push({ attendanceRecordId: id, recordedAt: kst(w.checkIn) });
-      checkOuts.push({
-        checkInAttendanceRecordId: id,
-        recordedAt: kst(w.checkOut),
-      });
+      if (w.checkOut)
+        checkOuts.push({
+          checkInAttendanceRecordId: id,
+          recordedAt: kst(w.checkOut),
+        });
     }
   type Where = {
     contractId?: { in: number[] };
@@ -155,10 +164,15 @@ const fakeDb = (
                     r.recordedAt >= where.recordedAt!.gte &&
                     r.recordedAt < where.recordedAt!.lt,
                 )
-                // 검토 사유가 읽는 퇴근 수(모두 퇴근함)
+                // 검토 사유가 읽는 퇴근 수
                 .map((r) => ({
                   ...r,
-                  _count: { attendanceRecordsAsCheckIn: 1 },
+                  _count: {
+                    attendanceRecordsAsCheckIn: checkOuts.filter(
+                      (o) =>
+                        o.checkInAttendanceRecordId === r.attendanceRecordId,
+                    ).length,
+                  },
                 }))
             : checkOuts,
         ),
@@ -348,7 +362,11 @@ describe('재계약으로 고용 형태가 바뀐 달 — 직전 계약의 하�
         periodEndDate: d('2026-11-30'),
         employmentType: 'PART_TIME',
       }),
-    ).toEqual({ leadingBoundary: false, trailingBoundary: false });
+    ).toEqual({
+      leadingBoundary: false,
+      trailingBoundary: false,
+      leadingFrom: null,
+    });
     const dec = fakeDb(
       [
         full(7, { startDate: d('2026-10-01'), endDate: d('2026-11-15') }),
@@ -363,7 +381,218 @@ describe('재계약으로 고용 형태가 바뀐 달 — 직전 계약의 하�
         periodEndDate: d('2026-12-31'),
         employmentType: 'PART_TIME',
       }),
-    ).toEqual({ leadingBoundary: false, trailingBoundary: false });
+    ).toEqual({
+      leadingBoundary: false,
+      trailingBoundary: false,
+      leadingFrom: null,
+    });
+  });
+
+  describe('1일에 시작하는 장의 첫 주 앞 날은 이 장과 같은 형태가 이어진 날부터(결정 기록 13) — 2026-12-28(월) ~ 2027-01-03 주', () => {
+    const janSheet = (employmentType: 'FULL_TIME' | 'PART_TIME') => ({
+      staffMemberId: 30,
+      periodStartDate: d('2027-01-01'),
+      periodEndDate: d('2027-01-31'),
+      employmentType,
+    });
+    const weekOf = (
+      pay: Awaited<ReturnType<typeof calculatePayslip>>,
+      monday: string,
+    ) => pay.breakdown!.weeks.find((w) => w.weekStartDate === monday)!;
+
+    it('12/30(수) 파트 → 정직원, 12/28 · 29 파트 8시간 · 12/30 ~ 1/2 정직원 8시간 — 1월 정직원 장은 앞 날 12/30 · 31 만, 주 40시간 연장 0', async () => {
+      const db = fakeDb(
+        [
+          part(7, closedAt('2026-12-30')),
+          full(8, { startDate: d('2026-12-30') }),
+        ],
+        [
+          {
+            from: '2026-12-28',
+            to: '2026-12-29',
+            checkIn: '09:00',
+            checkOut: '17:00',
+          },
+          {
+            from: '2026-12-30',
+            to: '2027-01-01',
+            checkIn: '09:00',
+            checkOut: '18:00',
+          },
+          // 토요일 — 계약 요일이 아니라 휴게 없음, 8시간
+          {
+            from: '2027-01-02',
+            to: '2027-01-02',
+            checkIn: '09:00',
+            checkOut: '17:00',
+            weekends: true,
+          },
+        ],
+      );
+      const [ft] = await sheetsOf(db, '2027-01-01', '2027-01-31', 'FULL_TIME');
+      expect(ft.segment.contractIds).toEqual([8]);
+      const boundaries = await employmentBoundaries(
+        db as never,
+        janSheet('FULL_TIME'),
+      );
+      expect(boundaries).toEqual({
+        leadingBoundary: false,
+        trailingBoundary: false,
+        leadingFrom: '2026-12-30',
+      });
+      expect(ft.pay.overtimeMinutes).toBe(0);
+      // 앞 날 전부(12/28 · 29 파트 근무 포함)로 보면 주 48시간 — 8시간 연장이 붙었다
+      const all = await calculatePayslip(db as never, {
+        ...janSheet('FULL_TIME'),
+        contractIds: [8],
+        isPremiumApplied: true,
+        boundaries: { ...boundaries, leadingFrom: null },
+      });
+      expect(all.overtimeMinutes).toBe(480);
+    });
+
+    it('12/30 정직원 → 파트(수 · 목 8시간 계약), 12/30 · 31 출근 — 12월 파트 장이 그 주 주휴를 맡고 1월 파트 장은 앞 달이 맡음, 12/28 정직원 결근은 1월 판정에 들지 않는다', async () => {
+      const part8 = part(8, {
+        startDate: d('2026-12-30'),
+        contractWorkDays: WEEKDAYS.map((weekday) => ({
+          weekday,
+          startTime: time('09:00'),
+          endTime: time('17:00'),
+          breakStartTime: null,
+          breakEndTime: null,
+        })),
+      });
+      const db = fakeDb(
+        [
+          full(7, { ...closedAt('2026-12-30'), startDate: d('2026-10-01') }),
+          part8,
+        ],
+        [
+          // 12/28(월) 정직원 결근, 12/29 출근
+          {
+            from: '2026-12-29',
+            to: '2026-12-29',
+            checkIn: '09:00',
+            checkOut: '18:00',
+          },
+          {
+            from: '2026-12-30',
+            to: '2027-01-01',
+            checkIn: '09:00',
+            checkOut: '17:00',
+          },
+        ],
+      );
+      const dec = await sheetsOf(db, '2026-12-01', '2026-12-31', 'FULL_TIME');
+      expect(dec.map((x) => [x.segment.start, x.segment.end])).toEqual([
+        ['2026-12-01', '2026-12-29'],
+        ['2026-12-30', '2026-12-31'],
+      ]);
+      const decWeek = weekOf(dec[1].pay, '2026-12-28');
+      expect(decWeek.weeklyHolidayStatus).toBe('PAID');
+      expect(decWeek.weeklyHolidayAmount).toBeGreaterThan(0);
+
+      const [jan] = await sheetsOf(db, '2027-01-01', '2027-01-31', 'PART_TIME');
+      const janWeek = weekOf(jan.pay, '2026-12-28');
+      expect(janWeek).toMatchObject({
+        weeklyHolidayStatus: 'PAID_IN_PREVIOUS_MONTH',
+        weeklyHolidayAmount: 0,
+      });
+      // 앞 날 전부로 보면 12/28 정직원 결근 때문에 앞 달 몫이 조건을 못 채워 1월이 그 주를 다시 판정한다
+      const all = await calculatePayslip(db as never, {
+        ...janSheet('PART_TIME'),
+        contractIds: [8],
+        isPremiumApplied: true,
+        boundaries: {
+          ...(await employmentBoundaries(db as never, janSheet('PART_TIME'))),
+          leadingFrom: null,
+        },
+      });
+      expect(weekOf(all, '2026-12-28').weeklyHolidayStatus).not.toBe(
+        'PAID_IN_PREVIOUS_MONTH',
+      );
+    });
+
+    it('앞 날이 모두 같은 형태(1일자 아닌 파트 → 파트 재계약)면 leadingFrom 은 null — 앞 날 전부, 결과도 넘기지 않은 것과 같다', async () => {
+      const db = fakeDb(
+        [
+          part(7, closedAt('2026-12-30')),
+          part(8, { startDate: d('2026-12-30') }),
+        ],
+        [
+          {
+            from: '2026-12-28',
+            to: '2027-01-08',
+            checkIn: '10:00',
+            checkOut: '16:00',
+          },
+        ],
+      );
+      const boundaries = await employmentBoundaries(
+        db as never,
+        janSheet('PART_TIME'),
+      );
+      expect(boundaries.leadingFrom).toBeNull();
+      const basis = {
+        ...janSheet('PART_TIME'),
+        contractIds: [8, 7],
+        isPremiumApplied: true,
+      };
+      expect(
+        await calculatePayslip(db as never, { ...basis, boundaries }),
+      ).toEqual(
+        await calculatePayslip(db as never, {
+          ...basis,
+          boundaries: {
+            leadingBoundary: boundaries.leadingBoundary,
+            trailingBoundary: boundaries.trailingBoundary,
+          },
+        }),
+      );
+    });
+
+    it('12/28 파트 날 퇴근 미등록은 1월 정직원 장 검토 사유에 뜨지 않는다(12월 파트 장 몫)', async () => {
+      const db = fakeDb(
+        [
+          part(7, closedAt('2026-12-30')),
+          full(8, { startDate: d('2026-12-30') }),
+        ],
+        [
+          {
+            from: '2026-12-28',
+            to: '2026-12-28',
+            checkIn: '10:00',
+            checkOut: null,
+          },
+          {
+            from: '2026-12-29',
+            to: '2026-12-29',
+            checkIn: '10:00',
+            checkOut: '16:00',
+          },
+          {
+            from: '2026-12-30',
+            to: '2027-01-29',
+            checkIn: '09:00',
+            checkOut: '18:00',
+          },
+        ],
+      );
+      const sheet = janSheet('FULL_TIME');
+      const reasons = (leadingFrom: string | null) =>
+        attendanceReviewReasons(
+          db as never,
+          { ...sheet, contractIds: [8], leadingBoundary: false, leadingFrom },
+          new Date('2027-02-05T00:00:00+09:00'),
+        );
+      const { leadingFrom } = await employmentBoundaries(db as never, sheet);
+      expect(leadingFrom).toBe('2026-12-30');
+      const detailOf = (rs: Awaited<ReturnType<typeof reasons>>) =>
+        rs.map((r) => r.detail ?? '').join(' / ');
+      expect(detailOf(await reasons(leadingFrom))).not.toContain('12월 28일');
+      // 앞 날 전부로 보면 12/28 퇴근 미등록이 뜬다
+      expect(detailOf(await reasons(null))).toContain('12월 28일');
+    });
   });
 
   it('계약 사이 빈 날 출근 — 파트(~ 12/5) · 정직원(12/10 ~) 사이 12/8 출근은 앞(파트) 장의 「계약 만료 후 기록」(실제 사유 함수)', async () => {

@@ -153,6 +153,7 @@ export async function createDraftSheet(
     periodStartDate,
     periodEndDate,
     leadingBoundary: boundaries.leadingBoundary,
+    leadingFrom: boundaries.leadingFrom,
   });
   const reasons = reviewReasonsOf(
     attendance,

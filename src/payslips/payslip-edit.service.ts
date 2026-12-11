@@ -1563,14 +1563,15 @@ export class PayslipEditService {
       where,
       select: { reviewReason: true },
     });
+    const boundaries = await employmentBoundaries(tx, current);
     const fresh = reviewReasonsOf(
       await attendanceReviewReasons(tx, {
         staffMemberId: current.staffMemberId,
         contractIds,
         periodStartDate: current.periodStartDate,
         periodEndDate: current.periodEndDate,
-        leadingBoundary: (await employmentBoundaries(tx, current))
-          .leadingBoundary,
+        leadingBoundary: boundaries.leadingBoundary,
+        leadingFrom: boundaries.leadingFrom,
       }),
       contractIds,
       await contractsEmploymentMixed(tx, contractIds),

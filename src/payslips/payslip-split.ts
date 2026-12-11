@@ -17,6 +17,7 @@ import {
   type SplitRange,
   validContractWhere,
 } from './payslip-attendance-reasons';
+import { addDay, mondayOf } from './pay-calculation';
 import { payslipInsuranceMany } from './payslip-insurance';
 import {
   type PayslipSegment,
@@ -92,6 +93,11 @@ const monthEndOf = (d: Date) =>
  * 날이라 구간으로 본다. 1일에 시작하는 장의 앞 날(앞 달 말일) · 말일에 끝나는 장의 뒤 날(다음 달 1일)은 그날 하루에 실제로 효력이 있는
  * 계약의 형태로 본다(결정 기록 12) — 이웃 달의 구간 나누기가 첫 · 마지막 구간을 그 달 끝까지 늘려 다음 달 어느 날 시작한 계약이든
  * 경계로 잡혀 지난달 금액이 바뀌지 않게. 그 범위에 효력 계약이 없으면 경계가 아니다.
+ *
+ * `leadingFrom` — 1일에 시작하는 장의 첫 주 앞 날(월요일 ~ 앞 달 말일)을 날마다 그날 효력 계약의 형태로 보고, 이 장과 형태가 다른 날
+ * 가운데 가장 늦은 날의 다음 날(결정 기록 13). 그날부터만 앞 날로 본다(주휴 · 앞 달이 맡음 · 주 40시간 · 앞 달 근무 연장 가산 · 출퇴근
+ * 검토 사유). 다른 날이 없으면 null(지금처럼 앞 날 전부), 효력 계약 없는 날은 건너뛴다(「근로계약 기간 밖」 판정에 맡긴다). 앞 달 말일이
+ * 다르면 `leadingBoundary` 이고 그때 `leadingFrom` 은 장 첫날이다.
  */
 export async function employmentBoundaries(
   db: Db,
@@ -101,21 +107,53 @@ export async function employmentBoundaries(
     periodEndDate: Date;
     employmentType: EmploymentType;
   },
-): Promise<{ leadingBoundary: boolean; trailingBoundary: boolean }> {
+): Promise<{
+  leadingBoundary: boolean;
+  trailingBoundary: boolean;
+  leadingFrom: string | null;
+}> {
   const before = addDays(sheet.periodStartDate, -1);
   const after = addDays(sheet.periodEndDate, 1);
   const prevMonth =
     before.getUTCMonth() !== sheet.periodStartDate.getUTCMonth();
   const nextMonth = after.getUTCMonth() !== sheet.periodEndDate.getUTCMonth();
-  const prev = (
-    await loadSegments(
-      db,
-      sheet.staffMemberId,
-      prevMonth ? before : monthStartOf(before),
-      before,
-      sheet.employmentType,
-    )
-  ).at(-1);
+  let leadingFrom: string | null = null;
+  let prev: PayslipSegment | undefined;
+  if (prevMonth) {
+    // 첫 주 앞 날마다 그날 하루 효력 계약의 형태(결정 기록 12 · 13) — 계약은 한 번 읽고 날마다 나눈다
+    const start = ymd(sheet.periodStartDate);
+    const monday = mondayOf(start);
+    const rows =
+      monday < start
+        ? await db.contract.findMany({
+            where: {
+              staffMemberId: sheet.staffMemberId,
+              ...validContractWhere(utcDate(monday), before),
+            },
+            select: SEGMENT_CONTRACT_SELECT,
+          })
+        : [];
+    for (let day = monday; day < start; day = addDay(day, 1)) {
+      const own = splitSegments(
+        rows.map((r) => segmentContractOf(r, day)),
+        day,
+        day,
+        sheet.employmentType,
+      ).at(-1);
+      if (own && own.employmentType !== sheet.employmentType)
+        leadingFrom = addDay(day, 1);
+      if (day === ymd(before)) prev = own;
+    }
+  } else
+    prev = (
+      await loadSegments(
+        db,
+        sheet.staffMemberId,
+        monthStartOf(before),
+        before,
+        sheet.employmentType,
+      )
+    ).at(-1);
   const [next] = await loadSegments(
     db,
     sheet.staffMemberId,
@@ -126,6 +164,7 @@ export async function employmentBoundaries(
   return {
     leadingBoundary: !!prev && prev.employmentType !== sheet.employmentType,
     trailingBoundary: !!next && next.employmentType !== sheet.employmentType,
+    leadingFrom,
   };
 }
 
@@ -167,7 +206,9 @@ const EDITABLE: readonly PayslipStatus[] = ['DRAFTING', 'REVIEWING'];
 
 /**
  * 나누지 않은 섞인 장인가(상세 `needsSplit` · 확정 422 `PAYSLIP_NEEDS_SPLIT`, 2026-12-11 사용자 결정) — 작성 중 · 검토 중이고 그 장
- * 기간을 구간 나누기 규칙으로 자르면 둘 이상이다(옛 섞인 명세서 · 작성 뒤 다른 형태 계약 체결). 확정 · 발송이면 false.
+ * 기간을 구간 나누기 규칙으로 자르면 둘 이상이거나(옛 섞인 명세서 · 작성 뒤 다른 형태 계약 체결), 유일 구간의 형태가 저장된 형태와 다르다
+ * (예: 파트 초안 뒤 1일자 정직원 재계약 — 다시 계산하면 형태가 맞춰져 풀린다, 결정 기록 14). 참조 계약만 다르고 형태가 같으면 아니다.
+ * 확정 · 발송이면 false.
  */
 export async function sheetNeedsSplit(
   db: Db,
@@ -187,7 +228,11 @@ export async function sheetNeedsSplit(
     sheet.periodEndDate,
     sheet.employmentType,
   );
-  return segments.length > 1;
+  return (
+    segments.length > 1 ||
+    (segments.length === 1 &&
+      segments[0].employmentType !== sheet.employmentType)
+  );
 }
 
 /**

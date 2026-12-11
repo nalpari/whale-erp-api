@@ -55,7 +55,11 @@ export interface PayslipBasis {
   periodEndDate: Date;
   isPremiumApplied: boolean;
   /** 고용 형태 경계(`employmentBoundaries`) — 부르는 쪽이 이미 읽었으면 넘긴다. 없으면 calculatePayslip 이 읽는다 */
-  boundaries?: { leadingBoundary: boolean; trailingBoundary: boolean };
+  boundaries?: {
+    leadingBoundary: boolean;
+    trailingBoundary: boolean;
+    leadingFrom?: string | null;
+  };
 }
 
 /**

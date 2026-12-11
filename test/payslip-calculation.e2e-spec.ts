@@ -1541,6 +1541,83 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     }
   });
 
+  it('구간 하나인데 형태가 저장 형태와 다르면(파트 초안 뒤 1일자 정직원 재계약) needsSplit · 확정 422, 다시 계산하면 형태가 맞춰져 풀린다 — 형태가 같고 계약만 바뀐 장은 막히지 않는다(WHALEERP-821 결정 기록 14)', async () => {
+    type Typed = Detail & {
+      needsSplit: boolean;
+      employmentType: string;
+      status: string;
+    };
+    // 지금 9월 장 — 파트 8/1 계약 · 파트 9/26 계약(형태 같고 계약만 바뀜)
+    const same = (await detail()) as Typed;
+    expect(same.needsSplit).toBe(false);
+
+    const original = await prisma.payslip.findUniqueOrThrow({
+      where: { payslipId },
+    });
+    const contracts = await prisma.contract.findMany({
+      where: { staffMemberId },
+      select: { contractId: true, employmentType: true, baseHours: true },
+    });
+    try {
+      // 9월에 효력 있는 계약이 모두 정직원 — 구간은 정직원 하나, 장은 파트로 저장됨
+      await prisma.contract.updateMany({
+        where: { staffMemberId },
+        data: { employmentType: 'FULL_TIME', baseHours: 209 },
+      });
+      const stale = (await detail()) as Typed;
+      expect(stale.needsSplit).toBe(true);
+      const blocked = await send(
+        'post',
+        `/payslips/${payslipId}/confirm`,
+        422,
+        { updatedAt: stale.updatedAt },
+      );
+      expect((blocked.body as { code: string }).code).toBe(
+        'PAYSLIP_NEEDS_SPLIT',
+      );
+
+      await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+        updatedAt: stale.updatedAt,
+      });
+      const fixed = (await detail()) as Typed;
+      expect(fixed.needsSplit).toBe(false);
+      expect(fixed.employmentType).toBe('FULL_TIME');
+      // 이제 확정은 PAYSLIP_NEEDS_SPLIT 로 막히지 않는다(다른 확정 조건은 이 시험 밖)
+      const tried = await request(app.getHttpServer())
+        .post(`/payslips/${payslipId}/confirm`)
+        .set('Authorization', `Bearer ${await token()}`)
+        .send({ updatedAt: fixed.updatedAt });
+      expect((tried.body as { code?: string }).code).not.toBe(
+        'PAYSLIP_NEEDS_SPLIT',
+      );
+      if (tried.status === 200)
+        await send('post', `/payslips/${payslipId}/cancel-confirmation`, 200, {
+          updatedAt: (await detail()).updatedAt,
+        });
+    } finally {
+      for (const c of contracts)
+        await prisma.contract.update({
+          where: { contractId: c.contractId },
+          data: { employmentType: c.employmentType, baseHours: c.baseHours },
+        });
+      // 작성 중으로 두고 다시 계산 — 정직원으로 바뀌었으면 파트로 돌아오며 원천징수 줄을 다시 붙인다(결정 기록 10)
+      await prisma.payslip.update({
+        where: { payslipId },
+        data: { status: original.status },
+      });
+      await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+        updatedAt: (await detail()).updatedAt,
+      });
+      await prisma.payslip.update({
+        where: { payslipId },
+        data: {
+          contractId: original.contractId,
+          isWithholdingApplied: original.isWithholdingApplied,
+        },
+      });
+    }
+  });
+
   it('기간 앞 날의 퇴근 미등록도 출퇴근 누락이다 — 9월이 맡은 8/31 주의 8/31 실근무가 주휴 금액에 들어가서(PR #193 리뷰)', async () => {
     await prisma.attendanceRecord.deleteMany({
       where: {

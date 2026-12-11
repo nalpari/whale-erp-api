@@ -268,7 +268,11 @@ describe('employmentBoundaries — 기간 앞 · 뒤 날이 다른 고용 형태
         periodEndDate: d('2026-12-31'),
         employmentType: 'PART_TIME',
       }),
-    ).resolves.toEqual({ leadingBoundary: true, trailingBoundary: false });
+    ).resolves.toEqual({
+      leadingBoundary: true,
+      trailingBoundary: false,
+      leadingFrom: '2026-12-01',
+    });
   });
 
   it('달 중간에 나눈 앞 장은 뒤 경계, 뒷 장은 앞 경계', async () => {
@@ -286,7 +290,11 @@ describe('employmentBoundaries — 기간 앞 · 뒤 날이 다른 고용 형태
         periodEndDate: d('2026-12-06'),
         employmentType: 'PART_TIME',
       }),
-    ).resolves.toEqual({ leadingBoundary: false, trailingBoundary: true });
+    ).resolves.toEqual({
+      leadingBoundary: false,
+      trailingBoundary: true,
+      leadingFrom: null,
+    });
     // 뒷 장(정직원 12/7 ~ 12/31) — 앞 날 12/6 이 든 12/1 ~ 12/6 은 파트, 뒤 날 1/1 은 정직원 그대로
     findMany
       .mockReset()
@@ -299,7 +307,11 @@ describe('employmentBoundaries — 기간 앞 · 뒤 날이 다른 고용 형태
         periodEndDate: d('2026-12-31'),
         employmentType: 'FULL_TIME',
       }),
-    ).resolves.toEqual({ leadingBoundary: true, trailingBoundary: false });
+    ).resolves.toEqual({
+      leadingBoundary: true,
+      trailingBoundary: false,
+      leadingFrom: null,
+    });
   });
 });
 
@@ -584,6 +596,26 @@ describe('sheetNeedsSplit — 나누지 않은 섞인 장(PAY-25)', () => {
     ).toBe(false);
     expect(await sheetNeedsSplit(db(mixed) as never, sheet('REVIEWING'))).toBe(
       true,
+    );
+  });
+
+  it('구간 하나인데 그 형태가 저장 형태와 다르면 true — 파트 초안 뒤 1일자 정직원 재계약(결정 기록 14)', async () => {
+    const renewed = [
+      dbContract(7, 'PART_TIME', '2026-11-01', { endDate: d('2026-12-01') }),
+      dbContract(8, 'FULL_TIME', '2026-12-01'),
+    ];
+    expect(await sheetNeedsSplit(db(renewed) as never, sheet('DRAFTING'))).toBe(
+      true,
+    );
+  });
+
+  it('형태가 같고 참조 계약만 바뀐 장(1일자 파트 재계약)은 false', async () => {
+    const renewed = [
+      dbContract(7, 'PART_TIME', '2026-11-01', { endDate: d('2026-12-01') }),
+      dbContract(8, 'PART_TIME', '2026-12-01'),
+    ];
+    expect(await sheetNeedsSplit(db(renewed) as never, sheet('DRAFTING'))).toBe(
+      false,
     );
   });
 });

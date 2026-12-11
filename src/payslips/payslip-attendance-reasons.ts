@@ -251,13 +251,22 @@ export async function attendanceReviewReasons(
      * 기록도 보지 않는다(그 날들의 장이 알린다)
      */
     leadingBoundary?: boolean;
+    /** 첫 주 앞 날을 이 날부터만 본다(결정 기록 13, `employmentBoundaries`) — 그보다 앞 날은 다른 형태 장이 알린다 */
+    leadingFrom?: string | null;
   },
   now: Date = new Date(),
 ): Promise<Prisma.PayslipReviewReasonCreateManyPayslipInput[]> {
   const periodStart = ymd(basis.periodStartDate);
   const leadDays: string[] = [];
   if (!basis.leadingBoundary)
-    for (let d = mondayOf(periodStart); d < periodStart; d = addDay(d, 1))
+    for (
+      let d =
+        basis.leadingFrom && basis.leadingFrom > mondayOf(periodStart)
+          ? basis.leadingFrom
+          : mondayOf(periodStart);
+      d < periodStart;
+      d = addDay(d, 1)
+    )
       leadDays.push(d);
   const from = kstDayStart(basis.periodStartDate);
   const checkInFrom = kstDayStart(
