@@ -43,6 +43,8 @@ export class MyPayslipSummaryDto {
   periodEndDate: string;
   @ApiProperty({ enum: EmploymentType, enumName: 'EmploymentType' })
   employmentType: EmploymentType;
+  /** 기간이 그 달 1일 ~ 말일이 아님(고용 형태가 바뀌어 나눈 장, PAY-25). 앱은 라벨 규칙으로 제목을 만든다(「12월 · 파트타이머(12/1 ~ 12/6)」) */
+  isSplit: boolean;
   /** 보통 SENT. 발송 뒤 확정을 취소해 고치는 중이면 그때 상태(검토 중 · 확정) — correcting 이 true 다 */
   @ApiProperty({ enum: PayslipStatus, enumName: 'PayslipStatus' })
   status: PayslipStatus;
@@ -88,7 +90,7 @@ export class MyPayslipListResponseDto {
   thisMonth: MyPayslipThisMonthDto;
   /** 이름순 */
   stores: MyPayslipStoreDto[];
-  /** 점포 · 연도로 거른 명세서, 급여 기간 최신순 · 같은 달이면 최근에 받은(발송일) 것이 위 */
+  /** 점포 · 연도로 거른 명세서, 급여 기간의 달 최신순 · 같은 달이면 최근에 받은(발송일, 한국 날짜) 것이 위 · 같은 날이면 기간이 늦은 장이 위 */
   items: MyPayslipSummaryDto[];
 }
 

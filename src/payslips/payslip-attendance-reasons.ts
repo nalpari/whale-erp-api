@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { addDays, kstDayStart, kstToday } from '../staff-members/kst-date';
 import { addDay, mondayOf } from './pay-calculation';
+import { EMPLOYMENT_LABEL, monthDaySlash } from './payslip-shared';
 
 // 급여명세서 검토 대기 분류 가운데 출퇴근에서 나오는 셋(WHALEERP-229) — 출퇴근 누락(빠진 날 · 일수), 계약 만료 후 기록,
 // 확인 필요 기록 포함(ATT-11). 기간 중 계약 변경은 계약 수로 붙이고(`reviewReasonsOf`), 공제 미입력은 저장하지 않고 확정이
@@ -27,12 +28,53 @@ export const ATTENDANCE_REVIEW_REASONS = [
 
 export const NO_ATTENDANCE_DETAIL =
   '이번 급여 기간에 등록된 출퇴근 기록이 없습니다.';
+/** 아래 글자 전(WHALEERP-811 ~ 821)의 글자 — 마이그레이션 20261211144139 · 확정 취소가 이 글자만 지금 글자로 바꾼다 */
+export const OLD_MIXED_EMPLOYMENT_DETAIL =
+  '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
 /**
- * 고용형태가 섞인 기간의 「기간 중 계약 변경」 상세 — WHALEERP-811 마이그레이션의 REPLACE 결과와 글자까지 같다 — 바꾸면 이미
- * 저장된 사유와 갈리니 새 마이그레이션도 함께.
+ * 고용형태가 섞였는데 아직 나누지 않은 장(`needsSplit`)의 「기간 중 계약 변경」 상세(PAY-25, WHALEERP-821) — WHALEERP-821 데이터
+ * 마이그레이션(20261211144139_team3_payslip_needs_split_detail)의 UPDATE 결과와 글자까지 같다 — 바꾸면 이미 저장된 사유와 갈리니 새
+ * 마이그레이션도 함께.
  */
 export const MIXED_EMPLOYMENT_DETAIL =
-  '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
+  '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있습니다. 「출퇴근으로 다시 계산」을 누르면 고용 형태별로 명세서를 나눕니다.';
+
+/** 같은 달 장 하나의 기간 · 고용 형태 — 나눈 장 사유 문구용 */
+export interface SplitRange {
+  start: string;
+  end: string;
+  employmentType: EmploymentType;
+}
+
+/**
+ * 나눈 장의 「기간 중 계약 변경」 상세(PAY-25) — 같은 달 모든 장에 붙는다. 그 장 안에 같은 형태 계약이 둘 이상이면 계약 수 문장을 뒤에 붙인다
+ */
+export const splitDetail = (
+  ranges: readonly SplitRange[],
+  contractCount: number,
+) =>
+  `급여 기간 중 고용 형태가 바뀌어 명세서를 나눴습니다(${ranges
+    .map(
+      (r) =>
+        `${EMPLOYMENT_LABEL[r.employmentType]} ${monthDaySlash(r.start)} ~ ${monthDaySlash(r.end)}`,
+    )
+    .join(' · ')}). 공제는 [합계로 나눠 넣기]에 그달 합계를 넣어 나눠 주세요.` +
+  (contractCount > 1
+    ? ` 이 명세서 기간에 적용된 근로계약이 ${contractCount}건이어서, 날짜별로 해당 계약을 기준으로 나누어 계산했습니다.`
+    : '');
+/**
+ * 나눈 장 사유 글자의 기간 목록만 새 기간으로 바꾼다 — 뒤의 계약 수 문장은 그 장 것이라 그대로. 나눈 장 사유가 아니면 null
+ */
+export function withSplitRanges(
+  detail: string,
+  ranges: readonly SplitRange[],
+): string | null {
+  const head = splitDetail([], 0).split('(')[0];
+  const end = '나눠 주세요.';
+  const at = detail.indexOf(end);
+  if (!detail.startsWith(head) || at < 0) return null;
+  return splitDetail(ranges, 0) + detail.slice(at + end.length);
+}
 /** 상세에 날짜를 늘어놓는 최대 개수 — 넘으면 「외 N일」 */
 const LISTED_DAYS = 10;
 const WEEKDAYS: readonly Weekday[] = [
@@ -204,16 +246,31 @@ export async function attendanceReviewReasons(
     contractIds: readonly number[];
     periodStartDate: Date;
     periodEndDate: Date;
+    /**
+     * 기간 앞 날이 다른 고용 형태다(앞 경계, PAY-25) — 그 날들은 이 장 계산에 들지 않아(`weeksOf`) 앞 날의 퇴근 미등록 · 확인 필요
+     * 기록도 보지 않는다(그 날들의 장이 알린다)
+     */
+    leadingBoundary?: boolean;
+    /** 첫 주 앞 날을 이 날부터만 본다(결정 기록 13, `employmentBoundaries`) — 그보다 앞 날은 다른 형태 장이 알린다 */
+    leadingFrom?: string | null;
   },
   now: Date = new Date(),
 ): Promise<Prisma.PayslipReviewReasonCreateManyPayslipInput[]> {
   const periodStart = ymd(basis.periodStartDate);
   const leadDays: string[] = [];
-  for (let d = mondayOf(periodStart); d < periodStart; d = addDay(d, 1))
-    leadDays.push(d);
+  if (!basis.leadingBoundary)
+    for (
+      let d =
+        basis.leadingFrom && basis.leadingFrom > mondayOf(periodStart)
+          ? basis.leadingFrom
+          : mondayOf(periodStart);
+      d < periodStart;
+      d = addDay(d, 1)
+    )
+      leadDays.push(d);
   const from = kstDayStart(basis.periodStartDate);
   const checkInFrom = kstDayStart(
-    new Date(`${mondayOf(periodStart)}T00:00:00Z`),
+    new Date(`${leadDays[0] ?? periodStart}T00:00:00Z`),
   );
   const to = kstDayStart(addDays(basis.periodEndDate, 1));
   const [contracts, staff, checkIns, flagged, flaggedLead] = await Promise.all([
@@ -310,27 +367,30 @@ export async function attendanceReviewReasons(
 }
 
 /**
- * 명세서에 붙는 검토 대기 사유 모두 — 출퇴근 누락 · 기간 중 계약 변경(급여 기간에 걸친 계약이 둘 이상) · 그 밖의 출퇴근 사유 순.
- * 초안과 「출퇴근으로 다시 계산」이 같이 쓴다.
+ * 명세서에 붙는 검토 대기 사유 모두 — 출퇴근 누락 · 기간 중 계약 변경(급여 기간에 걸친 계약이 둘 이상, 또는 고용 형태가 바뀌어 나눈 장)
+ * · 그 밖의 출퇴근 사유 순. 초안과 「출퇴근으로 다시 계산」이 같이 쓴다. `split` 은 나눈 장일 때 같은 달 모든 장의 기간 · 형태(PAY-25).
  */
 export function reviewReasonsOf(
   attendance: readonly Prisma.PayslipReviewReasonCreateManyPayslipInput[],
   contractIds: readonly number[],
   mixed = false,
+  split: readonly SplitRange[] | null = null,
 ): Prisma.PayslipReviewReasonCreateManyPayslipInput[] {
+  const changed = (detail: string) => [
+    { reviewReason: 'CONTRACT_CHANGED' as const, detail },
+  ];
   return [
     ...attendance.filter((r) => r.reviewReason === 'MISSING_ATTENDANCE'),
-    ...(contractIds.length > 1
-      ? [
-          {
-            reviewReason: 'CONTRACT_CHANGED' as const,
-            // 고용형태가 섞이면 계산하지 않는다(calculatePay) — 맞게 계산된 것으로 읽히지 않게 문구를 가른다
-            detail: mixed
+    ...(split
+      ? changed(splitDetail(split, contractIds.length))
+      : contractIds.length > 1
+        ? // 고용형태가 섞인 채 나누지 않은 장은 계산하지 않는다(calculatePay) — 맞게 계산된 것으로 읽히지 않게 문구를 가른다
+          changed(
+            mixed
               ? MIXED_EMPLOYMENT_DETAIL
               : `급여 기간 중 적용된 근로계약이 ${contractIds.length}건이어서, 날짜별로 해당 계약을 기준으로 나누어 계산했습니다.`,
-          },
-        ]
-      : []),
+          )
+        : []),
     ...attendance.filter((r) => r.reviewReason !== 'MISSING_ATTENDANCE'),
   ];
 }

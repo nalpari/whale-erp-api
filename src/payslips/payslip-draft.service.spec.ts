@@ -8,8 +8,13 @@ import { Prisma } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import { AdminScopeService } from '../admin-scope/admin-scope.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { attendanceReviewReasons } from './payslip-attendance-reasons';
+import {
+  attendanceReviewReasons,
+  NO_ATTENDANCE_DETAIL,
+} from './payslip-attendance-reasons';
 import { calculatePayslip } from './payslip-calculation';
+import { payslipInsurance } from './payslip-insurance';
+import { employmentBoundaries } from './payslip-split';
 import { PayslipDraftService } from './payslip-draft.service';
 import { workBreakdownRows } from './payslip-shared';
 import type { PayBreakdown } from './pay-calculation';
@@ -29,6 +34,24 @@ jest.mock('./payslip-attendance-reasons', () => ({
   contractsEmploymentMixed: () => Promise.resolve(false),
 }));
 const attendanceReasons = attendanceReviewReasons as jest.Mock;
+// 고용 형태 경계(employmentBoundaries — 앞 · 뒤 날이 다른 형태)는 payslip-split.spec, 재계약 달의 경계 · 계산은 payslip-split-renewal.spec
+// 이 본다 — 기본은 경계 없음(PAY-25). 구간 나누기(splitSegments)는 흉내 내지 않고 실제 함수다
+jest.mock('./payslip-split', () => ({
+  ...jest.requireActual<object>('./payslip-split'),
+  employmentBoundaries: jest.fn(),
+}));
+const boundaries = employmentBoundaries as jest.Mock;
+const NO_BOUNDARY = { leadingBoundary: false, trailingBoundary: false };
+// 4대보험 가입(3.3% 를 켤 수 없음, PAY-03)은 payslip-insurance.spec 이 어느 계약에서 세는지 본다 — 기본은 미가입
+jest.mock('./payslip-insurance', () => ({
+  ...jest.requireActual<object>('./payslip-insurance'),
+  payslipInsurance: jest.fn(),
+}));
+const insurance = payslipInsurance as jest.Mock;
+const NOT_INSURED = {
+  isHealthPensionInsured: false,
+  isEmploymentInjuryInsured: false,
+};
 const NOTHING = {
   basePay: null,
   weeklyHolidayPay: null,
@@ -75,11 +98,15 @@ const BREAKDOWN: PayBreakdown = {
   ],
 };
 
-/** 근로계약의 식대 · 자가운전보조금 · 육아수당 칸이 빈 계약(ContractAllowances) */
+/** 근로계약의 식대 · 자가운전보조금 · 육아수당 칸이 빈 계약(ContractAllowances) — 구간 나누기가 읽는 시작 · 끝 칸도(기간 내내 효력) */
 const NO_ALLOWANCES = {
   mealAllowanceAmount: null,
   carAllowanceAmount: null,
   childcareAllowanceAmount: null,
+  startDate: null,
+  endDate: null,
+  status: 'SIGNED',
+  contractStatusHistories: [],
 };
 
 const staff = (over: object = {}) => ({
@@ -144,15 +171,18 @@ describe('PayslipDraftService', () => {
   let scope: { getManageableStores: jest.Mock };
   let prisma: {
     $transaction: jest.Mock;
+    $queryRaw: jest.Mock;
     staffMember: { findMany: jest.Mock };
     attendanceRecord: { findMany: jest.Mock; groupBy: jest.Mock };
     payslipItemMaster: { findMany: jest.Mock };
-    payslip: { findFirst: jest.Mock; create: jest.Mock };
+    payslip: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock };
     store: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
     calculate.mockReset().mockResolvedValue(NOTHING);
+    boundaries.mockReset().mockResolvedValue(NO_BOUNDARY);
+    insurance.mockReset().mockResolvedValue(NOT_INSURED);
     attendanceReasons.mockReset().mockResolvedValue([]);
     scope = {
       getManageableStores: jest.fn().mockResolvedValue({
@@ -165,6 +195,8 @@ describe('PayslipDraftService', () => {
     };
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      // 트랜잭션 안의 직원 행 잠금(SELECT … FOR UPDATE)
+      $queryRaw: jest.fn().mockResolvedValue([]),
       staffMember: { findMany: jest.fn().mockResolvedValue([staff()]) },
       attendanceRecord: {
         findMany: jest.fn().mockResolvedValue([{ staffMemberId: 30 }]),
@@ -173,6 +205,8 @@ describe('PayslipDraftService', () => {
       payslipItemMaster: { findMany: jest.fn().mockResolvedValue(MASTERS) },
       payslip: {
         findFirst: jest.fn().mockResolvedValue(null),
+        // 트랜잭션 안에서 다시 보는 그 달 장 — 기본은 없음
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ payslipId: 100 }),
       },
       store: {
@@ -259,6 +293,15 @@ describe('PayslipDraftService', () => {
             payslipId: null,
             hasAttendance: true,
             retiredDate: null,
+            // 만들 장 — 고용 형태가 바뀌지 않은 달은 그 달 전체 한 장(PAY-25)
+            segments: [
+              {
+                periodStartDate: '2026-02-01',
+                periodEndDate: '2026-02-28',
+                employmentType: 'PART_TIME',
+                contractId: 7,
+              },
+            ],
           },
           {
             staffMemberId: 31,
@@ -272,6 +315,7 @@ describe('PayslipDraftService', () => {
             hasAttendance: false,
             // 퇴직일(YYYY-MM-DD) — 화면이 「퇴직 · 퇴직 예정」을 보인다(WHALEERP-764)
             retiredDate: '2026-02-14',
+            segments: [],
           },
         ],
       });
@@ -467,6 +511,7 @@ describe('PayslipDraftService', () => {
     it('초안 — 작성 중 · 금액 0 · 계약 · 기간 · 출퇴근 참조 기간, 처리 이력 「초안 생성」', async () => {
       expect(await service.create(9, 30, '2026-10')).toEqual({
         payslipId: 100,
+        payslipIds: [100],
       });
       const { data } = created();
       expect(data).toMatchObject({
@@ -503,6 +548,7 @@ describe('PayslipDraftService', () => {
         periodStartDate: d('2026-10-01'),
         periodEndDate: d('2026-10-31'),
         isPremiumApplied: true,
+        boundaries: NO_BOUNDARY,
       });
       const { data } = created();
       expect(data).toMatchObject({
@@ -688,12 +734,14 @@ describe('PayslipDraftService', () => {
       attendanceReasons.mockResolvedValue([missing]);
       expect(await service.create(9, 30, '2026-10')).toEqual({
         payslipId: 100,
+        payslipIds: [100],
       });
       expect(attendanceReasons).toHaveBeenCalledWith(prisma, {
         staffMemberId: 30,
         contractIds: [7],
         periodStartDate: d('2026-10-01'),
         periodEndDate: d('2026-10-31'),
+        leadingBoundary: false,
       });
       expect(created().data.payslipReviewReasons.createMany.data).toEqual([
         missing,
@@ -752,11 +800,19 @@ describe('PayslipDraftService', () => {
       ]);
     });
 
-    it('동시에 같은 명세서를 만들어 유일 제약에 걸리면 409', async () => {
+    it('동시에 같은 명세서를 만들어 유일 제약에 걸리면 409 — 먼저 만든 그 달 장(기간이 가장 앞선 장) payslipId 를 다시 읽어 싣는다', async () => {
       prisma.payslip.create.mockRejectedValue(uniqueViolation());
+      const findFirst = jest.fn().mockResolvedValue({ payslipId: 77 });
+      Object.assign(prisma.payslip, { findFirst });
       await expect(service.create(9, 30, '2026-10')).rejects.toMatchObject({
-        response: { code: 'PAYSLIP_EXISTS' },
+        response: { code: 'PAYSLIP_EXISTS', payslipId: 77 },
       });
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ staffMemberId: 30 }) as unknown,
+          orderBy: [{ periodStartDate: 'asc' }, { payslipId: 'asc' }],
+        }),
+      );
     });
 
     it('제약 이름이 없으면 칸(staff_member_id · period_start_date)으로 본다 — 409', async () => {
@@ -798,6 +854,7 @@ describe('PayslipDraftService', () => {
       ...MASTERS.slice(2),
     ];
     const contract = (over: object = {}) => ({
+      ...NO_ALLOWANCES,
       contractId: 7,
       employmentType: 'FULL_TIME',
       mealAllowanceAmount: 200_000,
@@ -825,6 +882,16 @@ describe('PayslipDraftService', () => {
       ).toEqual({
         contractId: true,
         employmentType: true,
+        // 구간 나누기(PAY-25)가 읽는 시작 · 끝
+        startDate: true,
+        endDate: true,
+        status: true,
+        contractStatusHistories: {
+          where: { fromStatus: 'SIGNED', toStatus: 'ENDED' },
+          orderBy: { changedAt: 'desc' },
+          take: 1,
+          select: { changedAt: true },
+        },
         mealAllowanceAmount: true,
         carAllowanceAmount: true,
         childcareAllowanceAmount: true,
@@ -1025,6 +1092,201 @@ describe('PayslipDraftService', () => {
     });
   });
 
+  describe('고용 형태가 바뀐 달 — 구간마다 한 장(PAY-25, WHALEERP-821)', () => {
+    // 12/1 ~ 12/6 파트타이머 계약(7), 12/7 ~ 정직원 계약(8)
+    const mixed = () =>
+      staff({
+        contracts: [
+          {
+            ...NO_ALLOWANCES,
+            contractId: 8,
+            employmentType: 'FULL_TIME',
+            startDate: d('2026-12-07'),
+            mealAllowanceAmount: 200_000,
+          },
+          {
+            ...NO_ALLOWANCES,
+            contractId: 7,
+            employmentType: 'PART_TIME',
+            startDate: d('2026-11-01'),
+            endDate: d('2026-12-06'),
+          },
+        ],
+      });
+    const call = (i: number) =>
+      (prisma.payslip.create.mock.calls as unknown[][])[i][0] as {
+        data: Record<string, unknown> & {
+          payslipReviewReasons: { createMany: { data: unknown[] } };
+          payslipItems: { createMany: { data: Record<string, unknown>[] } };
+        };
+      };
+    const SPLIT_REASON = {
+      reviewReason: 'CONTRACT_CHANGED',
+      detail:
+        '급여 기간 중 고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 12/1 ~ 12/6 · 정직원 12/7 ~ 12/31). 공제는 [합계로 나눠 넣기]에 그달 합계를 넣어 나눠 주세요.',
+    };
+
+    beforeEach(() => {
+      prisma.staffMember.findMany.mockResolvedValue([mixed()]);
+      prisma.payslip.create
+        .mockResolvedValueOnce({ payslipId: 100 })
+        .mockResolvedValueOnce({ payslipId: 101 });
+    });
+
+    it('작성 대상의 segments 는 구간마다 한 줄 — 기간 · 형태 · 참조 계약', async () => {
+      const result = await service.candidates(9, '2026-12');
+      expect(result!.items[0]).toMatchObject({
+        employmentType: 'FULL_TIME',
+        contractId: 8,
+        segments: [
+          {
+            periodStartDate: '2026-12-01',
+            periodEndDate: '2026-12-06',
+            employmentType: 'PART_TIME',
+            contractId: 7,
+          },
+          {
+            periodStartDate: '2026-12-07',
+            periodEndDate: '2026-12-31',
+            employmentType: 'FULL_TIME',
+            contractId: 8,
+          },
+        ],
+      });
+    });
+
+    it('한 트랜잭션에서 직원 행을 잠그고 그 달 장이 없는지 다시 본 뒤 두 장을 만든다 — payslipIds 는 기간 순', async () => {
+      expect(await service.create(9, 30, '2026-12')).toEqual({
+        payslipId: 100,
+        payslipIds: [100, 101],
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.payslip.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            staffMemberId: 30,
+            periodStartDate: { gte: d('2026-12-01'), lt: d('2027-01-01') },
+          },
+        }),
+      );
+      expect(call(0).data).toMatchObject({
+        contractId: 7,
+        employmentType: 'PART_TIME',
+        periodStartDate: d('2026-12-01'),
+        periodEndDate: d('2026-12-06'),
+        attendanceStartDate: d('2026-12-01'),
+        attendanceEndDate: d('2026-12-06'),
+      });
+      expect(call(1).data).toMatchObject({
+        contractId: 8,
+        employmentType: 'FULL_TIME',
+        periodStartDate: d('2026-12-07'),
+        periodEndDate: d('2026-12-31'),
+        isWithholdingApplied: false,
+      });
+      // 참조 계약의 식대(PAY-24) — 정직원 장만 계약 8 의 금액
+      const meal = (i: number) =>
+        call(i).data.payslipItems.createMany.data.find(
+          (x) => x.payslipItemMasterId === 9,
+        );
+      expect(meal(0)).toMatchObject({ adjustedAmount: null });
+      expect(meal(1)).toMatchObject({ adjustedAmount: 200_000 });
+      // 장마다 「기간 중 계약 변경」에 같은 달 장들을 적는다
+      expect(call(0).data.payslipReviewReasons.createMany.data).toEqual([
+        SPLIT_REASON,
+      ]);
+      expect(call(1).data.payslipReviewReasons.createMany.data).toEqual([
+        SPLIT_REASON,
+      ]);
+      // 장마다 그 장 기간 계약으로 계산한다
+      expect(calculate).toHaveBeenNthCalledWith(
+        1,
+        prisma,
+        expect.objectContaining({
+          contractIds: [7],
+          employmentType: 'PART_TIME',
+          periodEndDate: d('2026-12-06'),
+        }),
+      );
+      expect(calculate).toHaveBeenNthCalledWith(
+        2,
+        prisma,
+        expect.objectContaining({
+          contractIds: [8],
+          employmentType: 'FULL_TIME',
+          periodStartDate: d('2026-12-07'),
+        }),
+      );
+    });
+
+    it('트랜잭션 안에서 그 달 장이 보이면 409 PAYSLIP_EXISTS(기간이 가장 앞선 장) — 만들지 않는다', async () => {
+      prisma.payslip.findMany.mockResolvedValue([{ payslipId: 77 }]);
+      await expect(service.create(9, 30, '2026-12')).rejects.toMatchObject({
+        response: { code: 'PAYSLIP_EXISTS', payslipId: 77 },
+      });
+      expect(prisma.payslip.create).not.toHaveBeenCalled();
+    });
+
+    it('일괄 작성은 장마다 한 줄 — 기간 · 형태 · isSplit', async () => {
+      expect(await service.bulkCreate(9, '2026-12')).toEqual({
+        created: [
+          {
+            payslipId: 100,
+            staffMemberId: 30,
+            staffName: '서지안',
+            hasMissingAttendance: false,
+            periodStartDate: '2026-12-01',
+            periodEndDate: '2026-12-06',
+            employmentType: 'PART_TIME',
+            isSplit: true,
+          },
+          {
+            payslipId: 101,
+            staffMemberId: 30,
+            staffName: '서지안',
+            hasMissingAttendance: false,
+            periodStartDate: '2026-12-07',
+            periodEndDate: '2026-12-31',
+            employmentType: 'FULL_TIME',
+            isSplit: true,
+          },
+        ],
+        skipped: [],
+      });
+    });
+
+    it('일괄 작성 중 트랜잭션 안에서 그 달 장이 보이면 이미 있음으로 건너뛴다', async () => {
+      prisma.payslip.findMany.mockResolvedValue([{ payslipId: 77 }]);
+      expect(await service.bulkCreate(9, '2026-12')).toEqual({
+        created: [],
+        skipped: [{ staffMemberId: 30, staffName: '서지안', reason: 'EXISTS' }],
+      });
+    });
+  });
+
+  describe('3.3% 시작값(PAY-03, WHALEERP-821)', () => {
+    it('4대보험 가입 계약인 파트타이머 장은 지난 명세서 값과 관계없이 꺼진 채로 시작한다', async () => {
+      insurance.mockResolvedValue({
+        isHealthPensionInsured: false,
+        isEmploymentInjuryInsured: true,
+      });
+      prisma.payslip.findFirst.mockResolvedValue({
+        isPremiumApplied: true,
+        isWithholdingApplied: true,
+        employmentType: 'PART_TIME',
+      });
+      await service.create(9, 30, '2026-10');
+      expect(created().data.isWithholdingApplied).toBe(false);
+      expect(insurance).toHaveBeenCalledWith(prisma, {
+        staffMemberId: 30,
+        periodStartDate: d('2026-10-01'),
+        periodEndDate: d('2026-10-31'),
+        employmentType: 'PART_TIME',
+      });
+    });
+  });
+
   describe('bulkCreate', () => {
     it('관리자 계정이 사용 중이 아니면 null', async () => {
       scope.getManageableStores.mockResolvedValue(null);
@@ -1045,6 +1307,26 @@ describe('PayslipDraftService', () => {
       prisma.payslip.create
         .mockResolvedValueOnce({ payslipId: 100 })
         .mockResolvedValueOnce({ payslipId: 101 });
+      // 최하준은 그 장 기간에 출퇴근 기록이 없다 — 「출퇴근 누락」(기록 없음) 사유
+      attendanceReasons.mockImplementation(
+        (_db, b: { staffMemberId: number }) =>
+          Promise.resolve(
+            b.staffMemberId === 33
+              ? [
+                  {
+                    reviewReason: 'MISSING_ATTENDANCE',
+                    detail: NO_ATTENDANCE_DETAIL,
+                  },
+                ]
+              : [],
+          ),
+      );
+      const month = {
+        periodStartDate: '2026-10-01',
+        periodEndDate: '2026-10-31',
+        employmentType: 'PART_TIME',
+        isSplit: false,
+      };
       expect(await service.bulkCreate(9, '2026-10')).toEqual({
         created: [
           {
@@ -1052,12 +1334,14 @@ describe('PayslipDraftService', () => {
             staffMemberId: 30,
             staffName: '서지안',
             hasMissingAttendance: false,
+            ...month,
           },
           {
             payslipId: 101,
             staffMemberId: 33,
             staffName: '최하준',
             hasMissingAttendance: true,
+            ...month,
           },
         ],
         skipped: [

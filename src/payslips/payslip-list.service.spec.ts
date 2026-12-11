@@ -9,12 +9,16 @@ import {
 import { PERSONAL_DATA_KEY } from '../common/personal-data-key.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { PayslipListService } from './payslip-list.service';
-import { validContractWhere } from './payslip-attendance-reasons';
 import {
   HQ_SHARING_CONSENTED,
   HQ_SHARING_CONSENT_VERSION,
 } from '../admin-scope/hq-sharing';
-import { payslipInsurance, payslipInsuranceMany } from './payslip-insurance';
+import {
+  insuredPayslipIds,
+  payslipInsurance,
+  payslipInsuranceMany,
+} from './payslip-insurance';
+import { loadSplitGroup, sheetNeedsSplit } from './payslip-split';
 
 // 4대보험 가입 여부를 어느 계약에서 세는지는 payslip-insurance.spec 이 본다. 여기서는 기본으로 둘 다 가입(줄이 모두 보이는 예전
 // 동작)이고, 미가입은 그 시험에서 바꾼다(WHALEERP-756)
@@ -22,6 +26,7 @@ jest.mock('./payslip-insurance', () => ({
   ...jest.requireActual<object>('./payslip-insurance'),
   payslipInsurance: jest.fn(),
   payslipInsuranceMany: jest.fn(),
+  insuredPayslipIds: jest.fn(),
 }));
 const BOTH_INSURED = {
   isHealthPensionInsured: true,
@@ -29,9 +34,30 @@ const BOTH_INSURED = {
 };
 const insuranceOne = payslipInsurance as jest.Mock;
 const insuranceMany = payslipInsuranceMany as jest.Mock;
+// 금액 미입력의 4대보험 가입은 장 기간 계약으로 미리 가른 명세서 id 다(어느 계약에서 세는지는 payslip-insurance.spec)
+const insuredIds = insuredPayslipIds as jest.Mock;
+const INSURED_IDS = {
+  isHealthPensionInsured: [40],
+  isEmploymentInjuryInsured: [41],
+};
 beforeEach(() => {
+  insuredIds.mockReset().mockResolvedValue(INSURED_IDS);
   insuranceOne.mockReset().mockResolvedValue(BOTH_INSURED);
   insuranceMany.mockReset().mockResolvedValue(() => BOTH_INSURED);
+});
+
+// 나누지 않은 섞인 장 판정(sheetNeedsSplit) · 같은 달 묶음 읽기(loadSplitGroup — 과세 지급액 · 장마다 4대보험)는 payslip-split.spec 이
+// 본다. 기본은 섞이지 않은 장 · 묶음 없음(PAY-25)
+jest.mock('./payslip-split', () => ({
+  ...jest.requireActual<object>('./payslip-split'),
+  sheetNeedsSplit: jest.fn(),
+  loadSplitGroup: jest.fn(),
+}));
+const needsSplit = sheetNeedsSplit as jest.Mock;
+const splitGroup = loadSplitGroup as jest.Mock;
+beforeEach(() => {
+  needsSplit.mockReset().mockResolvedValue(false);
+  splitGroup.mockReset().mockResolvedValue([]);
 });
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -378,8 +404,11 @@ describe('PayslipListService', () => {
       const args = firstArg(prisma.payslip.findMany);
       expect(args.skip).toBe(100);
       expect(args.take).toBe(50);
+      // 같은 직원의 같은 달 장(나눈 장, PAY-25)은 기간 순으로 붙는다
       expect(args.orderBy).toEqual([
         { staffMember: { name: 'asc' } },
+        { staffMemberId: 'asc' },
+        { periodStartDate: 'asc' },
         { payslipId: 'asc' },
       ]);
       expect(prisma.payslip.count).toHaveBeenCalledWith({ where: args.where });
@@ -494,6 +523,7 @@ describe('PayslipListService', () => {
           periodStartDate: '2026-09-01',
           periodEndDate: '2026-09-30',
           employmentType: 'PART_TIME',
+          isSplit: false,
           isAttendanceConfirmed: true,
           status: 'SENT',
           lastSentAt: new Date('2026-10-10T01:00:00.000Z'),
@@ -501,6 +531,49 @@ describe('PayslipListService', () => {
         },
       ]);
       expect(result!.total).toBe(1);
+    });
+
+    it('나눈 장(기간이 그 달 1일 ~ 말일이 아님)은 isSplit · 실제 기간(PAY-25)', async () => {
+      prisma.payslip.findMany.mockResolvedValue([
+        row({ periodEndDate: d('2026-09-06') }),
+        row({ payslipId: 41, periodStartDate: d('2026-09-07') }),
+      ]);
+      const result = await service.list(9, { month });
+      expect(
+        result!.items.map((i) => [
+          i.periodStartDate,
+          i.periodEndDate,
+          i.isSplit,
+        ]),
+      ).toEqual([
+        ['2026-09-01', '2026-09-06', true],
+        ['2026-09-07', '2026-09-30', true],
+      ]);
+    });
+
+    it('가린 직원의 나눈 두 장은 두 줄 모두 그 달 1일 ~ 말일 · isSplit false · 형태 null — 바뀐 날이 드러나지 않게(결정 기록 9). 동의 직원은 실제 기간 · true', async () => {
+      prisma.payslip.findMany.mockResolvedValue([
+        // 가맹 점포(6) 동의 안 함 — BM 에게 가려진다
+        row({ payslipId: 41, storeId: 6, periodEndDate: d('2026-09-06') }),
+        row({ payslipId: 42, storeId: 6, periodStartDate: d('2026-09-07') }),
+        row({ payslipId: 43, periodEndDate: d('2026-09-06') }),
+        row({ payslipId: 44, periodStartDate: d('2026-09-07') }),
+      ]);
+      const result = await service.list(9, { month });
+      expect(
+        result!.items.map((i) => [
+          i.isMasked,
+          i.periodStartDate,
+          i.periodEndDate,
+          i.isSplit,
+          i.employmentType,
+        ]),
+      ).toEqual([
+        [true, '2026-09-01', '2026-09-30', false, null],
+        [true, '2026-09-01', '2026-09-30', false, null],
+        [false, '2026-09-01', '2026-09-06', true, 'PART_TIME'],
+        [false, '2026-09-07', '2026-09-30', true, 'PART_TIME'],
+      ]);
     });
 
     it('발송일은 성공한 발송 중 가장 늦은 것 하나만 읽는다', async () => {
@@ -715,18 +788,8 @@ describe('PayslipListService', () => {
       itemCategory: 'BASIC',
       payslipItemMaster: { itemCode: { in: codes } },
     });
-    const insured = (field: string) => ({
-      staffMember: {
-        contracts: {
-          some: {
-            [field]: true,
-            ...validContractWhere(
-              new Date('2026-09-01T00:00:00.000Z'),
-              new Date('2026-09-30T00:00:00.000Z'),
-            ),
-          },
-        },
-      },
+    const insured = (field: keyof typeof INSURED_IDS) => ({
+      payslipId: { in: INSURED_IDS[field] },
     });
 
     it('검토 대기만 — 확인 안 한 사유 넷 중 하나가 남았거나 보이는 공제가 빈 명세서, BM · BA 에게 가린 줄은 뺀다 · 건수도 가린 줄을 뺀다', async () => {
@@ -880,6 +943,7 @@ describe('PayslipListService', () => {
           periodStartDate: '2026-09-01',
           periodEndDate: '2026-09-30',
           employmentType: null,
+          isSplit: false,
           isAttendanceConfirmed: null,
           status: null,
           lastSentAt: null,
@@ -1114,6 +1178,12 @@ describe('PayslipListService', () => {
         status: 'REVIEWING',
         isPremiumApplied: true,
         isWithholdingApplied: true,
+        isSplit: false,
+        taxableGrossAmount: 1_000_000,
+        needsSplit: false,
+        siblings: [],
+        splitTotals: null,
+        deductionSplit: null,
         isHealthPensionInsured: true,
         isEmploymentInjuryInsured: true,
         grossPayAmount: 1_000_000,
@@ -1386,6 +1456,179 @@ describe('PayslipListService', () => {
         { sentAt: 'asc' },
         { payslipDispatchId: 'asc' },
       ]);
+    });
+
+    describe('고용 형태가 바뀌어 나눈 장(PAY-25, WHALEERP-821)', () => {
+      const line = (
+        payslipItemId: number,
+        itemCode: string,
+        over: object = {},
+      ) => ({
+        payslipItemId,
+        payslipItemMasterId: payslipItemId,
+        itemCategory: 'BASIC',
+        itemName: itemCode,
+        isTaxFree: false,
+        isEntered: false,
+        adjustedAmount: null,
+        calculatedAmount: null,
+        payslipItemMaster: { itemCode },
+        ...over,
+      });
+      const sheet = (over: object) => ({
+        payslipId: 40,
+        staffMemberId: 30,
+        periodStartDate: d('2026-09-01'),
+        periodEndDate: d('2026-09-06'),
+        employmentType: 'PART_TIME',
+        status: 'REVIEWING',
+        isWithholdingApplied: false,
+        grossPayAmount: 500_000,
+        totalDeductionAmount: 0,
+        netPayAmount: 500_000,
+        updatedAt: new Date('2026-10-02T00:00:00.000Z'),
+        payslipItems: [line(1, 'INCOME_TAX')],
+        taxableGrossAmount: 500_000,
+        insurance: {
+          isHealthPensionInsured: false,
+          isEmploymentInjuryInsured: false,
+        },
+        ...over,
+      });
+      const group = [
+        sheet({}),
+        sheet({
+          payslipId: 41,
+          periodStartDate: d('2026-09-07'),
+          periodEndDate: d('2026-09-30'),
+          employmentType: 'FULL_TIME',
+          grossPayAmount: 1_200_000,
+          netPayAmount: 1_200_000,
+          taxableGrossAmount: 1_000_000,
+          payslipItems: [line(1, 'INCOME_TAX', { payslipItemId: 2 })],
+        }),
+      ];
+
+      beforeEach(() => {
+        prisma.payslip.findUniqueOrThrow.mockResolvedValue(
+          detailRow({
+            periodEndDate: d('2026-09-06'),
+            isWithholdingApplied: false,
+          }),
+        );
+        splitGroup.mockResolvedValue(group);
+        // 범위 확인(첫 읽기)과 같은 달 마지막 장 읽기(확정할 수 있는 날)
+        prisma.payslip.findFirst.mockImplementation(
+          (args: { select: Record<string, unknown> }) =>
+            Promise.resolve(
+              args.select.periodEndDate
+                ? {
+                    periodStartDate: d('2026-09-07'),
+                    periodEndDate: d('2026-09-30'),
+                    employmentType: 'FULL_TIME',
+                  }
+                : {
+                    storeId: 5,
+                    staffMember: { account: { isHqSharingConsented: false } },
+                  },
+            ),
+        );
+      });
+
+      it('같은 달 장 카드 · 합계 · 나눌 수 있는 공제를 준다 — 상세의 과세 지급액은 비과세 지급 줄을 뺀 값', async () => {
+        const result = await service.findOne(9, 40);
+        expect(splitGroup).toHaveBeenCalledWith(prisma, 30, d('2026-09-01'));
+        expect(result).toMatchObject({
+          isSplit: true,
+          needsSplit: false,
+          siblings: [
+            {
+              payslipId: 40,
+              periodStartDate: '2026-09-01',
+              periodEndDate: '2026-09-06',
+              employmentType: 'PART_TIME',
+              status: 'REVIEWING',
+              taxableGrossAmount: 500_000,
+            },
+            {
+              payslipId: 41,
+              periodStartDate: '2026-09-07',
+              periodEndDate: '2026-09-30',
+              employmentType: 'FULL_TIME',
+              taxableGrossAmount: 1_000_000,
+            },
+          ],
+          splitTotals: {
+            taxableGrossAmount: 1_500_000,
+            grossPayAmount: 1_700_000,
+            totalDeductionAmount: 0,
+            netPayAmount: 1_700_000,
+          },
+          deductionSplit: {
+            items: [
+              {
+                payslipItemMasterId: 1,
+                itemCode: 'INCOME_TAX',
+                itemName: 'INCOME_TAX',
+                payslipIds: [40, 41],
+              },
+            ],
+            isStale: false,
+          },
+        });
+      });
+
+      it('참여 장이 모두 넣었고 지금 과세 지급액으로 다시 나눈 몫과 다르면 isStale — 같으면 false', async () => {
+        const entered = (a: number, b: number) => [
+          {
+            ...group[0],
+            payslipItems: [
+              line(1, 'INCOME_TAX', { isEntered: true, adjustedAmount: a }),
+            ],
+          },
+          {
+            ...group[1],
+            payslipItems: [
+              line(1, 'INCOME_TAX', {
+                payslipItemId: 2,
+                isEntered: true,
+                adjustedAmount: b,
+              }),
+            ],
+          },
+        ];
+        splitGroup.mockResolvedValue(entered(10_000, 20_000));
+        expect((await service.findOne(9, 40))!.deductionSplit?.isStale).toBe(
+          false,
+        );
+        splitGroup.mockResolvedValue(entered(15_000, 15_000));
+        expect((await service.findOne(9, 40))!.deductionSplit?.isStale).toBe(
+          true,
+        );
+      });
+
+      it('확정할 수 있는 날은 같은 달 마지막 장 기준 — 모든 장이 같은 값', async () => {
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          confirmableFrom: '2026-10-01',
+        });
+      });
+
+      it('나누지 않은 섞인 장이면 needsSplit — 확정과 같은 함수', async () => {
+        prisma.payslip.findUniqueOrThrow.mockResolvedValue(detailRow());
+        needsSplit.mockResolvedValue(true);
+        await expect(service.findOne(9, 40)).resolves.toMatchObject({
+          isSplit: false,
+          needsSplit: true,
+          siblings: [],
+          splitTotals: null,
+          deductionSplit: null,
+        });
+        expect(needsSplit).toHaveBeenCalledWith(
+          prisma,
+          expect.objectContaining({ payslipId: 40, status: 'REVIEWING' }),
+        );
+        expect(splitGroup).not.toHaveBeenCalled();
+      });
     });
 
     it('확정할 수 있는 첫날 — 기간 중 퇴직하면 퇴직 다음 날, 작성 중도 준다(WHALEERP-690)', async () => {

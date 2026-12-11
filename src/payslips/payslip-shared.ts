@@ -1,5 +1,9 @@
 import { InternalServerErrorException } from '@nestjs/common';
-import type { PayslipItemCategory, Prisma } from '@prisma/client';
+import type {
+  EmploymentType,
+  PayslipItemCategory,
+  Prisma,
+} from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { matchesStoreScope } from '../stores/store-scope-type';
 import type { PayslipWorkBreakdownDto } from './dto/payslip.response.dto';
@@ -50,6 +54,25 @@ export const amountOf = (l: {
   calculatedAmount: number | null;
 }) => (l.isEntered ? (l.adjustedAmount ?? l.calculatedAmount ?? 0) : null);
 
+/**
+ * 과세 지급액(PAY-25) — 지급 총액에서 비과세 지급 줄(isTaxFree)의 금액을 뺀 값. 지급 줄은 늘 보이므로 지급 총액에 든 비과세 줄을 뺀다.
+ * [합계로 나눠 넣기]의 비율 기준이다(정직원 장에만 식대가 있어도 비율에 넣지 않는다)
+ */
+export const taxableGrossOf = (
+  grossPayAmount: number,
+  lines: readonly {
+    itemCategory: PayslipItemCategory;
+    isTaxFree: boolean;
+    isEntered: boolean;
+    adjustedAmount: number | null;
+    calculatedAmount: number | null;
+  }[],
+) =>
+  grossPayAmount -
+  lines
+    .filter((l) => l.itemCategory === 'EARNING' && l.isTaxFree)
+    .reduce((s, l) => s + (amountOf(l) ?? 0), 0);
+
 /** 3.3% 원천징수를 켜면 빠지는 기본 공제 — 3.3% 가 사업소득세 3% + 지방소득세 0.3% 라서다(PAY-03). */
 export const REPLACED_BY_WITHHOLDING = new Set([
   'INCOME_TAX',
@@ -67,8 +90,9 @@ export const HEALTH_PENSION_ITEM_CODES = new Set([
 export const EMPLOYMENT_INJURY_ITEM_CODES = new Set(['EMPLOYMENT_INSURANCE']);
 
 /**
- * 명세서의 4대보험 가입 여부 — 급여 기간에 효력이 있던 근로계약(`validContractWhere`) 가운데 하나라도 그 칸을 체크했으면 true
- * (payslip-insurance.ts, WHALEERP-756). 계약 칸이 null 이면 체크하지 않은 것으로 본다.
+ * 명세서의 4대보험 가입 여부 — 장의 계약 목록(장 구간과 고용 형태가 같은, 장 기간에 효력이 있던 계약 `validContractWhere`. 나누기
+ * 전 섞인 장은 장 기간 계약 전부) 가운데 하나라도 그 칸을 체크했으면 true(payslip-insurance.ts, WHALEERP-756 · 821). 계약 칸이 null 이면
+ * 체크하지 않은 것으로 본다.
  */
 export interface PayslipInsurance {
   isHealthPensionInsured: boolean;
@@ -349,3 +373,13 @@ export function workBreakdownOf(
     isDifferentFromItems,
   };
 }
+
+/** 장 이름 · 사유 · 메일에 쓰는 고용 형태 글자(PAY-25) */
+export const EMPLOYMENT_LABEL: Record<EmploymentType, string> = {
+  FULL_TIME: '정직원',
+  PART_TIME: '파트타이머',
+};
+
+/** 「12/1」 — `YYYY-MM-DD` 의 월 · 일, 0 을 채우지 않는다(PAY-25 장 이름 · 사유) */
+export const monthDaySlash = (day: string) =>
+  `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;

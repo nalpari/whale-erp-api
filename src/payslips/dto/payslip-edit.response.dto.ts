@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { PayslipItemCategory } from '@prisma/client';
+import { EmploymentType, PayslipItemCategory } from '@prisma/client';
+import {
+  PAYSLIP_SPLIT_ITEM_CODES,
+  type PayslipSplitItemCode,
+} from './payslip.response.dto';
 
 /** 「항목 추가」로 붙일 수 있는 추가 공제 — 사용 중인 급여 항목(ADDITIONAL), 순서대로 */
 export class PayslipAdditionalItemDto {
@@ -50,6 +54,55 @@ export class PayslipPreviousDto {
 }
 
 export class PayslipPreviousResponseDto {
-  /** 같은 직원의 지난 명세서(급여 기간이 앞선 것 중 가장 늦은 것). 없으면 null */
+  /** 같은 직원 · 같은 고용 형태의, 그 장의 달 1일보다 앞선 명세서 가운데 가장 늦은 것. 없으면 null */
   previous: PayslipPreviousDto | null;
+}
+
+/** [합계로 나눠 넣기] 한 장의 몫 */
+export class PayslipSplitShareDto {
+  payslipId: number;
+  amount: number;
+  /** 지금 그 칸 값. 미입력이면 null */
+  previousAmount: number | null;
+  /** 끝전을 받은 장 */
+  isRemainder: boolean;
+}
+
+/** [합계로 나눠 넣기] 항목 하나의 나눈 결과 */
+export class PayslipSplitAllocationDto {
+  payslipItemMasterId: number;
+  @ApiProperty({
+    enum: PAYSLIP_SPLIT_ITEM_CODES,
+    enumName: 'PayslipSplitItemCode',
+  })
+  itemCode: PayslipSplitItemCode;
+  itemName: string;
+  total: number;
+  /** 참여 장, 기간 순 */
+  shares: PayslipSplitShareDto[];
+}
+
+/** [합계로 나눠 넣기] 같은 달 장 하나 */
+export class PayslipSplitSheetResultDto {
+  payslipId: number;
+  /** YYYY-MM-DD */
+  periodStartDate: string;
+  /** YYYY-MM-DD */
+  periodEndDate: string;
+  @ApiProperty({ enum: EmploymentType, enumName: 'EmploymentType' })
+  employmentType: EmploymentType;
+  taxableGrossAmount: number;
+  /** 저장했으면 저장 뒤 값, dryRun 이면 그대로 */
+  updatedAt: Date;
+}
+
+/** [합계로 나눠 넣기] 결과(PAY-25) */
+export class SplitPayslipDeductionsResponseDto {
+  dryRun: boolean;
+  /** 과세 지급액 합계(참여 장과 관계없이 묶음 전체) — 창의 「합계 기준」 표시용 */
+  taxableGrossTotal: number;
+  /** 기간 순 */
+  sheets: PayslipSplitSheetResultDto[];
+  /** totals 순서 */
+  allocations: PayslipSplitAllocationDto[];
 }

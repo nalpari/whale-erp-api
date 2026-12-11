@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsInt,
@@ -104,4 +105,54 @@ export class PayslipStatusChangeDto {
   /** 상세 응답의 updatedAt 그대로 — 그사이 누가 고쳤으면 409 */
   @IsUpdatedAt()
   updatedAt: string;
+}
+
+/** [합계로 나눠 넣기] 같은 달 장 하나 — 상세 siblings 의 id · updatedAt 그대로 */
+export class PayslipSplitSheetDto {
+  @IsInt()
+  @Min(1)
+  @Max(MAX_INT)
+  payslipId: number;
+
+  /** 상세 siblings[].updatedAt 그대로 */
+  @IsUpdatedAt()
+  updatedAt: string;
+}
+
+/** [합계로 나눠 넣기] 항목 하나의 그달 합계 */
+export class PayslipSplitTotalDto {
+  @IsInt()
+  @Min(1)
+  @Max(MAX_INT)
+  payslipItemMasterId: number;
+
+  /** 그달 합계(원). 0 이면 모든 참여 장에 0 */
+  @IsInt()
+  @Min(0)
+  @Max(PAYSLIP_AMOUNT_MAX)
+  amount: number;
+}
+
+/** [합계로 나눠 넣기](PAY-25) — 그달 합계를 장들의 과세 지급액 비율로 나눈다. 미리 보기(dryRun)와 저장이 같은 본문이다 */
+export class SplitPayslipDeductionsDto {
+  /** true 면 저장하지 않고 나눈 결과만 돌려준다(창의 미리 보기). 기본 false */
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
+
+  /** 같은 달 모든 장 — 빠지거나 남는 장이 있으면 409 SPLIT_SHEETS_MISMATCH */
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => PayslipSplitSheetDto)
+  sheets: PayslipSplitSheetDto[];
+
+  /** 나눌 항목마다 합계. 상세 deductionSplit.items 에 있는 항목만 */
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => PayslipSplitTotalDto)
+  totals: PayslipSplitTotalDto[];
 }

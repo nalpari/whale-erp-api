@@ -83,10 +83,27 @@ export interface PayInput {
   /** 연장 · 야간 · 휴일 가산 적용(명세서 값, PAY-05) */
   isPremiumApplied: boolean;
   /**
-   * 급여 기간에 걸친 계약의 고용형태가 섞였다(정직원 ↔ 파트타이머). 정직원 식(월 기본시간 · 일할)과 파트타이머 식(실근무 · 계약 요일 ·
-   * 주휴)을 날마다 나눠 쓰는 규칙이 정해지지 않아 기본급 · 주휴 · 연장을 계산하지 않는다(null — 관리자가 넣는다, PR #159 리뷰)
+   * 장의 계약 목록에 고용형태가 섞였다(정직원 ↔ 파트타이머). 고용 형태가 바뀐 달은 구간마다 장을 나눠 만들어(PAY-25,
+   * WHALEERP-821) 장 기간 안에서는 섞이지 않는다. 나누기 전 섞인 장(옛 명세서 · 작성 뒤 다른 형태 계약 체결)만 여기에 오고 — 「출퇴근으로 다시 계산」이 나눌 때까지
+   * 상세 `needsSplit` 로 알린다 — 지금처럼 기본급 · 주휴 · 연장을 계산하지 않는다(null)
    */
   isEmploymentMixed?: boolean;
+  /**
+   * 기간 앞 날(첫날 전날)이 다른 고용 형태다(앞 경계, PAY-25) — 달 중간 고용 형태 변경의 뒷 장, 또는 그 달 1일에 앞 달 마지막 계약과
+   * 형태가 다를 때. 주휴 · 주 40시간이 첫 주의 앞 날을 더하지 않는다(그 장 날만으로 판정, 앞 달이 맡음도 없다)
+   */
+  leadingBoundary?: boolean;
+  /**
+   * 첫 주 앞 날을 이 날부터만 본다(결정 기록 13, `employmentBoundaries`) — 1일에 시작하는 장의 앞 달 날 가운데 이 장과 형태가 다른 날의
+   * 다음 날. 그보다 앞 날은 다른 형태 장의 몫이라 주휴 · 앞 달이 맡음 · 주 40시간 · 앞 달 근무 연장 가산에 넣지 않는다. 없으면 앞 날 전부
+   */
+  leadingFrom?: string | null;
+  /**
+   * 기간 뒤 날(마지막 날 다음 날)이 다른 고용 형태다(뒤 경계, PAY-25) — 달 중간 고용 형태 변경의 앞 장, 또는 다음 달 1일 계약과 형태가
+   * 다를 때. 마지막 주를 다음 달 · 다음 장으로 넘기지 않고 이 장이 판정한다(못 채우면 「소정 주 15시간 미만」 · 「결근」). 같은 형태
+   * 앞 날(앞 달)은 달 걸친 주 규칙대로 — 앞 달이 맡지 않았으면 함께 본다
+   */
+  trailingBoundary?: boolean;
 }
 
 /** 명세서 한 줄의 계산 근거(WHALEERP-755) — 쓴 시간(분)과 한 줄 계산식. 계산하지 않은 항목은 둘 다 null */
@@ -296,6 +313,12 @@ export function roundDiv(numerator: number, denominator: number): number {
 const weekOf = (monday: string) =>
   Array.from({ length: 7 }, (_, i) => addDay(monday, i));
 
+/** 급여 기간 첫날이 든 달의 역일 수 — 정직원 일할 분모(PAY-22 · PAY-25: 나눈 장도 그 달 역일로 나눈다) */
+const monthDaysOf = (day: string) =>
+  new Date(
+    Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0),
+  ).getUTCDate();
+
 const periodDays = (input: PayInput) => {
   const out: string[] = [];
   for (let d = input.periodStart; d <= input.periodEnd; d = addDay(d, 1))
@@ -361,6 +384,8 @@ function holidayQualifies(input: PayInput, days: readonly string[]): boolean {
 /**
  * 급여 기간에 걸친 주(월~일)마다 이 기간이 맡는 몫(PAY-04, 2026-10-26 재영). 달을 걸친 주는 앞 달 몫의 날만으로 주휴 조건을
  * 채우면 앞 달이, 못 채우면 다음 달이 주 전체로 맡는다 — 앞 달 명세서는 다음 달 기록 없이 정할 수 있다.
+ * 고용 형태 경계(PAY-25)에서는 넘기지 않는다 — 앞 경계면 첫 주에 앞 날을 더하지 않고, 뒤 경계면 마지막 주를 다음 장으로 넘기지
+ * 않고 맡는다(첫 주이기도 하면 같은 형태 앞 날은 앞 달이 맡지 않았을 때 함께 본다).
  * - `days` 주휴 조건 · 주 40시간을 볼 날. 맡지 않는 주는 빈 배열이다.
  * - `settled` 앞 달이 맡은 주의 앞 달 몫 — 주 40시간 연장은 주 전체 몫에서 앞 달이 이미 센 만큼을 빼고 센다.
  */
@@ -374,12 +399,26 @@ function weeksOf(
     monday <= input.periodEnd;
     monday = addDay(monday, 7)
   ) {
-    const week = weekOf(monday);
-    const before = week.filter((d) => d < input.periodStart);
+    // 앞 날은 이 장과 같은 형태가 이어진 날부터만(leadingFrom, 결정 기록 13)
+    const week = weekOf(monday).filter(
+      (d) => !input.leadingFrom || d >= input.leadingFrom,
+    );
+    // 앞 경계면 앞 날은 다른 고용 형태의 날이라 보지 않는다
+    const before = input.leadingBoundary
+      ? []
+      : week.filter((d) => d < input.periodStart);
     const inside = week.filter(
       (d) => d >= input.periodStart && d <= input.periodEnd,
     );
-    if (week[6] > input.periodEnd)
+    if (week[6] > input.periodEnd && input.trailingBoundary)
+      // 뒤 경계 주 — 넘길 곳이 없어 이 장이 맡는다. 같은 형태 앞 날(앞 달)은 달 걸친 주 규칙 그대로(PAY-25): 앞 달 몫으로 조건을
+      // 채웠으면 앞 달이 맡았고, 아니면 앞 달이 넘긴 것이라 앞 날과 이 장 날을 함께 본다(예: 8/31 · 9/1 파트, 9/2 정직원 — 9월 파트 장이 16시간으로)
+      out.push(
+        before.length && holidayQualifies(input, before)
+          ? { monday, days: [], settled: before }
+          : { monday, days: [...before, ...inside], settled: null },
+      );
+    else if (week[6] > input.periodEnd)
       // 다음 달에 걸친 주 — 이 달 몫으로 조건을 채울 때만 이 달이 맡는다
       out.push({
         monday,
@@ -388,7 +427,14 @@ function weeksOf(
       });
     else if (before.length && holidayQualifies(input, before))
       out.push({ monday, days: [], settled: before });
-    else out.push({ monday, days: week, settled: null });
+    else
+      out.push({
+        monday,
+        days: input.leadingBoundary
+          ? week.filter((d) => d >= input.periodStart)
+          : week,
+        settled: null,
+      });
   }
   return out;
 }
@@ -425,7 +471,12 @@ function overtimeByDay(input: PayInput): Map<string, number> {
   for (const day of periodDays(input))
     add(day, (input.worked[day] ?? 0) - capOf(day));
   for (const { days, settled } of weeksOf(input)) {
-    const week = settled ? weekOf(settled[0]) : days;
+    // 앞 달이 맡은 주는 주 전체 몫(앞 날은 leadingFrom 부터, 결정 기록 13)에서 앞 달 몫을 뺀다
+    const week = settled
+      ? weekOf(mondayOf(settled[0])).filter(
+          (d) => !input.leadingFrom || d >= input.leadingFrom,
+        )
+      : days;
     let rest = settled
       ? weeklyOver(week) - weeklyOver(settled)
       : weeklyOver(days);
@@ -538,7 +589,7 @@ function daysByContract(
 /**
  * 기본급 · 주휴수당 · 연장근로수당. 급여 기간 중 근로계약이 바뀌면 날마다 그날 효력이 있는 계약으로 나눠 계산한다(2026-10-26 재영).
  * - 정직원: 기본급은 시급 × 월 기본시간(근로계약의 월급, 주휴 포함)이라 주휴수당은 0 이다. 계약마다 그 월급 × 그 계약이
- *   효력인 역일 수 ÷ 기간 역일 수로 나눠 더하고, 급여 기간 중간에 입사 · 퇴사하면 재직 중인 날만 센다(PAY-22) — 계약이 하나면
+ *   효력인 역일 수 ÷ 그 달 역일 수로 나눠 더하고(고용 형태가 바뀌어 나눈 장도 그 달 역일로, PAY-25), 급여 기간 중간에 입사 · 퇴사하면 재직 중인 날만 센다(PAY-22) — 계약이 하나면
  *   지금까지의 일할과 같다. 계약별로 나누는 것은 우리 판단 · 노무 확인 대기. 연장근로수당은 계약마다 그 계약이 효력인 날의 연장 분에서
  *   그 계약 월 고정 연장근로(포괄)를 기본급처럼 그 계약이 효력인 재직 역일 비율로 나눈 만큼을 뺀 분 × 그 시급 × 1.5 다(PAY-04, 포괄 일할은
  *   우리 판단 · 노무 확인 대기).
@@ -595,7 +646,8 @@ export function calculatePay(input: PayInput): PayResult {
   )!.hourlyWage!;
   const overtimeDays = [...overtime].sort(([a], [b]) => a.localeCompare(b));
   if (!partTime) {
-    const total = periodDays(input).length;
+    // 일할 분모는 그 달 역일이다 — 나눈 장(12/7 ~ 12/31)을 장 일수로 나누면 월급 전액이 된다(PAY-22 · PAY-25)
+    const total = monthDaysOf(input.periodStart);
     const effective = daysByContract(input, false);
     const employedDays = daysByContract(input, true);
     const employed = [...employedDays];
@@ -604,7 +656,7 @@ export function calculatePay(input: PayInput): PayResult {
       const terms = termsOn(input, day)!;
       overtimeOf.set(terms, (overtimeOf.get(terms) ?? 0) + m);
     }
-    // 지급 대상 연장 분 × 기간 일수(정수) — 포괄 연장을 재직 역일로 일할해 뺀 분(m − 포괄 × 재직일 ÷ 기간 일)을 기간 일수로 곱해 정수로 둔다
+    // 지급 대상 연장 분 × 그 달 일수(정수) — 포괄 연장을 재직 역일로 일할해 뺀 분(m − 포괄 × 재직일 ÷ 그 달 일)을 그 달 일수로 곱해 정수로 둔다
     let overtimeNum = 0;
     const payableOf = new Map<ContractTerms, number>();
     for (const [terms, m] of overtimeOf) {
@@ -642,7 +694,7 @@ export function calculatePay(input: PayInput): PayResult {
     ))
       addTo(payable, terms.hourlyWage!, m);
     const payableMinutes = [...payable.values()].reduce((s, m) => s + m, 0);
-    // 기본급 = Σ 시급 × 월 기본시간 × 재직일 ÷ 기간 일 — 월 기본시간은 소수 첫째 자리(numeric(5,1))라 × 10 해 정수 분자로
+    // 기본급 = Σ 시급 × 월 기본시간 × 재직일 ÷ 그 달 일 — 월 기본시간은 소수 첫째 자리(numeric(5,1))라 × 10 해 정수 분자로
     const tenths = (hours: number) => Math.round(hours * 10);
     const basePay = noBaseHours
       ? null

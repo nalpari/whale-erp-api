@@ -677,7 +677,17 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     expect((await mine()).workBreakdown).toBeNull();
     expect((await detail()).workBreakdown).toEqual(b);
 
-    // 정직원 명세서는 표가 없다 — 다시 계산하면 지운다(두 응답 모두 null)
+    // 정직원 명세서는 표가 없다 — 다시 계산하면 지운다(두 응답 모두 null). 다시 계산은 형태를 계약 구간에 맞추므로(WHALEERP-821
+    // 결정 기록 10) 참조 계약도 정직원으로 둔다
+    const { contractId: refContractId } =
+      await prisma.payslip.findUniqueOrThrow({
+        where: { payslipId },
+        select: { contractId: true },
+      });
+    await prisma.contract.update({
+      where: { contractId: refContractId },
+      data: { employmentType: 'FULL_TIME' },
+    });
     await prisma.payslip.update({
       where: { payslipId },
       data: { employmentType: 'FULL_TIME' },
@@ -698,6 +708,10 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     // 되돌린다 — 파트타이머 · 작성 중으로 다시 계산
     await prisma.payslipLog.delete({
       where: { payslipLogId: sendLog.payslipLogId },
+    });
+    await prisma.contract.update({
+      where: { contractId: refContractId },
+      data: { employmentType: 'PART_TIME' },
     });
     await prisma.payslip.update({
       where: { payslipId },
@@ -1366,9 +1380,19 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
         .sort(),
     ).toEqual(['건강보험', '국민연금', '장기요양보험'].sort());
 
-    // 셋을 0 으로 채우면 고용보험이 비어 있어도 확정 — 3.3% 를 켜도 확정은 막지 않는다(화면이 안내만)
-    await save(joined, {
+    // 가입 계약에 3.3% 를 켜는 저장은 400 WITHHOLDING_NOT_ALLOWED(PAY-03, WHALEERP-821)
+    const refused = await send('put', `/payslips/${payslipId}`, 400, {
+      updatedAt: joined.updatedAt,
+      isPremiumApplied: joined.isPremiumApplied,
       isWithholdingApplied: true,
+      items: fill(joined, []),
+    });
+    expect((refused.body as { code: string }).code).toBe(
+      'WITHHOLDING_NOT_ALLOWED',
+    );
+    // 셋을 0 으로 채우면 고용보험이 비어 있어도 확정(3.3% 는 끈 채)
+    await save(joined, {
+      isWithholdingApplied: false,
       items: fill(
         joined,
         ['NATIONAL_PENSION', 'HEALTH_INSURANCE', 'LONG_TERM_CARE_INSURANCE'],
@@ -1392,29 +1416,206 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     await save(d, { isWithholdingApplied: false, items: fill(d, []) });
   });
 
-  it('고용형태가 다른 계약이 섞이면 기본급 · 주휴 · 연장을 계산하지 않고 「기간 중 계약 변경」이 직접 입력을 요구한다(PR #159 리뷰)', async () => {
-    // 앞 테스트의 9/26 새 계약을 정직원으로 — 파트타이머 9/1~25 · 정직원 9/26~
-    await prisma.contract.updateMany({
+  it('고용형태가 다른 계약이 섞인 옛 명세서는 needsSplit · 확정 422 PAYSLIP_NEEDS_SPLIT, 「출퇴근으로 다시 계산」이 두 장으로 나눈다(PAY-25, WHALEERP-821)', async () => {
+    // 앞 테스트의 9/26 새 계약을 정직원으로 — 파트타이머 9/1~25 · 정직원 9/26~. 명세서는 9/1 ~ 9/30 한 장(섞인 채)
+    const fullTime = await prisma.contract.findFirstOrThrow({
       where: { staffMemberId, startDate: day('2026-09-26') },
+    });
+    await prisma.contract.update({
+      where: { contractId: fullTime.contractId },
       data: { employmentType: 'FULL_TIME', baseHours: 209 },
     });
-    await send('post', `/payslips/${payslipId}/recalculate`, 200, {
-      updatedAt: (await detail()).updatedAt,
+    const original = await prisma.payslip.findUniqueOrThrow({
+      where: { payslipId },
     });
-    const d = await detail();
-    const a = amounts(d);
-    expect([a.BASE_PAY, a.WEEKLY_HOLIDAY_PAY, a.OVERTIME_PAY]).toEqual([
-      null,
-      null,
-      null,
-    ]);
-    // 세 금액을 계산하지 않으면 일자별 근무 내역도 없다(WHALEERP-794)
-    expect(d.workBreakdown).toBeNull();
-    const changed = d.reviewReasons.find(
-      (r) => r.reviewReason === 'CONTRACT_CHANGED',
-    )?.detail;
-    // 새로 저장하는 글자 = 마이그레이션이 바꾼 글자
-    expect(changed).toBe(MIXED_EMPLOYMENT_DETAIL);
+    type Split = Detail & {
+      needsSplit: boolean;
+      isSplit: boolean;
+      periodStartDate: string;
+      periodEndDate: string;
+      siblings: {
+        payslipId: number;
+        periodStartDate: string;
+        employmentType: string;
+      }[];
+    };
+    let created: number[] = [];
+    try {
+      const mixed = (await detail()) as Split;
+      expect(mixed.needsSplit).toBe(true);
+      const blocked = await send(
+        'post',
+        `/payslips/${payslipId}/confirm`,
+        422,
+        {
+          updatedAt: mixed.updatedAt,
+        },
+      );
+      expect((blocked.body as { code: string }).code).toBe(
+        'PAYSLIP_NEEDS_SPLIT',
+      );
+
+      await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+        updatedAt: mixed.updatedAt,
+      });
+      const split = (await detail()) as Split;
+      expect(split.needsSplit).toBe(false);
+      expect(split.isSplit).toBe(true);
+      // 참조 계약(8/1 파트타이머)이 든 구간으로 줄고, 뒤 구간(정직원)은 새 작성 중 장
+      expect([split.periodStartDate, split.periodEndDate]).toEqual([
+        '2026-09-01',
+        '2026-09-25',
+      ]);
+      expect(
+        split.siblings.map((g) => [g.periodStartDate, g.employmentType]),
+      ).toEqual([
+        ['2026-09-01', 'PART_TIME'],
+        ['2026-09-26', 'FULL_TIME'],
+      ]);
+      expect(amounts(split).BASE_PAY).not.toBeNull();
+      expect(split.logs[0].summary).toMatch(
+        /^명세서 나눔 · 9\/1 ~ 9\/30 → 9\/1 ~ 9\/25 · 출퇴근으로 다시 계산/,
+      );
+      const [fresh] = await Promise.all(
+        split.siblings
+          .filter((g) => g.payslipId !== payslipId)
+          .map(
+            async (g) =>
+              (await send('get', `/payslips/${g.payslipId}`, 200))
+                .body as Detail & { status: string },
+          ),
+      );
+      expect(fresh.status).toBe('DRAFTING');
+      expect(amounts(fresh).BASE_PAY).not.toBeNull();
+    } finally {
+      // 테스트가 중간에 멈춰도 새 장을 지운다
+      created = (
+        await prisma.payslip.findMany({
+          where: {
+            staffMemberId,
+            periodStartDate: original.periodStartDate,
+            NOT: { payslipId },
+          },
+          select: { payslipId: true },
+        })
+      ).map((r) => r.payslipId);
+      created.push(
+        ...(
+          await prisma.payslip.findMany({
+            where: {
+              staffMemberId,
+              periodStartDate: {
+                gt: original.periodStartDate,
+                lte: original.periodEndDate,
+              },
+              NOT: { payslipId },
+            },
+            select: { payslipId: true },
+          })
+        ).map((r) => r.payslipId),
+      );
+      // 뒤 테스트는 섞이지 않은 9/1 ~ 9/30 한 장으로 돈다 — 새 장을 지우고 기간 · 계약을 되돌린다
+      const sheet = { payslipId: { in: created } };
+      await prisma.payslipLog.deleteMany({ where: sheet });
+      await prisma.payslipReviewReason.deleteMany({ where: sheet });
+      await prisma.payslipItem.deleteMany({ where: sheet });
+      await prisma.payslipWorkDay.deleteMany({ where: sheet });
+      await prisma.payslipWorkWeek.deleteMany({ where: sheet });
+      await prisma.payslip.deleteMany({ where: sheet });
+      await prisma.payslip.update({
+        where: { payslipId },
+        data: {
+          periodStartDate: original.periodStartDate,
+          periodEndDate: original.periodEndDate,
+          attendanceStartDate: original.attendanceStartDate,
+          attendanceEndDate: original.attendanceEndDate,
+        },
+      });
+      await prisma.contract.update({
+        where: { contractId: fullTime.contractId },
+        data: {
+          employmentType: fullTime.employmentType,
+          baseHours: fullTime.baseHours,
+        },
+      });
+    }
+  });
+
+  it('구간 하나인데 형태가 저장 형태와 다르면(파트 초안 뒤 1일자 정직원 재계약) needsSplit · 확정 422, 다시 계산하면 형태가 맞춰져 풀린다 — 형태가 같고 계약만 바뀐 장은 막히지 않는다(WHALEERP-821 결정 기록 14)', async () => {
+    type Typed = Detail & {
+      needsSplit: boolean;
+      employmentType: string;
+      status: string;
+    };
+    // 지금 9월 장 — 파트 8/1 계약 · 파트 9/26 계약(형태 같고 계약만 바뀜)
+    const same = (await detail()) as Typed;
+    expect(same.needsSplit).toBe(false);
+
+    const original = await prisma.payslip.findUniqueOrThrow({
+      where: { payslipId },
+    });
+    const contracts = await prisma.contract.findMany({
+      where: { staffMemberId },
+      select: { contractId: true, employmentType: true, baseHours: true },
+    });
+    try {
+      // 9월에 효력 있는 계약이 모두 정직원 — 구간은 정직원 하나, 장은 파트로 저장됨
+      await prisma.contract.updateMany({
+        where: { staffMemberId },
+        data: { employmentType: 'FULL_TIME', baseHours: 209 },
+      });
+      const stale = (await detail()) as Typed;
+      expect(stale.needsSplit).toBe(true);
+      const blocked = await send(
+        'post',
+        `/payslips/${payslipId}/confirm`,
+        422,
+        { updatedAt: stale.updatedAt },
+      );
+      expect((blocked.body as { code: string }).code).toBe(
+        'PAYSLIP_NEEDS_SPLIT',
+      );
+
+      await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+        updatedAt: stale.updatedAt,
+      });
+      const fixed = (await detail()) as Typed;
+      expect(fixed.needsSplit).toBe(false);
+      expect(fixed.employmentType).toBe('FULL_TIME');
+      // 이제 확정은 PAYSLIP_NEEDS_SPLIT 로 막히지 않는다(다른 확정 조건은 이 시험 밖)
+      const tried = await request(app.getHttpServer())
+        .post(`/payslips/${payslipId}/confirm`)
+        .set('Authorization', `Bearer ${await token()}`)
+        .send({ updatedAt: fixed.updatedAt });
+      expect((tried.body as { code?: string }).code).not.toBe(
+        'PAYSLIP_NEEDS_SPLIT',
+      );
+      if (tried.status === 200)
+        await send('post', `/payslips/${payslipId}/cancel-confirmation`, 200, {
+          updatedAt: (await detail()).updatedAt,
+        });
+    } finally {
+      for (const c of contracts)
+        await prisma.contract.update({
+          where: { contractId: c.contractId },
+          data: { employmentType: c.employmentType, baseHours: c.baseHours },
+        });
+      // 작성 중으로 두고 다시 계산 — 정직원으로 바뀌었으면 파트로 돌아오며 원천징수 줄을 다시 붙인다(결정 기록 10)
+      await prisma.payslip.update({
+        where: { payslipId },
+        data: { status: original.status },
+      });
+      await send('post', `/payslips/${payslipId}/recalculate`, 200, {
+        updatedAt: (await detail()).updatedAt,
+      });
+      await prisma.payslip.update({
+        where: { payslipId },
+        data: {
+          contractId: original.contractId,
+          isWithholdingApplied: original.isWithholdingApplied,
+        },
+      });
+    }
   });
 
   it('기간 앞 날의 퇴근 미등록도 출퇴근 누락이다 — 9월이 맡은 8/31 주의 8/31 실근무가 주휴 금액에 들어가서(PR #193 리뷰)', async () => {
@@ -2120,14 +2321,23 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       );
     });
 
-    it('고용 형태가 섞인 기간 — 계산 항목은 미입력이어도 세 줄은 참조 계약 금액으로 채운다', async () => {
-      payslipIds.M = await create('M');
-      const d = await get(payslipIds.M);
-      expect(calculatedTotal(d)).toBe(0);
-      expect(item(d, 'BASE_PAY').isEntered).toBe(false);
-      expect(item(d, 'MEAL_ALLOWANCE')).toMatchObject(filled(200_000));
-      expect(d.grossPayAmount).toBe(200_000);
-      expect(d.netPayAmount).toBe(200_000);
+    it('고용 형태가 바뀐 달 — 구간마다 한 장, 세 줄은 장마다 그 장 참조 계약 금액이고 계산 항목도 계산된다(PAY-25, WHALEERP-821)', async () => {
+      const { payslipIds: ids } = (
+        await send('post', '/payslips', 201, {
+          staffMemberId: staffIds.M,
+          month: MONTH,
+        })
+      ).body as { payslipIds: number[] };
+      expect(ids).toHaveLength(2);
+      const [part, full] = await Promise.all(ids.map((id) => get(id)));
+      expect(await contractOf(ids[0])).toBe(contractIds.M1);
+      expect(await contractOf(ids[1])).toBe(contractIds.M2);
+      // 파트 장(11/1 ~ 11/14)은 M1 의 빈 칸 — 미입력, 정직원 장(11/15 ~)은 M2 식대
+      expect(item(part, 'MEAL_ALLOWANCE')).toMatchObject(EMPTY);
+      expect(item(full, 'MEAL_ALLOWANCE')).toMatchObject(filled(200_000));
+      expect(item(full, 'BASE_PAY').isEntered).toBe(true);
+      expect(full.grossPayAmount).toBe(calculatedTotal(full) + 200_000);
+      payslipIds.M = ids[1];
     });
 
     it('일괄 초안 — 파트타이머도 똑같이 채운다: 빈 칸은 미입력, 0 은 0, 3.3% 켬이어도 지급 총액에 들어간다', async () => {
@@ -2297,6 +2507,161 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       });
       expect(codes).not.toHaveProperty('MEAL_ALLOWANCE');
       expect(codes).not.toHaveProperty('BASE_PAY');
+    });
+  });
+
+  // 고용 형태가 바뀐 직원의 동시 초안 · 나눈 두 장 확정(PAY-25, WHALEERP-821). 직원 행 잠금(SELECT … FOR UPDATE)은 e2e 로만 증명된다.
+  // 위 직원들과 섞이지 않게 따로 점포 · 직원을 만들고 2026-10 명세서로 본다
+  describe('고용 형태가 바뀐 달 — 동시 초안 · 두 장 확정(WHALEERP-821)', () => {
+    const MONTH = '2026-10';
+    let splitStoreId: number;
+    let splitStaffId: number;
+    const mine = () => ({ staffMemberId: splitStaffId });
+
+    beforeAll(async () => {
+      ({ storeId: splitStoreId } = await prisma.store.create({
+        data: {
+          storeCode: `ST${String((n + 2) % 1_000_000).padStart(6, '0')}`,
+          bpCodeId,
+          storeTypeCode: 'DIRECT',
+          name: '나누기 점포',
+          storeStatusCode: 'OPERATING',
+        },
+      }));
+      ({ staffMemberId: splitStaffId } = await prisma.staffMember.create({
+        data: {
+          storeId: splitStoreId,
+          name: '나누기',
+          phone: `0107${n}`.slice(0, 11),
+          employmentType: 'FULL_TIME',
+          jobTitle: '홀',
+        },
+      }));
+      // 파트 10/1 ~ 10/14 → 정직원 10/15 ~
+      for (const [employmentType, startDate, endDate] of [
+        ['PART_TIME', '2026-10-01', '2026-10-14'],
+        ['FULL_TIME', '2026-10-15', null],
+      ] as const)
+        await prisma.contract.create({
+          data: {
+            staffMemberId: splitStaffId,
+            storeId: splitStoreId,
+            employmentType,
+            contractMethod: 'PAPER',
+            startDate: day(startDate),
+            endDate: endDate ? day(endDate) : null,
+            isHealthPensionInsured: false,
+            isEmploymentInjuryInsured: false,
+            wageAmount: 12_000,
+            ...(employmentType === 'FULL_TIME' && { baseHours: 209 }),
+            weeklyHoliday: 'SUN',
+            status: 'SIGNED',
+            createdBy: bmId,
+            contractWorkDays: {
+              create: (['MON', 'WED', 'FRI'] as const).map((weekday) => ({
+                weekday,
+                startTime: time(10),
+                endTime: time(15),
+              })),
+            },
+          },
+        });
+    });
+
+    afterAll(async () => {
+      if (!prisma || splitStaffId === undefined) return;
+      const payslip = { payslip: mine() };
+      await prisma.payslipLog.deleteMany({ where: payslip });
+      await prisma.payslipReviewReason.deleteMany({ where: payslip });
+      await prisma.payslipItem.deleteMany({ where: payslip });
+      await prisma.payslipWorkDay.deleteMany({ where: payslip });
+      await prisma.payslipWorkWeek.deleteMany({ where: payslip });
+      await prisma.payslip.deleteMany({ where: mine() });
+      await prisma.contractWorkDay.deleteMany({ where: { contract: mine() } });
+      await prisma.contract.deleteMany({ where: mine() });
+      await prisma.staffMember.deleteMany({ where: mine() });
+      await prisma.store.deleteMany({ where: { storeId: splitStoreId } });
+    });
+
+    const sheets = () =>
+      prisma.payslip.findMany({
+        where: mine(),
+        orderBy: { periodStartDate: 'asc' },
+        select: {
+          payslipId: true,
+          periodStartDate: true,
+          periodEndDate: true,
+        },
+      });
+
+    it('같은 직원 POST /payslips 를 동시에 두 번 — 201 · 409 PAYSLIP_EXISTS 하나씩, 그 달 장은 두 장 그대로 · 기간이 겹치지 않는다(직원 행 잠금)', async () => {
+      const body = { staffMemberId: splitStaffId, month: MONTH };
+      const results = await Promise.all(
+        [0, 1].map(async () =>
+          request(app.getHttpServer())
+            .post('/payslips')
+            .set('Authorization', `Bearer ${await token()}`)
+            .send(body),
+        ),
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      const created = results.find((r) => r.status === 201)!.body as {
+        payslipIds: number[];
+      };
+      const refused = results.find((r) => r.status === 409)!.body as {
+        code: string;
+        payslipId?: number;
+      };
+      expect(created.payslipIds).toHaveLength(2);
+      expect(refused.code).toBe('PAYSLIP_EXISTS');
+      const rows = await sheets();
+      expect(rows.map((r) => r.payslipId)).toEqual(created.payslipIds);
+      // 409 는 기간이 가장 앞선 장
+      expect(refused.payslipId).toBe(rows[0].payslipId);
+      expect(
+        rows.map((r) => [
+          r.periodStartDate.toISOString().slice(0, 10),
+          r.periodEndDate.toISOString().slice(0, 10),
+        ]),
+      ).toEqual([
+        ['2026-10-01', '2026-10-14'],
+        ['2026-10-15', '2026-10-31'],
+      ]);
+    });
+
+    it('나눈 두 장 — 공제를 채우면 두 장 모두 확정 200', async () => {
+      const rows = await sheets();
+      expect(rows).toHaveLength(2);
+      for (const { payslipId: id } of rows) {
+        const d = (await send('get', `/payslips/${id}`, 200)).body as Omit<
+          Detail,
+          'items'
+        > & {
+          items: (Detail['items'][number] & { itemCategory: string })[];
+        };
+        await send('put', `/payslips/${id}`, 200, {
+          updatedAt: d.updatedAt,
+          isPremiumApplied: d.isPremiumApplied,
+          isWithholdingApplied: d.isWithholdingApplied,
+          items: d.items.map((i) => ({
+            payslipItemMasterId: i.payslipItemMasterId,
+            amount: i.isEntered
+              ? (i.adjustedAmount ?? i.calculatedAmount)
+              : i.itemCategory === 'EARNING'
+                ? null
+                : 0,
+          })),
+        });
+      }
+      for (const { payslipId: id } of rows) {
+        const d = (await send('get', `/payslips/${id}`, 200)).body as Detail;
+        const confirmed = (
+          await send('post', `/payslips/${id}/confirm`, 200, {
+            updatedAt: d.updatedAt,
+          })
+        ).body as Detail;
+        expect(confirmed.status).toBe('CONFIRMED');
+      }
     });
   });
 });
