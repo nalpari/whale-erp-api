@@ -1134,7 +1134,7 @@ export class PayslipEditService {
       if (await sheetNeedsSplit(tx, current))
         throw unprocessable(
           'PAYSLIP_NEEDS_SPLIT',
-          '고용 형태가 바뀐 달입니다. 「출퇴근으로 다시 계산」으로 명세서를 나눈 뒤 확정해 주세요.',
+          '근로계약과 고용 형태가 맞지 않아 확정할 수 없습니다. 「출퇴근으로 다시 계산」으로 계약에 맞춰 주세요(고용 형태가 바뀐 달이면 명세서를 나눕니다).',
         );
       // 확정할 수 있는 날은 트랜잭션 안에서 본다 — 밖에서 본 뒤 그사이 퇴직일을 지우면 기간 중에 확정되지 않게(막히면 되돌린다).
       // 나눈 장은 같은 달 마지막 장 기준(PAY-25)

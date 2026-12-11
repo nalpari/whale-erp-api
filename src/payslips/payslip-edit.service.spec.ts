@@ -3212,7 +3212,7 @@ describe('PayslipEditService', () => {
             statusCode: 422,
             code: 'PAYSLIP_NEEDS_SPLIT',
             message:
-              '고용 형태가 바뀐 달입니다. 「출퇴근으로 다시 계산」으로 명세서를 나눈 뒤 확정해 주세요.',
+              '근로계약과 고용 형태가 맞지 않아 확정할 수 없습니다. 「출퇴근으로 다시 계산」으로 계약에 맞춰 주세요(고용 형태가 바뀐 달이면 명세서를 나눕니다).',
           },
         });
         expect(needsSplit).toHaveBeenCalledWith(
