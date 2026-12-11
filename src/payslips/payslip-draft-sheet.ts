@@ -16,7 +16,11 @@ import {
   contractAllowanceOf,
   ContractAllowances,
 } from './payslip-calculation';
-import { isInsured, payslipInsurance } from './payslip-insurance';
+import {
+  isInsured,
+  payslipInsurance,
+  type PayslipPeriod,
+} from './payslip-insurance';
 import { BONUS_ITEM_CODE, workBreakdownRows } from './payslip-shared';
 import { employmentBoundaries, type PayslipSegment } from './payslip-split';
 
@@ -75,6 +79,39 @@ export interface DraftSheetInput {
   summary: string;
 }
 
+/** 같은 직원의 그 달 1일보다 앞선 명세서 가운데 가장 늦은 것 — 가산 · 3.3% 시작값(PAY-05 · PAY-03) */
+export function previousSheetOf(
+  tx: Prisma.TransactionClient,
+  staffMemberId: number,
+  monthStart: Date,
+) {
+  return tx.payslip.findFirst({
+    where: { staffMemberId, periodStartDate: { lt: monthStart } },
+    orderBy: [{ periodStartDate: 'desc' }, { payslipId: 'desc' }],
+    select: {
+      isPremiumApplied: true,
+      isWithholdingApplied: true,
+      employmentType: true,
+    },
+  });
+}
+
+/**
+ * 3.3% 시작값(PAY-03) — 초안과 「출퇴근으로 다시 계산」이 장을 파트타이머로 바꿀 때(결정 기록 10) 같이 쓴다. 파트타이머 장만 —
+ * 4대보험 가입(장의 계약 목록)이면 꺼짐, 아니면 앞선 명세서(`previousSheetOf`)가 파트타이머일 때 그 값, 없으면 켬. 정직원 장은 꺼짐.
+ */
+export async function withholdingStartOf(
+  tx: Prisma.TransactionClient,
+  sheet: PayslipPeriod,
+  previous: Awaited<ReturnType<typeof previousSheetOf>>,
+): Promise<boolean> {
+  if (sheet.employmentType !== 'PART_TIME') return false;
+  if (isInsured(await payslipInsurance(tx, sheet))) return false;
+  return previous?.employmentType === 'PART_TIME'
+    ? previous.isWithholdingApplied
+    : true;
+}
+
 /**
  * 초안 한 장을 부르는 쪽의 트랜잭션 안에서 만든다 — 명세서 · 항목 · 검토 사유 · 처리 이력(WHALEERP-226). 초안 작성(구간마다 한 장,
  * PAY-25)과 「출퇴근으로 다시 계산」의 나누기(나머지 구간)가 같이 쓴다.
@@ -123,18 +160,9 @@ export async function createDraftSheet(
     await contractsEmploymentMixed(tx, segment.contractIds),
     input.split,
   );
-  const previous = await tx.payslip.findFirst({
-    where: { staffMemberId, periodStartDate: { lt: input.monthStart } },
-    orderBy: [{ periodStartDate: 'desc' }, { payslipId: 'desc' }],
-    select: {
-      isPremiumApplied: true,
-      isWithholdingApplied: true,
-      employmentType: true,
-    },
-  });
+  const previous = await previousSheetOf(tx, staffMemberId, input.monthStart);
   const isPremiumApplied = previous?.isPremiumApplied ?? true;
-  const insurance = partTime ? await payslipInsurance(tx, sheet) : null;
-  const insured = !!insurance && isInsured(insurance);
+  const isWithholdingApplied = await withholdingStartOf(tx, sheet, previous);
   const pay = await calculatePayslip(tx, {
     ...sheet,
     contractIds: segment.contractIds,
@@ -169,12 +197,7 @@ export async function createDraftSheet(
       attendanceEndDate: periodEndDate,
       status: 'DRAFTING',
       isPremiumApplied,
-      isWithholdingApplied:
-        partTime &&
-        !insured &&
-        (previous?.employmentType === 'PART_TIME'
-          ? previous.isWithholdingApplied
-          : true),
+      isWithholdingApplied,
       grossPayAmount: gross + allowanceTotal,
       totalDeductionAmount: 0,
       netPayAmount: gross + allowanceTotal,

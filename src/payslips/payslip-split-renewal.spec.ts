@@ -333,6 +333,39 @@ describe('재계약으로 고용 형태가 바뀐 달 — 직전 계약의 하�
     expect(again.pay.basePay).toBe(792_000);
   });
 
+  it('1일 · 말일 경계는 이웃 달 그날 실제 효력 계약으로(결정 기록 12) — 11/30 파트 종료 · 12/15 정직원이면 11월 장 뒤 경계 아님, 11/15 정직원 종료 · 12/1 파트면 12월 장 앞 경계 아님', async () => {
+    const nov = fakeDb(
+      [
+        part(7, { endDate: d('2026-11-30') }),
+        full(8, { startDate: d('2026-12-15') }),
+      ],
+      [],
+    );
+    expect(
+      await employmentBoundaries(nov as never, {
+        staffMemberId: 30,
+        periodStartDate: d('2026-11-01'),
+        periodEndDate: d('2026-11-30'),
+        employmentType: 'PART_TIME',
+      }),
+    ).toEqual({ leadingBoundary: false, trailingBoundary: false });
+    const dec = fakeDb(
+      [
+        full(7, { startDate: d('2026-10-01'), endDate: d('2026-11-15') }),
+        part(8, { startDate: d('2026-12-01') }),
+      ],
+      [],
+    );
+    expect(
+      await employmentBoundaries(dec as never, {
+        staffMemberId: 30,
+        periodStartDate: d('2026-12-01'),
+        periodEndDate: d('2026-12-31'),
+        employmentType: 'PART_TIME',
+      }),
+    ).toEqual({ leadingBoundary: false, trailingBoundary: false });
+  });
+
   it('계약 사이 빈 날 출근 — 파트(~ 12/5) · 정직원(12/10 ~) 사이 12/8 출근은 앞(파트) 장의 「계약 만료 후 기록」(실제 사유 함수)', async () => {
     const db = fakeDb(
       [

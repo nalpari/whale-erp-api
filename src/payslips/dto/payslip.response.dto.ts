@@ -104,7 +104,8 @@ export class PayslipWorkBreakdownDto {
 
 /**
  * 목록 한 줄. isMasked 면 본사 제공 동의가 없는 가맹 점포 직원의 명세서이고(BP 마스터 · BP 관리자에게만, ATT-30),
- * 근무지 · 급여 기간 · isMasked 밖의 칸은 payslipId 까지 모두 null 이다 — 상세로 가지 못한다.
+ * 근무지 · 급여 기간 · isSplit · isMasked 밖의 칸은 payslipId 까지 모두 null 이다 — 상세로 가지 못한다. 가린 줄의 급여 기간은 그 달 1일 ~
+ * 말일, isSplit 은 false 다(나눈 장이어도 — 결정 기록 9).
  */
 export class PayslipListItemDto {
   payslipId: number | null;
@@ -119,8 +120,8 @@ export class PayslipListItemDto {
   /** 급여 기간 종료일(YYYY-MM-DD) */
   periodEndDate: string;
   /**
-   * 기간이 그 달 1일 ~ 말일이 아님 — 고용 형태가 바뀌어 나눈 장(PAY-25). 같은 직원의 같은 달 장은 기간 순으로 붙어 선다. 가린 줄(isMasked)도
-   * 기간을 싣으므로 boolean
+   * 기간이 그 달 1일 ~ 말일이 아님 — 고용 형태가 바뀌어 나눈 장(PAY-25). 같은 직원의 같은 달 장은 기간 순으로 붙어 선다. 가린 줄(isMasked)은
+   * 기간을 그 달 1일 ~ 말일로 싣고 늘 false(고용 형태가 바뀐 날이 드러나지 않게, 결정 기록 9)
    */
   isSplit: boolean;
   @ApiProperty({

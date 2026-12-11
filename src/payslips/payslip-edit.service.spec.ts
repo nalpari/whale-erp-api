@@ -3478,6 +3478,161 @@ describe('PayslipEditService', () => {
         );
       });
 
+      describe('구간 형태 · 참조 계약이 저장값과 다르면 맞춘다 — 원천징수 구성도 초안 규칙으로(결정 기록 10)', () => {
+        const WITHHOLDING_LINES = [
+          { payslipItemMasterId: 28, itemName: '사업소득세' },
+          { payslipItemMasterId: 29, itemName: '지방소득세(사업)' },
+        ];
+        const updateData = () =>
+          (
+            prisma.payslip.update.mock.calls as [
+              { where: object; data: Record<string, unknown> },
+            ][]
+          )[0][0].data;
+        let createMany: jest.Mock;
+        beforeEach(() => {
+          createMany = jest.fn().mockResolvedValue({ count: 2 });
+          Object.assign(prisma.payslipItem, { createMany });
+        });
+
+        it('파트 초안 뒤 1일자 정직원 재계약(구간은 정직원 하나) — 참조 계약 · 형태를 정직원으로, 3.3% 끔 · 원천징수 줄 삭제, 기간 그대로', async () => {
+          segmentsOf.mockResolvedValue([
+            {
+              start: '2026-10-01',
+              end: '2026-10-31',
+              employmentType: 'FULL_TIME',
+              contractId: 8,
+              contractIds: [8],
+            },
+          ]);
+          prisma.payslipItem.findMany.mockImplementation(
+            ({ where }: { where: { itemCategory?: string } }) =>
+              Promise.resolve(
+                where.itemCategory === 'WITHHOLDING' ? WITHHOLDING_LINES : [],
+              ),
+          );
+          await recalculate();
+          expect(updateData()).toEqual({
+            contractId: 8,
+            employmentType: 'FULL_TIME',
+            isWithholdingApplied: false,
+          });
+          expect(prisma.payslipItem.deleteMany).toHaveBeenCalledWith({
+            where: { payslipId: 40, itemCategory: 'WITHHOLDING' },
+          });
+          expect(draftSheet).not.toHaveBeenCalled();
+          expect(logSummary()).toBe(
+            '참조 계약 변경 · 계약 7 → 8(정직원) · 원천징수 줄 삭제(사업소득세 · 지방소득세(사업)) · 3.3% 원천징수 켬 → 끔 · 출퇴근으로 다시 계산',
+          );
+          expect(calculate).toHaveBeenCalledWith(
+            prisma,
+            expect.objectContaining({
+              employmentType: 'FULL_TIME',
+              contractIds: [8],
+            }),
+          );
+        });
+
+        it('거꾸로(정직원 초안 → 1일자 파트 재계약) — 파트로, 원천징수 줄을 미입력으로 붙이고 3.3% 는 초안 규칙(앞선 파트 명세서 값)', async () => {
+          prisma.payslip.findFirst
+            .mockResolvedValueOnce(
+              located({
+                contractId: 8,
+                employmentType: 'FULL_TIME',
+                isWithholdingApplied: false,
+              }),
+            )
+            // 그 달 1일보다 앞선 명세서 — 파트 · 3.3% 끔
+            .mockResolvedValueOnce({
+              isPremiumApplied: true,
+              isWithholdingApplied: false,
+              employmentType: 'PART_TIME',
+            });
+          segmentsOf.mockResolvedValue([
+            {
+              start: '2026-10-01',
+              end: '2026-10-31',
+              employmentType: 'PART_TIME',
+              contractId: 7,
+              contractIds: [7],
+            },
+          ]);
+          draftMasters.mockResolvedValue([
+            {
+              payslipItemMasterId: 28,
+              itemCode: 'BUSINESS_INCOME_TAX',
+              name: '사업소득세',
+              category: 'WITHHOLDING',
+              isTaxFree: false,
+            },
+            {
+              payslipItemMasterId: 12,
+              itemCode: 'NATIONAL_PENSION',
+              name: '국민연금',
+              category: 'BASIC',
+              isTaxFree: false,
+            },
+          ]);
+          prisma.payslipItem.findMany.mockResolvedValue([]);
+          await recalculate();
+          expect(updateData()).toEqual({
+            contractId: 7,
+            employmentType: 'PART_TIME',
+            isWithholdingApplied: false,
+          });
+          expect(createMany).toHaveBeenCalledWith({
+            data: [
+              {
+                payslipId: 40,
+                payslipItemMasterId: 28,
+                itemCategory: 'WITHHOLDING',
+                itemName: '사업소득세',
+                isTaxFree: false,
+              },
+            ],
+          });
+          expect(logSummary()).toBe(
+            '참조 계약 변경 · 계약 8 → 7(파트타이머) · 원천징수 줄 추가(사업소득세) · 출퇴근으로 다시 계산',
+          );
+        });
+
+        it('나눌 때(구간 둘) 이 장 구간의 형태가 저장값과 다르면 같은 구성 맞춤 — 저장은 정직원인데 참조 계약 7 은 파트 구간', async () => {
+          prisma.payslip.findFirst
+            .mockResolvedValueOnce(
+              located({
+                employmentType: 'FULL_TIME',
+                isWithholdingApplied: false,
+              }),
+            )
+            .mockResolvedValueOnce(null);
+          draftMasters.mockResolvedValue([
+            {
+              payslipItemMasterId: 28,
+              itemCode: 'BUSINESS_INCOME_TAX',
+              name: '사업소득세',
+              category: 'WITHHOLDING',
+              isTaxFree: false,
+            },
+          ]);
+          prisma.payslipItem.findMany.mockResolvedValue([]);
+          await recalculate();
+          expect(updateData()).toEqual({
+            periodStartDate: d('2026-10-01'),
+            periodEndDate: d('2026-10-06'),
+            attendanceStartDate: d('2026-10-01'),
+            attendanceEndDate: d('2026-10-06'),
+            contractId: 7,
+            employmentType: 'PART_TIME',
+            // 앞선 명세서 없음 · 미가입 — 켬
+            isWithholdingApplied: true,
+          });
+          expect(createMany).toHaveBeenCalled();
+          expect(logSummary()).toMatch(
+            /^명세서 나눔 · 10\/1 ~ 10\/31 → 10\/1 ~ 10\/6 · 참조 계약 변경 · 계약 7 → 7\(파트타이머\) · 원천징수 줄 추가\(사업소득세\) · 3\.3% 원천징수 끔 → 켬 · 출퇴근으로 다시 계산/,
+          );
+        });
+      });
+
       it('참조 계약이 든 구간이면 참조 계약 · 고용 형태를 바꾸지 않는다', async () => {
         await recalculate();
         const data = (
@@ -3890,6 +4045,17 @@ describe('PayslipEditService', () => {
           ],
         ]);
         expect(922_741 + 1_845_479).toBe(2_768_220);
+      });
+
+      it('sheets 를 거꾸로 보내도 payslipId 오름차순으로 잡는다(교착 방지)', async () => {
+        await split({ sheets: [...sheets].reverse() });
+        expect(
+          (
+            prisma.payslip.updateMany.mock.calls as [
+              { where: { payslipId: number } },
+            ][]
+          ).map(([a]) => a.where.payslipId),
+        ).toEqual([40, 41]);
       });
 
       it('이미 같은 값이 들어 있는 항목은 이력에 적지 않고, 모두 같으면 그 장 이력도 남기지 않는다', async () => {

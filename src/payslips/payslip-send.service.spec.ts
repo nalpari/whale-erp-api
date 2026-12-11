@@ -671,16 +671,98 @@ describe('PayslipSendService', () => {
         (mail!.send.mock.calls as [{ variables: { 급여월: string } }][])[0][0]
           .variables.급여월,
       ).toBe('12월 · 정직원(12/7 ~ 12/31)');
-      // 함께 보낼 장(39)은 잡지도 않는다
-      expect(
-        (
-          prisma.payslip.updateMany.mock.calls as {
+      // 함께 잡은 장(39)은 메일 없이 표시를 푼다(바로 확정 취소할 수 있게, 결정 기록 11)
+      const of39 = (
+        prisma.payslip.updateMany.mock.calls as [
+          {
             where: { payslipId: number };
-          }[][]
-        )
-          .map(([a]) => a.where.payslipId)
-          .filter((id) => id === 39),
-      ).toEqual([]);
+            data: { sendingStartedAt?: Date | null };
+          },
+        ][]
+      )
+        .filter(([a]) => a.where.payslipId === 39)
+        .map(([a]) => a.data.sendingStartedAt);
+      expect(of39).toEqual([expect.any(Date), null]);
+    });
+
+    describe('처음 보냄은 첫 메일 전에 함께 보낼 장을 모두 잡는다(결정 기록 11)', () => {
+      const partRow = () =>
+        row({
+          payslipId: 39,
+          periodStartDate: d('2026-12-01'),
+          periodEndDate: d('2026-12-06'),
+          employmentType: 'PART_TIME',
+        });
+      const calls = () =>
+        (
+          prisma.payslip.updateMany.mock.calls as [
+            {
+              where: { payslipId: number };
+              data: { sendingStartedAt?: Date | null };
+            },
+          ][]
+        ).map(([a]) => [a.where.payslipId, a.data.sendingStartedAt]);
+      beforeEach(() => {
+        groups.mockResolvedValue([sibling(), sheet({})]);
+        prisma.payslip.findMany.mockResolvedValue([partRow()]);
+      });
+
+      it('잡기 실패(그사이 확정 취소 · 수정) — 메일 0통 · 409 PAYSLIP_STALE · 먼저 잡은 장 표시를 푼다, id 오름차순으로 잡는다', async () => {
+        prisma.payslip.updateMany
+          .mockResolvedValueOnce({ count: 1 }) // 39
+          .mockResolvedValueOnce({ count: 0 }); // 40 — 못 잡음
+        await expect(send()).rejects.toMatchObject({
+          response: { code: 'PAYSLIP_STALE' },
+        });
+        expect(mail!.send).not.toHaveBeenCalled();
+        expect(calls()).toEqual([
+          [39, expect.any(Date)],
+          [40, expect.any(Date)],
+          [39, null],
+        ]);
+      });
+
+      it('잡은 뒤 다시 읽은 묶음에 확정 안 된 장이 생겼으면 모두 풀고 422 SPLIT_SIBLING_NOT_CONFIRMED · 메일 0통', async () => {
+        groups
+          .mockResolvedValueOnce([sibling(), sheet({})])
+          .mockResolvedValueOnce([sibling({ status: 'REVIEWING' }), sheet({})]);
+        await expect(send()).rejects.toMatchObject({
+          response: { code: 'SPLIT_SIBLING_NOT_CONFIRMED', payslipIds: [39] },
+        });
+        expect(mail!.send).not.toHaveBeenCalled();
+        expect(calls().filter(([, at]) => at === null)).toEqual([
+          [39, null],
+          [40, null],
+        ]);
+      });
+
+      it('일괄 발송 — 못 잡은 묶음은 장마다 failed CONFLICT · 메일 0통', async () => {
+        prisma.payslip.findMany.mockResolvedValue([
+          partRow(),
+          row({ ...split, payslipId: 40 }),
+        ]);
+        prisma.payslip.updateMany
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ count: 0 });
+        const result = await service.sendMany(9, { month: '2026-12' });
+        expect(result).toEqual({
+          sent: [],
+          failed: [39, 40].map((payslipId): unknown =>
+            expect.objectContaining({ payslipId, reason: 'CONFLICT' }),
+          ),
+        });
+        expect(mail!.send).not.toHaveBeenCalled();
+      });
+
+      it('일괄 발송 — 잡았으면 장마다 보낸다', async () => {
+        prisma.payslip.findMany.mockResolvedValue([
+          partRow(),
+          row({ ...split, payslipId: 40 }),
+        ]);
+        const result = await service.sendMany(9, { month: '2026-12' });
+        expect(result!.sent.map((x) => x.payslipId)).toEqual([39, 40]);
+        expect(mail!.send).toHaveBeenCalledTimes(2);
+      });
     });
 
     describe('함께 보내는 장이 실패하면(리뷰)', () => {
@@ -735,12 +817,15 @@ describe('PayslipSendService', () => {
         const error = jest
           .spyOn(Logger.prototype, 'error')
           .mockImplementation(() => undefined);
-        prisma.account.findUnique
-          .mockResolvedValueOnce({
-            accountId: 1,
-            email: 'haram@example.com',
-            status: 'JOINED',
-          })
+        // 함께 보내는 장(두 번째 보내기)에서 예상 못 한 예외
+        type Inner = { sendClaimed: (...a: unknown[]) => Promise<unknown> };
+        const inner = service as unknown as Inner;
+        const original = inner.sendClaimed;
+        const real = (...a: unknown[]): Promise<unknown> =>
+          Reflect.apply(original, service, a);
+        jest
+          .spyOn(inner, 'sendClaimed')
+          .mockImplementationOnce(real)
           .mockRejectedValueOnce(new Error('db down'));
         await expect(send()).resolves.toEqual({ payslipId: 40 });
         expect(dispatches()).toEqual([

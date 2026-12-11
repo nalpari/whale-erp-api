@@ -533,13 +533,47 @@ describe('PayslipListService', () => {
       expect(result!.total).toBe(1);
     });
 
-    it('나눈 장(기간이 그 달 1일 ~ 말일이 아님)은 isSplit — 가린 줄도 기간으로 보인다(PAY-25)', async () => {
+    it('나눈 장(기간이 그 달 1일 ~ 말일이 아님)은 isSplit · 실제 기간(PAY-25)', async () => {
       prisma.payslip.findMany.mockResolvedValue([
         row({ periodEndDate: d('2026-09-06') }),
         row({ payslipId: 41, periodStartDate: d('2026-09-07') }),
       ]);
       const result = await service.list(9, { month });
-      expect(result!.items.map((i) => i.isSplit)).toEqual([true, true]);
+      expect(
+        result!.items.map((i) => [
+          i.periodStartDate,
+          i.periodEndDate,
+          i.isSplit,
+        ]),
+      ).toEqual([
+        ['2026-09-01', '2026-09-06', true],
+        ['2026-09-07', '2026-09-30', true],
+      ]);
+    });
+
+    it('가린 직원의 나눈 두 장은 두 줄 모두 그 달 1일 ~ 말일 · isSplit false · 형태 null — 바뀐 날이 드러나지 않게(결정 기록 9). 동의 직원은 실제 기간 · true', async () => {
+      prisma.payslip.findMany.mockResolvedValue([
+        // 가맹 점포(6) 동의 안 함 — BM 에게 가려진다
+        row({ payslipId: 41, storeId: 6, periodEndDate: d('2026-09-06') }),
+        row({ payslipId: 42, storeId: 6, periodStartDate: d('2026-09-07') }),
+        row({ payslipId: 43, periodEndDate: d('2026-09-06') }),
+        row({ payslipId: 44, periodStartDate: d('2026-09-07') }),
+      ]);
+      const result = await service.list(9, { month });
+      expect(
+        result!.items.map((i) => [
+          i.isMasked,
+          i.periodStartDate,
+          i.periodEndDate,
+          i.isSplit,
+          i.employmentType,
+        ]),
+      ).toEqual([
+        [true, '2026-09-01', '2026-09-30', false, null],
+        [true, '2026-09-01', '2026-09-30', false, null],
+        [false, '2026-09-01', '2026-09-06', true, 'PART_TIME'],
+        [false, '2026-09-07', '2026-09-30', true, 'PART_TIME'],
+      ]);
     });
 
     it('발송일은 성공한 발송 중 가장 늦은 것 하나만 읽는다', async () => {

@@ -18,6 +18,7 @@ import { adminNames } from '../common/admin-names';
 import { containsText } from '../common/contains-text';
 import { PERSONAL_DATA_KEY } from '../common/personal-data-key.provider';
 import { PrismaService } from '../prisma/prisma.service';
+import { addDays } from '../staff-members/kst-date';
 import {
   NO_PAYROLL_ACCOUNT,
   readPayrollAccount,
@@ -479,6 +480,7 @@ export class PayslipListService {
       this.prisma,
       rows.filter((r) => !masked(r) && editable(r)),
     );
+    const month = monthRange(query.month);
     const items = rows.map((r): PayslipListItemDto => {
       const shown = {
         storeId: r.storeId,
@@ -487,9 +489,13 @@ export class PayslipListService {
         periodEndDate: dateOnly(r.periodEndDate),
         isSplit: isSplitPeriod(r.periodStartDate, r.periodEndDate),
       };
+      // 가린 줄은 기간을 그 달 1일 ~ 말일 · 나누지 않은 것으로 — 나눈 장의 실제 기간이면 고용 형태가 바뀐 날이 드러난다(결정 기록 9, ATT-30)
       if (masked(r))
         return {
           ...shown,
+          periodStartDate: dateOnly(month.gte),
+          periodEndDate: dateOnly(addDays(month.lt, -1)),
+          isSplit: false,
           payslipId: null,
           isMasked: true,
           staffName: null,

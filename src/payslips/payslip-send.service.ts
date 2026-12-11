@@ -67,6 +67,7 @@ import { PAYSLIP_BP_NOT_CHOSEN } from './payslip-target-bp';
 import {
   isFirstSend,
   payMonthLabel,
+  type SendGroupSheet,
   sendGroups,
   siblingNotConfirmedMessage,
   unconfirmedSiblings,
@@ -122,6 +123,38 @@ const FAILURE_MESSAGE: Record<PayslipSendFailure, string> = {
 };
 
 type Delivery = { ok: true } | { ok: false; reason: PayslipSendFailure };
+
+/** 단건 발송 실패 → 응답 예외 */
+function sendFailure(reason: PayslipSendFailure) {
+  const body = (status: HttpStatus, error: string) => ({
+    statusCode: status,
+    error,
+    code: reason,
+    message: FAILURE_MESSAGE[reason],
+  });
+  switch (reason) {
+    case 'MAIL_NOT_CONFIGURED':
+    case 'APP_URL_NOT_CONFIGURED':
+      return new ServiceUnavailableException(
+        body(HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable'),
+      );
+    case 'NO_EMAIL':
+      return new UnprocessableEntityException(
+        body(HttpStatus.UNPROCESSABLE_ENTITY, 'Unprocessable Entity'),
+      );
+    case 'CONFLICT':
+      // 단건은 읽은 값이 같아도 다른 요청이 보내는 중이면 여기로 온다 — 「고쳤습니다」만으로는 설명이 안 된다
+      return new ConflictException({
+        ...body(HttpStatus.CONFLICT, 'Conflict'),
+        code: 'PAYSLIP_STALE',
+      });
+    default:
+      return new BadGatewayException({
+        ...body(HttpStatus.BAD_GATEWAY, 'Bad Gateway'),
+        code: 'SEND_FAILED',
+      });
+  }
+}
 
 /**
  * 급여명세서 발송 · 재발송 (WHALEERP-231). 확정한 명세서를 직원 앱 계정의 이메일로 보낸다(EMAIL_PAYSLIP_SENT, 전에 보낸 적이
@@ -256,7 +289,23 @@ export class PayslipSendService {
       dto.month,
     );
     const masked: PayslipSendResultDto['failed'] = [];
+    const done = new Set<number>();
+    const record = (r: Target, delivery: Delivery) => {
+      if (delivery.ok)
+        result.sent.push({
+          payslipId: r.payslipId,
+          staffName: r.staffMember.name,
+        });
+      else
+        result.failed.push({
+          payslipId: r.payslipId,
+          staffName: r.staffMember.name,
+          reason: delivery.reason,
+          message: FAILURE_MESSAGE[delivery.reason],
+        });
+    };
     for (const r of rows) {
+      if (done.has(r.payslipId)) continue;
       if (hidden(r.storeId, hqSharingConsentedOf(r.staffMember))) {
         masked.push({
           payslipId: null,
@@ -278,19 +327,42 @@ export class PayslipSendService {
         });
         continue;
       }
-      const delivery = await this.deliver(adminAccountId, r, names(r.storeId));
-      if (delivery.ok)
-        result.sent.push({
-          payslipId: r.payslipId,
-          staffName: r.staffMember.name,
-        });
-      else
-        result.failed.push({
-          payslipId: r.payslipId,
-          staffName: r.staffMember.name,
-          reason: delivery.reason,
-          message: FAILURE_MESSAGE[delivery.reason],
-        });
+      // 처음 보내는 묶음에 확정 장이 둘 이상이면 첫 메일 전에 모두 잡고 다시 본다(결정 기록 11) — 못 잡으면 그 묶음 장은 모두 CONFLICT,
+      // 메일 0통. 잡았으면 payslipId 순으로 장마다 보낸다(장마다 성공 · 실패)
+      const group = groups.filter((g) => g.staffMemberId === r.staffMemberId);
+      const sheets = isFirstSend(group)
+        ? rows.filter(
+            (x) =>
+              x.staffMemberId === r.staffMemberId &&
+              !hidden(x.storeId, hqSharingConsentedOf(x.staffMember)),
+          )
+        : [r];
+      if (sheets.length < 2) {
+        record(r, await this.deliver(adminAccountId, r, names(r.storeId)));
+        continue;
+      }
+      for (const x of sheets) done.add(x.payslipId);
+      const ready = await this.recipient(r);
+      if (!ready.ok) {
+        for (const x of sheets) record(x, ready);
+        continue;
+      }
+      const held = await this.claimGroup(sheets, r.staffMemberId, dto.month);
+      if (!held.ok) {
+        for (const x of sheets) record(x, { ok: false, reason: 'CONFLICT' });
+        continue;
+      }
+      for (const c of held.claimed)
+        record(
+          c.t,
+          await this.sendClaimed(
+            adminAccountId,
+            c.t,
+            names(c.t.storeId),
+            ready.account,
+            c.at,
+          ),
+        );
     }
     result.failed.push(...masked);
     return result;
@@ -366,63 +438,82 @@ export class PayslipSendService {
     }
 
     const names = await storeNames(this.prisma, [target.storeId]);
-    const delivery = await this.deliver(
+    if (together.length === 0) {
+      const delivery = await this.deliver(
+        adminAccountId,
+        target,
+        names(target.storeId),
+      );
+      if (!delivery.ok) throw sendFailure(delivery.reason);
+      return this.detail.findOne(adminAccountId, payslipId, bp);
+    }
+    // 처음 보냄 · 함께 보낼 장이 있으면 첫 메일 전에 모두 잡고 묶음을 다시 본다(결정 기록 11) — 못 잡으면 아무것도 보내지 않는다
+    const ready = await this.recipient(target);
+    if (!ready.ok) throw sendFailure(ready.reason);
+    const held = await this.claimGroup(
+      [target, ...together],
+      target.staffMemberId,
+      dateOnly(target.periodStartDate).slice(0, 7),
+    );
+    if (!held.ok) {
+      if (held.pending)
+        throw new UnprocessableEntityException({
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+          error: 'Unprocessable Entity',
+          code: 'SPLIT_SIBLING_NOT_CONFIRMED',
+          message: siblingNotConfirmedMessage(held.pending),
+          payslipIds: held.pending.map((g) => g.payslipId),
+        });
+      throw sendFailure('CONFLICT');
+    }
+    const mine = held.claimed.find((c) => c.t.payslipId === target.payslipId)!;
+    const rest = held.claimed.filter((c) => c !== mine);
+    const delivery = await this.sendClaimed(
       adminAccountId,
       target,
       names(target.storeId),
+      ready.account,
+      mine.at,
     );
-    // 함께 보내는 장 — 이 장을 보낸 뒤에만(이 장이 실패하면 함께 보내지 않고 모두 확정 그대로, 고친 뒤 이 장 [발송]으로 다시 함께 보낸다).
-    // 함께 보내는 장이 실패하면 그 장은 확정 그대로 · 발송 이력 실패로 남고 응답은 이 장의 결과다(그 장의 [발송]으로 다시 보낸다)
-    if (delivery.ok)
-      for (const other of together)
-        await this.deliverTogether(adminAccountId, other, names(other.storeId));
+    // 이 장이 실패하면 함께 잡은 장도 풀고 보내지 않는다(모두 확정 그대로 — 고친 뒤 이 장 [발송]으로 다시 함께 보낸다)
     if (!delivery.ok) {
-      const body = (status: HttpStatus, error: string) => ({
-        statusCode: status,
-        error,
-        code: delivery.reason,
-        message: FAILURE_MESSAGE[delivery.reason],
-      });
-      switch (delivery.reason) {
-        case 'MAIL_NOT_CONFIGURED':
-        case 'APP_URL_NOT_CONFIGURED':
-          throw new ServiceUnavailableException(
-            body(HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable'),
-          );
-        case 'NO_EMAIL':
-          throw new UnprocessableEntityException(
-            body(HttpStatus.UNPROCESSABLE_ENTITY, 'Unprocessable Entity'),
-          );
-        case 'CONFLICT':
-          // 단건은 읽은 값이 같아도 다른 요청이 보내는 중이면 여기로 온다 — 「고쳤습니다」만으로는 설명이 안 된다
-          throw new ConflictException({
-            ...body(HttpStatus.CONFLICT, 'Conflict'),
-            code: 'PAYSLIP_STALE',
-          });
-        default:
-          throw new BadGatewayException({
-            ...body(HttpStatus.BAD_GATEWAY, 'Bad Gateway'),
-            code: 'SEND_FAILED',
-          });
-      }
+      await this.releaseAll(rest);
+      throw sendFailure(delivery.reason);
     }
+    // 함께 보내는 장이 실패하면 그 장은 확정 그대로 · 발송 이력 실패로 남고 응답은 이 장의 결과다(그 장의 [발송]으로 다시 보낸다)
+    for (const c of rest)
+      await this.deliverTogether(
+        adminAccountId,
+        c.t,
+        names(c.t.storeId),
+        ready.account,
+        c.at,
+      );
     return this.detail.findOne(adminAccountId, payslipId, bp);
   }
 
   /**
-   * 함께 보내는 장 하나(PAY-25) — 결과를 버리지 않는다. 실패(ok:false)나 예외면 payslipId · 사유를 로그와 발송 이력(실패)에 남기고 던지지
-   * 않는다 — 대상 장은 이미 보냈으니 응답은 대상 장 결과다. 그 장은 확정 그대로라 그 장 [발송]으로 다시 보낸다(그때는 그 장만).
-   * 메일 실패(MAIL_FAILED)는 deliver 가 이미 실패 이력을 남겼다.
+   * 함께 보내는 장 하나(PAY-25) — 이미 잡은 장을 보낸다. 결과를 버리지 않는다: 실패(ok:false)나 예외면 payslipId · 사유를 로그와 발송
+   * 이력(실패)에 남기고 던지지 않는다 — 대상 장은 이미 보냈으니 응답은 대상 장 결과다. 그 장은 확정 그대로라 그 장 [발송]으로 다시
+   * 보낸다(그때는 그 장만). 메일 실패(MAIL_FAILED)는 sendClaimed 가 이미 표시를 풀고 실패 이력을 남겼다.
    */
   private async deliverTogether(
     adminAccountId: number,
     t: Target,
     storeName: string,
+    account: { accountId: number; email: string },
+    claimedAt: Date,
   ): Promise<void> {
     const at = `payslip=${t.payslipId}`;
     let reason: string;
     try {
-      const result = await this.deliver(adminAccountId, t, storeName);
+      const result = await this.sendClaimed(
+        adminAccountId,
+        t,
+        storeName,
+        account,
+        claimedAt,
+      );
       if (result.ok) return;
       reason = result.reason;
       this.logger.warn(`payslip sibling NOT SENT ${at} reason=${reason}`);
@@ -431,6 +522,11 @@ export class PayslipSendService {
       reason = errorKind(e);
       this.logger.error(
         `payslip sibling NOT SENT ${at} ${reason}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      await this.release(t, claimedAt).catch((releaseError: unknown) =>
+        this.logger.error(
+          `payslip claim not released ${at} ${errorKind(releaseError)}`,
+        ),
       );
     }
     await this.prisma.payslipDispatch
@@ -449,12 +545,78 @@ export class PayslipSendService {
       );
   }
 
-  /** 한 장 보내기. 설정 · 받는 곳이 없으면 쓰지 않고 실패. 그 밖은 클래스 주석의 순서. */
+  /**
+   * 같은 달 묶음의 보낼 장을 payslipId 오름차순으로 모두 잡고 묶음을 다시 읽는다(결정 기록 11). 하나라도 못 잡거나(그사이 확정 취소 ·
+   * 수정 · 다른 요청이 보내는 중) 다시 읽은 묶음에 확정 안 된 장이 생겼거나 확정 장 집합이 잡은 장과 다르면 잡은 것을 모두 풀고 실패 —
+   * 확정 안 된 장이 생긴 경우만 `pending` 을 싣는다
+   */
+  private async claimGroup(
+    sheets: readonly Target[],
+    staffMemberId: number,
+    month: string,
+  ): Promise<
+    | { ok: true; claimed: { t: Target; at: Date }[] }
+    | { ok: false; pending: SendGroupSheet[] | null }
+  > {
+    const claimed: { t: Target; at: Date }[] = [];
+    for (const t of [...sheets].sort((a, b) => a.payslipId - b.payslipId)) {
+      const at = await this.claim(t);
+      if (!at) {
+        await this.releaseAll(claimed);
+        return { ok: false, pending: null };
+      }
+      claimed.push({ t, at });
+    }
+    const group = await sendGroups(this.prisma, [staffMemberId], month);
+    const pending = unconfirmedSiblings(group);
+    const confirmed = group
+      .filter((g) => g.status === 'CONFIRMED')
+      .map((g) => g.payslipId)
+      .sort((a, b) => a - b);
+    const ids = claimed.map((c) => c.t.payslipId);
+    if (pending.length > 0 || confirmed.join() !== ids.join()) {
+      await this.releaseAll(claimed);
+      return { ok: false, pending: pending.length > 0 ? pending : null };
+    }
+    return { ok: true, claimed };
+  }
+
+  /** 잡은 장들의 발송 중 표시를 푼다 — 하나가 실패해도 나머지는 푼다 */
+  private async releaseAll(claimed: readonly { t: Target; at: Date }[]) {
+    for (const c of claimed)
+      await this.release(c.t, c.at).catch((e: unknown) =>
+        this.logger.error(
+          `payslip claim not released payslip=${c.t.payslipId} ${errorKind(e)}`,
+        ),
+      );
+  }
+
+  /** 한 장 보내기 — 받는 곳 확인 → 잡기 → 보내기. 설정 · 받는 곳이 없으면 쓰지 않고 실패. 그 밖은 클래스 주석의 순서. */
   private async deliver(
     adminAccountId: number,
     t: Target,
     storeName: string,
   ): Promise<Delivery> {
+    const ready = await this.recipient(t);
+    if (!ready.ok) return ready;
+    const claimedAt = await this.claim(t);
+    if (!claimedAt) return { ok: false, reason: 'CONFLICT' };
+    return this.sendClaimed(
+      adminAccountId,
+      t,
+      storeName,
+      ready.account,
+      claimedAt,
+    );
+  }
+
+  /** 보낼 수 있는가 — 메일 · 앱 주소 설정과 받는 계정(보내기 직전에 다시 읽는다) */
+  private async recipient(
+    t: Target,
+  ): Promise<
+    | { ok: true; account: { accountId: number; email: string } }
+    | { ok: false; reason: PayslipSendFailure }
+  > {
     if (!this.mail) return { ok: false, reason: 'MAIL_NOT_CONFIGURED' };
     if (!this.appUrl) return { ok: false, reason: 'APP_URL_NOT_CONFIGURED' };
     // 받는 주소는 이 장을 보내기 직전에 다시 읽는다 — 일괄 발송은 대상을 처음에 한꺼번에 읽어, 그사이 직원이 이메일을 바꾸거나
@@ -468,9 +630,17 @@ export class PayslipSendService {
     // 탈퇴한 계정은 이메일이 비어 있다(WHALEERP-770) — 보낼 곳이 없다
     if (!account?.email || account.status === 'WITHDRAWN')
       return { ok: false, reason: 'NO_EMAIL' };
+    return {
+      ok: true,
+      account: { accountId: account.accountId, email: account.email },
+    };
+  }
 
-    // 잡을 때 발송 중 표시(sendingStartedAt)를 채운다. updatedAt 만 바꾸면 잡은 뒤에 새로 읽은 요청(다시 누름 · 다른 관리자)이
-    // 같은 값으로 다시 잡아 메일이 두 통 간다. 표시가 남은 명세서는 잡지 못한다 — 끝내지 못하고 끊긴 것은 SENDING_STALE_MS 뒤에 풀린다.
+  /**
+   * 잡기 — 발송 중 표시(sendingStartedAt)를 채운다. updatedAt 만 바꾸면 잡은 뒤에 새로 읽은 요청(다시 누름 · 다른 관리자)이 같은 값으로
+   * 다시 잡아 메일이 두 통 간다. 표시가 남은 명세서는 잡지 못한다 — 끝내지 못하고 끊긴 것은 SENDING_STALE_MS 뒤에 풀린다. 못 잡으면 null
+   */
+  private async claim(t: Target): Promise<Date | null> {
     const claimedAt = new Date();
     const { count } = await this.prisma.payslip.updateMany({
       where: {
@@ -488,8 +658,21 @@ export class PayslipSendService {
       },
       data: { updatedAt: claimedAt, sendingStartedAt: claimedAt },
     });
-    if (count === 0) return { ok: false, reason: 'CONFLICT' };
+    return count === 0 ? null : claimedAt;
+  }
 
+  /** 잡은 장 보내기 — PDF 첨부 · 메일 · 발송 완료(실패면 표시를 풀고 발송 이력 실패) */
+  private async sendClaimed(
+    adminAccountId: number,
+    t: Target,
+    storeName: string,
+    account: { accountId: number; email: string },
+    claimedAt: Date,
+  ): Promise<Delivery> {
+    if (!this.mail || !this.appUrl) {
+      await this.release(t, claimedAt);
+      return { ok: false, reason: 'MAIL_NOT_CONFIGURED' };
+    }
     const again = t.status === 'SENT' || t.payslipDispatches.length > 0;
     const at = `payslip=${t.payslipId}`;
     // 명세서 PDF 첨부(PAY-08). 만들지 못하면 첨부 없이 보내고 처리 이력 문구에 「명세서 PDF 첨부 실패」를 남긴다 — 발송을 막지

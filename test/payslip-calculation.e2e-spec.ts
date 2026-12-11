@@ -677,7 +677,17 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     expect((await mine()).workBreakdown).toBeNull();
     expect((await detail()).workBreakdown).toEqual(b);
 
-    // 정직원 명세서는 표가 없다 — 다시 계산하면 지운다(두 응답 모두 null)
+    // 정직원 명세서는 표가 없다 — 다시 계산하면 지운다(두 응답 모두 null). 다시 계산은 형태를 계약 구간에 맞추므로(WHALEERP-821
+    // 결정 기록 10) 참조 계약도 정직원으로 둔다
+    const { contractId: refContractId } =
+      await prisma.payslip.findUniqueOrThrow({
+        where: { payslipId },
+        select: { contractId: true },
+      });
+    await prisma.contract.update({
+      where: { contractId: refContractId },
+      data: { employmentType: 'FULL_TIME' },
+    });
     await prisma.payslip.update({
       where: { payslipId },
       data: { employmentType: 'FULL_TIME' },
@@ -698,6 +708,10 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
     // 되돌린다 — 파트타이머 · 작성 중으로 다시 계산
     await prisma.payslipLog.delete({
       where: { payslipLogId: sendLog.payslipLogId },
+    });
+    await prisma.contract.update({
+      where: { contractId: refContractId },
+      data: { employmentType: 'PART_TIME' },
     });
     await prisma.payslip.update({
       where: { payslipId },

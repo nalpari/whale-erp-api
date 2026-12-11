@@ -87,9 +87,11 @@ const monthEndOf = (d: Date) =>
   new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
 
 /**
- * 기간 앞 날 · 뒤 날이 다른 고용 형태인가(앞 경계 · 뒤 경계, PAY-25). 앞 날의 형태는 그 날이 든 달의 1일 ~ 그 날 구간 가운데 마지막
- * 구간(달 중간 변경의 앞 장, 1일이면 앞 달 마지막 계약), 뒤 날의 형태는 그 날 ~ 그 달 말일 구간 가운데 첫 구간(달 중간 변경의 뒷 장,
- * 말일이면 다음 달 1일 계약)이다. 그 범위에 계약이 없으면 경계가 아니다.
+ * 기간 앞 날 · 뒤 날이 다른 고용 형태인가(앞 경계 · 뒤 경계, PAY-25). 같은 달 안이면 앞 날의 형태는 그 달 1일 ~ 그 날 구간 가운데
+ * 마지막 구간(달 중간 변경의 앞 장), 뒤 날의 형태는 그 날 ~ 그 달 말일 구간 가운데 첫 구간(달 중간 변경의 뒷 장)이다 — 빈 날은 앞 장의
+ * 날이라 구간으로 본다. 1일에 시작하는 장의 앞 날(앞 달 말일) · 말일에 끝나는 장의 뒤 날(다음 달 1일)은 그날 하루에 실제로 효력이 있는
+ * 계약의 형태로 본다(결정 기록 12) — 이웃 달의 구간 나누기가 첫 · 마지막 구간을 그 달 끝까지 늘려 다음 달 어느 날 시작한 계약이든
+ * 경계로 잡혀 지난달 금액이 바뀌지 않게. 그 범위에 효력 계약이 없으면 경계가 아니다.
  */
 export async function employmentBoundaries(
   db: Db,
@@ -102,11 +104,14 @@ export async function employmentBoundaries(
 ): Promise<{ leadingBoundary: boolean; trailingBoundary: boolean }> {
   const before = addDays(sheet.periodStartDate, -1);
   const after = addDays(sheet.periodEndDate, 1);
+  const prevMonth =
+    before.getUTCMonth() !== sheet.periodStartDate.getUTCMonth();
+  const nextMonth = after.getUTCMonth() !== sheet.periodEndDate.getUTCMonth();
   const prev = (
     await loadSegments(
       db,
       sheet.staffMemberId,
-      monthStartOf(before),
+      prevMonth ? before : monthStartOf(before),
       before,
       sheet.employmentType,
     )
@@ -115,7 +120,7 @@ export async function employmentBoundaries(
     db,
     sheet.staffMemberId,
     after,
-    monthEndOf(after),
+    nextMonth ? after : monthEndOf(after),
     sheet.employmentType,
   );
   return {

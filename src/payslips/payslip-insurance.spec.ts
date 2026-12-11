@@ -192,6 +192,40 @@ describe('payslip-insurance — 4대보험 가입 여부(WHALEERP-756)', () => {
     });
   });
 
+  it('가입 체크 계약이 시작 전에 종료된 것뿐이면 미가입 — 기간 계약 전부로 되돌아가지 않는다(검증 기준 9), 목록 가입 id 도 같다', async () => {
+    const only = [
+      contract(30, true, true, {
+        employmentType: 'FULL_TIME',
+        startDate: '2026-12-10',
+      }),
+    ].map((c) => ({
+      ...c,
+      status: 'ENDED',
+      endDate: d('2027-10-31'),
+      // 시작 전(12/5)에 종료 처리 — 효력 끝 12/5 < 시작 12/10
+      contractStatusHistories: [
+        { changedAt: new Date('2026-12-05T00:00:00+09:00') },
+      ],
+    }));
+    prisma.contract.findMany.mockResolvedValue(only);
+    const sheet = {
+      staffMemberId: 30,
+      periodStartDate: d('2026-12-01'),
+      periodEndDate: d('2026-12-31'),
+      employmentType: 'FULL_TIME' as const,
+    };
+    expect(await payslipInsurance(prisma as never, sheet)).toEqual({
+      isHealthPensionInsured: false,
+      isEmploymentInjuryInsured: false,
+    });
+    const payslip = {
+      findMany: jest.fn().mockResolvedValue([{ payslipId: 9, ...sheet }]),
+    };
+    expect(
+      await insuredPayslipIds({ ...prisma, payslip } as never, {}),
+    ).toEqual({ isHealthPensionInsured: [], isEmploymentInjuryInsured: [] });
+  });
+
   it('명세서가 없으면 읽지 않는다', async () => {
     await payslipInsuranceMany(prisma as never, []);
     expect(prisma.contract.findMany).not.toHaveBeenCalled();

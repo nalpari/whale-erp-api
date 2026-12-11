@@ -56,7 +56,12 @@ import {
   reviewReasonsOf,
   type SplitRange,
 } from './payslip-attendance-reasons';
-import { createDraftSheet, loadDraftMasters } from './payslip-draft-sheet';
+import {
+  createDraftSheet,
+  loadDraftMasters,
+  previousSheetOf,
+  withholdingStartOf,
+} from './payslip-draft-sheet';
 import {
   allocateSplit,
   employmentBoundaries,
@@ -865,9 +870,8 @@ export class PayslipEditService {
         current.periodEndDate,
         current.employmentType,
       );
-      // 이 장 구간 — 참조 계약이 든 구간, 없으면 계약 목록에 참조 계약이 든 구간. 둘 다 못 찾으면(참조 계약이 더는 기간에 효력이
-      // 없음) 같은 형태의 마지막 구간 · 마지막 구간으로 정하고 참조 계약 · 고용 형태를 그 구간 것으로 바꿔 이력에 남긴다(옛 계약을
-      // 조용히 가리키지 않게)
+      // 나눌 때 이 장 구간 — 참조 계약이 든 구간, 없으면 계약 목록에 참조 계약이 든 구간. 둘 다 못 찾으면(참조 계약이 더는 기간에 효력이
+      // 없음) 같은 형태의 마지막 구간 · 마지막 구간(결정 기록 8)
       const own =
         segments.length > 1
           ? (segments.find((g) => g.contractId === current.contractId) ??
@@ -877,37 +881,73 @@ export class PayslipEditService {
               .at(-1) ??
             segments.at(-1)!)
           : null;
+      // 이 장 구간(나눴으면 own, 아니면 유일 구간)의 참조 계약 · 형태가 저장값과 다르면 그 구간 것으로 바꿔 이력에 남긴다(결정 기록 8 ·
+      // 10) — 예: 파트 초안 뒤 1일자 정직원 재계약이면 구간은 정직원 하나
+      const target = own ?? segments[0] ?? null;
       const moved =
-        own && !own.contractIds.includes(current.contractId) ? own : null;
+        target &&
+        (!target.contractIds.includes(current.contractId) ||
+          target.employmentType !== current.employmentType)
+          ? target
+          : null;
+      const typeChanged =
+        !!moved && moved.employmentType !== current.employmentType;
       const others = own ? segments.filter((g) => g !== own) : [];
-      const sheet = own
+      const periodOf = own
         ? {
-            ...current,
             periodStartDate: utcDate(own.start),
             periodEndDate: utcDate(own.end),
-            ...(moved && {
-              contractId: moved.contractId,
-              employmentType: moved.employmentType,
-            }),
           }
-        : current;
-      if (own)
+        : {};
+      const typed = {
+        ...current,
+        ...periodOf,
+        ...(moved && {
+          contractId: moved.contractId,
+          employmentType: moved.employmentType,
+        }),
+      };
+      // 형태가 바뀌면 원천징수 구성도 초안 규칙으로(결정 기록 10) — 정직원은 꺼짐 · 줄 없음, 파트타이머는 줄을 미입력으로 붙이고 3.3%
+      // 시작값(withholdingStartOf). 이 경우만 다시 계산이 3.3% 값을 바꾼다
+      const sheet = {
+        ...typed,
+        isWithholdingApplied: typeChanged
+          ? await withholdingStartOf(
+              tx,
+              typed,
+              await previousSheetOf(
+                tx,
+                current.staffMemberId,
+                monthRange(dateOnly(current.periodStartDate).slice(0, 7)).gte,
+              ),
+            )
+          : current.isWithholdingApplied,
+      };
+      if (own || moved)
         await tx.payslip.update({
           where: { payslipId },
           data: {
-            periodStartDate: sheet.periodStartDate,
-            periodEndDate: sheet.periodEndDate,
-            attendanceStartDate: sheet.periodStartDate,
-            attendanceEndDate: sheet.periodEndDate,
+            ...(own && {
+              periodStartDate: sheet.periodStartDate,
+              periodEndDate: sheet.periodEndDate,
+              attendanceStartDate: sheet.periodStartDate,
+              attendanceEndDate: sheet.periodEndDate,
+            }),
             ...(moved && {
               contractId: sheet.contractId,
               employmentType: sheet.employmentType,
             }),
+            ...(typeChanged && {
+              isWithholdingApplied: sheet.isWithholdingApplied,
+            }),
           },
         });
-      // 나눈 직후면 이 장 구간의 계약 목록 그대로
-      const contractIds = own
-        ? own.contractIds
+      const withholdingChanges = typeChanged
+        ? await this.matchWithholdingLines(tx, payslipId, sheet)
+        : [];
+      // 이 장 구간의 계약 목록 그대로(구간이 없으면 기간 계약)
+      const contractIds = target
+        ? target.contractIds
         : await this.contractIdsOf(tx, sheet);
       const pay = await calculatePayslip(tx, { ...sheet, contractIds });
       const fresh = amountsOf(pay);
@@ -967,7 +1007,7 @@ export class PayslipEditService {
         where: { payslipId },
         data: totalsOf(
           lines,
-          current.isWithholdingApplied,
+          sheet.isWithholdingApplied,
           await payslipInsurance(tx, sheet),
         ),
       });
@@ -1018,6 +1058,12 @@ export class PayslipEditService {
             ...(moved
               ? [
                   `참조 계약 변경 · 계약 ${current.contractId} → ${moved.contractId}(${EMPLOYMENT_LABEL[moved.employmentType]})`,
+                ]
+              : []),
+            ...withholdingChanges,
+            ...(sheet.isWithholdingApplied !== current.isWithholdingApplied
+              ? [
+                  `3.3% 원천징수 ${current.isWithholdingApplied ? '켬' : '끔'} → ${sheet.isWithholdingApplied ? '켬' : '끔'}`,
                 ]
               : []),
             '출퇴근으로 다시 계산',
@@ -1280,9 +1326,12 @@ export class PayslipEditService {
     }
     return this.prisma.$transaction(async (tx) => {
       const planned = await plan(tx);
-      // 장마다 받은 updatedAt 으로 잡는다 — 하나라도 그사이 바뀌었으면 409 PAYSLIP_STALE 로 모두 되돌린다
+      // 장마다 받은 updatedAt 으로 잡는다 — 하나라도 그사이 바뀌었으면 409 PAYSLIP_STALE 로 모두 되돌린다. 받은 순서와 관계없이
+      // payslipId 오름차순으로 잡아 두 요청이 거꾸로 잡다 교착되지 않게
       const now = new Date();
-      for (const x of dto.sheets) {
+      for (const x of [...dto.sheets].sort(
+        (a, b) => a.payslipId - b.payslipId,
+      )) {
         const { count } = await tx.payslip.updateMany({
           where: {
             payslipId: x.payslipId,
@@ -1414,6 +1463,50 @@ export class PayslipEditService {
       });
     });
     return this.detail.findOne(adminAccountId, payslipId, bp);
+  }
+
+  /**
+   * 다시 계산이 장의 고용 형태를 바꿨을 때 원천징수(WITHHOLDING) 줄을 초안 구성으로(결정 기록 10) — 정직원이면 지우고, 파트타이머면 없는
+   * 원천징수 항목 줄을 미입력으로 붙인다. 처리 이력 문구를 돌려준다
+   */
+  private async matchWithholdingLines(
+    tx: Tx,
+    payslipId: number,
+    sheet: { employmentType: EmploymentType },
+  ): Promise<string[]> {
+    if (sheet.employmentType === 'FULL_TIME') {
+      const gone = await tx.payslipItem.findMany({
+        where: { payslipId, itemCategory: 'WITHHOLDING' },
+        select: { itemName: true },
+      });
+      if (gone.length === 0) return [];
+      await tx.payslipItem.deleteMany({
+        where: { payslipId, itemCategory: 'WITHHOLDING' },
+      });
+      return [`원천징수 줄 삭제(${gone.map((l) => l.itemName).join(' · ')})`];
+    }
+    const have = new Set(
+      (
+        await tx.payslipItem.findMany({
+          where: { payslipId, itemCategory: 'WITHHOLDING' },
+          select: { payslipItemMasterId: true },
+        })
+      ).map((l) => l.payslipItemMasterId),
+    );
+    const added = (await loadDraftMasters(tx)).filter(
+      (m) => m.category === 'WITHHOLDING' && !have.has(m.payslipItemMasterId),
+    );
+    if (added.length === 0) return [];
+    await tx.payslipItem.createMany({
+      data: added.map((m) => ({
+        payslipId,
+        payslipItemMasterId: m.payslipItemMasterId,
+        itemCategory: m.category,
+        itemName: m.name,
+        isTaxFree: m.isTaxFree,
+      })),
+    });
+    return [`원천징수 줄 추가(${added.map((m) => m.name).join(' · ')})`];
   }
 
   /**

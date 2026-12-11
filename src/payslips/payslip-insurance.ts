@@ -97,7 +97,7 @@ export async function payslipInsuranceMany(
   return (p) => {
     const rows = found.get(`${periodKey(p)}|${p.staffMemberId}`) ?? [];
     const start = dateOnly(p.periodStartDate);
-    let segments: ReturnType<typeof splitSegments> = [];
+    let segments: ReturnType<typeof splitSegments>;
     try {
       segments = splitSegments(
         rows.map((r) => segmentContractOf(r, start)),
@@ -106,13 +106,14 @@ export async function payslipInsuranceMany(
         p.employmentType,
       );
     } catch {
-      // 구간에 계약이 없는 어긋난 계약 기간(원인은 splitSegments 가 로그로) — 상세 · 목록을 막지 않게 기간 계약 전부로 센다
+      // 구간에 계약이 없는 어긋난 계약 기간(422 SEGMENT_CONTRACT_MISSING, 원인은 splitSegments 가 로그로) — 상세 · 목록을 막지 않게
+      // 기간 계약 전부로 센다(결정 기록 7)
+      return insuranceOf(rows);
     }
-    // 구간 하나면 장의 계약 목록만, 둘 이상(나누기 전 섞인 장)이면 전부
-    const own = segments.length === 1 ? segments[0].contractIds : null;
-    return insuranceOf(
-      own ? rows.filter((r) => own.includes(r.contractId)) : rows,
-    );
+    // 구간이 없으면(하루도 효력 없는 계약뿐) 미가입, 하나면 장의 계약 목록만, 둘 이상(나누기 전 섞인 장)이면 전부(결정 기록 9 ~ 12 검증 9)
+    if (segments.length > 1) return insuranceOf(rows);
+    const own = segments[0]?.contractIds ?? [];
+    return insuranceOf(rows.filter((r) => own.includes(r.contractId)));
   };
 }
 
