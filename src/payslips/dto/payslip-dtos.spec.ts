@@ -255,4 +255,13 @@ describe('SplitPayslipDeductionsDto ([합계로 나눠 넣기], PAY-25)', () => 
     ).toEqual(['sheets']);
     expect(failed({ dryRun: 'yes' })).toEqual(['dryRun']);
   });
+
+  it('dryRun 은 빼거나 true · false 만 — null 은 400(서비스가 false 로 읽어 미리 보기 대신 저장되지 않게)', () => {
+    const failed = (over: object) =>
+      check(SplitPayslipDeductionsDto, body(over)).failed;
+    expect(failed({})).toEqual([]);
+    expect(failed({ dryRun: true })).toEqual([]);
+    expect(failed({ dryRun: false })).toEqual([]);
+    expect(failed({ dryRun: null })).toEqual(['dryRun']);
+  });
 });

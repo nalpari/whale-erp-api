@@ -136,7 +136,7 @@ export class PayslipSplitTotalDto {
 /** [합계로 나눠 넣기](PAY-25) — 그달 합계를 장들의 과세 지급액 비율로 나눈다. 미리 보기(dryRun)와 저장이 같은 본문이다 */
 export class SplitPayslipDeductionsDto {
   /** true 면 저장하지 않고 나눈 결과만 돌려준다(창의 미리 보기). 기본 false */
-  @IsOptional()
+  @ValidateIf((o: SplitPayslipDeductionsDto) => o.dryRun !== undefined)
   @IsBoolean()
   dryRun?: boolean;
 
