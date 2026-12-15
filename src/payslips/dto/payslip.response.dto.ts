@@ -372,6 +372,15 @@ export class PayslipDetailResponseDto {
   /** 나눈 장이면 [합계로 나눠 넣기] 정보, 아니면 null */
   @ApiProperty({ type: PayslipDeductionSplitDto, nullable: true })
   deductionSplit: PayslipDeductionSplitDto | null;
+  /**
+   * 지금 [발송](POST /payslips/:id/send)하면 메일이 나갈 장 수(이 장 포함, PAY-25 · 결정 기록 18) — 발송과 같은 함수로 정한다. 이 장이 CONFIRMED 이고
+   * 같은 달 묶음이 처음 보냄(성공한 메일 발송 이력이 없는 장이 있음)이면 1 + 같은 달 다른 CONFIRMED 장 수, 처음 보냄이 아니면 1. 이 장이
+   * CONFIRMED 가 아니거나, 처음 보냄인데 확정 · 발송이 아닌 장이 있으면(발송 422 SPLIT_SIBLING_NOT_CONFIRMED) 0. 나누지 않은 장도 같은
+   * 규칙(확정이면 1). 화면은 2 이상일 때만 「같은 달 N장을 함께 보냅니다」를 띄운다. 상세를 연 뒤 다른 장이 바뀌면 낡을 수 있다(실제 발송은
+   * 발송 때 다시 판정)
+   */
+  @ApiProperty({ type: 'integer' })
+  sendTogetherCount: number;
   grossPayAmount: number;
   totalDeductionAmount: number;
   /** 실지급액 */

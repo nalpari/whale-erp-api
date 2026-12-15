@@ -509,6 +509,40 @@ export const unconfirmedSiblings = (group: readonly SendGroupSheet[]) =>
     ? group.filter((g) => g.status !== 'CONFIRMED' && g.status !== 'SENT')
     : [];
 
+/**
+ * 이 장의 [발송](`POST /payslips/:id/send`, 확정 장)이 함께 보낼 장 — 발송 판정과 상세 `sendTogetherCount`(PAY-25, 결정 기록 18)가 같이 쓴다.
+ * `pending` 이 비지 않으면 보내지 않는다(처음 보냄인데 확정 · 발송이 아닌 장, 422 SPLIT_SIBLING_NOT_CONFIRMED). `otherIds` 는 처음
+ * 보냄이면 같은 달 다른 확정 장, 아니면 빈 배열(이 장만)
+ */
+export function sendTogether(
+  group: readonly SendGroupSheet[],
+  payslipId: number,
+): { pending: SendGroupSheet[]; otherIds: number[] } {
+  const pending = unconfirmedSiblings(group);
+  return {
+    pending,
+    otherIds: isFirstSend(group)
+      ? group
+          .filter((g) => g.status === 'CONFIRMED' && g.payslipId !== payslipId)
+          .map((g) => g.payslipId)
+      : [],
+  };
+}
+
+/**
+ * 지금 이 장을 [발송]하면 메일이 나갈 장 수(이 장 포함, PAY-25 · 결정 기록 18) — 이 장이 확정이 아니거나 보낼 수 없으면(`pending`) 0, 아니면
+ * 1 + 함께 보낼 장 수(`sendTogether`)
+ */
+export function sendTogetherCount(
+  group: readonly SendGroupSheet[],
+  payslipId: number,
+): number {
+  if (group.find((g) => g.payslipId === payslipId)?.status !== 'CONFIRMED')
+    return 0;
+  const { pending, otherIds } = sendTogether(group, payslipId);
+  return pending.length > 0 ? 0 : 1 + otherIds.length;
+}
+
 /** 「같은 달 정직원 명세서(12/7 ~ 12/31)를 먼저 확정해 주세요.」 — 여럿이면 형태 · 기간을 「 · 」로 잇는다 */
 export const siblingNotConfirmedMessage = (
   pending: readonly {

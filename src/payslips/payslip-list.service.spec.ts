@@ -1184,6 +1184,8 @@ describe('PayslipListService', () => {
         siblings: [],
         splitTotals: null,
         deductionSplit: null,
+        // 검토 중 — 발송할 수 없어 0(PAY-25, 결정 기록 18)
+        sendTogetherCount: 0,
         isHealthPensionInsured: true,
         isEmploymentInjuryInsured: true,
         grossPayAmount: 1_000_000,
@@ -1679,6 +1681,98 @@ describe('PayslipListService', () => {
         });
         expect(prisma.contract.findMany).not.toHaveBeenCalled();
       }
+    });
+
+    describe('sendTogetherCount — 지금 [발송]하면 나갈 장 수(결정 기록 18, 발송과 같은 함수)', () => {
+      /** 같은 달 장 한 줄(발송 묶음 판정이 읽는 칸) */
+      const groupRow = (payslipId: number, status: string, sent: boolean) => ({
+        payslipId,
+        staffMemberId: 30,
+        status,
+        periodStartDate: d(payslipId === 39 ? '2026-09-01' : '2026-09-07'),
+        periodEndDate: d(payslipId === 39 ? '2026-09-06' : '2026-09-30'),
+        employmentType: payslipId === 39 ? 'PART_TIME' : 'FULL_TIME',
+        payslipDispatches: sent ? [{ payslipDispatchId: 1 }] : [],
+      });
+      const countFor = async (
+        status: string,
+        group: object[],
+        period: object = {
+          periodStartDate: d('2026-09-07'),
+          periodEndDate: d('2026-09-30'),
+        },
+      ) => {
+        prisma.payslip.findUniqueOrThrow.mockResolvedValue(
+          detailRow({ status, employmentType: 'FULL_TIME', ...period }),
+        );
+        prisma.payslip.findMany.mockResolvedValue(group);
+        return (await service.findOne(9, 40))!.sendTogetherCount;
+      };
+
+      it('확정 · 처음 보냄 · 같은 달 다른 장도 확정이면 2 — 그 직원 · 그 달 장을 읽는다', async () => {
+        await expect(
+          countFor('CONFIRMED', [
+            groupRow(39, 'CONFIRMED', false),
+            groupRow(40, 'CONFIRMED', false),
+          ]),
+        ).resolves.toBe(2);
+        expect(prisma.payslip.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              staffMemberId: { in: [30] },
+              periodStartDate: { gte: d('2026-09-01'), lt: d('2026-10-01') },
+            },
+          }),
+        );
+      });
+
+      it('처음 보냄인데 다른 장이 검토 중이면 0(발송 422)', async () => {
+        await expect(
+          countFor('CONFIRMED', [
+            groupRow(39, 'REVIEWING', false),
+            groupRow(40, 'CONFIRMED', false),
+          ]),
+        ).resolves.toBe(0);
+      });
+
+      it('모두 보낸 뒤 두 장을 확정 취소 → 다시 확정했으면 1(이 장만 감)', async () => {
+        await expect(
+          countFor('CONFIRMED', [
+            groupRow(39, 'CONFIRMED', true),
+            groupRow(40, 'CONFIRMED', true),
+          ]),
+        ).resolves.toBe(1);
+      });
+
+      it('나누지 않은 확정 장은 1', async () => {
+        await expect(
+          countFor('CONFIRMED', [groupRow(40, 'CONFIRMED', false)], {
+            periodStartDate: d('2026-09-01'),
+            periodEndDate: d('2026-09-30'),
+          }),
+        ).resolves.toBe(1);
+      });
+
+      it('확정이 아니면 발송 묶음을 읽지 않고 0', async () => {
+        for (const status of ['DRAFTING', 'REVIEWING', 'SENT']) {
+          prisma.payslip.findMany.mockClear();
+          // 나누지 않은 장(그 달 전체)
+          await expect(
+            countFor(status, [], {
+              periodStartDate: d('2026-09-01'),
+              periodEndDate: d('2026-09-30'),
+            }),
+          ).resolves.toBe(0);
+          // 발송 묶음 읽기(sendGroups — 직원 목록 조건) 없음. 확정 가능일의 같은 달 장 읽기는 따로다
+          expect(prisma.payslip.findMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: expect.objectContaining({
+                staffMemberId: { in: [30] },
+              }) as unknown,
+            }),
+          );
+        }
+      });
     });
 
     it('점포를 찾지 못하면 500', async () => {

@@ -8,6 +8,8 @@ import {
   payMonthLabel,
   rangeText,
   sendGroups,
+  sendTogether,
+  sendTogetherCount,
   sheetNeedsSplit,
   siblingNotConfirmedMessage,
   type SegmentContract,
@@ -541,6 +543,81 @@ describe('묶음 발송 판정(PAY-25)', () => {
     ).toBe(
       '같은 달 파트타이머 명세서(12/1 ~ 12/6) · 정직원 명세서(12/7 ~ 12/31)를 먼저 확정해 주세요.',
     );
+  });
+
+  describe('함께 보낼 장 · 상세 sendTogetherCount(결정 기록 18) — 발송과 같은 함수', () => {
+    const counts = (group: ReturnType<typeof g>[]) =>
+      group.map((x) => sendTogetherCount(group as never, x.payslipId));
+
+    it('두 장 확정 · 처음 보냄 — 다른 확정 장을 함께 보내고 두 장 모두 2', () => {
+      const group = [g(1, 'CONFIRMED', false), g(2, 'CONFIRMED', false)];
+      expect(sendTogether(group as never, 2)).toEqual({
+        pending: [],
+        otherIds: [1],
+      });
+      expect(counts(group)).toEqual([2, 2]);
+    });
+
+    it('파트 장만 확정 — 보낼 수 없어(pending) 파트 장 0, 정직원 장(검토 중)은 확정이 아니라 0', () => {
+      const group = [g(1, 'CONFIRMED', false), g(2, 'REVIEWING', false)];
+      expect(
+        sendTogether(group as never, 1).pending.map((x) => x.payslipId),
+      ).toEqual([2]);
+      expect(counts(group)).toEqual([0, 0]);
+    });
+
+    it('모두 보낸 뒤 두 장을 확정 취소 → 다시 확정 — 처음 보냄이 아니라 이 장만, 두 장 모두 1(재영님 시나리오)', () => {
+      const group = [g(1, 'CONFIRMED', true), g(2, 'CONFIRMED', true)];
+      expect(sendTogether(group as never, 2)).toEqual({
+        pending: [],
+        otherIds: [],
+      });
+      expect(counts(group)).toEqual([1, 1]);
+    });
+
+    it('모두 보낸 뒤 다른 장은 검토 중 · 이 장은 확정 — 처음 보냄이 아니라 다른 장 상태를 보지 않고 이 장 1', () => {
+      const group = [g(1, 'REVIEWING', true), g(2, 'CONFIRMED', true)];
+      expect(sendTogether(group as never, 2)).toEqual({
+        pending: [],
+        otherIds: [],
+      });
+      expect(counts(group)).toEqual([0, 1]);
+    });
+
+    it('세 장 묶음 · 처음 보냄 — 장1 발송 완료(이력 있음) · 장2 · 3 확정(이력 없음)이면 장2 는 장3 과 함께 2', () => {
+      // 파트 12/1 ~ 6 · 정직원 12/7 ~ 19 · 파트 12/20 ~ 31
+      const group = [
+        g(1, 'SENT', true),
+        { ...g(2, 'CONFIRMED', false), periodEndDate: d('2026-12-19') },
+        {
+          ...g(3, 'CONFIRMED', false),
+          periodStartDate: d('2026-12-20'),
+          employmentType: 'PART_TIME',
+        },
+      ];
+      expect(sendTogether(group as never, 2)).toEqual({
+        pending: [],
+        otherIds: [3],
+      });
+      expect(counts(group)).toEqual([0, 2, 2]);
+    });
+
+    it('처음 보냄에서 한 장 메일만 실패(그 장은 확정 · 발송 이력 실패) — 남은 확정 장 1, 보낸 장 0', () => {
+      // 1 은 메일 실패로 확정 그대로(성공 이력 없음), 2 는 발송 완료
+      const group = [g(1, 'CONFIRMED', false), g(2, 'SENT', true)];
+      expect(counts(group)).toEqual([1, 0]);
+    });
+
+    it('나누지 않은 장 — 확정이면 1, 작성 중 · 검토 중 · 발송 완료면 0', () => {
+      for (const [status, sent, count] of [
+        ['CONFIRMED', false, 1],
+        ['CONFIRMED', true, 1],
+        ['DRAFTING', false, 0],
+        ['REVIEWING', true, 0],
+        ['SENT', true, 0],
+      ] as const)
+        expect(sendTogetherCount([g(2, status, sent)] as never, 2)).toBe(count);
+    });
   });
 });
 

@@ -16,7 +16,7 @@ import { HQ_SHARING_CONSENTED } from '../admin-scope/hq-sharing';
 import { MyPayslipsService } from './my-payslips.service';
 import * as pdf from './payslip-pdf';
 import { payslipInsurance, payslipInsuranceMany } from './payslip-insurance';
-import { sendGroups } from './payslip-split';
+import { sendGroups, sendTogetherCount } from './payslip-split';
 
 // 4대보험 가입 여부를 어느 계약에서 세는지는 payslip-insurance.spec 이 본다. 여기서는 기본으로 둘 다 가입(줄이 모두 보이는 예전
 // 동작)이고, 미가입은 그 시험에서 바꾼다(WHALEERP-756)
@@ -629,6 +629,8 @@ describe('PayslipSendService', () => {
 
     it('처음 보낼 때 모두 확정이면 확정인 장을 모두 함께 보낸다 — 급여월은 장 이름, 응답은 이 장', async () => {
       groups.mockResolvedValue([sibling(), sheet({})]);
+      // 상세 sendTogetherCount(PAY-25, 결정 기록 18)는 같은 데이터로 2 — 메일 두 통과 같다
+      expect(sendTogetherCount([sibling(), sheet({})] as never, 40)).toBe(2);
       prisma.payslip.findMany.mockResolvedValue([
         row({
           payslipId: 39,
@@ -971,13 +973,27 @@ describe('PayslipSendService', () => {
 
     it('모든 장을 한 번 이상 보냈으면(확정 취소 뒤 다시 확정) 이 장만 보낸다 — 다른 장 상태는 보지 않는다', async () => {
       const sentOnce = { payslipDispatches: [{ payslipDispatchId: 1 }] };
-      groups.mockResolvedValue([
+      const group = [
         sibling({ status: 'REVIEWING', ...sentOnce }),
         sheet(sentOnce),
-      ]);
+      ];
+      groups.mockResolvedValue(group);
       await expect(send()).resolves.toEqual({ payslipId: 40 });
       expect(prisma.payslip.findMany).not.toHaveBeenCalled();
       expect(mail!.send).toHaveBeenCalledTimes(1);
+      // 상세 sendTogetherCount(PAY-25, 결정 기록 18)도 같은 데이터로 이 장 1 — 메일 한 통과 같다
+      expect(sendTogetherCount(group as never, 40)).toBe(1);
+    });
+
+    it('보낸 두 장을 확정 취소 → 다시 확정하면 [발송]은 이 장만 — 상세 sendTogetherCount 도 같은 데이터로 1(결정 기록 18, 재영님 시나리오)', async () => {
+      const sentOnce = { payslipDispatches: [{ payslipDispatchId: 1 }] };
+      const group = [sibling(sentOnce), sheet(sentOnce)];
+      groups.mockResolvedValue(group);
+      await expect(send()).resolves.toEqual({ payslipId: 40 });
+      expect(prisma.payslip.findMany).not.toHaveBeenCalled();
+      expect(mail!.send).toHaveBeenCalledTimes(1);
+      expect(sendTogetherCount(group as never, 40)).toBe(1);
+      expect(sendTogetherCount(group as never, 39)).toBe(1);
     });
 
     it('일괄 발송 — 덜 확정된 묶음의 확정 장은 장마다 실패 사유 SPLIT_SIBLING_NOT_CONFIRMED 로 남고 보내지 않는다', async () => {

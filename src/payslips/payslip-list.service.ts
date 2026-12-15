@@ -56,6 +56,8 @@ import {
   groupConfirmableFrom,
   isSplitPeriod,
   loadSplitGroup,
+  sendGroups,
+  sendTogetherCount,
   sheetNeedsSplit,
 } from './payslip-split';
 import {
@@ -640,34 +642,49 @@ export class PayslipListService {
         bp,
       ));
     const isSplit = isSplitPeriod(p.periodStartDate, p.periodEndDate);
-    const [changedByName, confirmable, insurance, account, needsSplit, group] =
-      await Promise.all([
-        adminNames(
-          this.prisma,
-          p.payslipLogs.map((l) => l.changedBy),
-        ),
-        // 확정할 수 있는 첫날 — 확정(confirm)과 같은 판정. 화면이 그 전에는 [확정]을 막는다(WHALEERP-690). 나눈 장이면 같은 달 마지막
-        // 장 기준(PAY-25). 확정할 수 없는 상태면 null
-        p.status === 'DRAFTING' || p.status === 'REVIEWING'
-          ? groupConfirmableFrom(this.prisma, p).then((r) => r.from)
-          : null,
-        // 4대보험 가입 여부 — 화면이 공제 줄을 보이고 감춘다(WHALEERP-756). 가림을 정한 뒤라 가린 명세서에는 읽지 않는다
-        payslipInsurance(this.prisma, p),
-        canViewPayrollAccount
-          ? readPayrollAccount(
-              this.prisma,
-              this.key,
-              p.staffMemberId,
-              this.logger,
-            )
-          : NO_PAYROLL_ACCOUNT,
-        // 나누지 않은 섞인 장(PAY-25) — 확정(confirm)의 422 PAYSLIP_NEEDS_SPLIT 과 같은 함수
-        sheetNeedsSplit(this.prisma, p),
-        // 같은 달 묶음(나눈 장만) — 다른 장 카드 · 합계 · [합계로 나눠 넣기]
-        isSplit
-          ? loadSplitGroup(this.prisma, p.staffMemberId, p.periodStartDate)
-          : null,
-      ]);
+    const [
+      changedByName,
+      confirmable,
+      insurance,
+      account,
+      needsSplit,
+      group,
+      sendCount,
+    ] = await Promise.all([
+      adminNames(
+        this.prisma,
+        p.payslipLogs.map((l) => l.changedBy),
+      ),
+      // 확정할 수 있는 첫날 — 확정(confirm)과 같은 판정. 화면이 그 전에는 [확정]을 막는다(WHALEERP-690). 나눈 장이면 같은 달 마지막
+      // 장 기준(PAY-25). 확정할 수 없는 상태면 null
+      p.status === 'DRAFTING' || p.status === 'REVIEWING'
+        ? groupConfirmableFrom(this.prisma, p).then((r) => r.from)
+        : null,
+      // 4대보험 가입 여부 — 화면이 공제 줄을 보이고 감춘다(WHALEERP-756). 가림을 정한 뒤라 가린 명세서에는 읽지 않는다
+      payslipInsurance(this.prisma, p),
+      canViewPayrollAccount
+        ? readPayrollAccount(
+            this.prisma,
+            this.key,
+            p.staffMemberId,
+            this.logger,
+          )
+        : NO_PAYROLL_ACCOUNT,
+      // 나누지 않은 섞인 장(PAY-25) — 확정(confirm)의 422 PAYSLIP_NEEDS_SPLIT 과 같은 함수
+      sheetNeedsSplit(this.prisma, p),
+      // 같은 달 묶음(나눈 장만) — 다른 장 카드 · 합계 · [합계로 나눠 넣기]
+      isSplit
+        ? loadSplitGroup(this.prisma, p.staffMemberId, p.periodStartDate)
+        : null,
+      // 지금 [발송]하면 나갈 장 수(PAY-25, 결정 기록 18) — 발송과 같은 함수. 확정이 아니면 묶음을 읽지 않고 0
+      p.status === 'CONFIRMED'
+        ? sendGroups(
+            this.prisma,
+            [p.staffMemberId],
+            dateOnly(p.periodStartDate).slice(0, 7),
+          ).then((g) => sendTogetherCount(g, p.payslipId))
+        : 0,
+    ]);
     const items = p.payslipItems.map(({ payslipItemMaster, ...item }) => ({
       ...item,
       itemCode: payslipItemMaster.itemCode,
@@ -722,6 +739,7 @@ export class PayslipListService {
         items: deductionSplit.items,
         isStale: deductionSplit.isStale,
       },
+      sendTogetherCount: sendCount,
       grossPayAmount: p.grossPayAmount,
       totalDeductionAmount: p.totalDeductionAmount,
       netPayAmount: p.netPayAmount,

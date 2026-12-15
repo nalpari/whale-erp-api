@@ -69,6 +69,7 @@ import {
   payMonthLabel,
   type SendGroupSheet,
   sendGroups,
+  sendTogether,
   siblingNotConfirmedMessage,
   unconfirmedSiblings,
 } from './payslip-split';
@@ -415,7 +416,9 @@ export class PayslipSendService {
         [target.staffMemberId],
         dateOnly(target.periodStartDate).slice(0, 7),
       );
-      const pending = unconfirmedSiblings(group);
+      // 함께 보낼 장 — 상세 sendTogetherCount 와 같은 함수(PAY-25, 결정 기록 18)
+      const decided = sendTogether(group, target.payslipId);
+      const { pending } = decided;
       if (pending.length > 0)
         throw new UnprocessableEntityException({
           statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -424,14 +427,7 @@ export class PayslipSendService {
           message: siblingNotConfirmedMessage(pending),
           payslipIds: pending.map((g) => g.payslipId),
         });
-      otherIds = isFirstSend(group)
-        ? group
-            .filter(
-              (g) =>
-                g.status === 'CONFIRMED' && g.payslipId !== target.payslipId,
-            )
-            .map((g) => g.payslipId)
-        : [];
+      otherIds = decided.otherIds;
       if (otherIds.length > 0)
         together = await this.prisma.payslip.findMany({
           where: { payslipId: { in: otherIds }, status: 'CONFIRMED' },
