@@ -38,6 +38,10 @@ paths:
         로그인한 점포의 새 주문 · 주문 변경을 SSE 로 보낸다. 그 점포에 연결된 모든 PC 가 같은 이벤트를 받는다.
 
         - 메시지 형식: `id:` 에 이벤트 ID, `event:` 에 `order`, `data:` 에 `StoreOrderEvent` JSON 한 줄.
+        - 인증: 다른 API 와 같이 `Authorization: Bearer` 헤더의 접속 토큰으로만 인증한다. 토큰을 쿼리 · 쿠키로 받지 않는다.
+          그래서 헤더를 못 붙이는 브라우저 기본 `EventSource` 는 쓸 수 없고, 매장 프로그램은 fetch 스트림 또는 앱의 HTTP 클라이언트(Rust)로 읽는다 (S-SYEVNT, 2026-12-15 결정 · POS 담당 확인).
+        - 인증은 연결을 맺을 때 한 번 검사한다. 서버는 접속 토큰이 만료되는 시각에 연결을 끊고, 로그아웃 · 세션 무효화가 되면 그 세션의 연결을 바로 끊는다.
+          매장 프로그램은 만료 전에 토큰을 미리 갱신하고 새 토큰으로 다시 연결한다. 만료로 끊긴 것을 「인터넷 끊김」으로 보이지 않게 하려는 것이다.
         - 연결 유지: 서버는 15초마다 주석 줄(`: ping`)을 보낸다. 30초 넘게 아무것도 오지 않으면 매장 프로그램이 다시 연결한다.
         - **놓친 이벤트를 서버가 다시 보내지 않는다.** `Last-Event-ID` 헤더는 읽지 않는다.
           다시 연결하거나 다시 시작한 매장 프로그램은 `GET /store-orders/active` 로 채우고, 30초마다도 같은 조회를 한다 (ORD-13).
@@ -59,7 +63,13 @@ paths:
                 data: {"eventId":"01JF3Q8Z5W6N2C4V7B9M0K1H2G","kind":"ORDER_CREATED","orderId":1024,"status":"WAITING_ACCEPTANCE","occurredAt":"2026-12-11T06:25:03.120Z","order":{"orderId":1024}}
 
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: |
+            접속 토큰이 없거나 만료 · 폐기됨. 스트림을 열지 않는다.
+            매장 프로그램은 토큰을 갱신해 다시 연결하고, 갱신도 실패하면 로그인 화면으로 보낸다 (S-SYEVNT).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /store-order-events/{eventId}/acknowledgements:
     post:
