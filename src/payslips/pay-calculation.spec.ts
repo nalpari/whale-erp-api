@@ -1988,4 +1988,24 @@ describe('calculatePay — 고용 형태가 바뀌어 나눈 장(PAY-25, WHALEER
     );
     expect(weekStatus(r)['2026-12-07']).toBe('ABSENT');
   });
+
+  it('leadingFrom 으로 첫 주 앞 날이 잘려도 뒤 경계 주로 본다 — 1/1 하루 파트 장(12/30 ~), 1/2 · 1/3 정직원 날은 판정에 들지 않는다', () => {
+    // 12/30(수) 정직원 → 파트, 1/2(토) 다시 정직원. 첫 주 12/28 ~ 1/3 이 leadingFrom 으로 12/30 ~ 1/3 다섯 날로 잘린다
+    const r = calculatePay(
+      sheet({
+        periodStart: '2027-01-01',
+        periodEnd: '2027-01-01',
+        contracts: [part('2026-12-30', '2027-01-01')],
+        worked: {
+          ...days('2026-12-30', '2027-01-01', [1, 2, 3, 4, 5], 360),
+          '2027-01-02': 480,
+        },
+        leadingFrom: '2026-12-30',
+        trailingBoundary: true,
+      }),
+    );
+    // 앞 달 몫(12/30 · 31, 12시간)은 조건을 못 채워 이 장이 12/30 ~ 1/1(18시간)로 판정한다
+    expect(weekStatus(r)['2026-12-28']).toBe('PAID');
+    expect(r.weeklyHolidayPay).toBeGreaterThan(0);
+  });
 });

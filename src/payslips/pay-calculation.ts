@@ -410,7 +410,9 @@ function weeksOf(
     const inside = week.filter(
       (d) => d >= input.periodStart && d <= input.periodEnd,
     );
-    if (week[6] > input.periodEnd && input.trailingBoundary)
+    // 주 끝은 그 주 일요일 — leadingFrom 으로 앞이 잘린 배열의 마지막 칸이 아니다
+    const crossesEnd = addDay(monday, 6) > input.periodEnd;
+    if (crossesEnd && input.trailingBoundary)
       // 뒤 경계 주 — 넘길 곳이 없어 이 장이 맡는다. 같은 형태 앞 날(앞 달)은 달 걸친 주 규칙 그대로(PAY-25): 앞 달 몫으로 조건을
       // 채웠으면 앞 달이 맡았고, 아니면 앞 달이 넘긴 것이라 앞 날과 이 장 날을 함께 본다(예: 8/31 · 9/1 파트, 9/2 정직원 — 9월 파트 장이 16시간으로)
       out.push(
@@ -418,7 +420,7 @@ function weeksOf(
           ? { monday, days: [], settled: before }
           : { monday, days: [...before, ...inside], settled: null },
       );
-    else if (week[6] > input.periodEnd)
+    else if (crossesEnd)
       // 다음 달에 걸친 주 — 이 달 몫으로 조건을 채울 때만 이 달이 맡는다
       out.push({
         monday,
