@@ -26,7 +26,6 @@ import {
   employmentBoundaries,
   loadSegments,
   loadSplitGroup,
-  monthSheetRanges,
   sheetNeedsSplit,
 } from './payslip-split';
 
@@ -53,26 +52,23 @@ beforeEach(() => {
 });
 
 // 여기서 흉내 내는 것(PAY-25): 구간 나누기(splitSegments)와 고용 형태 경계 · needsSplit · 같은 달 묶음 읽기(loadSplitGroup)는
-// payslip-split.spec, loadSegments 와 재계약 하루 겹침 계산은 payslip-split-renewal.spec 이 본다. monthSheetRanges 는 이 파일에서만 흉내 낸다.
+// payslip-split.spec, loadSegments 와 재계약 하루 겹침 계산은 payslip-split-renewal.spec 이 본다.
 // 기본은 나누지 않는 달 — 구간 하나 · 경계 없음 · 같은 달 다른 장 없음 · 섞이지 않음. 나누는 시험에서 바꾼다
 jest.mock('./payslip-split', () => ({
   ...jest.requireActual<object>('./payslip-split'),
   loadSegments: jest.fn(),
   employmentBoundaries: jest.fn(),
-  monthSheetRanges: jest.fn(),
   sheetNeedsSplit: jest.fn(),
   loadSplitGroup: jest.fn(),
 }));
 const segmentsOf = loadSegments as jest.Mock;
 const boundariesOf = employmentBoundaries as jest.Mock;
-const sheetRanges = monthSheetRanges as jest.Mock;
 const needsSplit = sheetNeedsSplit as jest.Mock;
 const splitGroup = loadSplitGroup as jest.Mock;
 const NO_BOUNDARY = { leadingBoundary: false, trailingBoundary: false };
 beforeEach(() => {
   segmentsOf.mockReset().mockResolvedValue([]);
   boundariesOf.mockReset().mockResolvedValue(NO_BOUNDARY);
-  sheetRanges.mockReset().mockResolvedValue(null);
   needsSplit.mockReset().mockResolvedValue(false);
   splitGroup.mockReset().mockResolvedValue([]);
 });
@@ -218,9 +214,11 @@ describe('PayslipEditService', () => {
   let prisma: {
     $transaction: jest.Mock;
     $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
     payslip: {
       findFirst: jest.Mock;
       findUnique: jest.Mock;
+      findMany: jest.Mock;
       updateMany: jest.Mock;
       update: jest.Mock;
     };
@@ -283,9 +281,14 @@ describe('PayslipEditService', () => {
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
       $executeRaw: jest.fn().mockResolvedValue(0),
+      // 다시 계산이 같은 달 장을 잠그는 SELECT … FOR UPDATE(결정 기록 16) — 잠금 쿼리가 실제 DB 에서 도는지는 e2e 가 본다(잠금 · 교착 자체는
+      // 시험하지 않음)
+      $queryRaw: jest.fn().mockResolvedValue([]),
       payslip: {
         findFirst: jest.fn().mockResolvedValue(located()),
         findUnique: jest.fn().mockResolvedValue({ status: 'DRAFTING' }),
+        // 같은 달 장(다시 계산의 맞닿은 장 찾기 · 나눈 장 사유 기간 목록) — 기본은 다른 장 없음
+        findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn().mockResolvedValue({}),
       },
@@ -3264,6 +3267,25 @@ describe('PayslipEditService', () => {
     describe('다시 계산 때 나누기', () => {
       const recalculate = () =>
         service.recalculate(9, 40, { updatedAt: UPDATED });
+      /** 같은 달 장 한 줄(다시 계산이 읽는 칸) */
+      const sibling = (
+        payslipId: number,
+        employmentType: string,
+        start: string,
+        end: string,
+        status = 'DRAFTING',
+      ) => ({
+        payslipId,
+        staffMemberId: 30,
+        contractId: employmentType === 'FULL_TIME' ? 8 : 7,
+        status,
+        updatedAt: new Date(UPDATED),
+        employmentType,
+        periodStartDate: d(start),
+        periodEndDate: d(end),
+        isPremiumApplied: true,
+        isWithholdingApplied: employmentType === 'PART_TIME',
+      });
       let contract: { findUnique: jest.Mock };
       beforeEach(() => {
         contract = {
@@ -3401,17 +3423,9 @@ describe('PayslipEditService', () => {
             contractIds: [9],
           },
         ]);
-        sheetRanges.mockResolvedValue([
-          {
-            start: '2026-10-01',
-            end: '2026-10-06',
-            employmentType: 'PART_TIME',
-          },
-          {
-            start: '2026-10-07',
-            end: '2026-10-19',
-            employmentType: 'FULL_TIME',
-          },
+        prisma.payslip.findMany.mockResolvedValue([
+          sibling(39, 'PART_TIME', '2026-10-01', '2026-10-06'),
+          sibling(40, 'FULL_TIME', '2026-10-07', '2026-10-31'),
         ]);
         const tail =
           ' 이 명세서 기간에 적용된 근로계약이 2건이어서, 날짜별로 해당 계약을 기준으로 나누어 계산했습니다.';
@@ -3453,6 +3467,456 @@ describe('PayslipEditService', () => {
               tail,
           },
         });
+      });
+
+      describe('나머지 구간이 같은 달 · 같은 형태 장과 맞닿으면 새 초안 대신 그 장을 늘린다(결정 기록 16)', () => {
+        // 파트 10/1 ~ 14(40) · 정직원 10/15 ~ 31(41)로 나눈 뒤 정직원 시작일을 10/10 으로 당겼다 — 40 의 구간은 파트 10/1 ~ 9 · 정직원 10/10 ~ 14
+        beforeEach(() => {
+          prisma.payslip.findFirst.mockResolvedValue(
+            located({ periodEndDate: d('2026-10-14') }),
+          );
+          segmentsOf.mockImplementation((_db, _staff, start: Date) =>
+            Promise.resolve(
+              start.getTime() === d('2026-10-01').getTime()
+                ? [
+                    {
+                      start: '2026-10-01',
+                      end: '2026-10-09',
+                      employmentType: 'PART_TIME',
+                      contractId: 7,
+                      contractIds: [7],
+                    },
+                    {
+                      start: '2026-10-10',
+                      end: '2026-10-14',
+                      employmentType: 'FULL_TIME',
+                      contractId: 8,
+                      contractIds: [8],
+                    },
+                  ]
+                : [
+                    {
+                      start: '2026-10-10',
+                      end: '2026-10-31',
+                      employmentType: 'FULL_TIME',
+                      contractId: 8,
+                      contractIds: [8],
+                    },
+                  ],
+            ),
+          );
+        });
+
+        it('41 을 10/10 ~ 31 로 늘려 같은 트랜잭션에서 다시 계산 — 새 초안 없음, 41 은 작성 중 · 검토 중 조건으로 updatedAt 을 올리고 이력 「명세서 합침」', async () => {
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+            sibling(41, 'FULL_TIME', '2026-10-15', '2026-10-31'),
+          ]);
+          await expect(recalculate()).resolves.toEqual({ payslipId: 40 });
+          expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+          expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+          expect(draftSheet).not.toHaveBeenCalled();
+          expect(prisma.payslip.updateMany).toHaveBeenCalledWith({
+            where: {
+              payslipId: 41,
+              status: { in: ['DRAFTING', 'REVIEWING'] },
+              updatedAt: {
+                gte: new Date(UPDATED),
+                lt: new Date(new Date(UPDATED).getTime() + 1),
+              },
+            },
+            data: { updatedAt: expect.any(Date) as unknown },
+          });
+          expect(prisma.payslip.update).toHaveBeenCalledWith({
+            where: { payslipId: 41 },
+            data: {
+              periodStartDate: d('2026-10-10'),
+              periodEndDate: d('2026-10-31'),
+              attendanceStartDate: d('2026-10-10'),
+              attendanceEndDate: d('2026-10-31'),
+            },
+          });
+          // 늘린 기간으로 계산
+          expect(calculate).toHaveBeenCalledWith(
+            prisma,
+            expect.objectContaining({
+              periodStartDate: d('2026-10-10'),
+              periodEndDate: d('2026-10-31'),
+              employmentType: 'FULL_TIME',
+              contractIds: [8],
+            }),
+          );
+          const summaries = (
+            prisma.payslipLog.create.mock.calls as [
+              { data: { payslipId: number; summary: string } },
+            ][]
+          ).map(([a]) => [a.data.payslipId, a.data.summary]);
+          expect(summaries).toEqual([
+            [
+              40,
+              expect.stringMatching(
+                /^명세서 나눔 · 10\/1 ~ 10\/14 → 10\/1 ~ 10\/9\(10\/10 ~ 10\/14 → 10월 · 정직원\(10\/10 ~ 10\/31\)에 합침\) · 출퇴근으로 다시 계산/,
+              ),
+            ],
+            [
+              41,
+              expect.stringMatching(
+                /^명세서 합침 · 10\/15 ~ 10\/31 → 10\/10 ~ 10\/31\(10월 · 파트타이머\(10\/1 ~ 10\/9\)에서\) · 출퇴근으로 다시 계산/,
+              ),
+            ],
+          ]);
+        });
+
+        it('반대 방향 — 이 장(정직원 10/10 ~ 20) 앞 구간이 파트면 앞 파트 장(10/1 ~ 9)을 10/14 까지 늘린다', async () => {
+          prisma.payslip.findFirst.mockResolvedValue(
+            located({
+              contractId: 8,
+              employmentType: 'FULL_TIME',
+              periodStartDate: d('2026-10-10'),
+              periodEndDate: d('2026-10-20'),
+            }),
+          );
+          segmentsOf.mockResolvedValue([
+            {
+              start: '2026-10-10',
+              end: '2026-10-14',
+              employmentType: 'PART_TIME',
+              contractId: 7,
+              contractIds: [7],
+            },
+            {
+              start: '2026-10-15',
+              end: '2026-10-20',
+              employmentType: 'FULL_TIME',
+              contractId: 8,
+              contractIds: [8],
+            },
+          ]);
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(39, 'PART_TIME', '2026-10-01', '2026-10-09'),
+            sibling(40, 'FULL_TIME', '2026-10-10', '2026-10-20'),
+          ]);
+          await recalculate();
+          expect(draftSheet).not.toHaveBeenCalled();
+          expect(prisma.payslip.update).toHaveBeenCalledWith({
+            where: { payslipId: 39 },
+            data: expect.objectContaining({
+              periodStartDate: d('2026-10-01'),
+              periodEndDate: d('2026-10-14'),
+            }) as unknown,
+          });
+          // 이웃 장은 늘린 기간 · 그 장 형태로 구간을 다시 읽는다
+          expect(segmentsOf).toHaveBeenCalledWith(
+            prisma,
+            30,
+            d('2026-10-01'),
+            d('2026-10-14'),
+            'PART_TIME',
+          );
+          const summaries = new Map(
+            (
+              prisma.payslipLog.create.mock.calls as [
+                { data: { payslipId: number; summary: string } },
+              ][]
+            ).map(([a]) => [a.data.payslipId, a.data.summary]),
+          );
+          expect(summaries.get(39)).toMatch(
+            /^명세서 합침 · 10\/1 ~ 10\/9 → 10\/1 ~ 10\/14\(10월 · 정직원\(10\/15 ~ 10\/20\)에서\) · 출퇴근으로 다시 계산/,
+          );
+          expect(summaries.get(40)).toMatch(
+            /^명세서 나눔 · 10\/10 ~ 10\/20 → 10\/15 ~ 10\/20\(10\/10 ~ 10\/14 → 10월 · 파트타이머\(10\/1 ~ 10\/14\)에 합침\) · 출퇴근으로 다시 계산/,
+          );
+        });
+
+        it('하루라도 비면 맞닿지 않는다 — 같은 정직원 장이 10/16 ~ 31 이면 10/10 ~ 14 는 합치지 않고 새 초안', async () => {
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+            sibling(41, 'FULL_TIME', '2026-10-16', '2026-10-31'),
+          ]);
+          await recalculate();
+          expect(draftSheet).toHaveBeenCalledTimes(1);
+          expect(draftSheet).toHaveBeenCalledWith(
+            prisma,
+            9,
+            [],
+            expect.objectContaining({
+              segment: expect.objectContaining({
+                start: '2026-10-10',
+                end: '2026-10-14',
+                employmentType: 'FULL_TIME',
+              }) as unknown,
+              summary:
+                '초안 생성 · 명세서 나눔(10월 · 파트타이머(10/1 ~ 10/9)에서)',
+            }),
+          );
+          // 41 은 건드리지 않는다 — updateMany 는 이 장 claim 한 번
+          expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(1);
+          expect(prisma.payslip.update).not.toHaveBeenCalledWith(
+            expect.objectContaining({ where: { payslipId: 41 } }),
+          );
+        });
+
+        it('이웃 장 updatedAt 조건 갱신이 0건이면 409 PAYSLIP_STALE — 이웃 장 기간 · 이력 · 새 초안 없음', async () => {
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+            sibling(41, 'FULL_TIME', '2026-10-15', '2026-10-31'),
+          ]);
+          prisma.payslip.updateMany
+            .mockResolvedValueOnce({ count: 1 })
+            .mockResolvedValueOnce({ count: 0 });
+          await expect(recalculate()).rejects.toMatchObject({
+            response: { statusCode: 409, code: 'PAYSLIP_STALE' },
+          });
+          expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(2);
+          expect(prisma.payslip.update).not.toHaveBeenCalledWith(
+            expect.objectContaining({ where: { payslipId: 41 } }),
+          );
+          expect(prisma.payslipLog.create).not.toHaveBeenCalledWith(
+            expect.objectContaining({
+              data: expect.objectContaining({ payslipId: 41 }) as unknown,
+            }),
+          );
+          expect(draftSheet).not.toHaveBeenCalled();
+        });
+
+        it.each(['CONFIRMED', 'SENT'])(
+          '맞닿은 장이 %s 면 422 SPLIT_NEIGHBOR_NOT_EDITABLE — 기간 · 줄 · 이력 · 새 초안 아무것도 쓰기 전에 멈춘다',
+          async (status) => {
+            prisma.payslip.findMany.mockResolvedValue([
+              sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+              sibling(41, 'FULL_TIME', '2026-10-15', '2026-10-31', status),
+            ]);
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                statusCode: 422,
+                code: 'SPLIT_NEIGHBOR_NOT_EDITABLE',
+                message:
+                  '같은 달 정직원 명세서(10/15 ~ 10/31)가 확정 · 발송되어 있어 기간을 맞출 수 없습니다. 그 명세서를 확정 취소한 뒤 다시 계산해 주세요.',
+              },
+            });
+            expect(prisma.payslip.update).not.toHaveBeenCalled();
+            expect(prisma.payslipItem.update).not.toHaveBeenCalled();
+            expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+            expect(draftSheet).not.toHaveBeenCalled();
+          },
+        );
+
+        it('맞닿은 같은 형태 장이 없으면 지금처럼 새 초안(뒤 장이 다른 형태)', async () => {
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+            sibling(41, 'PART_TIME', '2026-10-15', '2026-10-31'),
+          ]);
+          await recalculate();
+          expect(draftSheet).toHaveBeenCalledTimes(1);
+          expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(1);
+        });
+
+        it('늘린 기간의 구간 참조 계약이 다르면(정직원 재계약 9) 늘린 장의 참조 계약을 바꾸고 이력에 「참조 계약 변경」', async () => {
+          segmentsOf.mockImplementation((_db, _staff, start: Date) =>
+            Promise.resolve(
+              start.getTime() === d('2026-10-01').getTime()
+                ? [
+                    {
+                      start: '2026-10-01',
+                      end: '2026-10-09',
+                      employmentType: 'PART_TIME',
+                      contractId: 7,
+                      contractIds: [7],
+                    },
+                    {
+                      start: '2026-10-10',
+                      end: '2026-10-14',
+                      employmentType: 'FULL_TIME',
+                      contractId: 9,
+                      contractIds: [9],
+                    },
+                  ]
+                : [
+                    {
+                      start: '2026-10-10',
+                      end: '2026-10-31',
+                      employmentType: 'FULL_TIME',
+                      contractId: 9,
+                      contractIds: [9],
+                    },
+                  ],
+            ),
+          );
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+            sibling(41, 'FULL_TIME', '2026-10-15', '2026-10-31'),
+          ]);
+          await recalculate();
+          expect(prisma.payslip.update).toHaveBeenCalledWith({
+            where: { payslipId: 41 },
+            data: {
+              periodStartDate: d('2026-10-10'),
+              periodEndDate: d('2026-10-31'),
+              attendanceStartDate: d('2026-10-10'),
+              attendanceEndDate: d('2026-10-31'),
+              contractId: 9,
+              employmentType: 'FULL_TIME',
+            },
+          });
+          expect(calculate).toHaveBeenCalledWith(
+            prisma,
+            expect.objectContaining({
+              periodStartDate: d('2026-10-10'),
+              contractId: 9,
+              contractIds: [9],
+            }),
+          );
+          const summary = (
+            prisma.payslipLog.create.mock.calls as [
+              { data: { payslipId: number; summary: string } },
+            ][]
+          ).find(([a]) => a.data.payslipId === 41)?.[0].data.summary;
+          expect(summary).toMatch(
+            /^명세서 합침 · 10\/15 ~ 10\/31 → 10\/10 ~ 10\/31\(10월 · 파트타이머\(10\/1 ~ 10\/9\)에서\) · 참조 계약 변경 · 계약 8 → 9\(정직원\) · 출퇴근으로 다시 계산/,
+          );
+        });
+
+        it('늘린 장이 원래 섞인 장이면(늘린 기간의 구간이 둘) 참조 계약을 바꾸지 않고 기간만 늘려 기간 계약 전부로 다시 계산한다(needsSplit 은 남음)', async () => {
+          segmentsOf.mockImplementation((_db, _staff, start: Date) =>
+            Promise.resolve(
+              start.getTime() === d('2026-10-01').getTime()
+                ? [
+                    {
+                      start: '2026-10-01',
+                      end: '2026-10-09',
+                      employmentType: 'PART_TIME',
+                      contractId: 7,
+                      contractIds: [7],
+                    },
+                    {
+                      start: '2026-10-10',
+                      end: '2026-10-14',
+                      employmentType: 'FULL_TIME',
+                      contractId: 8,
+                      contractIds: [8],
+                    },
+                  ]
+                : [
+                    {
+                      start: '2026-10-10',
+                      end: '2026-10-24',
+                      employmentType: 'FULL_TIME',
+                      contractId: 8,
+                      contractIds: [8],
+                    },
+                    {
+                      start: '2026-10-25',
+                      end: '2026-10-31',
+                      employmentType: 'PART_TIME',
+                      contractId: 9,
+                      contractIds: [9],
+                    },
+                  ],
+            ),
+          );
+          contractIdsOf.mockResolvedValue([8, 9]);
+          prisma.payslip.findMany.mockResolvedValue([
+            sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+            sibling(41, 'FULL_TIME', '2026-10-15', '2026-10-31'),
+          ]);
+          await recalculate();
+          expect(draftSheet).not.toHaveBeenCalled();
+          // 기간만 — contractId · employmentType 은 쓰지 않는다
+          expect(prisma.payslip.update).toHaveBeenCalledWith({
+            where: { payslipId: 41 },
+            data: {
+              periodStartDate: d('2026-10-10'),
+              periodEndDate: d('2026-10-31'),
+              attendanceStartDate: d('2026-10-10'),
+              attendanceEndDate: d('2026-10-31'),
+            },
+          });
+          expect(calculate).toHaveBeenCalledWith(
+            prisma,
+            expect.objectContaining({
+              periodStartDate: d('2026-10-10'),
+              periodEndDate: d('2026-10-31'),
+              contractId: 8,
+              employmentType: 'FULL_TIME',
+              contractIds: [8, 9],
+            }),
+          );
+          const summary = (
+            prisma.payslipLog.create.mock.calls as [
+              { data: { payslipId: number; summary: string } },
+            ][]
+          ).find(([a]) => a.data.payslipId === 41)?.[0].data.summary;
+          expect(summary).toMatch(
+            /^명세서 합침 · 10\/15 ~ 10\/31 → 10\/10 ~ 10\/31\(10월 · 파트타이머\(10\/1 ~ 10\/9\)에서\) · 출퇴근으로 다시 계산/,
+          );
+          expect(summary).not.toContain('참조 계약 변경');
+        });
+      });
+
+      it('이미 나눈 달의 장을 더 나누지 않고 다시 계산하면(구간 하나) 같은 달 장 기간 그대로의 목록으로 나눈 장 사유를 새로 한다', async () => {
+        prisma.payslip.findFirst.mockResolvedValue(
+          located({ periodEndDate: d('2026-10-14') }),
+        );
+        segmentsOf.mockResolvedValue([
+          {
+            start: '2026-10-01',
+            end: '2026-10-14',
+            employmentType: 'PART_TIME',
+            contractId: 7,
+            contractIds: [7],
+          },
+        ]);
+        prisma.payslip.findMany.mockResolvedValue([
+          sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
+          sibling(41, 'FULL_TIME', '2026-10-15', '2026-10-31'),
+        ]);
+        const refresh = jest.spyOn(
+          service as unknown as { refreshReviewReasons: () => unknown },
+          'refreshReviewReasons',
+        );
+        await recalculate();
+        const split = [
+          {
+            start: '2026-10-01',
+            end: '2026-10-14',
+            employmentType: 'PART_TIME',
+          },
+          {
+            start: '2026-10-15',
+            end: '2026-10-31',
+            employmentType: 'FULL_TIME',
+          },
+        ];
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(refresh).toHaveBeenCalledWith(
+          prisma,
+          40,
+          expect.objectContaining({ periodEndDate: d('2026-10-14') }),
+          [7],
+          split,
+        );
+        expect(prisma.payslipReviewReason.createMany).toHaveBeenCalledWith({
+          data: [
+            expect.objectContaining({
+              payslipId: 40,
+              reviewReason: 'CONTRACT_CHANGED',
+              detail: expect.stringContaining(
+                '고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 10/1 ~ 10/14 · 정직원 10/15 ~ 10/31)',
+              ) as unknown,
+            }),
+          ],
+        });
+        // 기간 · 다른 장은 그대로, 새 초안 없음, 이력에 나눔 · 합침 없음
+        expect(prisma.payslip.update).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              periodStartDate: expect.anything() as unknown,
+            }) as unknown,
+          }),
+        );
+        expect(prisma.payslip.updateMany).toHaveBeenCalledTimes(1);
+        expect(draftSheet).not.toHaveBeenCalled();
+        expect(logSummary()).toMatch(/^출퇴근으로 다시 계산/);
       });
 
       it('참조 계약이 어느 구간에도 없으면(더는 기간에 효력이 없음) 같은 형태의 마지막 구간으로 정하고 참조 계약을 그 구간 것으로 바꿔 이력에 남긴다(리뷰)', async () => {

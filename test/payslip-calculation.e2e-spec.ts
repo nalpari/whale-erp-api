@@ -2664,4 +2664,266 @@ describe('급여명세서 지급 항목 계산 (e2e, DB)', () => {
       }
     });
   });
+
+  // 나눈 뒤 계약 바로잡기로 고용 형태 경계가 옮겨지면 다시 계산이 같은 형태의 이웃 장을 늘린다(WHALEERP-821 결정 기록 16). 그대로 새
+  // 초안을 만들면 같은 달 정직원 장이 둘이 되고 식대 · 자가운전보조금(장마다 계약 월 금액, PAY-24)이 두 번 들어간다. 테스트마다 그 달
+  // 장을 지우고 계약 경계를 되돌린 뒤 초안부터 다시 만든다
+  describe('PR #359 PR Agent(5b8f6cc7) 재현 — 결정 16', () => {
+    const MONTH = '2026-12';
+    let mergeStoreId: number;
+    let mergeStaffId: number;
+    let partId: number;
+    let fullId: number;
+    const mine = () => ({ staffMemberId: mergeStaffId });
+    type Sheet = Detail & {
+      periodStartDate: string;
+      periodEndDate: string;
+      employmentType: string;
+      needsSplit: boolean;
+    };
+    const get = async (id: number) =>
+      (await send('get', `/payslips/${id}`, 200)).body as Sheet;
+    const rows = async () =>
+      (
+        await prisma.payslip.findMany({
+          where: mine(),
+          orderBy: { periodStartDate: 'asc' },
+          select: {
+            payslipId: true,
+            periodStartDate: true,
+            periodEndDate: true,
+            employmentType: true,
+          },
+        })
+      ).map((r) => [
+        r.periodStartDate.toISOString().slice(0, 10),
+        r.periodEndDate.toISOString().slice(0, 10),
+        r.employmentType,
+      ]);
+    /** 파트 ~ 경계 전날, 정직원 경계 ~ */
+    const moveBoundary = async (fullStart: string) => {
+      const end = new Date(day(fullStart).getTime() - 86_400_000);
+      await prisma.contract.update({
+        where: { contractId: partId },
+        data: { endDate: end },
+      });
+      await prisma.contract.update({
+        where: { contractId: fullId },
+        data: { startDate: day(fullStart) },
+      });
+    };
+    const clear = async () => {
+      const payslip = { payslip: mine() };
+      await prisma.payslipLog.deleteMany({ where: payslip });
+      await prisma.payslipReviewReason.deleteMany({ where: payslip });
+      await prisma.payslipItem.deleteMany({ where: payslip });
+      await prisma.payslipWorkDay.deleteMany({ where: payslip });
+      await prisma.payslipWorkWeek.deleteMany({ where: payslip });
+      await prisma.payslip.deleteMany({ where: mine() });
+    };
+    /** 파트 12/1 ~ 14(A) · 정직원 12/15 ~ 31(B) 두 장 */
+    const draft = async () => {
+      await clear();
+      await moveBoundary('2026-12-15');
+      const { payslipIds } = (
+        await send('post', '/payslips', 201, {
+          staffMemberId: mergeStaffId,
+          month: MONTH,
+        })
+      ).body as { payslipIds: number[] };
+      expect(await rows()).toEqual([
+        ['2026-12-01', '2026-12-14', 'PART_TIME'],
+        ['2026-12-15', '2026-12-31', 'FULL_TIME'],
+      ]);
+      return payslipIds;
+    };
+    const recalculate = async (id: number, status = 200) =>
+      send('post', `/payslips/${id}/recalculate`, status, {
+        updatedAt: (await get(id)).updatedAt,
+      });
+    const item = (d: Detail, code: string) =>
+      d.items.find((i) => i.itemCode === code)!;
+
+    beforeAll(async () => {
+      ({ storeId: mergeStoreId } = await prisma.store.create({
+        data: {
+          storeCode: `ST${String((n + 3) % 1_000_000).padStart(6, '0')}`,
+          bpCodeId,
+          storeTypeCode: 'DIRECT',
+          name: '합침 점포',
+          storeStatusCode: 'OPERATING',
+        },
+      }));
+      ({ staffMemberId: mergeStaffId } = await prisma.staffMember.create({
+        data: {
+          storeId: mergeStoreId,
+          name: '합침',
+          phone: `0106${n}`.slice(0, 11),
+          employmentType: 'FULL_TIME',
+          jobTitle: '홀',
+        },
+      }));
+      const contract = async (
+        employmentType: 'PART_TIME' | 'FULL_TIME',
+        startDate: string,
+        endDate: string | null,
+        allowance: number | null,
+      ) =>
+        (
+          await prisma.contract.create({
+            data: {
+              staffMemberId: mergeStaffId,
+              storeId: mergeStoreId,
+              employmentType,
+              contractMethod: 'PAPER',
+              startDate: day(startDate),
+              endDate: endDate ? day(endDate) : null,
+              isHealthPensionInsured: false,
+              isEmploymentInjuryInsured: false,
+              wageAmount: 10_000,
+              ...(employmentType === 'FULL_TIME' && { baseHours: 209 }),
+              weeklyHoliday: 'SUN',
+              status: 'SIGNED',
+              createdBy: bmId,
+              mealAllowanceAmount: allowance,
+              carAllowanceAmount: allowance,
+              contractWorkDays: {
+                create: (['MON', 'WED', 'FRI'] as const).map((weekday) => ({
+                  weekday,
+                  startTime: time(10),
+                  endTime: time(15),
+                })),
+              },
+            },
+          })
+        ).contractId;
+      partId = await contract('PART_TIME', '2026-11-01', '2026-12-14', null);
+      fullId = await contract('FULL_TIME', '2026-12-15', null, 200_000);
+    });
+
+    afterAll(async () => {
+      if (!prisma || mergeStaffId === undefined) return;
+      await clear();
+      await prisma.contractWorkDay.deleteMany({ where: { contract: mine() } });
+      await prisma.contract.deleteMany({ where: mine() });
+      await prisma.staffMember.deleteMany({ where: mine() });
+      await prisma.store.deleteMany({ where: { storeId: mergeStoreId } });
+    });
+
+    it('T1 정직원 시작일을 12/15 → 12/10 으로 당긴 뒤 A(파트) 다시 계산 — 12/10 ~ 14 새 장 없이 B 를 12/10 ~ 31 로 늘려 함께 다시 계산, 정직원 식대 합 200,000', async () => {
+      const [a, b] = await draft();
+      const staleB = await get(b);
+      await moveBoundary('2026-12-10');
+      await recalculate(a);
+
+      expect(await rows()).toEqual([
+        ['2026-12-01', '2026-12-09', 'PART_TIME'],
+        ['2026-12-10', '2026-12-31', 'FULL_TIME'],
+      ]);
+      const [partSheet, fullSheet] = [await get(a), await get(b)];
+      // 같은 달 정직원 장 전부의 식대 합 — 계약 월 금액 한 번(새 장이 생겼으면 그 장 식대까지 더해진다)
+      const fullIds = (
+        await prisma.payslip.findMany({
+          where: { ...mine(), employmentType: 'FULL_TIME' },
+          select: { payslipId: true },
+        })
+      ).map((r) => r.payslipId);
+      let meal = 0;
+      for (const id of fullIds) {
+        const m = item(await get(id), 'MEAL_ALLOWANCE');
+        meal += m.adjustedAmount ?? m.calculatedAmount ?? 0;
+      }
+      expect(meal).toBe(200_000);
+      expect(item(fullSheet, 'CAR_ALLOWANCE').adjustedAmount).toBe(200_000);
+      expect(partSheet.needsSplit).toBe(false);
+      expect(fullSheet.needsSplit).toBe(false);
+      expect(item(partSheet, 'MEAL_ALLOWANCE').isEntered).toBe(false);
+      // 기본급은 늘린 기간으로 다시 계산 — 그 달 역일 31일 중 22일
+      expect(item(fullSheet, 'BASE_PAY').calculationText).toContain(
+        '× 22일 / 31일',
+      );
+      expect(fullSheet.logs[0].summary).toMatch(
+        /^명세서 합침 · 12\/15 ~ 12\/31 → 12\/10 ~ 12\/31\(12월 · 파트타이머\(12\/1 ~ 12\/9\)에서\) · 출퇴근으로 다시 계산/,
+      );
+      expect(partSheet.logs[0].summary).toMatch(
+        /^명세서 나눔 · 12\/1 ~ 12\/14 → 12\/1 ~ 12\/9\(12\/10 ~ 12\/14 → 12월 · 정직원\(12\/10 ~ 12\/31\)에 합침\) · 출퇴근으로 다시 계산/,
+      );
+      // 늘린 장은 updatedAt 이 바뀐다 — 편집 중 화면의 다음 저장은 409 PAYSLIP_STALE
+      expect(fullSheet.updatedAt).not.toBe(staleB.updatedAt);
+      const refused = await send('put', `/payslips/${b}`, 409, {
+        updatedAt: staleB.updatedAt,
+        isPremiumApplied: staleB.isPremiumApplied,
+        isWithholdingApplied: staleB.isWithholdingApplied,
+        items: [],
+      });
+      expect((refused.body as { code: string }).code).toBe('PAYSLIP_STALE');
+      // 두 장의 나눈 장 사유는 새 기간 목록
+      for (const sheet of [partSheet, fullSheet])
+        expect(
+          sheet.reviewReasons.find((r) => r.reviewReason === 'CONTRACT_CHANGED')
+            ?.detail,
+        ).toContain('(파트타이머 12/1 ~ 12/9 · 정직원 12/10 ~ 12/31)');
+    });
+
+    it('T2 맞닿은 정직원 장 B 가 확정 · 발송이면 A 다시 계산은 422 SPLIT_NEIGHBOR_NOT_EDITABLE — A 기간 · 장 수 그대로', async () => {
+      const [a, b] = await draft();
+      await moveBoundary('2026-12-10');
+      for (const status of ['CONFIRMED', 'SENT'] as const) {
+        await prisma.payslip.update({
+          where: { payslipId: b },
+          data: { status },
+        });
+        const before = await get(a);
+        const res = await recalculate(a, 422);
+        expect(res.body).toMatchObject({
+          code: 'SPLIT_NEIGHBOR_NOT_EDITABLE',
+          message:
+            '같은 달 정직원 명세서(12/15 ~ 12/31)가 확정 · 발송되어 있어 기간을 맞출 수 없습니다. 그 명세서를 확정 취소한 뒤 다시 계산해 주세요.',
+        });
+        expect(await rows()).toEqual([
+          ['2026-12-01', '2026-12-14', 'PART_TIME'],
+          ['2026-12-15', '2026-12-31', 'FULL_TIME'],
+        ]);
+        const after = await get(a);
+        expect(after.updatedAt).toBe(before.updatedAt);
+        expect(after.logs).toEqual(before.logs);
+      }
+    });
+
+    it('T3 반대 방향 — 정직원 시작일을 12/15 → 12/20 으로 미룬 뒤 B(정직원) 다시 계산하면 A 가 12/1 ~ 19 로 는다', async () => {
+      const [a, b] = await draft();
+      await moveBoundary('2026-12-20');
+      await recalculate(b);
+      expect(await rows()).toEqual([
+        ['2026-12-01', '2026-12-19', 'PART_TIME'],
+        ['2026-12-20', '2026-12-31', 'FULL_TIME'],
+      ]);
+      expect((await get(a)).logs[0].summary).toMatch(
+        /^명세서 합침 · 12\/1 ~ 12\/14 → 12\/1 ~ 12\/19\(12월 · 정직원\(12\/20 ~ 12\/31\)에서\) · 출퇴근으로 다시 계산/,
+      );
+      expect((await get(b)).logs[0].summary).toMatch(
+        /^명세서 나눔 · 12\/15 ~ 12\/31 → 12\/20 ~ 12\/31\(12\/15 ~ 12\/19 → 12월 · 파트타이머\(12\/1 ~ 12\/19\)에 합침\) · 출퇴근으로 다시 계산/,
+      );
+    });
+
+    it('T4 경계를 옮기지 않은 나눈 달에서 A 만 다시 계산 — 더 나누지 않고 장 둘 그대로, 두 장의 「기간 중 계약 변경」 사유가 같은 기간 목록', async () => {
+      const [a, b] = await draft();
+      await recalculate(a);
+      expect(await rows()).toEqual([
+        ['2026-12-01', '2026-12-14', 'PART_TIME'],
+        ['2026-12-15', '2026-12-31', 'FULL_TIME'],
+      ]);
+      const [partSheet, fullSheet] = [await get(a), await get(b)];
+      const detailOf = (sheet: Sheet) =>
+        sheet.reviewReasons.find((r) => r.reviewReason === 'CONTRACT_CHANGED')
+          ?.detail;
+      expect(detailOf(partSheet)).toContain(
+        '(파트타이머 12/1 ~ 12/14 · 정직원 12/15 ~ 12/31)',
+      );
+      expect(detailOf(partSheet)).toBe(detailOf(fullSheet));
+      expect(partSheet.needsSplit).toBe(false);
+      expect(fullSheet.needsSplit).toBe(false);
+      expect(partSheet.logs[0].summary).toMatch(/^출퇴근으로 다시 계산/);
+    });
+  });
 });

@@ -309,7 +309,7 @@ export class PayslipsController {
     return found(await this.edits.save(user.id, routeId(rawId), dto, bp));
   }
 
-  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). 장 기간 안에 고용 형태가 섞였으면 나눈다 — 이 장은 참조 계약의 구간으로 줄이고 나머지 구간은 새 초안(PAY-25, 응답 siblings 에 보인다). */
+  /** 출퇴근으로 다시 계산 — 기본급 · 주휴수당 · 연장근로수당을 지금 출퇴근 기록으로 다시 계산하고 고친 값은 버린다(WHALEERP-227). 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(WHALEERP-815). 장 기간 안에 고용 형태가 섞였으면 나눈다 — 이 장은 참조 계약의 구간으로 줄이고 나머지 구간은 새 초안(PAY-25, 응답 siblings 에 보인다). 나머지 구간이 같은 달 · 같은 형태 장과 맞닿으면 새 초안 대신 그 장을 늘려 함께 다시 계산한다(WHALEERP-821 결정 기록 16). */
   @Post(':id/recalculate')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
@@ -317,6 +317,10 @@ export class PayslipsController {
   @ApiConflictResponse({
     description:
       'PAYSLIP_STATUS_CONFLICT — 작성 중 · 검토 중이 아님 · PAYSLIP_STALE — 그사이 누가 고침',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'SPLIT_NEIGHBOR_NOT_EDITABLE — 새 구간과 맞닿은 같은 달 · 같은 고용 형태 명세서가 확정 · 발송이라 기간을 늘릴 수 없음(그 명세서를 확정 취소한 뒤 다시 계산, 아무것도 바꾸지 않음)',
   })
   async recalculate(
     @CurrentUser() user: AuthUser,

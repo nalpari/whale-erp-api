@@ -70,8 +70,8 @@ import {
   loadSegments,
   loadSplitGroup,
   monthGroupWhere,
-  monthSheetRanges,
   participantsOf,
+  type PayslipSegment,
   rangeText,
   refreshSplitDetails,
   sheetNeedsSplit,
@@ -92,6 +92,7 @@ import {
   payInputOf,
 } from './payslip-calculation';
 import {
+  addDay,
   contractOn,
   hoursText,
   PayBasis,
@@ -191,6 +192,35 @@ const conflict = (code: string, message: string, extra: object = {}) =>
   });
 
 const utcDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
+/** 다시 계산이 같은 달 장을 읽는 칸 — 장 하나를 다시 계산하는 입력(`recalculateSheet`)과 맞닿은 장 찾기(결정 기록 16) */
+const RECALCULATE_SHEET_SELECT = {
+  payslipId: true,
+  staffMemberId: true,
+  contractId: true,
+  status: true,
+  updatedAt: true,
+  employmentType: true,
+  periodStartDate: true,
+  periodEndDate: true,
+  isPremiumApplied: true,
+  isWithholdingApplied: true,
+} satisfies Prisma.PayslipSelect;
+type RecalculateSheet = Omit<
+  Prisma.PayslipGetPayload<{ select: typeof RECALCULATE_SHEET_SELECT }>,
+  'status' | 'updatedAt'
+>;
+/**
+ * 422 SPLIT_NEIGHBOR_NOT_EDITABLE — 다시 계산의 새 구간과 맞닿은 같은 형태 장이 확정 · 발송이라 늘릴 수 없다(WHALEERP-821 결정 기록 16)
+ */
+const neighborNotEditable = (s: {
+  employmentType: EmploymentType;
+  periodStartDate: Date;
+  periodEndDate: Date;
+}) =>
+  unprocessable(
+    'SPLIT_NEIGHBOR_NOT_EDITABLE',
+    `같은 달 ${EMPLOYMENT_LABEL[s.employmentType]} 명세서(${rangeText(s.periodStartDate, s.periodEndDate)})가 확정 · 발송되어 있어 기간을 맞출 수 없습니다. 그 명세서를 확정 취소한 뒤 다시 계산해 주세요.`,
+  );
 
 const LINE_SELECT = {
   payslipItemId: true,
@@ -844,9 +874,14 @@ export class PayslipEditService {
    * 넣은 칸(계약에서 왔든 관리자가 넣었든, 0 포함)은 덮지 않는다.
    *
    * 고용 형태가 섞인 장이면 나눈다(PAY-25, WHALEERP-821) — 그 장 기간 안에서 구간 나누기를 돌려 구간이 둘 이상이면, 이 장은 참조 계약이
-   * 든 구간으로 기간 · 출퇴근 참조 기간을 줄여 관리자가 넣은 값을 지닌 채 다시 계산하고(참조 계약 · 고용 형태 그대로), 나머지 구간은 새
-   * 초안(작성 중, 초안 생성과 같은 규칙)으로 같은 트랜잭션에서 만든다. 다른 장의 기간은 건드리지 않는다. 이력은 이 장 「명세서 나눔 ·
-   * 12/1 ~ 12/31 → 12/7 ~ 12/31 · 출퇴근으로 다시 계산 · …」, 새 장 「초안 생성 · 명세서 나눔(12월 · 정직원(12/7 ~ 12/31)에서)」.
+   * 든 구간으로 기간 · 출퇴근 참조 기간을 줄여 관리자가 넣은 값을 지닌 채 다시 계산하고(참조 계약 · 고용 형태는 그 구간과 다를 때만
+   * 맞춤, 결정 기록 8 · 10), 나머지 구간은 새 초안(작성 중, 초안 생성과 같은 규칙)으로 같은 트랜잭션에서 만든다. 이력은 이 장 「명세서
+   * 나눔 · 12/1 ~ 12/31 → 12/7 ~ 12/31 · 출퇴근으로 다시 계산 · …」, 새 장 「초안 생성 · 명세서 나눔(12월 · 정직원(12/7 ~ 12/31)에서)」.
+   * 다른 장의 기간은 건드리지 않는다 — 예외는 나머지 구간이 같은 달 · 같은 형태 장과 맞닿을 때다(결정 기록 16): 새 초안 대신 그 장(양쪽에
+   * 있으면 앞 장)을 구간까지 늘려 같은 규칙으로 함께 다시 계산하고(관리자 입력 유지, 이력 그 장 「명세서 합침 · 12/15 ~ 12/31 → 12/10 ~
+   * 12/31(12월 · 파트타이머(12/1 ~ 12/9)에서) · …」, 이 장 「명세서 나눔 · 12/1 ~ 12/14 → 12/1 ~ 12/9(12/10 ~ 12/14 → 12월 ·
+   * 정직원(12/10 ~ 12/31)에 합침) · …」), 그 장이 확정 · 발송이면 422 SPLIT_NEIGHBOR_NOT_EDITABLE 로 아무것도 바꾸지 않는다. 새 초안을
+   * 만들면 같은 달 같은 형태 장이 둘이 되어 장마다 넣는 계약 월 수당(PAY-24)이 두 번 들어간다.
    * 3.3% 값은 다시 계산이 바꾸지 않는다(가입 계약이면 확정이 막아 알린다, PAY-03).
    */
   async recalculate(
@@ -859,10 +894,15 @@ export class PayslipEditService {
     if (!EDITABLE.includes(current.status))
       throw statusConflict(current.status);
     await this.prisma.$transaction(async (tx) => {
+      // 같은 달 장을 payslipId 오름차순으로 먼저 잠근다 — 맞닿은 장을 늘릴 때(결정 기록 16) 합계로 나눠 넣기 · 발송과 같은 순서로 잡아
+      // 두 요청이 거꾸로 잡다 교착되지 않게
+      const month = monthRange(dateOnly(current.periodStartDate).slice(0, 7));
+      await tx.$queryRaw`SELECT payslip_id FROM payslips WHERE staff_member_id = ${current.staffMemberId} AND period_start_date >= ${month.gte}::date AND period_start_date < ${month.lt}::date ORDER BY payslip_id FOR UPDATE`;
       await this.claim(tx, payslipId, current.status, dto.updatedAt, {
         updatedAt: new Date(),
       });
-      // 나누기(PAY-25) — 이 장 기간 안에서 고용 형태가 바뀌면 이 장은 참조 계약이 든 구간으로 줄이고 나머지 구간은 아래에서 새 초안
+      // 나누기(PAY-25) — 이 장 기간 안에서 고용 형태가 바뀌면 이 장은 참조 계약이 든 구간으로 줄이고 나머지 구간은 아래에서 새 초안(같은
+      // 달 · 같은 형태 장과 맞닿으면 그 장을 늘림, 결정 기록 16)
       const segments = await loadSegments(
         tx,
         current.staffMemberId,
@@ -884,198 +924,141 @@ export class PayslipEditService {
       // 이 장 구간(나눴으면 own, 아니면 유일 구간)의 참조 계약 · 형태가 저장값과 다르면 그 구간 것으로 바꿔 이력에 남긴다(결정 기록 8 ·
       // 10) — 예: 파트 초안 뒤 1일자 정직원 재계약이면 구간은 정직원 하나
       const target = own ?? segments[0] ?? null;
-      const moved =
-        target &&
-        (!target.contractIds.includes(current.contractId) ||
-          target.employmentType !== current.employmentType)
-          ? target
-          : null;
-      const typeChanged =
-        !!moved && moved.employmentType !== current.employmentType;
       const others = own ? segments.filter((g) => g !== own) : [];
-      const periodOf = own
-        ? {
-            periodStartDate: utcDate(own.start),
-            periodEndDate: utcDate(own.end),
-          }
-        : {};
-      const typed = {
-        ...current,
-        ...periodOf,
-        ...(moved && {
-          contractId: moved.contractId,
-          employmentType: moved.employmentType,
-        }),
-      };
-      // 형태가 바뀌면 원천징수 구성도 초안 규칙으로(결정 기록 10) — 정직원은 꺼짐 · 줄 없음, 파트타이머는 줄을 미입력으로 붙이고 3.3%
-      // 시작값(withholdingStartOf). 이 경우만 다시 계산이 3.3% 값을 바꾼다
-      const sheet = {
-        ...typed,
-        isWithholdingApplied: typeChanged
-          ? await withholdingStartOf(
-              tx,
-              typed,
-              await previousSheetOf(
-                tx,
-                current.staffMemberId,
-                monthRange(dateOnly(current.periodStartDate).slice(0, 7)).gte,
-              ),
-            )
-          : current.isWithholdingApplied,
-      };
-      if (own || moved)
-        await tx.payslip.update({
-          where: { payslipId },
-          data: {
-            ...(own && {
-              periodStartDate: sheet.periodStartDate,
-              periodEndDate: sheet.periodEndDate,
-              attendanceStartDate: sheet.periodStartDate,
-              attendanceEndDate: sheet.periodEndDate,
-            }),
-            ...(moved && {
-              contractId: sheet.contractId,
-              employmentType: sheet.employmentType,
-            }),
-            ...(typeChanged && {
-              isWithholdingApplied: sheet.isWithholdingApplied,
-            }),
-          },
-        });
-      const withholdingChanges = typeChanged
-        ? await this.matchWithholdingLines(tx, payslipId, sheet)
-        : [];
-      // 이 장 구간의 계약 목록 그대로(구간이 없으면 기간 계약)
-      const contractIds = target
-        ? target.contractIds
-        : await this.contractIdsOf(tx, sheet);
-      const pay = await calculatePayslip(tx, { ...sheet, contractIds });
-      const fresh = amountsOf(pay);
-      // 일자별 근무 내역도 새 계산으로(WHALEERP-794) — 내역이 없으면(정직원 · 섞임 · 시급 없음) 지우기만
-      await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
-      const changes: string[] = [];
-      const lines: Line[] = [];
-      const contract = await tx.contract.findUnique({
-        where: { contractId: sheet.contractId },
-        select: CONTRACT_ALLOWANCE_SELECT,
+      // 나머지 구간 — 같은 달 · 같은 형태 장과 맞닿으면(그 장 끝 다음 날 = 구간 시작, 또는 구간 끝 다음 날 = 그 장 시작) 새 초안 대신 그
+      // 장을 구간까지 늘려 함께 다시 계산한다(결정 기록 16). 양쪽에 있으면 앞 장(나눌 때는 한쪽만 맞닿는다). 그 장이 확정 · 발송이면 422 로
+      // 모두 되돌린다
+      const group = await tx.payslip.findMany({
+        where: monthGroupWhere(current.staffMemberId, current.periodStartDate),
+        orderBy: [{ periodStartDate: 'asc' }, { payslipId: 'asc' }],
+        select: RECALCULATE_SHEET_SELECT,
       });
-      for (const l of await this.lines(tx, payslipId)) {
-        const code = calculatedCodeOf(l);
-        if (code === null) {
-          const allowance = l.isEntered
-            ? null
-            : contractAllowanceOf(l.payslipItemMaster.itemCode, contract);
-          if (allowance === null) {
-            lines.push(l);
-            continue;
-          }
-          const next = { adjustedAmount: allowance, isEntered: true };
-          await tx.payslipItem.update({
-            where: { payslipItemId: l.payslipItemId },
-            data: next,
-          });
-          changes.push(`${l.itemName} ${won(null)} → ${won(allowance)}`);
-          lines.push({ ...l, ...next });
+      const periods = new Map(
+        group.map((g) => [
+          g.payslipId,
+          {
+            start: dateOnly(g.periodStartDate),
+            end: dateOnly(g.periodEndDate),
+          },
+        ]),
+      );
+      const drafts: PayslipSegment[] = [];
+      // 이웃 장에 합친 구간 — 이 장 이력에 어느 명세서로 갔는지 남긴다
+      const merges: {
+        segment: PayslipSegment;
+        neighbor: (typeof group)[number];
+      }[] = [];
+      for (const segment of others) {
+        const sameType = group.filter(
+          (g) =>
+            g.payslipId !== payslipId &&
+            g.employmentType === segment.employmentType,
+        );
+        const neighbor =
+          sameType.find(
+            (g) => addDay(periods.get(g.payslipId)!.end, 1) === segment.start,
+          ) ??
+          sameType.find(
+            (g) => addDay(segment.end, 1) === periods.get(g.payslipId)!.start,
+          );
+        if (!neighbor) {
+          drafts.push(segment);
           continue;
         }
-        const next = {
-          calculatedAmount: fresh[code],
-          adjustedAmount: null,
-          isEntered: fresh[code] !== null,
-          workMinutes: basisOf(pay)[code].minutes,
-          calculationText: basisOf(pay)[code].text,
-        };
-        const after = { ...l, ...next };
-        if (
-          next.calculatedAmount !== l.calculatedAmount ||
-          l.adjustedAmount !== null ||
-          next.isEntered !== l.isEntered ||
-          next.workMinutes !== l.workMinutes ||
-          next.calculationText !== l.calculationText
-        )
-          await tx.payslipItem.update({
-            where: { payslipItemId: l.payslipItemId },
-            data: next,
-          });
-        if (amountOf(l) !== amountOf(after))
-          changes.push(
-            `${l.itemName} ${won(amountOf(l))} → ${won(amountOf(after))}`,
-          );
-        lines.push(after);
+        if (!EDITABLE.includes(neighbor.status))
+          throw neighborNotEditable(neighbor);
+        merges.push({ segment, neighbor });
+        const p = periods.get(neighbor.payslipId)!;
+        periods.set(neighbor.payslipId, {
+          start: segment.start < p.start ? segment.start : p.start,
+          end: segment.end > p.end ? segment.end : p.end,
+        });
       }
-      await tx.payslip.update({
-        where: { payslipId },
-        data: totalsOf(
-          lines,
-          sheet.isWithholdingApplied,
-          await payslipInsurance(tx, sheet),
-        ),
+      const extended = group.filter((g) => {
+        const p = periods.get(g.payslipId)!;
+        return (
+          p.start !== dateOnly(g.periodStartDate) ||
+          p.end !== dateOnly(g.periodEndDate)
+        );
       });
-      // 같은 달 장들의 기간 · 형태 — 나눈 장 사유 문구(이 장을 줄인 뒤 · 새 장을 만들기 전이라 새 구간을 더한다)
-      const ranges = await monthSheetRanges(
-        tx,
-        current.staffMemberId,
-        current.periodStartDate,
-      );
-      const split: SplitRange[] | null =
-        ranges || others.length
-          ? [
-              ...(ranges ?? [
-                {
-                  start: dateOnly(sheet.periodStartDate),
-                  end: dateOnly(sheet.periodEndDate),
-                  employmentType: sheet.employmentType,
-                },
-              ]),
-              ...others.map((g) => ({
-                start: g.start,
-                end: g.end,
-                employmentType: g.employmentType,
-              })),
-            ].sort((a, b) => a.start.localeCompare(b.start))
-          : null;
-      changes.push(
-        ...(await this.refreshReviewReasons(
-          tx,
-          payslipId,
-          sheet,
-          contractIds,
-          split,
-        )),
-      );
-      await tx.payslipLog.create({
-        data: {
-          payslipId,
-          logType: 'EDIT',
-          fromStatus: null,
-          toStatus: null,
-          summary: [
-            ...(own
-              ? [
-                  `명세서 나눔 · ${rangeText(current.periodStartDate, current.periodEndDate)} → ${rangeText(own.start, own.end)}`,
-                ]
-              : []),
-            ...(moved
-              ? [
-                  `참조 계약 변경 · 계약 ${current.contractId} → ${moved.contractId}(${EMPLOYMENT_LABEL[moved.employmentType]})`,
-                ]
-              : []),
-            ...withholdingChanges,
-            ...(sheet.isWithholdingApplied !== current.isWithholdingApplied
-              ? [
-                  `3.3% 원천징수 ${current.isWithholdingApplied ? '켬' : '끔'} → ${sheet.isWithholdingApplied ? '켬' : '끔'}`,
-                ]
-              : []),
-            '출퇴근으로 다시 계산',
-            ...changes,
-          ].join(' · '),
-          changedBy: adminAccountId,
+      // 같은 달 장들의 기간 · 형태(이 장을 줄이고 이웃 장을 늘리고 새 초안을 더한 뒤) — 나눈 장 사유 문구. 장이 하나면 null
+      const ranges: SplitRange[] = [
+        {
+          start: own?.start ?? dateOnly(current.periodStartDate),
+          end: own?.end ?? dateOnly(current.periodEndDate),
+          employmentType: target?.employmentType ?? current.employmentType,
         },
-      });
+        ...group
+          .filter((g) => g.payslipId !== payslipId)
+          .map((g) => ({
+            ...periods.get(g.payslipId)!,
+            employmentType: g.employmentType,
+          })),
+        ...drafts.map((g) => ({
+          start: g.start,
+          end: g.end,
+          employmentType: g.employmentType,
+        })),
+      ];
+      const split =
+        ranges.length > 1
+          ? ranges.sort((a, b) => a.start.localeCompare(b.start))
+          : null;
+      // 이 장 이력 — 이웃 장에 합친 구간은 「(12/10 ~ 12/14 → 12월 · 정직원(12/10 ~ 12/31)에 합침)」
+      const mergedText = merges
+        .map(({ segment, neighbor }) => {
+          const p = periods.get(neighbor.payslipId)!;
+          return `${rangeText(segment.start, segment.end)} → ${splitLabel(p.start, p.end, neighbor.employmentType)}에 합침`;
+        })
+        .join(', ');
+      await this.recalculateSheet(
+        tx,
+        adminAccountId,
+        { ...current, payslipId },
+        own,
+        target,
+        split,
+        own
+          ? `명세서 나눔 · ${rangeText(current.periodStartDate, current.periodEndDate)} → ${rangeText(own.start, own.end)}${mergedText ? `(${mergedText})` : ''}`
+          : null,
+      );
+      // 늘린 이웃 장 이력은 어느 장에서 왔는지 — 새 초안 이력 「(…에서)」와 같은 꼴(own 이 있어야 이웃 장이 늘어난다)
+      const from = own
+        ? splitLabel(own.start, own.end, own.employmentType)
+        : '';
+      for (const neighbor of extended) {
+        // 작성 중 · 검토 중일 때만 늘리고 updatedAt 을 올린다 — 편집 중 화면은 다음 저장에서 409 PAYSLIP_STALE. 상태 · updatedAt 은 위
+        // 잠금 안에서 읽은 값이라 사실상 0건이 되지 않는다. 그래도 0건이면 원인은 updatedAt 불일치(동시 편집은 updatedAt 을 올려 막는다)라 409
+        const { count } = await tx.payslip.updateMany({
+          where: {
+            payslipId: neighbor.payslipId,
+            status: { in: [...EDITABLE] },
+            updatedAt: sameMillisecond(neighbor.updatedAt.toISOString()),
+          },
+          data: { updatedAt: new Date() },
+        });
+        if (count === 0) throw stale();
+        const period = periods.get(neighbor.payslipId)!;
+        const merged = await loadSegments(
+          tx,
+          current.staffMemberId,
+          utcDate(period.start),
+          utcDate(period.end),
+          neighbor.employmentType,
+        );
+        await this.recalculateSheet(
+          tx,
+          adminAccountId,
+          neighbor,
+          period,
+          merged.length === 1 ? merged[0] : null,
+          split,
+          `명세서 합침 · ${rangeText(neighbor.periodStartDate, neighbor.periodEndDate)} → ${rangeText(period.start, period.end)}(${from}에서)`,
+        );
+      }
       if (own && others.length) {
         const masters = await loadDraftMasters(tx);
-        const from = splitLabel(own.start, own.end, sheet.employmentType);
-        for (const segment of others)
+        for (const segment of drafts)
           await createDraftSheet(tx, adminAccountId, masters, {
             staffMemberId: current.staffMemberId,
             storeId: current.storeId,
@@ -1084,13 +1067,11 @@ export class PayslipEditService {
               where: { contractId: segment.contractId },
               select: CONTRACT_ALLOWANCE_SELECT,
             }),
-            monthStart: monthRange(
-              dateOnly(current.periodStartDate).slice(0, 7),
-            ).gte,
+            monthStart: month.gte,
             split,
             summary: `초안 생성 · 명세서 나눔(${from}에서)`,
           });
-        // 이미 나눈 묶음에 장이 늘었으면 다른 장 사유의 기간 목록도 새 기간으로
+        // 이미 나눈 묶음에 장이 늘거나 기간이 바뀌었으면 다른 장 사유의 기간 목록도 새 기간으로
         if (split)
           await refreshSplitDetails(
             tx,
@@ -1102,6 +1083,182 @@ export class PayslipEditService {
       }
     });
     return this.detail.findOne(adminAccountId, payslipId, bp);
+  }
+
+  /**
+   * 장 하나를 지금 출퇴근 · 계약으로 다시 계산한다(「출퇴근으로 다시 계산」의 본문) — 이 장과, 나머지 구간을 받아 늘린 이웃 장(결정 기록
+   * 16)이 같이 쓴다. `period` 가 있으면 기간 · 출퇴근 참조 기간을 그 구간으로 바꾸고, `target.contractIds` 에 참조 계약이 없거나 형태가
+   * 다르면 `target` 의 참조 계약 · 형태로 맞춘다(결정 기록 8 · 10). `target` 이 null 이면 맞춤 없이 기간 계약 전부로 계산한다(섞인 이웃 장을
+   * 늘릴 때). 기본급 · 주휴 · 연장은 계산값으로 돌리고, 세 수당은 미입력 칸만 참조 계약 금액으로 채우고(PAY-24),
+   * 합계 · 검토 사유를 새로 하고 처리 이력(수정)에 `headline` · 「출퇴근으로 다시 계산」 · 바뀐 것을 남긴다
+   */
+  private async recalculateSheet(
+    tx: Tx,
+    adminAccountId: number,
+    current: RecalculateSheet,
+    period: { start: string; end: string } | null,
+    target: PayslipSegment | null,
+    split: SplitRange[] | null,
+    headline: string | null,
+  ): Promise<void> {
+    const { payslipId } = current;
+    const moved =
+      target &&
+      (!target.contractIds.includes(current.contractId) ||
+        target.employmentType !== current.employmentType)
+        ? target
+        : null;
+    const typeChanged =
+      !!moved && moved.employmentType !== current.employmentType;
+    const typed = {
+      ...current,
+      ...(period && {
+        periodStartDate: utcDate(period.start),
+        periodEndDate: utcDate(period.end),
+      }),
+      ...(moved && {
+        contractId: moved.contractId,
+        employmentType: moved.employmentType,
+      }),
+    };
+    // 형태가 바뀌면 원천징수 구성도 초안 규칙으로(결정 기록 10) — 정직원은 꺼짐 · 줄 없음, 파트타이머는 줄을 미입력으로 붙이고 3.3%
+    // 시작값(withholdingStartOf). 이 경우만 다시 계산이 3.3% 값을 바꾼다
+    const sheet = {
+      ...typed,
+      isWithholdingApplied: typeChanged
+        ? await withholdingStartOf(
+            tx,
+            typed,
+            await previousSheetOf(
+              tx,
+              current.staffMemberId,
+              monthRange(dateOnly(current.periodStartDate).slice(0, 7)).gte,
+            ),
+          )
+        : current.isWithholdingApplied,
+    };
+    if (period || moved)
+      await tx.payslip.update({
+        where: { payslipId },
+        data: {
+          ...(period && {
+            periodStartDate: sheet.periodStartDate,
+            periodEndDate: sheet.periodEndDate,
+            attendanceStartDate: sheet.periodStartDate,
+            attendanceEndDate: sheet.periodEndDate,
+          }),
+          ...(moved && {
+            contractId: sheet.contractId,
+            employmentType: sheet.employmentType,
+          }),
+          ...(typeChanged && {
+            isWithholdingApplied: sheet.isWithholdingApplied,
+          }),
+        },
+      });
+    const withholdingChanges = typeChanged
+      ? await this.matchWithholdingLines(tx, payslipId, sheet)
+      : [];
+    // 이 장 구간의 계약 목록 그대로(구간이 없으면 기간 계약)
+    const contractIds = target
+      ? target.contractIds
+      : await this.contractIdsOf(tx, sheet);
+    const pay = await calculatePayslip(tx, { ...sheet, contractIds });
+    const fresh = amountsOf(pay);
+    // 일자별 근무 내역도 새 계산으로(WHALEERP-794) — 내역이 없으면(정직원 · 섞임 · 시급 없음) 지우기만
+    await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
+    const changes: string[] = [];
+    const lines: Line[] = [];
+    const contract = await tx.contract.findUnique({
+      where: { contractId: sheet.contractId },
+      select: CONTRACT_ALLOWANCE_SELECT,
+    });
+    for (const l of await this.lines(tx, payslipId)) {
+      const code = calculatedCodeOf(l);
+      if (code === null) {
+        const allowance = l.isEntered
+          ? null
+          : contractAllowanceOf(l.payslipItemMaster.itemCode, contract);
+        if (allowance === null) {
+          lines.push(l);
+          continue;
+        }
+        const next = { adjustedAmount: allowance, isEntered: true };
+        await tx.payslipItem.update({
+          where: { payslipItemId: l.payslipItemId },
+          data: next,
+        });
+        changes.push(`${l.itemName} ${won(null)} → ${won(allowance)}`);
+        lines.push({ ...l, ...next });
+        continue;
+      }
+      const next = {
+        calculatedAmount: fresh[code],
+        adjustedAmount: null,
+        isEntered: fresh[code] !== null,
+        workMinutes: basisOf(pay)[code].minutes,
+        calculationText: basisOf(pay)[code].text,
+      };
+      const after = { ...l, ...next };
+      if (
+        next.calculatedAmount !== l.calculatedAmount ||
+        l.adjustedAmount !== null ||
+        next.isEntered !== l.isEntered ||
+        next.workMinutes !== l.workMinutes ||
+        next.calculationText !== l.calculationText
+      )
+        await tx.payslipItem.update({
+          where: { payslipItemId: l.payslipItemId },
+          data: next,
+        });
+      if (amountOf(l) !== amountOf(after))
+        changes.push(
+          `${l.itemName} ${won(amountOf(l))} → ${won(amountOf(after))}`,
+        );
+      lines.push(after);
+    }
+    await tx.payslip.update({
+      where: { payslipId },
+      data: totalsOf(
+        lines,
+        sheet.isWithholdingApplied,
+        await payslipInsurance(tx, sheet),
+      ),
+    });
+    changes.push(
+      ...(await this.refreshReviewReasons(
+        tx,
+        payslipId,
+        sheet,
+        contractIds,
+        split,
+      )),
+    );
+    await tx.payslipLog.create({
+      data: {
+        payslipId,
+        logType: 'EDIT',
+        fromStatus: null,
+        toStatus: null,
+        summary: [
+          ...(headline ? [headline] : []),
+          ...(moved
+            ? [
+                `참조 계약 변경 · 계약 ${current.contractId} → ${moved.contractId}(${EMPLOYMENT_LABEL[moved.employmentType]})`,
+              ]
+            : []),
+          ...withholdingChanges,
+          ...(sheet.isWithholdingApplied !== current.isWithholdingApplied
+            ? [
+                `3.3% 원천징수 ${current.isWithholdingApplied ? '켬' : '끔'} → ${sheet.isWithholdingApplied ? '켬' : '끔'}`,
+              ]
+            : []),
+          '출퇴근으로 다시 계산',
+          ...changes,
+        ].join(' · '),
+        changedBy: adminAccountId,
+      },
+    });
   }
 
   /**

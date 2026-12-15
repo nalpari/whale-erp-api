@@ -465,32 +465,6 @@ export function deductionSplitOf(group: readonly SplitSheet[]): {
   return { items, isStale };
 }
 
-/**
- * 같은 달 묶음의 기간 · 형태(기간 순) — 나눈 장 「기간 중 계약 변경」 사유 문구용. 장이 하나면(나누지 않은 달) null
- */
-export async function monthSheetRanges(
-  db: Db,
-  staffMemberId: number,
-  periodStartDate: Date,
-): Promise<SplitRange[] | null> {
-  const rows = await db.payslip.findMany({
-    where: monthGroupWhere(staffMemberId, periodStartDate),
-    orderBy: [{ periodStartDate: 'asc' }, { payslipId: 'asc' }],
-    select: {
-      periodStartDate: true,
-      periodEndDate: true,
-      employmentType: true,
-    },
-  });
-  return rows.length > 1
-    ? rows.map((r) => ({
-        start: ymd(r.periodStartDate),
-        end: ymd(r.periodEndDate),
-        employmentType: r.employmentType,
-      }))
-    : null;
-}
-
 /** 발송 판정이 읽는 같은 달 장 칸 — 성공한 이메일 발송 이력이 있는가까지 */
 const SEND_GROUP_SELECT = {
   payslipId: true,
@@ -561,7 +535,7 @@ export const payMonthLabel = (p: {
     : `${p.periodStartDate.getUTCMonth() + 1}월`;
 
 /**
- * 이미 나눈 묶음에 「출퇴근으로 다시 계산」이 장을 새로 만들면 같은 달 다른 작성 중 · 검토 중 장의 나눈 장 사유(「기간 중 계약 변경」)
+ * 이미 나눈 묶음에 「출퇴근으로 다시 계산」이 장을 새로 만들거나 맞닿은 장을 늘리면(결정 기록 16) 같은 달 다른 작성 중 · 검토 중 장의 나눈 장 사유(「기간 중 계약 변경」)
  * 기간 목록도 새 기간으로 맞춘다(PAY-25) — 확정 · 발송 장은 그대로. 확인 표시 · 이력은 건드리지 않는다
  */
 export async function refreshSplitDetails(
