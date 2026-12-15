@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-15
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 PR #359 github-actions 지적 2건: `weeksOf` 가 주 끝을 그 주 일요일로 본다 — `leadingFrom` 으로 잘린 첫 주(배열이 7보다 짧음)가 뒤 경계 주 · 다음 달 걸친 주 분기를 놓쳐 다른 형태 날까지 주휴 판정에 넣던 틈(예: 1/1 하루 파트 장, 12/30 ~ · 1/2 다시 정직원); [합계로 나눠 넣기] `dryRun: null` 은 400(생략만 기본 false — null 이 저장으로 읽히던 것). openapi · 에러 코드 · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 ⑥ 최종 게이트 지적 반영(결정 기록 11 · 2026-12-15 단서): 처음 보냄에서 함께 보낼 확정 장이 다시 읽어 빠져도 대상 장만 바로 보내지 않고 잡기 · 다시 보기를 거침(확정 안 된 장 422 `SPLIT_SIBLING_NOT_CONFIRMED` · 확정 장 집합 다름 409 `PAYSLIP_STALE` · 빠진 장이 그사이 SENT 면 대상 장만), 일괄 발송은 묶음 확정 장 ≥ 2 면 한 장이어도 잡기 거쳐 실패 시 CONFLICT, 잡기 · 다시 읽기 중 예외면 잡은 장을 풀고 다시 던짐. 에러 코드 · DTO · openapi · 마이그레이션 변경 없음.
 
 ## 2026-12-11
