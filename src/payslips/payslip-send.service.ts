@@ -328,19 +328,21 @@ export class PayslipSendService {
         continue;
       }
       // 처음 보내는 묶음에 확정 장이 둘 이상이면 첫 메일 전에 모두 잡고 다시 본다(결정 기록 11) — 못 잡으면 그 묶음 장은 모두 CONFLICT,
-      // 메일 0통. 잡았으면 payslipId 순으로 장마다 보낸다(장마다 성공 · 실패)
+      // 메일 0통. 잡았으면 payslipId 순으로 장마다 보낸다(장마다 성공 · 실패). 처음 읽은 대상에 그 확정 장이 없어도(그사이 확정 등)
+      // 대상 장만 보내지 않고 같은 잡기 · 다시 보기를 거친다 — 집합이 달라 CONFLICT
       const group = groups.filter((g) => g.staffMemberId === r.staffMemberId);
-      const sheets = isFirstSend(group)
-        ? rows.filter(
-            (x) =>
-              x.staffMemberId === r.staffMemberId &&
-              !hidden(x.storeId, hqSharingConsentedOf(x.staffMember)),
-          )
-        : [r];
-      if (sheets.length < 2) {
+      const together =
+        isFirstSend(group) &&
+        group.filter((g) => g.status === 'CONFIRMED').length >= 2;
+      if (!together) {
         record(r, await this.deliver(adminAccountId, r, names(r.storeId)));
         continue;
       }
+      const sheets = rows.filter(
+        (x) =>
+          x.staffMemberId === r.staffMemberId &&
+          !hidden(x.storeId, hqSharingConsentedOf(x.staffMember)),
+      );
       for (const x of sheets) done.add(x.payslipId);
       const ready = await this.recipient(r);
       if (!ready.ok) {
@@ -405,6 +407,7 @@ export class PayslipSendService {
     if (!isSameMillisecond(target.updatedAt, dto.updatedAt)) throw stale();
 
     // 처음 보냄이면 같은 달 장이 모두 확정 · 발송이어야 하고 확정 장을 함께 보낸다(PAY-25). 다시 보내기 · 모든 장을 보낸 뒤는 이 장만
+    let otherIds: number[] = [];
     let together: Target[] = [];
     if (from === 'CONFIRMED') {
       const group = await sendGroups(
@@ -421,7 +424,7 @@ export class PayslipSendService {
           message: siblingNotConfirmedMessage(pending),
           payslipIds: pending.map((g) => g.payslipId),
         });
-      const otherIds = isFirstSend(group)
+      otherIds = isFirstSend(group)
         ? group
             .filter(
               (g) =>
@@ -438,7 +441,7 @@ export class PayslipSendService {
     }
 
     const names = await storeNames(this.prisma, [target.storeId]);
-    if (together.length === 0) {
+    if (otherIds.length === 0) {
       const delivery = await this.deliver(
         adminAccountId,
         target,
@@ -447,7 +450,9 @@ export class PayslipSendService {
       if (!delivery.ok) throw sendFailure(delivery.reason);
       return this.detail.findOne(adminAccountId, payslipId, bp);
     }
-    // 처음 보냄 · 함께 보낼 장이 있으면 첫 메일 전에 모두 잡고 묶음을 다시 본다(결정 기록 11) — 못 잡으면 아무것도 보내지 않는다
+    // 처음 보냄 · 함께 보낼 장이 있다고 봤으면 다시 읽어 빠졌어도 단독 발송하지 않고 첫 메일 전에 모두 잡고 묶음을 다시 본다(결정 기록 11)
+    // — 못 잡으면 아무것도 보내지 않는다. 다시 읽은 묶음에 확정 안 된 장이 있으면 422, 확정 장 집합이 잡은 장과 다르면 409,
+    // 빠진 장이 그사이 발송 완료였으면 대상 장만 보낸다
     const ready = await this.recipient(target);
     if (!ready.ok) throw sendFailure(ready.reason);
     const held = await this.claimGroup(
@@ -559,15 +564,22 @@ export class PayslipSendService {
     | { ok: false; pending: SendGroupSheet[] | null }
   > {
     const claimed: { t: Target; at: Date }[] = [];
-    for (const t of [...sheets].sort((a, b) => a.payslipId - b.payslipId)) {
-      const at = await this.claim(t);
-      if (!at) {
-        await this.releaseAll(claimed);
-        return { ok: false, pending: null };
+    let group: SendGroupSheet[];
+    try {
+      for (const t of [...sheets].sort((a, b) => a.payslipId - b.payslipId)) {
+        const at = await this.claim(t);
+        if (!at) {
+          await this.releaseAll(claimed);
+          return { ok: false, pending: null };
+        }
+        claimed.push({ t, at });
       }
-      claimed.push({ t, at });
+      group = await sendGroups(this.prisma, [staffMemberId], month);
+    } catch (e) {
+      // 잡기 · 다시 읽기가 예외면 잡은 장 표시를 풀고 그대로 던진다(5분 자동 해제까지 다시 보내기가 막히지 않게)
+      await this.releaseAll(claimed);
+      throw e;
     }
-    const group = await sendGroups(this.prisma, [staffMemberId], month);
     const pending = unconfirmedSiblings(group);
     const confirmed = group
       .filter((g) => g.status === 'CONFIRMED')
