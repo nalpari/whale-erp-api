@@ -11,9 +11,10 @@ import {
   amountsOf,
   basisOf,
   CALCULATED_ITEM_CODES,
+  allowanceAmountOf,
+  allowanceProrationOf,
   calculatePayslip,
   CalculatedItemCode,
-  contractAllowanceOf,
   ContractAllowances,
 } from './payslip-calculation';
 import {
@@ -71,6 +72,11 @@ export interface DraftSheetInput {
   segment: PayslipSegment;
   /** 참조 계약(segment.contractId)의 식대 · 자가운전보조금 · 육아수당, 계약이 없으면 null(PAY-24) */
   allowances: ContractAllowances | null;
+  /**
+   * 그 달에 이 장과 같은 고용 형태 장이 둘 이상이다(만든 뒤 기준) — 세 수당을 장 기간 안 재직 역일 ÷ 그 달 역일로 일할해 채운다(PAY-24,
+   * WHALEERP-821 결정 기록 17). 아니면 월 금액 그대로
+   */
+  prorateAllowances: boolean;
   /** 그 달 1일 — 가산 · 3.3% 시작값을 이보다 앞선 명세서에서 읽는다(같은 달 앞 장을 보지 않게, PAY-25) */
   monthStart: Date;
   /** 나눈 장이면 같은 달 모든 장의 기간 · 형태(검토 사유 문구), 아니면 null */
@@ -119,7 +125,8 @@ export async function withholdingStartOf(
  * - 3.3% 는 파트타이머 장만 — 그 장이 4대보험 가입 계약(장의 계약 목록 가운데 하나라도 건강보험 · 국민연금 또는 고용보험 · 산재보험)이면
  *   늘 꺼짐(PAY-03), 아니면 앞선 명세서가 파트타이머일 때 그 값, 없으면 적용. 정직원 장은 원천징수 줄 없이 꺼짐.
  * - 기본급 · 주휴 · 연장은 그 가산 값과 장 기간(고용 형태 경계 포함)으로 계산해 넣고, 식대 · 자가운전보조금 · 육아수당은 참조 계약 금액을
- *   고친 값 칸에 넣는다(PAY-24 — 일할하지 않음). 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액 CHECK).
+ *   고친 값 칸에 넣는다 — 그 달에 그 형태 장이 하나뿐이면 입사 · 퇴사 달도 월 금액, 같은 형태 장이 둘 이상이면(`prorateAllowances`)
+ *   재직 역일 일할 roundDiv(월 금액 × 장 기간 안 재직 역일, 그 달 역일)(결정 기록 17, PAY-24). 공제는 비어 있어 지급 총액 = 실지급액이다(실지급액 CHECK).
  * - 출퇴근 참조 기간 = 장 기간. `hasMissingAttendance` 는 그 장 기간에 출퇴근 기록이 없어 「출퇴근 누락」 사유를 붙였는가.
  */
 export async function createDraftSheet(
@@ -138,8 +145,17 @@ export async function createDraftSheet(
     employmentType: segment.employmentType,
   };
   const partTime = segment.employmentType === 'PART_TIME';
+  // 같은 달 같은 형태 장이 둘 이상이면 세 수당을 재직 역일로 일할(PAY-24, 결정 기록 17) — 아니면 월 금액
+  const proration = input.prorateAllowances
+    ? await allowanceProrationOf(
+        tx,
+        staffMemberId,
+        periodStartDate,
+        periodEndDate,
+      )
+    : null;
   const allowanceOf = (m: DraftMaster) =>
-    contractAllowanceOf(m.itemCode, input.allowances);
+    allowanceAmountOf(m.itemCode, input.allowances, proration);
   const allowanceTotal = masters.reduce(
     (sum, m) => sum + (allowanceOf(m) ?? 0),
     0,

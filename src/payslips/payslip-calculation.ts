@@ -10,11 +10,14 @@ import {
   calculatePay,
   contractOn,
   ContractTerms,
+  employedDaysIn,
   hoursText,
   mondayOf,
+  monthDaysOf,
   PayBasis,
   PayInput,
   PayResult,
+  roundDiv,
 } from './pay-calculation';
 import { employmentBoundaries } from './payslip-split';
 
@@ -310,4 +313,53 @@ export const contractAllowanceOf = (
     >
   )[itemCode];
   return field ? (contract?.[field] ?? null) : null;
+};
+
+/**
+ * 세 수당 일할 정보(PAY-24, WHALEERP-821 결정 기록 17) — 장 기간 안 재직 역일과 그 달 역일. 같은 달에 같은 고용 형태 장이 둘 이상일
+ * 때만 쓴다(아니면 null 로 월 금액 그대로)
+ */
+export interface AllowanceProration {
+  employedDays: number;
+  monthDays: number;
+}
+
+/**
+ * 장 기간의 세 수당 일할 정보 — 재직 역일은 직원 레코드 입사일 · 퇴직일로만 자른다(정직원 기본급 일할과 같은 판정 `isEmployedOn`,
+ * 계약 효력으로 자르지 않음), 분모는 그 달 역일(`monthDaysOf`)
+ */
+export async function allowanceProrationOf(
+  db: Db,
+  staffMemberId: number,
+  periodStartDate: Date,
+  periodEndDate: Date,
+): Promise<AllowanceProration> {
+  const staff = await db.staffMember.findUniqueOrThrow({
+    where: { staffMemberId },
+    select: { hiredDate: true, retiredDate: true },
+  });
+  const start = ymd(periodStartDate);
+  return {
+    employedDays: employedDaysIn(
+      start,
+      ymd(periodEndDate),
+      staff.hiredDate && ymd(staff.hiredDate),
+      staff.retiredDate && ymd(staff.retiredDate),
+    ),
+    monthDays: monthDaysOf(start),
+  };
+}
+
+/**
+ * 그 항목에 채울 금액 — 참조 계약 금액(`contractAllowanceOf`), 일할 정보가 있으면 roundDiv(월 금액 × 재직 역일, 그 달 역일)(원 단위
+ * HALF_UP, 정직원 기본급 일할과 같은 끝수 · 항목마다 따로 반올림, PAY-24 · 결정 기록 17). 계약 칸이 비면 null(미입력), 0 이면 0
+ */
+export const allowanceAmountOf = (
+  itemCode: string,
+  contract: ContractAllowances | null,
+  proration: AllowanceProration | null,
+): number | null => {
+  const monthly = contractAllowanceOf(itemCode, contract);
+  if (monthly === null || proration === null) return monthly;
+  return roundDiv(monthly * proration.employedDays, proration.monthDays);
 };

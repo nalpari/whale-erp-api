@@ -434,6 +434,9 @@ export class PayslipDraftService {
             employmentType: g.employmentType,
           }))
         : null;
+    // 같은 고용 형태 장 수 — 둘 이상인 형태의 장은 세 수당을 재직 역일로 일할한다(PAY-24, 결정 기록 17. 예: 파트 → 정직원 → 파트면 파트 장 둘)
+    const sameType = (g: PayslipSegment) =>
+      c.segments.filter((x) => x.employmentType === g.employmentType).length;
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM staff_members WHERE staff_member_id = ${c.staffMemberId} FOR UPDATE`;
       const [existing] = await tx.payslip.findMany({
@@ -454,6 +457,7 @@ export class PayslipDraftService {
           storeId: c.storeId,
           segment,
           allowances: segment.allowances,
+          prorateAllowances: sameType(segment) > 1,
           monthStart,
           split,
           summary: '초안 생성',

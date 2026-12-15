@@ -172,7 +172,7 @@ describe('PayslipDraftService', () => {
   let prisma: {
     $transaction: jest.Mock;
     $queryRaw: jest.Mock;
-    staffMember: { findMany: jest.Mock };
+    staffMember: { findMany: jest.Mock; findUniqueOrThrow: jest.Mock };
     attendanceRecord: { findMany: jest.Mock; groupBy: jest.Mock };
     payslipItemMaster: { findMany: jest.Mock };
     payslip: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock };
@@ -197,7 +197,13 @@ describe('PayslipDraftService', () => {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
       // 트랜잭션 안의 직원 행 잠금(SELECT … FOR UPDATE)
       $queryRaw: jest.fn().mockResolvedValue([]),
-      staffMember: { findMany: jest.fn().mockResolvedValue([staff()]) },
+      staffMember: {
+        findMany: jest.fn().mockResolvedValue([staff()]),
+        // 세 수당 일할(PAY-24, 결정 기록 17)의 재직 역일 — 기본은 입사일 · 퇴직일 없음
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ hiredDate: null, retiredDate: null }),
+      },
       attendanceRecord: {
         findMany: jest.fn().mockResolvedValue([{ staffMemberId: 30 }]),
         groupBy: jest.fn().mockResolvedValue([]),
@@ -1262,6 +1268,241 @@ describe('PayslipDraftService', () => {
         created: [],
         skipped: [{ staffMemberId: 30, staffName: '서지안', reason: 'EXISTS' }],
       });
+    });
+  });
+
+  describe('같은 달 같은 고용 형태 장이 둘 이상이면 세 수당을 재직 역일로 일할(PAY-24, 결정 기록 17)', () => {
+    const ALLOWANCE_MASTERS = [
+      MASTERS[0],
+      MASTERS[1],
+      {
+        payslipItemMasterId: 10,
+        itemCode: 'CAR_ALLOWANCE',
+        name: '자가운전보조금',
+        category: 'EARNING',
+        isTaxFree: true,
+      },
+      {
+        payslipItemMasterId: 11,
+        itemCode: 'CHILDCARE_ALLOWANCE',
+        name: '육아수당',
+        category: 'EARNING',
+        isTaxFree: true,
+      },
+      ...MASTERS.slice(2),
+    ];
+    /** 파트(7, 식대 100,000) 12/1 ~ 9 → 정직원(8) 12/10 ~ 19 → 파트(9, 식대 100,000) 12/20 ~ — 늦게 시작한 것부터 */
+    const threeWay = (front: object = {}, back: object = {}) =>
+      staff({
+        contracts: [
+          {
+            ...NO_ALLOWANCES,
+            contractId: 9,
+            employmentType: 'PART_TIME',
+            startDate: d('2026-12-20'),
+            mealAllowanceAmount: 100_000,
+            ...back,
+          },
+          {
+            ...NO_ALLOWANCES,
+            contractId: 8,
+            employmentType: 'FULL_TIME',
+            startDate: d('2026-12-10'),
+            endDate: d('2026-12-19'),
+            mealAllowanceAmount: 200_000,
+            carAllowanceAmount: 200_000,
+            childcareAllowanceAmount: 100_000,
+          },
+          {
+            ...NO_ALLOWANCES,
+            contractId: 7,
+            employmentType: 'PART_TIME',
+            startDate: d('2026-11-01'),
+            endDate: d('2026-12-09'),
+            mealAllowanceAmount: 100_000,
+            ...front,
+          },
+        ],
+      });
+    const sheetItem = (i: number, id: number) =>
+      (
+        (prisma.payslip.create.mock.calls as unknown[][])[i][0] as {
+          data: {
+            payslipItems: { createMany: { data: Record<string, unknown>[] } };
+          };
+        }
+      ).data.payslipItems.createMany.data.find(
+        (x) => x.payslipItemMasterId === id,
+      );
+    const sheetData = (i: number) =>
+      (
+        (prisma.payslip.create.mock.calls as unknown[][])[i][0] as {
+          data: Record<string, unknown>;
+        }
+      ).data;
+
+    beforeEach(() => {
+      prisma.payslipItemMaster.findMany.mockResolvedValue(ALLOWANCE_MASTERS);
+      prisma.staffMember.findMany.mockResolvedValue([threeWay()]);
+      prisma.payslip.create
+        .mockResolvedValueOnce({ payslipId: 100 })
+        .mockResolvedValueOnce({ payslipId: 101 })
+        .mockResolvedValueOnce({ payslipId: 102 });
+    });
+
+    it('파트 → 정직원 → 파트 — 파트 장 둘은 식대 29,032(100,000 × 9 ÷ 31) · 38,710(× 12 ÷ 31), 정직원 장(그 형태 하나)은 월 금액', async () => {
+      await service.create(9, 30, '2026-12');
+      expect(sheetData(0)).toMatchObject({
+        employmentType: 'PART_TIME',
+        periodStartDate: d('2026-12-01'),
+        periodEndDate: d('2026-12-09'),
+        grossPayAmount: 29_032,
+      });
+      expect(sheetItem(0, 9)).toMatchObject({
+        adjustedAmount: 29_032,
+        isEntered: true,
+      });
+      expect(sheetData(1)).toMatchObject({
+        employmentType: 'FULL_TIME',
+        periodStartDate: d('2026-12-10'),
+        periodEndDate: d('2026-12-19'),
+        grossPayAmount: 500_000,
+      });
+      expect(sheetItem(1, 9)).toMatchObject({ adjustedAmount: 200_000 });
+      expect(sheetItem(1, 10)).toMatchObject({ adjustedAmount: 200_000 });
+      expect(sheetItem(1, 11)).toMatchObject({ adjustedAmount: 100_000 });
+      expect(sheetData(2)).toMatchObject({
+        employmentType: 'PART_TIME',
+        periodStartDate: d('2026-12-20'),
+        periodEndDate: d('2026-12-31'),
+      });
+      expect(sheetItem(2, 9)).toMatchObject({ adjustedAmount: 38_710 });
+      // 재직 역일은 그 직원 레코드의 입사일 · 퇴직일로(일할하는 장만 읽는다)
+      expect(prisma.staffMember.findUniqueOrThrow).toHaveBeenCalledTimes(2);
+      expect(prisma.staffMember.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { staffMemberId: 30 },
+        select: { hiredDate: true, retiredDate: true },
+      });
+    });
+
+    it('파트 계약 칸이 비면 그 장 칸은 미입력, 0 이면 0', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        threeWay({ mealAllowanceAmount: null }, { mealAllowanceAmount: 0 }),
+      ]);
+      await service.create(9, 30, '2026-12');
+      expect(sheetItem(0, 9)).toMatchObject({
+        adjustedAmount: null,
+        isEntered: false,
+      });
+      expect(sheetItem(2, 9)).toMatchObject({
+        adjustedAmount: 0,
+        isEntered: true,
+      });
+    });
+
+    it('재직 역일 — 입사일 12/3 이면 앞 파트 장 × 7 ÷ 31 = 22,581, 퇴직일 12/25 면 뒤 파트 장 × 6 ÷ 31 = 19,355(계약 효력으로 자르지 않음)', async () => {
+      prisma.staffMember.findUniqueOrThrow.mockResolvedValue({
+        hiredDate: d('2026-12-03'),
+        retiredDate: d('2026-12-25'),
+      });
+      await service.create(9, 30, '2026-12');
+      expect(sheetItem(0, 9)).toMatchObject({ adjustedAmount: 22_581 });
+      expect(sheetItem(2, 9)).toMatchObject({ adjustedAmount: 19_355 });
+      // 정직원 장(그 형태 하나)은 퇴직 · 입사와 관계없이 월 금액(PAY-24)
+      expect(sheetItem(1, 9)).toMatchObject({ adjustedAmount: 200_000 });
+    });
+
+    it('계약 사이 빈 날도 재직 역일 — 파트 12/1 ~ 5 · (빈 날 12/6 ~ 9) · 정직원 12/10 ~ 19 · 파트 12/20 ~ 이면 앞 파트 장은 12/1 ~ 9(빈 날은 앞 구간), 식대 100,000 × 9 ÷ 31 = 29,032', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        threeWay({ endDate: d('2026-12-05') }),
+      ]);
+      await service.create(9, 30, '2026-12');
+      // 장 기간은 계약 기간(12/1 ~ 5)이 아니라 다음 형태 계약 시작 전날까지
+      expect(sheetData(0)).toMatchObject({
+        employmentType: 'PART_TIME',
+        periodStartDate: d('2026-12-01'),
+        periodEndDate: d('2026-12-09'),
+      });
+      expect(sheetItem(0, 9)).toMatchObject({
+        adjustedAmount: 29_032,
+        isEntered: true,
+      });
+      expect(sheetItem(2, 9)).toMatchObject({ adjustedAmount: 38_710 });
+    });
+
+    it('끝수는 원 단위 HALF_UP(roundDiv) — 11월(30일) 파트 11/1 ~ 15 식대 100,001 × 15 ÷ 30 = 50,000.5 → 50,001', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            {
+              ...NO_ALLOWANCES,
+              contractId: 9,
+              employmentType: 'PART_TIME',
+              startDate: d('2026-11-21'),
+            },
+            {
+              ...NO_ALLOWANCES,
+              contractId: 8,
+              employmentType: 'FULL_TIME',
+              startDate: d('2026-11-16'),
+              endDate: d('2026-11-20'),
+            },
+            {
+              ...NO_ALLOWANCES,
+              contractId: 7,
+              employmentType: 'PART_TIME',
+              startDate: d('2026-10-01'),
+              endDate: d('2026-11-15'),
+              mealAllowanceAmount: 100_001,
+            },
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-11');
+      expect(sheetData(0)).toMatchObject({
+        periodStartDate: d('2026-11-01'),
+        periodEndDate: d('2026-11-15'),
+      });
+      expect(sheetItem(0, 9)).toMatchObject({ adjustedAmount: 50_001 });
+    });
+
+    it('일할한 금액으로 Int 범위를 본다 — 월 금액 합은 넘어도 일할 합이 넘지 않으면 만든다', async () => {
+      // 기본급 1,800,000,000 + 식대 월 1,000,000,000 은 넘지만 × 9 ÷ 31 = 290,322,581 이면 넘지 않는다
+      calculate.mockResolvedValue({ ...NOTHING, basePay: 1_800_000_000 });
+      prisma.staffMember.findMany.mockResolvedValue([
+        threeWay({ mealAllowanceAmount: 1_000_000_000 }),
+      ]);
+      await service.create(9, 30, '2026-12');
+      expect(sheetItem(0, 9)).toMatchObject({ adjustedAmount: 290_322_581 });
+      expect(sheetData(0)).toMatchObject({ grossPayAmount: 2_090_322_581 });
+    });
+
+    it('고용 형태가 다른 장끼리(파트 하나 · 정직원 하나)는 월 금액 — 재직 역일을 읽지 않는다', async () => {
+      prisma.staffMember.findMany.mockResolvedValue([
+        staff({
+          contracts: [
+            {
+              ...NO_ALLOWANCES,
+              contractId: 8,
+              employmentType: 'FULL_TIME',
+              startDate: d('2026-12-10'),
+              mealAllowanceAmount: 200_000,
+            },
+            {
+              ...NO_ALLOWANCES,
+              contractId: 7,
+              employmentType: 'PART_TIME',
+              startDate: d('2026-11-01'),
+              endDate: d('2026-12-09'),
+              mealAllowanceAmount: 100_000,
+            },
+          ],
+        }),
+      ]);
+      await service.create(9, 30, '2026-12');
+      expect(sheetItem(0, 9)).toMatchObject({ adjustedAmount: 100_000 });
+      expect(sheetItem(1, 9)).toMatchObject({ adjustedAmount: 200_000 });
+      expect(prisma.staffMember.findUniqueOrThrow).not.toHaveBeenCalled();
     });
   });
 

@@ -80,13 +80,14 @@ import {
   splitLineOf,
 } from './payslip-split';
 import {
+  allowanceAmountOf,
+  allowanceProrationOf,
   amountsOf,
   basisOf,
   CALCULATED_ITEM_CODES,
   calculatePayslip,
   CalculatedItemCode,
   CONTRACT_ALLOWANCE_SELECT,
-  contractAllowanceOf,
   ENTERED_HOURS_ITEM_CODES,
   enteredBasis,
   payInputOf,
@@ -871,7 +872,9 @@ export class PayslipEditService {
    * 새로 판정한다 — 앞서 「확인」한 표시는 지우고 다시 붙인다(2026-10-26 재영). 보정한 뒤 다시
    * 계산하면 경고가 풀린다.
    * 식대 · 자가운전보조금 · 육아수당은 미입력인 칸만 참조 계약 금액으로 채운다(PAY-24) — 참조 계약은 명세서에 저장된 계약이고,
-   * 넣은 칸(계약에서 왔든 관리자가 넣었든, 0 포함)은 덮지 않는다.
+   * 넣은 칸(계약에서 왔든 관리자가 넣었든, 0 포함)은 덮지 않는다. 다시 계산 뒤 그 달에 같은 고용 형태 장이 둘 이상이면(상태 무관 —
+   * 확정 · 발송 장도 센다) 그 형태 장(이 장 · 늘린 이웃 장 · 새 초안)의 미입력 칸은 roundDiv(월 금액 × 장 기간 안 재직 역일, 그 달
+   * 역일)로 일할해 채운다(PAY-24, 결정 기록 17). 다른 장에 이미 들어 있는 금액은 덮지 않으므로 그로 남는 중복은 관리자가 고친다.
    *
    * 고용 형태가 섞인 장이면 나눈다(PAY-25, WHALEERP-821) — 그 장 기간 안에서 구간 나누기를 돌려 구간이 둘 이상이면, 이 장은 참조 계약이
    * 든 구간으로 기간 · 출퇴근 참조 기간을 줄여 관리자가 넣은 값을 지닌 채 다시 계산하고(참조 계약 · 고용 형태는 그 구간과 다를 때만
@@ -1000,6 +1003,10 @@ export class PayslipEditService {
           employmentType: g.employmentType,
         })),
       ];
+      // 같은 형태 장 수(다시 계산 뒤 그 달 장, 상태 무관) — 둘 이상인 형태의 장은 세 수당 미입력 칸을 재직 역일로 일할해 채운다(PAY-24,
+      // 결정 기록 17). 이 장 · 늘린 이웃 장 · 새 초안 모두
+      const prorates = (employmentType: EmploymentType) =>
+        ranges.filter((r) => r.employmentType === employmentType).length > 1;
       const split =
         ranges.length > 1
           ? ranges.sort((a, b) => a.start.localeCompare(b.start))
@@ -1018,6 +1025,7 @@ export class PayslipEditService {
         own,
         target,
         split,
+        prorates(target?.employmentType ?? current.employmentType),
         own
           ? `명세서 나눔 · ${rangeText(current.periodStartDate, current.periodEndDate)} → ${rangeText(own.start, own.end)}${mergedText ? `(${mergedText})` : ''}`
           : null,
@@ -1053,6 +1061,7 @@ export class PayslipEditService {
           period,
           merged.length === 1 ? merged[0] : null,
           split,
+          prorates(neighbor.employmentType),
           `명세서 합침 · ${rangeText(neighbor.periodStartDate, neighbor.periodEndDate)} → ${rangeText(period.start, period.end)}(${from}에서)`,
         );
       }
@@ -1067,6 +1076,7 @@ export class PayslipEditService {
               where: { contractId: segment.contractId },
               select: CONTRACT_ALLOWANCE_SELECT,
             }),
+            prorateAllowances: prorates(segment.employmentType),
             monthStart: month.gte,
             split,
             summary: `초안 생성 · 명세서 나눔(${from}에서)`,
@@ -1089,7 +1099,8 @@ export class PayslipEditService {
    * 장 하나를 지금 출퇴근 · 계약으로 다시 계산한다(「출퇴근으로 다시 계산」의 본문) — 이 장과, 나머지 구간을 받아 늘린 이웃 장(결정 기록
    * 16)이 같이 쓴다. `period` 가 있으면 기간 · 출퇴근 참조 기간을 그 구간으로 바꾸고, `target.contractIds` 에 참조 계약이 없거나 형태가
    * 다르면 `target` 의 참조 계약 · 형태로 맞춘다(결정 기록 8 · 10). `target` 이 null 이면 맞춤 없이 기간 계약 전부로 계산한다(섞인 이웃 장을
-   * 늘릴 때). 기본급 · 주휴 · 연장은 계산값으로 돌리고, 세 수당은 미입력 칸만 참조 계약 금액으로 채우고(PAY-24),
+   * 늘릴 때). 기본급 · 주휴 · 연장은 계산값으로 돌리고, 세 수당은 미입력 칸만 참조 계약 금액으로 채우고(PAY-24 —
+   * `prorateAllowances` 면 이 장 기간(`period` 가 있으면 바꾼 기간)의 재직 역일로 일할, 결정 기록 17),
    * 합계 · 검토 사유를 새로 하고 처리 이력(수정)에 `headline` · 「출퇴근으로 다시 계산」 · 바뀐 것을 남긴다
    */
   private async recalculateSheet(
@@ -1099,6 +1110,7 @@ export class PayslipEditService {
     period: { start: string; end: string } | null,
     target: PayslipSegment | null,
     split: SplitRange[] | null,
+    prorateAllowances: boolean,
     headline: string | null,
   ): Promise<void> {
     const { payslipId } = current;
@@ -1173,12 +1185,25 @@ export class PayslipEditService {
       where: { contractId: sheet.contractId },
       select: CONTRACT_ALLOWANCE_SELECT,
     });
+    // 같은 달 같은 형태 장이 둘 이상이면 미입력 칸을 재직 역일로 일할(PAY-24, 결정 기록 17) — 이 장 기간으로(나누거나 늘렸으면 바뀐 기간)
+    const proration = prorateAllowances
+      ? await allowanceProrationOf(
+          tx,
+          current.staffMemberId,
+          sheet.periodStartDate,
+          sheet.periodEndDate,
+        )
+      : null;
     for (const l of await this.lines(tx, payslipId)) {
       const code = calculatedCodeOf(l);
       if (code === null) {
         const allowance = l.isEntered
           ? null
-          : contractAllowanceOf(l.payslipItemMaster.itemCode, contract);
+          : allowanceAmountOf(
+              l.payslipItemMaster.itemCode,
+              contract,
+              proration,
+            );
         if (allowance === null) {
           lines.push(l);
           continue;

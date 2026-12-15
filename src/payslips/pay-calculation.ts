@@ -313,8 +313,11 @@ export function roundDiv(numerator: number, denominator: number): number {
 const weekOf = (monday: string) =>
   Array.from({ length: 7 }, (_, i) => addDay(monday, i));
 
-/** 급여 기간 첫날이 든 달의 역일 수 — 정직원 일할 분모(PAY-22 · PAY-25: 나눈 장도 그 달 역일로 나눈다) */
-const monthDaysOf = (day: string) =>
+/**
+ * 급여 기간 첫날이 든 달의 역일 수 — 정직원 일할 분모(PAY-22 · PAY-25: 나눈 장도 그 달 역일로 나눈다). 같은 달 같은 형태 장의
+ * 식대 · 자가운전보조금 · 육아수당 일할(PAY-24, WHALEERP-821 결정 기록 17)도 같은 분모다
+ */
+export const monthDaysOf = (day: string) =>
   new Date(
     Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0),
   ).getUTCDate();
@@ -568,7 +571,31 @@ function weekHolidaysOf(input: PayInput): WeekHoliday[] {
 }
 
 /**
- * 계약별 급여 기간 날 수 — 그날 효력이 있는 계약(`contractOn`)으로 나눈다. `employedOnly` 면 입사일 ~ 퇴직일 안의 날만(PAY-22).
+ * 재직한 날인가 — 직원 레코드 입사일 앞 · 퇴직일 뒤가 아닌 날(PAY-22). 계약 효력 기간으로 자르지 않는다(장 안 계약 사이 빈 날도 재직이면
+ * 재직). 입사일 · 퇴직일이 비면 그쪽은 자르지 않는다. 정직원 기본급 일할(`daysByContract`)과 같은 달 같은 형태 장의 세 수당 일할(PAY-24,
+ * 결정 기록 17)이 같이 쓴다
+ */
+export const isEmployedOn = (
+  day: string,
+  hiredDate: string | null,
+  retiredDate: string | null,
+) => !(hiredDate && day < hiredDate) && !(retiredDate && day > retiredDate);
+
+/** 기간(start ~ end, YYYY-MM-DD) 안 재직 역일 — `isEmployedOn` 인 날 수 */
+export function employedDaysIn(
+  start: string,
+  end: string,
+  hiredDate: string | null,
+  retiredDate: string | null,
+): number {
+  let n = 0;
+  for (let d = start; d <= end; d = addDay(d, 1))
+    if (isEmployedOn(d, hiredDate, retiredDate)) n += 1;
+  return n;
+}
+
+/**
+ * 계약별 급여 기간 날 수 — 그날 효력이 있는 계약(`contractOn`)으로 나눈다. `employedOnly` 면 재직한 날만(`isEmployedOn`, PAY-22).
  */
 function daysByContract(
   input: PayInput,
@@ -576,11 +603,7 @@ function daysByContract(
 ): Map<ContractTerms, number> {
   const out = new Map<ContractTerms, number>();
   for (const day of periodDays(input)) {
-    if (
-      employedOnly &&
-      ((input.hiredDate && day < input.hiredDate) ||
-        (input.retiredDate && day > input.retiredDate))
-    )
+    if (employedOnly && !isEmployedOn(day, input.hiredDate, input.retiredDate))
       continue;
     const terms = termsOn(input, day);
     if (terms) out.set(terms, (out.get(terms) ?? 0) + 1);

@@ -3,8 +3,11 @@ import {
   addDay,
   calculatePay as rawCalculatePay,
   ContractTerms,
+  employedDaysIn,
   hoursText,
+  isEmployedOn,
   mondayOf,
+  monthDaysOf,
   roundDiv,
   PayInput,
   PayResult,
@@ -423,6 +426,30 @@ describe('calculatePay', () => {
       expect(calculatePay(fullTimer({ hiredDate: '2026-09-01' })).basePay).toBe(
         2_096_270,
       );
+    });
+
+    it('재직 역일(isEmployedOn · employedDaysIn) — 입사일 앞 · 퇴직일 뒤가 아닌 날, 비면 그쪽은 자르지 않는다. 세 수당 일할(결정 기록 17)과 같은 판정', () => {
+      expect(isEmployedOn('2026-10-16', '2026-10-16', null)).toBe(true);
+      expect(isEmployedOn('2026-10-15', '2026-10-16', null)).toBe(false);
+      expect(isEmployedOn('2026-10-15', null, '2026-10-15')).toBe(true);
+      expect(isEmployedOn('2026-10-16', null, '2026-10-15')).toBe(false);
+      expect(employedDaysIn('2026-10-01', '2026-10-31', null, null)).toBe(31);
+      // 위 기본급 일할과 같은 날 수 — 16 · 15
+      expect(
+        employedDaysIn('2026-10-01', '2026-10-31', '2026-10-16', null),
+      ).toBe(16);
+      expect(
+        employedDaysIn('2026-10-01', '2026-10-31', null, '2026-10-15'),
+      ).toBe(15);
+      // 기간 밖 입사 · 퇴직은 자르지 않는다 · 기간 전에 퇴직했으면 0
+      expect(
+        employedDaysIn('2026-12-20', '2026-12-31', '2026-11-01', '2026-12-25'),
+      ).toBe(6);
+      expect(
+        employedDaysIn('2026-12-20', '2026-12-31', null, '2026-12-10'),
+      ).toBe(0);
+      expect(monthDaysOf('2026-12-20')).toBe(31);
+      expect(monthDaysOf('2026-11-16')).toBe(30);
     });
 
     it('월 고정 연장근로(포괄)도 기본급처럼 재직 역일로 일할한다 — 달 중간 퇴사면 포괄이 줄어 넘긴 분을 준다', () => {
