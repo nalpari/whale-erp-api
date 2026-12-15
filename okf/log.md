@@ -1,6 +1,8 @@
 # Directory Update Log
 
 ## 2026-12-15
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 결정 기록 16 PR 직전 리뷰: 늘린 이웃 장 이력 「명세서 합침 · X → Y(이 장 라벨에서)」, 이 장 이력 「명세서 나눔 · X → Y(합친 구간 → 이웃 장 라벨에 합침)」로 어느 장과 이어졌는지 남김. 늘린 장이 원래 섞인 장이면 참조 계약을 맞추지 않아 `needsSplit` 이 남는다는 점을 적음. openapi 는 recalculate 422 설명 글자만.
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 PR #359 PR Agent(5b8f6cc7) 지적 「수당 중복」(contract.md 결정 기록 16, 2026-12-15 사용자 승인): 「출퇴근으로 다시 계산」의 나머지 구간이 같은 달 · 같은 형태 장과 맞닿으면 새 초안 대신 그 장(양쪽이면 앞 장)을 늘려 같은 트랜잭션에서 함께 다시 계산(이력 「명세서 합침」), 그 장이 확정 · 발송이면 422 `SPLIT_NEIGHBOR_NOT_EDITABLE` 로 아무것도 바꾸지 않음. 다시 계산은 같은 달 장을 payslipId 오름차순으로 먼저 잠근다(잠금 쿼리 날짜 인자 `::date` 캐스트). 장 하나 다시 계산 본문을 `recalculateSheet` 로 빼고, 쓰지 않게 된 `monthSheetRanges` 는 지움. openapi 는 recalculate 422 설명 · 요약만, DTO · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 PR #359 github-actions 지적 2건: `weeksOf` 가 주 끝을 그 주 일요일로 본다 — `leadingFrom` 으로 잘린 첫 주(배열이 7보다 짧음)가 뒤 경계 주 · 다음 달 걸친 주 분기를 놓쳐 다른 형태 날까지 주휴 판정에 넣던 틈(예: 1/1 하루 파트 장, 12/30 ~ · 1/2 다시 정직원); [합계로 나눠 넣기] `dryRun: null` 은 400(생략만 기본 false — null 이 저장으로 읽히던 것). openapi · 에러 코드 · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 ⑥ 최종 게이트 지적 반영(결정 기록 11 · 2026-12-15 단서): 처음 보냄에서 함께 보낼 확정 장이 다시 읽어 빠져도 대상 장만 바로 보내지 않고 잡기 · 다시 보기를 거침(확정 안 된 장 422 `SPLIT_SIBLING_NOT_CONFIRMED` · 확정 장 집합 다름 409 `PAYSLIP_STALE` · 빠진 장이 그사이 SENT 면 대상 장만), 일괄 발송은 묶음 확정 장 ≥ 2 면 한 장이어도 잡기 거쳐 실패 시 CONFLICT, 잡기 · 다시 읽기 중 예외면 잡은 장을 풀고 다시 던짐. 에러 코드 · DTO · openapi · 마이그레이션 변경 없음.
 

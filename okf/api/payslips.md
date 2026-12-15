@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23); 고용 형태가 바뀐 달은 구간마다 한 장(WHALEERP-821, PAY-25) — 초안 · 다시 계산의 나누기, 상세 siblings · splitTotals · deductionSplit · needsSplit, POST /payslips/:id/split-deductions [합계로 나눠 넣기], 확정 422 PAYSLIP_NEEDS_SPLIT · WITHHOLDING_NOT_ALLOWED, 묶음 발송 SPLIT_SIBLING_NOT_CONFIRMED
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-15T00:55:14Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-15T02:01:26Z }
 sources:
   - id: pay-calculation
     resource: ../../src/payslips/pay-calculation.ts
@@ -29,7 +29,7 @@ sources:
   - id: controllers
     resource: ../../src/payslips/payslips.controller.ts
     title: GET /payslips · /payslips/summary · /payslips/:id (급여명세서 관리 MN000009 조회)
-    last_modified: 2026-12-11T06:04:02Z
+    last_modified: 2026-12-15T02:01:26Z
   - id: my-controller
     resource: ../../src/payslips/my-payslips.controller.ts
     title: GET /me/payslips · /me/payslips/:id (직원 근무 앱 토큰)
@@ -49,7 +49,7 @@ sources:
   - id: edit-service
     resource: ../../src/payslips/payslip-edit.service.ts
     title: PayslipEditService (임시저장 · 확정 · 확정 취소 · 지난 명세서 · 추가 공제 항목 · 상여 종류 · 비과세 상한)
-    last_modified: 2026-12-11T06:04:02Z
+    last_modified: 2026-12-15T02:01:26Z
   - id: send-service
     resource: ../../src/payslips/payslip-send.service.ts
     title: PayslipSendService (발송 · 재발송 · 일괄 발송, 이메일 · 명세서 PDF 첨부)
@@ -73,7 +73,7 @@ sources:
   - id: payslip-split
     resource: ../../src/payslips/payslip-split.ts
     title: 고용 형태가 바뀐 달의 나누기(PAY-25) — loadSegments · 고용 형태 경계 · 라벨 · needsSplit · 묶음 확정 가능일 · 나누기 셈 allocateSplit · 묶음 발송 판정 · 다른 장 사유 갱신 refreshSplitDetails
-    last_modified: 2026-12-11T08:00:00Z
+    last_modified: 2026-12-15T01:40:55Z
   - id: payslip-segments
     resource: ../../src/payslips/payslip-segments.ts
     title: 구간 나누기 splitSegments(DB 를 읽지 않는 부분) — 장 만들기 · 나누기와 4대보험 가입 판정이 함께 쓴다(PAY-25)
@@ -601,7 +601,7 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 - **구간 나누기 입력**(`splitSegments`, payslip-segments.ts): 하루도 효력이 없는 계약(효력 끝 < 기간 안 시작일 — 시작 전에 종료)은 빼고, 같은 날 시작한 계약은 한 묶음으로 늦은 계약(시작일 · contractId 큰 것)의 형태 하나로 정한다. 그래도 계약 목록이 빈 구간은 앞 구간에 합치고, 남으면 로그 + 422 `SEGMENT_CONTRACT_MISSING` — 정상 데이터로는 나오지 않는 방어용이다(앞의 두 처리로 빈 구간이 생기지 않는다, contract.md 결정 기록 7). 구간 나누기(`loadSegments`)를 거치는 엔드포인트 어디서든 나올 수 있다 — 상세 조회(needsSplit) · 임시저장 · 확정 · 다시 계산 · 초안 · 일괄 초안(고용 형태 경계 · 주휴) 등. 예외로 작성 대상 목록 · 일괄 초안의 대상 고르기는 그 직원을 계약 없음으로 두고 이어 가고(직원 하나를 고른 초안은 422), 4대보험 판정은 장 기간 계약 전부로 센다. 참조 계약은 늘 `contractIds[0]`. 작성 대상의 `contractId` · 계약 유무도 구간에 든 계약만 본다. 동시 생성으로 고유 키에 걸린 409 `PAYSLIP_EXISTS` 도 그 달 기간이 가장 앞선 장 `payslipId` 를 다시 읽어 싣는다.
 - **장별 계산**: 정직원 일할의 분모는 그 달 역일. 앞 날 · 뒤 날이 다른 고용 형태(`employmentBoundaries` — 달 중간 변경, 1일 · 말일 경계 포함)면 첫 주에 앞 달 날을 더하지 않고, 걸친 마지막 주는 다음 장으로 넘기지 않고 이 장이 판정한다(`leadingBoundary` · `trailingBoundary`) — 그 주가 첫 주이기도 하면 같은 형태 앞 날(앞 달)은 달 걸친 주 규칙대로, 앞 달이 맡지 않았으면 함께 본다(예: 8/31 · 9/1 파트, 9/2 정직원 — 9월 파트 장이 16시간으로 판정). 같은 달 안 경계는 구간으로, 1일에 시작하는 장의 앞 날(앞 달 말일) · 말일에 끝나는 장의 뒤 날(다음 달 1일)은 그날 하루 실제 효력 계약의 형태로 본다 — 효력 계약이 없으면 경계가 아니다(결정 기록 12, 예: 11/30 파트 종료 · 12/15 정직원이면 11월 장 뒤 경계 아님). 1일에 시작하는 장은 첫 주 앞 날(월요일 ~ 앞 달 말일)도 날마다 그날 효력 계약의 형태로 보아, 이 장과 형태가 다른 날 가운데 가장 늦은 날의 다음 날(`leadingFrom`)부터만 앞 날로 본다 — 주휴 · 앞 달이 맡음 · 주 40시간 · 앞 달 근무 연장 가산 · 출퇴근 검토 사유의 앞 날 모두(결정 기록 13, 예: 12/30(수) 파트 → 정직원이면 1월 정직원 장의 앞 날은 12/30 · 31 만). 효력 계약 없는 날은 건너뛴다(그날 뒤에 시작하는 계약은 후보로 삼지 않는다 — 예: 12/30 첫 입사). 출퇴근 검토 사유도 앞 경계면 앞 날을 보지 않는다.
 - **사유**: 나눈 장의 「기간 중 계약 변경」은 「급여 기간 중 고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 12/1 ~ 12/6 · 정직원 12/7 ~ 12/31). 공제는 [합계로 나눠 넣기]에 그달 합계를 넣어 나눠 주세요.」(그 장 계약이 둘 이상이면 계약 수 문장을 붙인다). 나누지 않은 섞인 장의 문구는 「…「출퇴근으로 다시 계산」을 누르면 고용 형태별로 명세서를 나눕니다.」 — 마이그레이션 `20261211144139_team3_payslip_needs_split_detail` 이 작성 중 · 검토 중 사유를 바꾼다(머지 뒤 `db:deploy`).
-- **다시 계산 때 나누기**: 장 기간 안에서 구간이 둘 이상이면 이 장은 참조 계약이 든 구간으로 기간 · 출퇴근 참조 기간을 줄여 입력값을 지닌 채 다시 계산하고, 나머지 구간은 같은 트랜잭션에서 새 초안. 이력 「명세서 나눔 · 12/1 ~ 12/31 → 12/7 ~ 12/31 · 출퇴근으로 다시 계산 · …」 · 「초안 생성 · 명세서 나눔(12월 · 정직원(12/7 ~ 12/31)에서)」. 참조 계약이 어느 구간에도 없으면(더는 장 기간에 효력이 없음) 같은 형태의 마지막 구간(없으면 마지막 구간)이 이 장 구간이다(결정 기록 8). 나누지 않아도(구간 하나) 이 장 구간의 계약 목록에 참조 계약이 없거나 구간 형태가 저장된 형태와 다르면(예: 파트 초안 뒤 1일자 정직원 재계약) 참조 계약 · 고용 형태를 그 구간 것으로 바꾸고 이력 「참조 계약 변경 · 계약 N → M(형태)」(결정 기록 10). 형태가 바뀌면 원천징수 구성도 초안 규칙으로 — 정직원이면 3.3% 끔 · 원천징수 줄 삭제, 파트타이머면 원천징수 줄을 미입력으로 붙이고 3.3% 는 초안 시작값(`withholdingStartOf` — 가입이면 끔, 아니면 그 달 1일보다 앞선 명세서가 파트일 때 그 값, 없으면 켬)이고 이력에 줄 추가 · 삭제와 3.3% 변경을 남긴다. 이 경우만 다시 계산이 3.3% 값을 바꾼다. 이미 나눈 묶음에 장이 늘면 같은 달 다른 작성 중 · 검토 중 장의 나눈 장 사유도 기간 목록만 새 기간으로 바꾼다(계약 수 문장 · 확인 표시는 그대로, `refreshSplitDetails`). 확정 취소는 옛 「직접 입력해 주세요」 섞인 사유를 지금 글자로 바꾼다(마이그레이션과 같은 글자).
+- **다시 계산 때 나누기**: 장 기간 안에서 구간이 둘 이상이면 이 장은 참조 계약이 든 구간으로 기간 · 출퇴근 참조 기간을 줄여 입력값을 지닌 채 다시 계산하고, 나머지 구간은 같은 트랜잭션에서 새 초안. 이력 「명세서 나눔 · 12/1 ~ 12/31 → 12/7 ~ 12/31 · 출퇴근으로 다시 계산 · …」 · 「초안 생성 · 명세서 나눔(12월 · 정직원(12/7 ~ 12/31)에서)」. 참조 계약이 어느 구간에도 없으면(더는 장 기간에 효력이 없음) 같은 형태의 마지막 구간(없으면 마지막 구간)이 이 장 구간이다(결정 기록 8). 나누지 않아도(구간 하나) 이 장 구간의 계약 목록에 참조 계약이 없거나 구간 형태가 저장된 형태와 다르면(예: 파트 초안 뒤 1일자 정직원 재계약) 참조 계약 · 고용 형태를 그 구간 것으로 바꾸고 이력 「참조 계약 변경 · 계약 N → M(형태)」(결정 기록 10). 형태가 바뀌면 원천징수 구성도 초안 규칙으로 — 정직원이면 3.3% 끔 · 원천징수 줄 삭제, 파트타이머면 원천징수 줄을 미입력으로 붙이고 3.3% 는 초안 시작값(`withholdingStartOf` — 가입이면 끔, 아니면 그 달 1일보다 앞선 명세서가 파트일 때 그 값, 없으면 켬)이고 이력에 줄 추가 · 삭제와 3.3% 변경을 남긴다. 이 경우만 다시 계산이 3.3% 값을 바꾼다. 나머지 구간이 같은 달 · 같은 고용 형태 장과 맞닿으면(그 장 끝 다음 날 = 구간 시작, 또는 구간 끝 다음 날 = 그 장 시작) 새 초안을 만들지 않고 그 장(양쪽이면 앞 장)의 기간 · 출퇴근 참조 기간을 구간까지 늘려 같은 트랜잭션에서 같은 규칙으로 다시 계산한다(결정 기록 16 — 관리자 입력 유지, 참조 계약 맞춤 포함 — 늘린 장이 원래 섞인 장이면 맞추지 않고 기간만 늘려 `needsSplit` 이 남는다, 그 장 updatedAt 이 올라 편집 중 화면은 다음 저장에서 409 `PAYSLIP_STALE`, 이력 그 장 「명세서 합침 · 12/15 ~ 12/31 → 12/10 ~ 12/31(12월 · 파트타이머(12/1 ~ 12/9)에서) · 출퇴근으로 다시 계산 · …」 · 이 장 「명세서 나눔 · 12/1 ~ 12/14 → 12/1 ~ 12/9(12/10 ~ 12/14 → 12월 · 정직원(12/10 ~ 12/31)에 합침) · 출퇴근으로 다시 계산 · …」). 함정: 그대로 새 초안을 만들면 나눈 뒤 계약 바로잡기(정직원 시작일 당김)로 같은 달 정직원 장이 둘이 되고, 장마다 계약 월 금액을 넣는 식대 · 자가운전보조금 · 육아수당(PAY-24)이 두 번 들어가는데 둘 다 `needsSplit=false` 라 확정까지 간다. 맞닿은 장이 확정 · 발송이면 422 `SPLIT_NEIGHBOR_NOT_EDITABLE`(「같은 달 정직원 명세서(12/15 ~ 12/31)가 확정 · 발송되어 있어 기간을 맞출 수 없습니다. 그 명세서를 확정 취소한 뒤 다시 계산해 주세요.」)로 모두 되돌린다. 다시 계산은 claim 전에 같은 달 장을 payslipId 오름차순으로 `SELECT … FOR UPDATE` 한다 — [합계로 나눠 넣기] · 발송과 같은 순서라 이웃 장을 함께 고쳐도 교착되지 않는다. 기존 장 둘이 형태만 바뀌어 맞닿는 경우(결정 10 의 형태 변경)는 합치지 않는다(장 삭제가 필요해 범위 밖). 이미 나눈 묶음에 장이 늘거나 이웃 장이 늘면 같은 달 다른 작성 중 · 검토 중 장의 나눈 장 사유도 기간 목록만 새 기간으로 바꾼다(계약 수 문장 · 확인 표시는 그대로, `refreshSplitDetails`). 확정 취소는 옛 「직접 입력해 주세요」 섞인 사유를 지금 글자로 바꾼다(마이그레이션과 같은 글자).
 - **상세**: `isSplit` · `taxableGrossAmount`(지급 총액 − 비과세 지급) · `needsSplit`(작성 중 · 검토 중이고 장 기간 구간이 둘 이상이거나 유일 구간 형태가 저장 형태와 다름 — 파트 초안 뒤 1일자 정직원 재계약 등, 다시 계산하면 풀린다. 참조 계약만 다르고 형태가 같으면 false, 결정 기록 14 · 확정 422 와 같은 함수) · `siblings` · `splitTotals` · `deductionSplit`(나눌 수 있는 공제와 `isStale`). `confirmableFrom` 은 나눈 장이면 같은 달 마지막 장 기준. 목록은 이름 → 직원 → 기간 순, 줄에 `isSplit`. 지난 명세서 불러오기는 같은 고용 형태 · 그 달 1일보다 앞선 것만.
 - **[합계로 나눠 넣기]** `POST /payslips/:id/split-deductions`(수정 권한): 그달 합계를 참여 장(그 공제 줄이 보이는 장)의 과세 지급액 비율로 — 원 미만 버림, 끝전은 기간이 가장 늦은 정직원 장(없으면 마지막 장), BigInt 로 셈한다. `dryRun` 은 저장하지 않는다. 저장은 장마다 updatedAt 으로 잡고(하나라도 다르면 409 `PAYSLIP_STALE`) 공제 칸 · 합계 · 이력 「합계로 나눠 넣기 · 국민연금 미입력 → 50,000원 · …」. 에러 `SPLIT_ITEM_DUPLICATED` · `SPLIT_ITEM_NOT_ALLOWED` · `SPLIT_SHEET_NOT_EDITABLE`(payslipIds) · `SPLIT_SHEETS_MISMATCH` · `NOT_SPLIT_PAYSLIP` · `TAXABLE_TOTAL_ZERO`.
 - **확정**: 409 → 422 `PAYSLIP_NEEDS_SPLIT`(「근로계약과 고용 형태가 맞지 않아 확정할 수 없습니다. 「출퇴근으로 다시 계산」으로 계약에 맞춰 주세요(고용 형태가 바뀐 달이면 명세서를 나눕니다).」 — 섞인 장 · 형태가 다른 장 모두 이 문구, 결정 기록 14) → `PERIOD_NOT_ENDED`(나눈 장 문구) → 422 `WITHHOLDING_NOT_ALLOWED`(4대보험 가입 계약에 3.3%, PAY-03 — 임시저장은 켜는 저장만 400) → `DEDUCTION_MISSING` → `WORK_HOURS_MISSING`. 초안은 가입 계약인 파트타이머 장의 3.3% 를 끈 채로 시작한다.
