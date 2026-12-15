@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsObject,
   IsOptional,
   Matches,
   Max,
@@ -144,6 +145,7 @@ export class SplitPayslipDeductionsDto {
   @IsArray()
   @ArrayMinSize(2)
   @ArrayMaxSize(12)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => PayslipSplitSheetDto)
   sheets: PayslipSplitSheetDto[];
@@ -152,6 +154,7 @@ export class SplitPayslipDeductionsDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(5)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => PayslipSplitTotalDto)
   totals: PayslipSplitTotalDto[];

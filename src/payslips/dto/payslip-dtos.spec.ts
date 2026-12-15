@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { plainToInstance, type ClassConstructor } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreatePayslipDto, PayslipMonthDto } from './payslip-draft.dto';
@@ -264,4 +264,32 @@ describe('SplitPayslipDeductionsDto ([합계로 나눠 넣기], PAY-25)', () => 
     expect(failed({ dryRun: false })).toEqual([]);
     expect(failed({ dryRun: null })).toEqual(['dryRun']);
   });
+
+  it.each([
+    { totals: [[]] },
+    { totals: [[{ payslipItemMasterId: 12, amount: 150_000 }]] },
+    { sheets: [[], []] },
+    {
+      sheets: [
+        [{ payslipId: 40, updatedAt: UPDATED }],
+        [{ payslipId: 41, updatedAt: UPDATED }],
+      ],
+    },
+  ])(
+    '원소가 객체가 아닌 중첩 배열 %j 은 전역 파이프에서 400(서비스가 ID 를 undefined 로 읽어 500 이 나지 않게)',
+    async (over) => {
+      // AppModule 의 전역 ValidationPipe 옵션을 옮겨 적었다 — 그쪽을 바꾸면 여기도 맞춘다
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      });
+      await expect(
+        pipe.transform(body(over), {
+          type: 'body',
+          metatype: SplitPayslipDeductionsDto,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
 });
