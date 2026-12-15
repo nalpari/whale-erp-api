@@ -50,6 +50,8 @@ paths:
           다시 연결하거나 다시 시작한 매장 프로그램은 `GET /store-orders/active` 로 채우고, 30초마다도 같은 조회를 한다 (ORD-13).
         - 같은 이벤트 ID 는 한 번만 알리고 한 번만 출력한다. 조회로 받은 주문은 주문 ID 로 거른다.
           순서가 바뀌어 온 변경은 주문의 `updatedAt` 이 더 오래된 쪽을 버린다 (ORD-13).
+          이 비교는 이벤트뿐 아니라 상태 변경 · 재제조 응답과 거절 응답의 `order` 에도 똑같이 쓴다.
+          같은 중복 방지 키의 재요청은 처음 응답(그때의 `order`)을 그대로 돌려주므로, 그 사이 다른 PC 가 바꾼 화면을 되돌리지 않게 하려는 것이다.
         - 고객 취소 · 매장취소 · 환불 이벤트도 보낸다. 카드를 지울지는 매장 프로그램이 상태로 정한다.
       responses:
         '200':
@@ -223,6 +225,8 @@ paths:
       description: |
         사유는 필수이고 고객에게 그대로 보인다. 환불(전액 결제 취소)과 고객 알림으로 이어진다 (ORD-04 · ORD-10 · ORD-18).
         응답의 상태는 매장취소이고, 환불이 끝나면 「환불」로 바뀐 주문 변경 이벤트가 따로 간다.
+        환불이 실패하면 서버가 같은 중복 방지 키로 다시 시도하고, 끝내 실패하면 플랫폼 운영 알림으로 넘긴다(F-REFUND · S-RFRTRY, 이 초안 밖).
+        그동안 매장 프로그램에 주는 상태는 매장취소 그대로다.
       parameters:
         - $ref: '#/components/parameters/OrderId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -255,6 +259,7 @@ paths:
         사유는 필수이고 고객에게 그대로 보인다. 매장 과실로 돈을 돌려줄 때도 이 요청이다(사유 「매장 과실」, ORD-05).
         픽업완료는 픽업 시각 + 30분까지 받고, 서버 시각으로 판단한다. 지나면 `CLAIM_DEADLINE_PASSED` (ORD-04).
         접수대기 주문은 이 요청이 아니라 `/reject` 로 보낸다. 접수대기에 이 요청이 오면 `ORDER_ALREADY_PROCESSED`.
+        환불 실패 · 재시도는 `/reject` 와 같다(F-REFUND · S-RFRTRY).
       parameters:
         - $ref: '#/components/parameters/OrderId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -351,6 +356,8 @@ components:
         - 실패한 점포 거부 · 취소를 사유를 바꿔 다시 보낼 때는 새 키를 쓴다. 앞 요청이 실제로 처리됐으면 새 요청은
           `ORDER_ALREADY_CANCELED` 로 거절된다 (S-SYCHNG, 2026-12-10 결정).
         - 같은 키에 다른 주문 · 다른 요청 · 다른 본문이 오면 422.
+        - 서버는 처리를 시작하기 전에 키를 한 번에(원자적으로) 잡는다. 앞 요청이 아직 처리 중일 때 같은 키가 오면 처리하지 않고
+          409 `IDEMPOTENCY_KEY_IN_USE`(`order` 없음)로 답한다. 매장 프로그램은 잠시 뒤 같은 키로 다시 보낸다.
         - 키는 주문 이벤트와 같은 30일 동안 기억한다(제안).
       schema:
         type: string
@@ -366,11 +373,15 @@ components:
     Rejected:
       description: |
         조건이 맞지 않아 바꾸지 않았다. `code` 로 거절 종류를 가르고, `order` 는 지금 주문이다.
-        매장 프로그램은 다시 조회하지 않고 `order` 로 화면을 맞춘다 (ORD-12, S-SYCHNG).
+        매장 프로그램은 다시 조회하지 않고 `order` 로 화면을 맞춘다 (ORD-12, S-SYCHNG). 이때도 `updatedAt` 이 화면 것보다 오래되면 버린다.
+
+        같은 중복 방지 키의 앞 요청이 아직 처리 중이면 거절이 아니라 `ErrorResponse` 모양의 409 `IDEMPOTENCY_KEY_IN_USE` 가 온다(`order` 없음).
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/StoreOrderRejection'
+            anyOf:
+              - $ref: '#/components/schemas/StoreOrderRejection'
+              - $ref: '#/components/schemas/ErrorResponse'
           examples:
             otherPc:
               summary: 다른 PC 가 먼저 접수함
@@ -524,7 +535,10 @@ components:
         updatedAt:
           type: string
           format: date-time
-          description: 주문의 마지막 변경 시각(밀리초). 순서가 바뀌어 온 이벤트는 이 값이 더 오래된 쪽을 버린다 (ORD-13).
+          description: |
+            주문의 마지막 변경 시각(밀리초). 순서가 바뀌어 온 이벤트는 이 값이 더 오래된 쪽을 버린다 (ORD-13).
+            주문 이벤트를 만드는 모든 변경(상태 변경, 재제조 — 상태 · 금액이 그대로여도, 환불 완료)은 이 값을 앞 값보다 늦은 시각으로 올린다.
+            같은 주문의 변경은 주문을 잠그고 차례로 처리하므로 같은 값이 두 번 나오지 않는다.
         requestNote:
           type: string
           nullable: true
@@ -792,7 +806,7 @@ components:
           type: string
         code:
           type: string
-          description: 'ORDER_NOT_FOUND · EVENT_NOT_FOUND · IDEMPOTENCY_KEY_MISMATCH · IDEMPOTENCY_KEY_REQUIRED 등'
+          description: 'ORDER_NOT_FOUND · EVENT_NOT_FOUND · IDEMPOTENCY_KEY_MISMATCH · IDEMPOTENCY_KEY_REQUIRED · IDEMPOTENCY_KEY_IN_USE 등'
         message:
           oneOf:
             - type: string
