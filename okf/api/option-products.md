@@ -4,7 +4,7 @@ title: Option products and product badges
 description: 관리자 웹 기초정보관리의 「옵션 상품 관리」(/option-products)와 「상품 뱃지 관리」(/product-badges) — BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 겹치지 않는다. 옵션 코드 OP+6자리(BP 마다), 즐겨찾기 10개(BP 공통), 새 BP 의 기본 뱃지 다섯. 단위 상품 API 가 아직 없어 쓰는 상품 수 · 삭제 막기 · 가격 반영은 비어 있다.
 tags: [admin, base-info, products, options, badges, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:03:28Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:33:04Z }
 sources:
   - id: option-products-service
     resource: ../../src/option-products/option-products.service.ts
@@ -42,6 +42,10 @@ sources:
     resource: ../../src/base-info/name-key.ts
     title: 같은 이름인지 가르는 SQL 식
     last_modified: 2026-12-16T01:12:18Z
+  - id: base-info-products-migration
+    resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
+    title: 쓰는 상품의 표(product_options · product_badge_mappings)와 두 표의 is_deleted 설명
+    last_modified: 2026-12-16T05:33:04Z
   - id: migration
     resource: ../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql
     title: 표 3개 · 메뉴 2개 · 기존 BP 의 기본 뱃지

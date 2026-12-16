@@ -230,7 +230,7 @@ CREATE TABLE "product_store_mappings" (
 CREATE INDEX "product_store_mappings_store_id_idx" ON "product_store_mappings" ("store_id");
 COMMENT ON TABLE "product_store_mappings" IS '단위 상품 점포 매핑 — 단위 상품의 대상 점포(PL-15). products.is_all_stores 가 false 일 때만 행을 둔다. 풀면 행을 지운다.';
 COMMENT ON COLUMN "product_store_mappings"."product_id" IS '단위 상품 — products FK';
-COMMENT ON COLUMN "product_store_mappings"."store_id" IS '점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)';
+COMMENT ON COLUMN "product_store_mappings"."store_id" IS '점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)';
 COMMENT ON COLUMN "product_store_mappings"."created_at" IS '등록 일시';
 COMMENT ON COLUMN "product_store_mappings"."created_by" IS '등록자 — admin_accounts FK';
 
@@ -251,6 +251,7 @@ CREATE TABLE "product_lists" (
 );
 ALTER TABLE "product_lists" ADD CONSTRAINT "product_lists_name_length" CHECK (char_length("name") BETWEEN 1 AND 50);
 ALTER TABLE "product_lists" ADD CONSTRAINT "product_lists_is_standard_fields" CHECK (NOT "is_standard" OR ("is_active" AND NOT "is_deleted"));
+ALTER TABLE "product_lists" ADD CONSTRAINT "product_lists_created_by_required" CHECK ("is_standard" OR "created_by" IS NOT NULL);
 CREATE UNIQUE INDEX "product_lists_bp_code_id_is_standard_key" ON "product_lists" ("bp_code_id") WHERE "is_standard";
 CREATE INDEX "product_lists_bp_code_id_idx" ON "product_lists" ("bp_code_id");
 COMMENT ON TABLE "product_lists" IS '상품 리스트 — 단위 상품을 묶어 점포에 통째로 적용하는 단위(PL-16). 표준 상품 리스트(is_standard)는 BP 마다 한 줄이고 늘 활성, 지울 수 없다.';
@@ -300,6 +301,7 @@ CREATE TABLE "category_lists" (
 ALTER TABLE "category_lists" ADD CONSTRAINT "category_lists_category_list_code_format" CHECK ("category_list_code" ~ '^CT[0-9]{6}$');
 ALTER TABLE "category_lists" ADD CONSTRAINT "category_lists_name_length" CHECK (char_length("name") BETWEEN 1 AND 30);
 ALTER TABLE "category_lists" ADD CONSTRAINT "category_lists_is_standard_product_list_id" CHECK ("is_standard" = ("product_list_id" IS NULL));
+ALTER TABLE "category_lists" ADD CONSTRAINT "category_lists_created_by_required" CHECK ("is_standard" OR "created_by" IS NOT NULL);
 CREATE UNIQUE INDEX "category_lists_bp_code_id_category_list_code_key" ON "category_lists" ("bp_code_id", "category_list_code");
 CREATE UNIQUE INDEX "category_lists_product_list_id_key" ON "category_lists" ("product_list_id");
 CREATE UNIQUE INDEX "category_lists_bp_code_id_is_standard_key" ON "category_lists" ("bp_code_id") WHERE "is_standard";
@@ -308,7 +310,7 @@ COMMENT ON TABLE "category_lists" IS '카테고리 리스트 — 분류 트리 �
 COMMENT ON COLUMN "category_lists"."category_list_id" IS '카테고리 리스트 ID';
 COMMENT ON COLUMN "category_lists"."bp_code_id" IS 'BP — bp_codes FK';
 COMMENT ON COLUMN "category_lists"."is_standard" IS '표준 카테고리 여부 — true 인 행은 BP 마다 하나';
-COMMENT ON COLUMN "category_lists"."product_list_id" IS '상품 리스트 — product_lists FK, 고유(1:1). 표준이면 비움, 아니면 필수';
+COMMENT ON COLUMN "category_lists"."product_list_id" IS '상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리면 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)';
 COMMENT ON COLUMN "category_lists"."category_list_code" IS '리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유';
 COMMENT ON COLUMN "category_lists"."name" IS '리스트명 — 1~30자, BP 안 고유(글자 그대로 비교). 표준은 「표준 카테고리」';
 COMMENT ON COLUMN "category_lists"."is_active" IS '사용 여부';
@@ -335,6 +337,7 @@ CREATE TABLE "categories" (
     CONSTRAINT "categories_pkey" PRIMARY KEY ("category_id")
 );
 ALTER TABLE "categories" ADD CONSTRAINT "categories_depth_parent_category_id" CHECK (("depth" = 1 AND "parent_category_id" IS NULL) OR ("depth" = 2 AND "parent_category_id" IS NOT NULL));
+ALTER TABLE "categories" ADD CONSTRAINT "categories_parent_category_id_not_self" CHECK ("parent_category_id" <> "category_id");
 ALTER TABLE "categories" ADD CONSTRAINT "categories_category_code_format" CHECK ("category_code" ~ '^(SC|CL)[0-9]{4}$');
 ALTER TABLE "categories" ADD CONSTRAINT "categories_name_length" CHECK (char_length("name") BETWEEN 1 AND 30);
 ALTER TABLE "categories" ADD CONSTRAINT "categories_display_order_positive" CHECK ("display_order" >= 1);
@@ -393,6 +396,7 @@ CREATE TABLE "price_lists" (
 );
 ALTER TABLE "price_lists" ADD CONSTRAINT "price_lists_name_length" CHECK (char_length("name") BETWEEN 1 AND 30);
 ALTER TABLE "price_lists" ADD CONSTRAINT "price_lists_price_list_type_fields" CHECK (("price_list_type" = 'GENERAL' AND "start_date" IS NULL AND "end_date" IS NULL AND "reference_price_list_id" IS NULL) OR ("price_list_type" = 'PROMOTION' AND "start_date" IS NOT NULL AND "end_date" IS NOT NULL AND "end_date" >= "start_date"));
+ALTER TABLE "price_lists" ADD CONSTRAINT "price_lists_reference_price_list_id_not_self" CHECK ("reference_price_list_id" <> "price_list_id");
 CREATE INDEX "price_lists_bp_code_id_idx" ON "price_lists" ("bp_code_id");
 CREATE INDEX "price_lists_product_list_id_idx" ON "price_lists" ("product_list_id");
 CREATE INDEX "price_lists_reference_price_list_id_idx" ON "price_lists" ("reference_price_list_id");
@@ -448,6 +452,7 @@ CREATE TABLE "price_list_item_service_prices" (
     CONSTRAINT "price_list_item_service_prices_pkey" PRIMARY KEY ("price_list_item_id", "service_code")
 );
 ALTER TABLE "price_list_item_service_prices" ADD CONSTRAINT "price_list_item_service_prices_price_amount_range" CHECK ("price_amount" BETWEEN 0 AND 999999999);
+ALTER TABLE "price_list_item_service_prices" ADD CONSTRAINT "price_list_item_service_prices_service_code_format" CHECK ("service_code" ~ '^[A-Z][A-Z0-9_]{0,19}$');
 COMMENT ON TABLE "price_list_item_service_prices" IS '부가서비스별 가격 — 프로모션 가격 줄의 부가서비스별 칸(PL-32, 일반은 없음 — 앱 검사). 비우면 행을 지운다.';
 COMMENT ON COLUMN "price_list_item_service_prices"."price_list_item_id" IS '가격 줄 — price_list_items FK';
 COMMENT ON COLUMN "price_list_item_service_prices"."service_code" IS '부가서비스 코드 — 공통코드 SERVICE';
@@ -471,6 +476,8 @@ CREATE TABLE "price_change_histories" (
 ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_amounts_range" CHECK ("before_amount" BETWEEN 0 AND 999999999 AND "after_amount" BETWEEN 0 AND 999999999);
 ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_amounts_changed" CHECK ("before_amount" IS DISTINCT FROM "after_amount");
 ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_service_code_price_list_id" CHECK ("service_code" IS NULL OR "price_list_id" IS NOT NULL);
+ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_service_code_format" CHECK ("service_code" ~ '^[A-Z][A-Z0-9_]{0,19}$');
+ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_after_amount_required" CHECK ("price_list_id" IS NOT NULL OR "after_amount" IS NOT NULL);
 CREATE INDEX "price_change_histories_product_id_changed_at_idx" ON "price_change_histories" ("product_id", "changed_at");
 CREATE INDEX "price_change_histories_price_list_id_changed_at_idx" ON "price_change_histories" ("price_list_id", "changed_at");
 COMMENT ON TABLE "price_change_histories" IS '가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다.';
@@ -479,7 +486,7 @@ COMMENT ON COLUMN "price_change_histories"."product_id" IS '단위 상품 — pr
 COMMENT ON COLUMN "price_change_histories"."price_list_id" IS '가격 리스트 — price_lists FK, 비면 표준가격 변경';
 COMMENT ON COLUMN "price_change_histories"."service_code" IS '부가서비스 코드 — 공통코드 SERVICE, 비면 기본 가격(표준가격)';
 COMMENT ON COLUMN "price_change_histories"."before_amount" IS '이전 값 — 비면 빈 칸이었다';
-COMMENT ON COLUMN "price_change_histories"."after_amount" IS '새 값 — 비면 빈 칸으로 바꿨다';
+COMMENT ON COLUMN "price_change_histories"."after_amount" IS '새 값 — 비면 빈 칸으로 바꿨다. 표준가격은 비울 수 없어 늘 있다';
 COMMENT ON COLUMN "price_change_histories"."changed_at" IS '변경 일시';
 COMMENT ON COLUMN "price_change_histories"."changed_by" IS '변경자 — admin_accounts FK';
 
@@ -511,7 +518,7 @@ CREATE UNIQUE INDEX "store_product_lists_store_id_product_list_id_key" ON "store
 CREATE INDEX "store_product_lists_product_list_id_idx" ON "store_product_lists" ("product_list_id");
 COMMENT ON TABLE "store_product_lists" IS '점포 상품 리스트 — 점포가 쓸 수 있는 상품 리스트 매핑(PL-17). 표준 상품 리스트는 매핑이 필요 없어 넣지 않는다(앱 검사). 풀면 행을 지운다.';
 COMMENT ON COLUMN "store_product_lists"."store_product_list_id" IS '점포 상품 리스트 ID';
-COMMENT ON COLUMN "store_product_lists"."store_id" IS '점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)';
+COMMENT ON COLUMN "store_product_lists"."store_id" IS '점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)';
 COMMENT ON COLUMN "store_product_lists"."product_list_id" IS '상품 리스트 — product_lists FK';
 COMMENT ON COLUMN "store_product_lists"."is_category_used" IS '카테고리 사용 여부 — false 면 그 리스트 상품을 분류 없이 보인다(쟁점 3)';
 COMMENT ON COLUMN "store_product_lists"."created_at" IS '등록 일시';
@@ -535,6 +542,8 @@ CREATE TABLE "product_list_schedules" (
     CONSTRAINT "product_list_schedules_pkey" PRIMARY KEY ("product_list_schedule_id")
 );
 ALTER TABLE "product_list_schedules" ADD CONSTRAINT "product_list_schedules_list_role_fields" CHECK (("list_role" = 'DEFAULT' AND "start_date" IS NULL AND "end_date" IS NULL) OR ("list_role" = 'PERIOD' AND "start_date" IS NOT NULL AND "end_date" IS NOT NULL AND "end_date" >= "start_date"));
+ALTER TABLE "product_list_schedules" ADD CONSTRAINT "product_list_schedules_created_by_required" CHECK ("list_role" = 'DEFAULT' OR "created_by" IS NOT NULL);
+ALTER TABLE "product_list_schedules" ADD CONSTRAINT "product_list_schedules_price_lists_not_same" CHECK ("general_price_list_id" <> "promotion_price_list_id");
 CREATE UNIQUE INDEX "product_list_schedules_store_id_default_key" ON "product_list_schedules" ("store_id") WHERE "list_role" = 'DEFAULT';
 CREATE INDEX "product_list_schedules_store_id_idx" ON "product_list_schedules" ("store_id");
 CREATE INDEX "product_list_schedules_product_list_id_idx" ON "product_list_schedules" ("product_list_id");
@@ -542,7 +551,7 @@ CREATE INDEX "product_list_schedules_general_price_list_id_idx" ON "product_list
 CREATE INDEX "product_list_schedules_promotion_price_list_id_idx" ON "product_list_schedules" ("promotion_price_list_id");
 COMMENT ON TABLE "product_list_schedules" IS '점포 상품 리스트 노출 — 점포의 기본 상품 리스트 하나와 기간 상품 리스트들, 줄마다 일반 · 프로모션 가격 리스트(PL-17 · 36).';
 COMMENT ON COLUMN "product_list_schedules"."product_list_schedule_id" IS '노출 ID';
-COMMENT ON COLUMN "product_list_schedules"."store_id" IS '점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)';
+COMMENT ON COLUMN "product_list_schedules"."store_id" IS '점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)';
 COMMENT ON COLUMN "product_list_schedules"."product_list_id" IS '상품 리스트 — product_lists FK. 표준이거나 그 점포에 매핑된 리스트(앱 검사)';
 COMMENT ON COLUMN "product_list_schedules"."list_role" IS '노출 역할 — 기본은 점포마다 하나, 기간은 여럿';
 COMMENT ON COLUMN "product_list_schedules"."start_date" IS '시작일 — 기간만 필수';
@@ -573,7 +582,7 @@ COMMENT ON TABLE "store_product_settings" IS '점포 상품 설정 — 점포가
 COMMENT ON COLUMN "store_product_settings"."store_product_setting_id" IS '점포 상품 설정 ID';
 COMMENT ON COLUMN "store_product_settings"."store_id" IS '점포 — stores FK';
 COMMENT ON COLUMN "store_product_settings"."product_id" IS '단위 상품 — products FK';
-COMMENT ON COLUMN "store_product_settings"."product_option_id" IS '옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사)';
+COMMENT ON COLUMN "store_product_settings"."product_option_id" IS '옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사). 옵션 상품 id(option_product_id)가 아니다';
 COMMENT ON COLUMN "store_product_settings"."is_sold_out" IS '품절 여부 — 모든 부가서비스에 같이 적용';
 COMMENT ON COLUMN "store_product_settings"."updated_at" IS '최근 수정 일시';
 COMMENT ON COLUMN "store_product_settings"."updated_by" IS '수정자 — admin_accounts FK';
@@ -588,6 +597,7 @@ CREATE TABLE "store_product_service_settings" (
 
     CONSTRAINT "store_product_service_settings_pkey" PRIMARY KEY ("store_product_setting_id", "service_code")
 );
+ALTER TABLE "store_product_service_settings" ADD CONSTRAINT "store_product_service_settings_service_code_format" CHECK ("service_code" ~ '^[A-Z][A-Z0-9_]{0,19}$');
 COMMENT ON TABLE "store_product_service_settings" IS '부가서비스별 판매 상태 — 점포 상품 설정 한 줄의 부가서비스별 판매 상태(PL-41). 행이 없으면 판매다.';
 COMMENT ON COLUMN "store_product_service_settings"."store_product_setting_id" IS '점포 상품 설정 — store_product_settings FK';
 COMMENT ON COLUMN "store_product_service_settings"."service_code" IS '부가서비스 코드 — 공통코드 SERVICE';
@@ -689,5 +699,5 @@ ALTER TABLE "store_category_settings" ADD CONSTRAINT "store_category_settings_ca
 ALTER TABLE "store_category_settings" ADD CONSTRAINT "store_category_settings_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "admin_accounts" ("admin_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
 
 -- 먼저 만든 두 표의 설명 — 「표가 생기면」이던 매핑 표가 이 마이그레이션으로 생겼다.
-COMMENT ON COLUMN "option_products"."is_deleted" IS '삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사)';
-COMMENT ON COLUMN "product_badges"."is_deleted" IS '삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사)';
+COMMENT ON COLUMN "option_products"."is_deleted" IS '삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)';
+COMMENT ON COLUMN "product_badges"."is_deleted" IS '삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)';

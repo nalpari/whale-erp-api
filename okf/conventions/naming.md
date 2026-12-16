@@ -4,7 +4,7 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T05:08:49Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:33:04Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
@@ -98,12 +98,14 @@ missing, or the reverse). When the time of deletion becomes a real need, add
 every `*_logs` / `*_histories` table — do not get it. They
 are the evidence behind numbers already reported, and a column saying "this can
 be deleted" would invite exactly that. A table without `is_deleted` is one
-nothing should remove — with three exceptions. The link table `todo_assignees` has no
+nothing should remove — with four exceptions. The link table `todo_assignees` has no
 `is_deleted` and its rows are `DELETE`d; an unassignment is recorded in
 `todo_status_histories` instead (retirement unassign, 2026-10-07 재영). And deleting a 임시저장 (`DRAFT`) contract `DELETE`s the `contracts` row:
 it was never sent, so there is nothing to keep (2026-10-13 재영); contracts from 발송 대기 on are never removed.
 The link table `post_audiences` (공지사항·FAQ 노출 대상) is also `DELETE`d and
 re-inserted on every edit; the change is recorded as the post's last editor and time (2026-10-13 재영, api #18).
+1팀's 기초정보관리 tables are a fourth, by its ERD: mappings, 옵션 SET and option lines, 분류 and 카테고리 리스트, and price
+lines are `DELETE`d when removed, and a product only while it was never activated ([Team 1 physical schema](/domain/team1-physical-schema.md)).
 
 Two consequences come with the flag, and both bite silently:
 

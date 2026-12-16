@@ -3711,7 +3711,7 @@ model OptionProduct {
   extraPriceAmount  Int      @default(0) @map("extra_price_amount")
   /// 활성 여부 — 비활성이면 새로 고를 수 없고 즐겨찾기에서 빠진다
   isActive          Boolean  @default(true) @map("is_active")
-  /// 삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사)
+  /// 삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)
   isDeleted         Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3764,7 +3764,7 @@ model ProductBadge {
   color          String
   /// 활성 여부 — 비활성이면 상품에서 새로 고를 수 없고, 이미 단 상품에는 남는다
   isActive       Boolean           @default(true) @map("is_active")
-  /// 삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사)
+  /// 삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)
   isDeleted      Boolean           @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -4043,7 +4043,7 @@ model ProductOption {
 model ProductStoreMapping {
   /// 단위 상품 — products FK
   productId Int      @map("product_id")
-  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)
   storeId   Int      @map("store_id")
   /// 등록 일시
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -4059,7 +4059,7 @@ model ProductStoreMapping {
 }
 
 /// 상품 리스트 — 단위 상품을 묶어 점포에 통째로 적용하는 단위(PL-16). 표준 상품 리스트(is_standard)는 BP 마다 한 줄이고 늘 활성, 지울 수 없다.
-/// SQL 에만 있는 것: CHECK 2, 고유 인덱스 product_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
+/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 product_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
 model ProductList {
   /// 상품 리스트 ID
   productListId Int      @id @default(autoincrement()) @map("product_list_id")
@@ -4113,7 +4113,7 @@ model ProductListItem {
 }
 
 /// 카테고리 리스트 — 분류 트리 한 벌. 표준 카테고리는 BP 마다 하나(PL-23), 나머지는 상품 리스트와 1:1(PL-25). 지우면 행과 분류 · 배정을 지운다(PL-27).
-/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 category_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
+/// SQL 에만 있는 것: CHECK 4, 고유 인덱스 category_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
 model CategoryList {
   /// 카테고리 리스트 ID
   categoryListId   Int      @id @default(autoincrement()) @map("category_list_id")
@@ -4121,7 +4121,7 @@ model CategoryList {
   bpCodeId         Int      @map("bp_code_id")
   /// 표준 카테고리 여부 — true 인 행은 BP 마다 하나
   isStandard       Boolean  @default(false) @map("is_standard")
-  /// 상품 리스트 — product_lists FK, 고유(1:1). 표준이면 비움, 아니면 필수
+  /// 상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리면 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)
   productListId    Int?     @map("product_list_id")
   /// 리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유
   categoryListCode String   @map("category_list_code")
@@ -4149,7 +4149,7 @@ model CategoryList {
 }
 
 /// 분류 — 카테고리 리스트 안의 분류 하나. 2단계까지(PL-20). 지우면 행과 하위 분류 · 배정을 지운다(PL-27).
-/// SQL 에만 있는 것: CHECK 4, 외래키 created_by · updated_by.
+/// SQL 에만 있는 것: CHECK 5, 외래키 created_by · updated_by.
 model Category {
   /// 분류 ID
   categoryId       Int      @id @default(autoincrement()) @map("category_id")
@@ -4211,7 +4211,7 @@ model CategoryProduct {
 }
 
 /// 가격 리스트 — 상품 리스트 하나에 붙는 가격표(PL-31). 상품 리스트 · 유형은 등록 뒤 바꾸지 않는다. 논리 삭제.
-/// SQL 에만 있는 것: CHECK 2, 외래키 bp_code_id · created_by · updated_by.
+/// SQL 에만 있는 것: CHECK 3, 외래키 bp_code_id · created_by · updated_by.
 model PriceList {
   /// 가격 리스트 ID
   priceListId          Int           @id @default(autoincrement()) @map("price_list_id")
@@ -4286,7 +4286,7 @@ model PriceListItem {
 }
 
 /// 부가서비스별 가격 — 프로모션 가격 줄의 부가서비스별 칸(PL-32, 일반은 없음 — 앱 검사). 비우면 행을 지운다.
-/// SQL 에만 있는 것: CHECK 1, 외래키 updated_by.
+/// SQL 에만 있는 것: CHECK 2, 외래키 updated_by.
 model PriceListItemServicePrice {
   /// 가격 줄 — price_list_items FK
   priceListItemId Int      @map("price_list_item_id")
@@ -4306,7 +4306,7 @@ model PriceListItemServicePrice {
 }
 
 /// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다.
-/// SQL 에만 있는 것: CHECK 3, 외래키 changed_by.
+/// SQL 에만 있는 것: CHECK 5, 외래키 changed_by.
 model PriceChangeHistory {
   /// 변경 이력 ID
   priceChangeHistoryId Int      @id @default(autoincrement()) @map("price_change_history_id")
@@ -4318,7 +4318,7 @@ model PriceChangeHistory {
   serviceCode          String?  @map("service_code")
   /// 이전 값 — 비면 빈 칸이었다
   beforeAmount         Int?     @map("before_amount")
-  /// 새 값 — 비면 빈 칸으로 바꿨다
+  /// 새 값 — 비면 빈 칸으로 바꿨다. 표준가격은 비울 수 없어 늘 있다
   afterAmount          Int?     @map("after_amount")
   /// 변경 일시
   changedAt            DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
@@ -4353,7 +4353,7 @@ model StoreMasterDataSetting {
 model StoreProductList {
   /// 점포 상품 리스트 ID
   storeProductListId Int      @id @default(autoincrement()) @map("store_product_list_id")
-  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)
   storeId            Int      @map("store_id")
   /// 상품 리스트 — product_lists FK
   productListId      Int      @map("product_list_id")
@@ -4373,11 +4373,11 @@ model StoreProductList {
 }
 
 /// 점포 상품 리스트 노출 — 점포의 기본 상품 리스트 하나와 기간 상품 리스트들, 줄마다 일반 · 프로모션 가격 리스트(PL-17 · 36).
-/// SQL 에만 있는 것: CHECK 1, 고유 인덱스 product_list_schedules_store_id_default_key, 외래키 created_by · updated_by.
+/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 product_list_schedules_store_id_default_key, 외래키 created_by · updated_by.
 model ProductListSchedule {
   /// 노출 ID
   productListScheduleId Int             @id @default(autoincrement()) @map("product_list_schedule_id")
-  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)
   storeId               Int             @map("store_id")
   /// 상품 리스트 — product_lists FK. 표준이거나 그 점포에 매핑된 리스트(앱 검사)
   productListId         Int             @map("product_list_id")
@@ -4421,7 +4421,7 @@ model StoreProductSetting {
   storeId               Int      @map("store_id")
   /// 단위 상품 — products FK
   productId             Int      @map("product_id")
-  /// 옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사)
+  /// 옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사). 옵션 상품 id(option_product_id)가 아니다
   productOptionId       Int?     @map("product_option_id")
   /// 품절 여부 — 모든 부가서비스에 같이 적용
   isSoldOut             Boolean  @default(false) @map("is_sold_out")
@@ -4442,7 +4442,7 @@ model StoreProductSetting {
 }
 
 /// 부가서비스별 판매 상태 — 점포 상품 설정 한 줄의 부가서비스별 판매 상태(PL-41). 행이 없으면 판매다.
-/// SQL 에만 있는 것: 외래키 updated_by.
+/// SQL 에만 있는 것: CHECK 1, 외래키 updated_by.
 model StoreProductServiceSetting {
   /// 점포 상품 설정 — store_product_settings FK
   storeProductSettingId Int      @map("store_product_setting_id")
