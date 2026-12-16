@@ -186,6 +186,8 @@ export class ProductInCategoryListDto {
 /** 상품이 담긴 상품 리스트(표준 포함)에 붙은 가격 리스트와 이 상품의 가격 */
 export class ProductInPriceListDto {
   priceListId: number;
+  /** 이 가격 리스트가 붙은 상품 리스트 — 표준 상품 리스트이면 productLists 에 없다 */
+  productListId: number;
   name: string;
   @ApiProperty({ enum: PriceListType, enumName: 'PriceListType' })
   priceListType: PriceListType;
@@ -193,7 +195,11 @@ export class ProductInPriceListDto {
   startDate: string | null;
   endDate: string | null;
   /** 프로모션 상태 — SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null */
-  @ApiProperty({ enum: PROMOTION_STATUSES, nullable: true })
+  @ApiProperty({
+    enum: PROMOTION_STATUSES,
+    enumName: 'PromotionStatus',
+    nullable: true,
+  })
   promotionStatus: PromotionStatus | null;
   /** 이 상품의 기본 가격(원) — 빈 칸이면 null */
   basePriceAmount: number | null;
@@ -241,13 +247,17 @@ export class ProductDetailResponseDto {
   updatedByName: string | null;
 }
 
+/** 새 묶음 · 연결 줄을 보냈으면 다시 저장하기 전에 상세를 다시 받는다 — ID 없이 또 보내면 지웠다 새로 만든다 */
 export class CreateProductResponseDto {
   productId: number;
   productCode: string;
   updatedAt: Date;
 }
 
-/** 저장한 뒤의 값 — 다음 저장에 보낼 updatedAt */
+/**
+ * 저장한 뒤의 값. 화면이 가진 updatedAt 을 보낸 저장이면 이 값을 다음 저장에 이어 쓴다. 보내지 않았으면 이어 쓰지 말고 상세를
+ * 다시 받는다 — 그사이 다른 관리자가 고친 것을 모르고 덮게 된다. 새 묶음 · 연결 줄을 보낸 저장 뒤에도 다시 받아야 그 ID 를 안다.
+ */
 export class UpdateProductResponseDto {
   updatedAt: Date;
 }

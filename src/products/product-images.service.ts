@@ -4,12 +4,11 @@ import {
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ProductImageFileType } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
-import { baseInfoBpId } from '../base-info/base-info-caller';
+import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type OptionalStorage,
@@ -24,11 +23,10 @@ import type {
   ProductImageResponseDto,
   UpdateProductResponseDto,
 } from './dto/product.response.dto';
-import { productWrite } from './product-parts';
+import { findProduct, readProduct } from './product-parts';
 
 /** 목록 이미지 용량 — DB CHECK 와 같다. */
 export const PRODUCT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-export const PRODUCT_NOT_FOUND = '상품을 찾을 수 없습니다';
 
 export const IMAGE_SELECT = {
   productImageFileId: true,
@@ -65,6 +63,7 @@ export class ProductImagesService {
     bp: TargetBpContext,
     productId: number,
     file: ProductImageUpload | undefined,
+    updatedAt?: string,
   ): Promise<ProductImageResponseDto> {
     if (!file) throw new BadRequestException('이미지 파일을 골라 주세요.');
     const fileType = assertUpload(
@@ -73,13 +72,12 @@ export class ProductImagesService {
       PRODUCT_IMAGE_MAX_BYTES,
     );
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    if (!(await this.prisma.product.count({ where: { productId, bpCodeId } })))
-      throw new NotFoundException(PRODUCT_NOT_FOUND);
+    await readProduct(this.prisma, bpCodeId, productId, updatedAt);
     const storage = requireStorage(this.storage);
     const storageKey = StorageService.newKey('products', productId, fileType);
     await this.upload(storage, storageKey, file.buffer, fileType);
     try {
-      const { created, updatedAt } = await this.replace(
+      const saved = await this.replace(
         callerId,
         bpCodeId,
         productId,
@@ -89,9 +87,10 @@ export class ProductImagesService {
           sizeBytes: file.size,
           storageKey,
         },
+        updatedAt,
       );
-      const image = await this.imageOf(created);
-      return { image, updatedAt };
+      const image = await this.imageOf(saved.created);
+      return { image, updatedAt: saved.updatedAt };
     } catch (error) {
       await this.deleteUnreferenced(storageKey);
       throw error;
@@ -103,19 +102,16 @@ export class ProductImagesService {
     callerId: number,
     bp: TargetBpContext,
     productId: number,
+    updatedAt?: string,
   ): Promise<UpdateProductResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
-      const product = await tx.product.findFirst({
-        where: { productId, bpCodeId },
-        select: { updatedAt: true },
-      });
-      if (!product) throw new NotFoundException(PRODUCT_NOT_FOUND);
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      const product = await findProduct(tx, bpCodeId, productId, updatedAt);
       const { count } = await tx.productImageFile.updateMany({
         where: { productId, isDeleted: false },
         data: { isDeleted: true },
       });
-      if (!count) return product;
+      if (!count) return { updatedAt: product.updatedAt };
       return tx.product.update({
         where: { productId },
         data: { updatedBy: callerId },
@@ -141,15 +137,18 @@ export class ProductImagesService {
   async deleteFiles(keys: string[]): Promise<void> {
     if (!keys.length) return;
     const storage = this.storage;
-    for (const key of keys)
-      try {
-        await requireStorage(storage).delete(key);
-      } catch (error) {
-        this.logger.error(
-          `지운 상품의 이미지 파일을 지우지 못했다(남은 파일) key=${key}`,
-          stackOf(error),
-        );
-      }
+    await Promise.all(
+      keys.map(async (key) => {
+        try {
+          await requireStorage(storage).delete(key);
+        } catch (error) {
+          this.logger.error(
+            `지운 상품의 이미지 파일을 지우지 못했다(남은 파일) key=${key}`,
+            stackOf(error),
+          );
+        }
+      }),
+    );
   }
 
   private replace(
@@ -157,14 +156,11 @@ export class ProductImagesService {
     bpCodeId: number,
     productId: number,
     file: Omit<ImageRow, 'productImageFileId'>,
+    updatedAt: string | undefined,
   ) {
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
-      // 올리는 사이 상품이 지워졌으면 404
-      const { count } = await tx.product.updateMany({
-        where: { productId, bpCodeId },
-        data: { updatedBy: callerId },
-      });
-      if (!count) throw new NotFoundException(PRODUCT_NOT_FOUND);
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      // 올리는 사이 상품이 지워졌거나 바뀌었을 수 있다
+      await findProduct(tx, bpCodeId, productId, updatedAt);
       await tx.productImageFile.updateMany({
         where: { productId, isDeleted: false },
         data: { isDeleted: true },
@@ -173,11 +169,12 @@ export class ProductImagesService {
         data: { ...file, productId, createdBy: callerId },
         select: IMAGE_SELECT,
       });
-      const { updatedAt } = await tx.product.findUniqueOrThrow({
+      const product = await tx.product.update({
         where: { productId },
+        data: { updatedBy: callerId },
         select: { updatedAt: true },
       });
-      return { created, updatedAt };
+      return { created, updatedAt: product.updatedAt };
     });
   }
 
@@ -213,29 +210,29 @@ export class ProductImagesService {
     }
   }
 
-  /** 서명이 실패해도 조회는 막지 않는다 — null 로 두고 몇 건인지와 첫 원인을 한 줄로 남긴다. */
+  /** 서명이 실패해도 조회는 막지 않는다 — null 로 두고 몇 건인지와 첫 키 · 원인을 한 줄로 남긴다. */
   private async sign(
     keys: (string | undefined)[],
     urlOf: (storage: StorageService, key: string) => Promise<string | null>,
   ): Promise<(string | null)[]> {
     const storage = this.storage;
     if (!storage) return keys.map(() => null);
-    const failures: unknown[] = [];
+    const failures: { key: string; error: unknown }[] = [];
     const urls = await Promise.all(
       keys.map(async (key) => {
         if (!key) return null;
         try {
           return await urlOf(storage, key);
         } catch (error) {
-          failures.push(error);
+          failures.push({ key, error });
           return null;
         }
       }),
     );
     if (failures.length)
       this.logger.warn(
-        `상품 이미지 서명 주소를 만들지 못했다 ${failures.length}건`,
-        stackOf(failures[0]),
+        `상품 이미지 서명 주소를 만들지 못했다 ${failures.length}/${keys.filter(Boolean).length}건 첫 key=${failures[0].key}`,
+        stackOf(failures[0].error),
       );
     return urls;
   }

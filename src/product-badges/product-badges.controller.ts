@@ -19,6 +19,7 @@ import {
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 import { CurrentUser, UserTypes } from '../auth/auth.decorators';
 import type { AuthUser } from '../auth/auth.types';
@@ -58,6 +59,9 @@ import { ProductBadgesService } from './product-badges.service';
 @ApiNotFoundResponse({
   description:
     '없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음',
+})
+@ApiServiceUnavailableResponse({
+  description: '저장이 몰려 시간을 넘김 — 잠시 뒤 다시',
 })
 @UserTypes('admin')
 @Controller('product-badges')
@@ -135,6 +139,7 @@ export class ProductBadgesController {
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
+  @ApiConflictResponse({ description: '뱃지를 단 상품이 있음' })
   remove(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,

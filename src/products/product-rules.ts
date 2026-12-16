@@ -3,6 +3,9 @@ import type { SaveProductDto } from './dto/product.dto';
 
 /** 상품 하나에 다는 뱃지 — 이미 단 비활성 뱃지도 센다(PL-48). */
 export const PRODUCT_BADGE_MAX = 3;
+/** 상품 하나의 옵션 묶음과 옵션 줄(연결 상품의 것도 합쳐) — 저장이 제한 시간 안에 끝나게 두는 안전선이다. */
+const OPTION_SET_TOTAL_MAX = 200;
+const OPTION_TOTAL_MAX = 1_000;
 
 type Composition = Pick<
   SaveProductDto,
@@ -23,6 +26,14 @@ export function assertComposition(dto: Composition): void {
     ...dto.optionSets,
     ...dto.components.flatMap((c) => c.optionSets),
   ];
+  if (sets.length > OPTION_SET_TOTAL_MAX)
+    throw new BadRequestException(
+      '상품 하나에는 옵션 묶음 200개까지 넣을 수 있습니다.',
+    );
+  if (sets.reduce((sum, s) => sum + s.options.length, 0) > OPTION_TOTAL_MAX)
+    throw new BadRequestException(
+      '상품 하나에는 옵션 1,000줄까지 넣을 수 있습니다.',
+    );
   if (hasRepeat(sets.map((s) => s.productOptionSetId)))
     throw new BadRequestException('같은 옵션 묶음을 두 번 보냈습니다.');
   for (const { options } of sets) {
@@ -64,8 +75,15 @@ export function isPriceOverridden(
   return price !== optionPrice;
 }
 
-export const PROMOTION_STATUSES = ['SCHEDULED', 'ONGOING', 'ENDED'] as const;
-export type PromotionStatus = (typeof PROMOTION_STATUSES)[number];
+export const PROMOTION_STATUS_LABELS = {
+  SCHEDULED: '대기',
+  ONGOING: '진행 중',
+  ENDED: '종료',
+} as const;
+export type PromotionStatus = keyof typeof PROMOTION_STATUS_LABELS;
+export const PROMOTION_STATUSES = Object.keys(
+  PROMOTION_STATUS_LABELS,
+) as PromotionStatus[];
 
 /** 프로모션 상태는 저장하지 않고 기간으로 셈한다(PL-35). 기간이 없는 일반 가격 리스트는 null. today 는 한국 날짜 YYYY-MM-DD. */
 export function promotionStatusOf(

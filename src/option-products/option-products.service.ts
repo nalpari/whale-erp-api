@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
-import { baseInfoBpId, lockBaseInfo } from '../base-info/base-info-caller';
+import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { nameKey } from '../base-info/name-key';
 import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
@@ -57,7 +57,7 @@ type ItemRow = Prisma.OptionProductGetPayload<{ select: typeof ITEM_SELECT }>;
  *
  * - 옵션 상품은 BP 하나에 한 벌이다. 이름은 공백 · 대소문자를 빼고 겹치지 않고, 코드 OP+6자리는 BP 마다 센다.
  * - 즐겨찾기는 BP 공통 10개, 활성만. 비활성으로 바꾸거나 지우면 빠지고 뒤 번호를 당긴다.
- * - 쓰는 단위 상품이 있으면 지울 수 없다. 추가 가격을 바꾸면 그 상품에서 따로 바꾸지 않은 옵션 줄에도 반영한다(PL-45).
+ * - 쓰는 단위 상품이 있으면 지울 수 없다. 추가 가격을 바꾸면 쓰는 상품 가운데 따로 바꾸지 않은 줄에도 반영한다(PL-45).
  */
 @Injectable()
 export class OptionProductsService {
@@ -166,29 +166,29 @@ export class OptionProductsService {
     if (dto.isFavorite && !dto.isActive)
       throw new BadRequestException(INACTIVE_FAVORITE);
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      await assertNameFree(tx, bpCodeId, dto.name);
-      const favoriteOrder = dto.isFavorite
-        ? nextFavoriteOrder(await favoriteRows(tx, bpCodeId))
-        : null;
-      const { optionProductId, optionProductCode } = await insertOptionProduct(
-        tx,
-        bpCodeId,
-        callerId,
-        dto,
-      );
-      if (favoriteOrder !== null)
-        await tx.optionProductFavorite.create({
-          data: {
-            bpCodeId,
-            optionProductId,
-            displayOrder: favoriteOrder,
-            createdBy: callerId,
-          },
-        });
-      return { optionProductId, optionProductCode, favoriteOrder };
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        await assertNameFree(tx, bpCodeId, dto.name);
+        const favoriteOrder = dto.isFavorite
+          ? nextFavoriteOrder(await favoriteRows(tx, bpCodeId))
+          : null;
+        const { optionProductId, optionProductCode } =
+          await insertOptionProduct(tx, bpCodeId, callerId, dto);
+        if (favoriteOrder !== null)
+          await tx.optionProductFavorite.create({
+            data: {
+              bpCodeId,
+              optionProductId,
+              displayOrder: favoriteOrder,
+              createdBy: callerId,
+            },
+          });
+        return { optionProductId, optionProductCode, favoriteOrder };
+      },
+    );
   }
 
   async update(
@@ -198,26 +198,30 @@ export class OptionProductsService {
     dto: UpdateOptionProductDto,
   ): Promise<UpdateOptionProductResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      const row = await findOne(tx, bpCodeId, optionProductId);
-      if (!isSameMillisecond(row.updatedAt, dto.updatedAt))
-        throw new ConflictException(CHANGED_MEANWHILE);
-      await assertNameFree(tx, bpCodeId, dto.name, optionProductId);
-      if (!dto.isActive) await dropFavorite(tx, bpCodeId, optionProductId);
-      if (row.extraPriceAmount !== dto.extraPriceAmount)
-        await applyPrice(tx, optionProductId, dto.extraPriceAmount, callerId);
-      return tx.optionProduct.update({
-        where: { optionProductId },
-        data: {
-          name: dto.name,
-          extraPriceAmount: dto.extraPriceAmount,
-          isActive: dto.isActive,
-          updatedBy: callerId,
-        },
-        select: { updatedAt: true },
-      });
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        const row = await findOne(tx, bpCodeId, optionProductId);
+        if (!isSameMillisecond(row.updatedAt, dto.updatedAt))
+          throw new ConflictException(CHANGED_MEANWHILE);
+        await assertNameFree(tx, bpCodeId, dto.name, optionProductId);
+        if (!dto.isActive) await dropFavorite(tx, bpCodeId, optionProductId);
+        if (row.extraPriceAmount !== dto.extraPriceAmount)
+          await applyPrice(tx, optionProductId, dto.extraPriceAmount, callerId);
+        return tx.optionProduct.update({
+          where: { optionProductId },
+          data: {
+            name: dto.name,
+            extraPriceAmount: dto.extraPriceAmount,
+            isActive: dto.isActive,
+            updatedBy: callerId,
+          },
+          select: { updatedAt: true },
+        });
+      },
+    );
   }
 
   /** 목록 줄의 상태 스위치 — 정한 값으로 두는 것이라 updatedAt 을 받지 않는다. */
@@ -228,16 +232,20 @@ export class OptionProductsService {
     isActive: boolean,
   ): Promise<UpdateOptionProductResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      await findOne(tx, bpCodeId, optionProductId);
-      if (!isActive) await dropFavorite(tx, bpCodeId, optionProductId);
-      return tx.optionProduct.update({
-        where: { optionProductId },
-        data: { isActive, updatedBy: callerId },
-        select: { updatedAt: true },
-      });
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        await findOne(tx, bpCodeId, optionProductId);
+        if (!isActive) await dropFavorite(tx, bpCodeId, optionProductId);
+        return tx.optionProduct.update({
+          where: { optionProductId },
+          data: { isActive, updatedBy: callerId },
+          select: { updatedAt: true },
+        });
+      },
+    );
   }
 
   async remove(
@@ -246,17 +254,21 @@ export class OptionProductsService {
     optionProductId: number,
   ): Promise<void> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    await this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      await findOne(tx, bpCodeId, optionProductId);
-      if (await tx.productOption.count({ where: { optionProductId } }))
-        throw new ConflictException(IN_USE);
-      await dropFavorite(tx, bpCodeId, optionProductId);
-      await tx.optionProduct.update({
-        where: { optionProductId },
-        data: { isDeleted: true, updatedBy: callerId },
-      });
-    });
+    await baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        await findOne(tx, bpCodeId, optionProductId);
+        if (await tx.productOption.count({ where: { optionProductId } }))
+          throw new ConflictException(IN_USE);
+        await dropFavorite(tx, bpCodeId, optionProductId);
+        await tx.optionProduct.update({
+          where: { optionProductId },
+          data: { isDeleted: true, updatedBy: callerId },
+        });
+      },
+    );
   }
 
   async favorites(
@@ -274,23 +286,27 @@ export class OptionProductsService {
     optionProductId: number,
   ): Promise<FavoriteOptionProductListResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      const option = await findOne(tx, bpCodeId, optionProductId);
-      const rows = await favoriteRows(tx, bpCodeId);
-      if (!rows.some((r) => r.optionProductId === optionProductId)) {
-        if (!option.isActive) throw new ConflictException(INACTIVE_FAVORITE);
-        await tx.optionProductFavorite.create({
-          data: {
-            bpCodeId,
-            optionProductId,
-            displayOrder: nextFavoriteOrder(rows),
-            createdBy: callerId,
-          },
-        });
-      }
-      return favoriteList(tx, bpCodeId);
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        const option = await findOne(tx, bpCodeId, optionProductId);
+        const rows = await favoriteRows(tx, bpCodeId);
+        if (!rows.some((r) => r.optionProductId === optionProductId)) {
+          if (!option.isActive) throw new ConflictException(INACTIVE_FAVORITE);
+          await tx.optionProductFavorite.create({
+            data: {
+              bpCodeId,
+              optionProductId,
+              displayOrder: nextFavoriteOrder(rows),
+              createdBy: callerId,
+            },
+          });
+        }
+        return favoriteList(tx, bpCodeId);
+      },
+    );
   }
 
   /** 빼고 뒤 번호를 당긴다. 즐겨찾기가 아니면 그대로 둔다. */
@@ -300,12 +316,16 @@ export class OptionProductsService {
     optionProductId: number,
   ): Promise<FavoriteOptionProductListResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      await findOne(tx, bpCodeId, optionProductId);
-      await dropFavorite(tx, bpCodeId, optionProductId);
-      return favoriteList(tx, bpCodeId);
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        await findOne(tx, bpCodeId, optionProductId);
+        await dropFavorite(tx, bpCodeId, optionProductId);
+        return favoriteList(tx, bpCodeId);
+      },
+    );
   }
 
   /** 끌어서 바꾼 순서 — 지금 목록 전부를 받는다. 구성이 다르면 그사이 바뀐 것이라 409. */
@@ -315,19 +335,23 @@ export class OptionProductsService {
     optionProductIds: number[],
   ): Promise<FavoriteOptionProductListResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'option-products', bpCodeId);
-      const rows = await favoriteRows(tx, bpCodeId);
-      const byId = new Map(rows.map((r) => [r.optionProductId, r]));
-      const ordered = optionProductIds.flatMap((id) => byId.get(id) ?? []);
-      if (
-        ordered.length !== rows.length ||
-        optionProductIds.length !== rows.length
-      )
-        throw new ConflictException(FAVORITES_CHANGED);
-      await renumber(tx, ordered);
-      return favoriteList(tx, bpCodeId);
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'option-products',
+      bpCodeId,
+      async (tx) => {
+        const rows = await favoriteRows(tx, bpCodeId);
+        const byId = new Map(rows.map((r) => [r.optionProductId, r]));
+        const ordered = optionProductIds.flatMap((id) => byId.get(id) ?? []);
+        if (
+          ordered.length !== rows.length ||
+          optionProductIds.length !== rows.length
+        )
+          throw new ConflictException(FAVORITES_CHANGED);
+        await renumber(tx, ordered);
+        return favoriteList(tx, bpCodeId);
+      },
+    );
   }
 
   /** 옵션마다 쓰는 단위 상품 수 — 한 상품의 여러 묶음에 있어도 하나다. */

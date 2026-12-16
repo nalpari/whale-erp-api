@@ -19,6 +19,7 @@ import {
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 import { CurrentUser, UserTypes } from '../auth/auth.decorators';
 import type { AuthUser } from '../auth/auth.types';
@@ -40,6 +41,7 @@ import {
   ProductListDetailResponseDto,
   ProductListPageResponseDto,
 } from './dto/product-list.response.dto';
+import { ScreenUpdatedAtQueryDto } from './dto/product.dto';
 import { UpdateProductResponseDto } from './dto/product.response.dto';
 import {
   PRODUCT_LIST_NOT_FOUND,
@@ -63,6 +65,9 @@ import { productIdOf } from './products.controller';
 @ApiNotFoundResponse({
   description:
     '없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음',
+})
+@ApiServiceUnavailableResponse({
+  description: '저장이 몰려 시간을 넘김 — 잠시 뒤 다시',
 })
 @UserTypes('admin')
 @Controller('products/lists')
@@ -116,46 +121,66 @@ export class ProductListsController {
 
   @Patch(':id/active')
   @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
   changeActive(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
     @Body() body: ChangeActiveDto,
+    @Query() { updatedAt }: ScreenUpdatedAtQueryDto,
   ): Promise<UpdateProductResponseDto> {
-    return this.lists.changeActive(user.id, bp, listIdOf(rawId), body.isActive);
+    return this.lists.changeActive(
+      user.id,
+      bp,
+      listIdOf(rawId),
+      body.isActive,
+      updatedAt,
+    );
   }
 
   /** 상품 담기. 이미 담겨 있으면 그대로다. */
   @Put(':id/products/:productId')
   @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
   addProduct(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
     @Param('productId') rawProductId: string,
+    @Query() { updatedAt }: ScreenUpdatedAtQueryDto,
   ): Promise<UpdateProductResponseDto> {
     return this.lists.addProduct(
       user.id,
       bp,
       listIdOf(rawId),
       productIdOf(rawProductId),
+      updatedAt,
     );
   }
 
   /** 상품 빼기 — 이 리스트의 가격과 카테고리 배정이 함께 빠진다. 담겨 있지 않으면 그대로다. */
   @Delete(':id/products/:productId')
   @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
   removeProduct(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
     @Param('productId') rawProductId: string,
+    @Query() { updatedAt }: ScreenUpdatedAtQueryDto,
   ): Promise<UpdateProductResponseDto> {
     return this.lists.removeProduct(
       user.id,
       bp,
       listIdOf(rawId),
       productIdOf(rawProductId),
+      updatedAt,
     );
   }
 

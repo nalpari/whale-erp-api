@@ -98,7 +98,7 @@ export class ListProductsQueryDto extends ListBaseInfoQueryDto {
   @IsId()
   categoryId?: number;
 
-  /** true 면 미배정만 — 표준 카테고리가 없거나 배정된 분류가 모두 미사용인 상품 */
+  /** true 면 미배정만 — 표준 카테고리에 배정이 없거나 배정된 분류가 모두 미사용인 상품 */
   @IsOptional()
   @Transform(toBoolean)
   @IsBoolean()
@@ -211,7 +211,7 @@ export class TargetStoresDto {
   @IsBoolean()
   isAllStores: boolean;
 
-  /** 고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다 */
+  /** 고른 점포 전부 — isAllStores 가 false 면 하나 이상(고른 점포가 모두 폐점했으면 비어도 된다). 폐점한 점포의 매핑은 보내지 않아도 남는다 */
   @IsIdList(STORE_ID_MAX)
   storeIds: number[];
 }
@@ -292,4 +292,13 @@ export class UpdateProductStoresDto extends TargetStoresDto {
   /** 상세에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409 */
   @IsUpdatedAt()
   updatedAt: string;
+}
+
+/** 몸통에 updatedAt 이 없는 쓰기(상태 · 이미지 · 담기 · 빼기)가 받는 쿼리 */
+export class ScreenUpdatedAtQueryDto {
+  /** 화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다 */
+  @IsOptional()
+  @IsUpdatedAt()
+  @ApiProperty({ required: false })
+  updatedAt?: string;
 }

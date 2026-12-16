@@ -59,7 +59,11 @@ export class PriceListOfProductListDto {
   startDate: string | null;
   endDate: string | null;
   /** SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null */
-  @ApiProperty({ enum: PROMOTION_STATUSES, nullable: true })
+  @ApiProperty({
+    enum: PROMOTION_STATUSES,
+    enumName: 'PromotionStatus',
+    nullable: true,
+  })
   promotionStatus: PromotionStatus | null;
   /** 이 가격 리스트를 고른 점포 이름 */
   storeNames: string[];

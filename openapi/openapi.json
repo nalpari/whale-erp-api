@@ -20104,6 +20104,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20168,6 +20171,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20214,6 +20220,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20271,6 +20280,9 @@
           },
           "409": {
             "description": "보낸 ID 가 지금 즐겨찾기와 다름(그사이 넣거나 뺌)"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20328,6 +20340,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20382,6 +20397,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20454,6 +20472,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20461,7 +20482,7 @@
             "bearer": []
           }
         ],
-        "summary": "수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. 추가 가격을 바꾸면 그 상품에서 따로 바꾸지 않은 옵션 줄에도 반영한다.",
+        "summary": "수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. 추가 가격을 바꾸면 이 옵션을 쓰는 단위 상품 가운데 가격을 따로 바꾸지 않은 줄에도 반영한다.",
         "tags": [
           "OptionProducts"
         ]
@@ -20502,6 +20523,9 @@
           },
           "409": {
             "description": "쓰는 단위 상품이 있음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20566,6 +20590,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20623,6 +20650,9 @@
           },
           "409": {
             "description": "비활성 옵션 · 즐겨찾기 10개가 참"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20675,6 +20705,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20766,6 +20799,9 @@
           },
           "404": {
             "description": "없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20830,6 +20866,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20884,6 +20923,9 @@
           },
           "404": {
             "description": "없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -20956,6 +20998,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21001,6 +21046,12 @@
           },
           "404": {
             "description": "없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "뱃지를 단 상품이 있음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21065,6 +21116,9 @@
           },
           "404": {
             "description": "없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21156,6 +21210,9 @@
           },
           "404": {
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21210,6 +21267,9 @@
           },
           "404": {
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21264,6 +21324,9 @@
           },
           "404": {
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21328,6 +21391,9 @@
           },
           "409": {
             "description": "그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21376,6 +21442,9 @@
           },
           "409": {
             "description": "적용 점포가 있음(폐점한 점포 포함)"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21398,6 +21467,16 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
             }
           },
@@ -21440,6 +21519,12 @@
           },
           "404": {
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21473,6 +21558,16 @@
             }
           },
           {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            }
+          },
+          {
             "name": "X-Bp-Code-Id",
             "in": "header",
             "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
@@ -21501,6 +21596,12 @@
           },
           "404": {
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21533,6 +21634,16 @@
             }
           },
           {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            }
+          },
+          {
             "name": "X-Bp-Code-Id",
             "in": "header",
             "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
@@ -21561,6 +21672,12 @@
           },
           "404": {
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21628,6 +21745,9 @@
           },
           "409": {
             "description": "그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21667,7 +21787,7 @@
             "name": "unassignedOnly",
             "required": false,
             "in": "query",
-            "description": "true 면 미배정만 — 표준 카테고리가 없거나 배정된 분류가 모두 미사용인 상품",
+            "description": "true 면 미배정만 — 표준 카테고리에 배정이 없거나 배정된 분류가 모두 미사용인 상품",
             "schema": {
               "type": "boolean"
             }
@@ -21746,6 +21866,9 @@
           },
           "404": {
             "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21803,6 +21926,9 @@
           },
           "409": {
             "description": "미사용 카테고리 · 비활성 뱃지나 옵션 상품을 새로 고름"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21849,6 +21975,9 @@
           },
           "404": {
             "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21903,6 +22032,9 @@
           },
           "404": {
             "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -21967,6 +22099,9 @@
           },
           "409": {
             "description": "그 사이 다른 관리자가 고침 · 세트에 들어 있는 상품을 세트 상품으로 바꿈 · 미사용 카테고리 · 비활성 뱃지나 옵션 상품을 새로 고름"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -22015,6 +22150,9 @@
           },
           "409": {
             "description": "활성화한 적이 있음 · 세트 상품에 들어 있음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -22037,6 +22175,16 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
             }
           },
@@ -22079,6 +22227,12 @@
           },
           "404": {
             "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -22146,6 +22300,9 @@
           },
           "409": {
             "description": "그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -22168,6 +22325,16 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
             }
           },
@@ -22220,8 +22387,11 @@
           "404": {
             "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
           "503": {
-            "description": "첨부파일 저장소가 설정되지 않았거나 올리기에 실패함"
+            "description": "첨부파일 저장소가 설정되지 않았거나 올리기에 실패함 · 저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -22242,6 +22412,16 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
             }
           },
@@ -22274,6 +22454,12 @@
           },
           "404": {
             "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
           }
         },
         "security": [
@@ -45030,6 +45216,15 @@
           "PROMOTION"
         ]
       },
+      "PromotionStatus": {
+        "type": "string",
+        "enum": [
+          "SCHEDULED",
+          "ONGOING",
+          "ENDED"
+        ],
+        "description": "SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null"
+      },
       "PriceListOfProductListDto": {
         "type": "object",
         "properties": {
@@ -45043,12 +45238,11 @@
           "promotionStatus": {
             "nullable": true,
             "description": "SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null",
-            "enum": [
-              "SCHEDULED",
-              "ONGOING",
-              "ENDED"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PromotionStatus"
+              }
+            ]
           },
           "priceListId": {
             "type": "number"
@@ -45800,15 +45994,18 @@
           "promotionStatus": {
             "nullable": true,
             "description": "프로모션 상태 — SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null",
-            "enum": [
-              "SCHEDULED",
-              "ONGOING",
-              "ENDED"
-            ],
-            "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PromotionStatus"
+              }
+            ]
           },
           "priceListId": {
             "type": "number"
+          },
+          "productListId": {
+            "type": "number",
+            "description": "이 가격 리스트가 붙은 상품 리스트 — 표준 상품 리스트이면 productLists 에 없다"
           },
           "name": {
             "type": "string"
@@ -45832,6 +46029,7 @@
           "priceListType",
           "promotionStatus",
           "priceListId",
+          "productListId",
           "name",
           "startDate",
           "endDate",
@@ -46218,7 +46416,7 @@
             "description": "true 면 표준 상품 리스트를 쓰는 모든 점포(storeIds 는 무시하고 고른 점포를 비운다), false 면 고른 점포만"
           },
           "storeIds": {
-            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다",
+            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상(고른 점포가 모두 폐점했으면 비어도 된다). 폐점한 점포의 매핑은 보내지 않아도 남는다",
             "type": "array",
             "items": {
               "type": "number"
@@ -46358,7 +46556,7 @@
             "description": "true 면 표준 상품 리스트를 쓰는 모든 점포(storeIds 는 무시하고 고른 점포를 비운다), false 면 고른 점포만"
           },
           "storeIds": {
-            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다",
+            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상(고른 점포가 모두 폐점했으면 비어도 된다). 폐점한 점포의 매핑은 보내지 않아도 남는다",
             "type": "array",
             "items": {
               "type": "number"
@@ -46393,7 +46591,7 @@
             "description": "true 면 표준 상품 리스트를 쓰는 모든 점포(storeIds 는 무시하고 고른 점포를 비운다), false 면 고른 점포만"
           },
           "storeIds": {
-            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다",
+            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상(고른 점포가 모두 폐점했으면 비어도 된다). 폐점한 점포의 매핑은 보내지 않아도 남는다",
             "type": "array",
             "items": {
               "type": "number"

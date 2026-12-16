@@ -81,11 +81,11 @@ sources:
   - id: api-enums
     resource: ../../src/enums/api-enums.ts
     title: API 전용 enum — StoreOperationRequirement · StoreBusinessVerificationResult · StoreScopeType(DIRECT · FRANCHISE · HQ, GET /enums 로 제공, 한글은 store-scope-type.ts)
-    last_modified: 2026-11-17T08:19:43Z
+    last_modified: 2026-12-16T08:20:33Z
   - id: stores-db-e2e
     resource: ../../test/stores-db.e2e-spec.ts
     title: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만
-    last_modified: 2026-12-11T00:30:00Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: stores-e2e
     resource: ../../test/stores.e2e-spec.ts
     title: DB 없는 e2e — 쿼리 · 본문 변환, 가드 연동, 뺀 bpCodeId 쿼리의 400

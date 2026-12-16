@@ -4,44 +4,44 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:49:39Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:18:52Z }
 sources:
   - id: products-service
     resource: ../../src/products/products.service.ts
     title: ProductsService — 목록 · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
-    last_modified: 2026-12-16T07:49:39Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-save
     resource: ../../src/products/product-save.ts
     title: 상품 저장의 아래 줄 — 카테고리 · 뱃지 · 점포 · 세트 구성 · 옵션 묶음
-    last_modified: 2026-12-16T07:49:39Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-parts
     resource: ../../src/products/product-parts.ts
-    title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 미배정 · 점포 고르기 · 가격 줄 지우기
-    last_modified: 2026-12-16T07:49:39Z
+    title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 상품 잠그고 읽기 · 미배정 · 점포 고르기 · 가격 줄 지우기
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-rules
     resource: ../../src/products/product-rules.ts
     title: 구성 검사 · 추가 가격을 따로 바꿨는지 · 프로모션 상태
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-images
     resource: ../../src/products/product-images.service.ts
     title: ProductImagesService — 목록 이미지 한 장
-    last_modified: 2026-12-16T07:49:39Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 등록 · 이름 · 상태 · 상품 담기 · 점포 · 삭제
-    last_modified: 2026-12-16T07:49:39Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: products-controller
     resource: ../../src/products/products.controller.ts
     title: /products 경로와 메뉴 권한
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-lists-controller
     resource: ../../src/products/product-lists.controller.ts
     title: /products/lists 경로와 메뉴 권한
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: products-module
     resource: ../../src/products/products.module.ts
     title: 컨트롤러 등록 순서
@@ -49,7 +49,7 @@ sources:
   - id: migration
     resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
     title: 채번 표 · 기존 BP 와 점포의 표준 행 · 메뉴 켜기
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
 ---
 
 # Where the rules come from
@@ -78,14 +78,20 @@ BP: the target BP of `X-Bp-Code-Id`, as for [option products](/api/option-produc
 | `PUT /products/lists/:id/stores` | update | every applied store |
 
 Every write but a delete answers the new `updatedAt`, so a screen that saves twice in a row (register, then image) does not
-meet its own 409. `ProductListsController` is registered first; otherwise `/products/:id` would take `lists`.
+meet its own 409. The writes without a body for it — active, image, add · remove a product — take it as an **optional query,
+`?updatedAt=`**, 409 when stale. A screen that goes on to save must send it: without the check it would receive a fresh
+`updatedAt` over someone else's change and then overwrite that change with no 409. A list row's switch leaves it out.
+After sending a new 묶음 or 연결 line, read the detail again before saving again — sent twice without ids, those rows are
+deleted and remade.
+`ProductListsController` is registered first; otherwise `/products/:id` would take `lists`.
 
 # Not guessable
 
 - **The standard 상품 리스트 and 표준 카테고리 always exist.** `ensureStandardLists` makes them where a BP is made
   ([signup](/api/admin-signup.md), [BP masters](/api/bp-masters.md)) and again, if missing, on product and store creation.
-  The standard list is 404 on every list route: nobody renames, switches off or deletes it (PL-15 · 38).
-- **Every store has one `DEFAULT` schedule line** on the standard list from creation. Unmapping a list from a store, or
+  The standard list is 404 on every list route: nobody renames, switches off or deletes it (정책서 3장, PL-38).
+- **Every store but the 본사 has one `DEFAULT` schedule line** from creation, on the standard list (a store already closed when
+  `20261216155351` ran has none). Unmapping a list from a store, or
   deleting the list, deletes the store's `PERIOD` lines on it and puts a `DEFAULT` line back on the standard list, price
   lists cleared. Leaving the line out would show the store a list it no longer has.
 - **Codes come from `base_info_code_counters`,** not from the largest code: deleting a product removes the row, and
@@ -102,16 +108,21 @@ meet its own 409. `ProductListsController` is registered first; otherwise `/prod
 - **Leave `extraPriceAmount` out only for a line that follows the option's price.** An overridden line must send it, or it goes
   back to following. An omitted one takes the option's price at save time and
   follows it. Sending the price the form loaded would freeze an old one as overridden if it changed meanwhile.
-- **Every write but creating a list (one insert) goes through `productWrite`:** the `products` lock, then the BP row `FOR KEY SHARE` (BP withdrawal locks BP →
-  master account → stores, so taking a store or the creator's foreign key first could deadlock), 15 seconds, and a 503
-  instead of a 500 when the queue is longer than that.
-- **Inactive things stay but cannot be newly chosen** — categories, badges and options: kept ones pass, new ones are 409.
+- **Every write but creating a list (one insert) goes through `baseInfoWrite`,** as option and badge writes do — those wait for a
+  product save, which holds their locks to its end. It takes the resource's lock, then the BP row `FOR KEY SHARE` (BP
+  withdrawal locks BP → master account → stores, so taking a store or the creator's foreign key first could deadlock), allows
+  15 seconds, and turns a timeout into a logged 503.
+- **One product holds at most 200 옵션 묶음 and 1,000 option lines,** 연결 상품's included (400), so a save ends in time. `main.ts` raises the JSON
+  body limit to 500KB for it; Express's 100KB stopped at about 800 lines with an English 413.
+- **On the product form, inactive things stay but cannot be newly chosen** — categories, badges and options: kept ones pass, new ones
+  are 409. The category screen, when built, must still allow assigning to a 미사용 분류 (PL-21).
 - **미배정 means no assignment to a *used* category** (the category and its parent active), so assigned only to 미사용
   categories counts too. `categoryId` filters the same way and covers the 2단계 below it.
 - **Closed stores' mappings survive a save that leaves them out** (PL-3): the screen cannot offer them, so dropping them
   would erase history. They still block deleting a list (PL-19), and nothing can unmap them, so **a list once applied to
   a store that closed can never be deleted, only switched off**; the 409 says so. Removing the last open store of a product
-  that has only closed ones left is a 400.
+  that has only closed ones left is a 400. Switching a product to 전체 점포 is the exception: it deletes every mapping,
+  closed stores' included — rows exist only while `is_all_stores` is false.
 - **Removing a product from a list** deletes that list's price lines, each amount written to `price_change_histories`, and
   its category assignments. Prices are not restored by adding it back.
 - **Deleting a product** removes every row that points at it, price history included, then the image files — after the
@@ -129,7 +140,8 @@ above already handle those rows; the e2e inserts them by hand.
 Screens first — the migration turns MN000017 on and 관리자 웹 draws every menu it gets. Then `pnpm db:deploy` and replace the
 api container at once: the new code without the migration fails signup, BP registration and store creation, and the old code after
 it creates BPs and stores without the standard rows. `ensureStandardLists` heals such a BP at its next product or store
-creation; a store made in that gap keeps no `DEFAULT` line and needs this:
+creation; a store made in that gap keeps no `DEFAULT` line and needs the SQL below. Run it only after every BP has its
+standard list — it skips the stores of a BP without one, with no error:
 
 ```sql
 INSERT INTO product_list_schedules (store_id, product_list_id, list_role)

@@ -5,9 +5,12 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
-import { baseInfoBpId, lockBaseInfo } from '../base-info/base-info-caller';
+import {
+  baseInfoBpId,
+  baseInfoWrite,
+  lockBaseInfo,
+} from '../base-info/base-info-caller';
 import { adminNames } from '../common/admin-names';
-import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateProductDto,
@@ -24,20 +27,16 @@ import type {
   ProductPageResponseDto,
   UpdateProductResponseDto,
 } from './dto/product.response.dto';
-import {
-  IMAGE_SELECT,
-  PRODUCT_NOT_FOUND,
-  ProductImagesService,
-} from './product-images.service';
+import { IMAGE_SELECT, ProductImagesService } from './product-images.service';
 import {
   categoriesOf,
   CATEGORY_SELECT,
-  CHANGED_MEANWHILE,
+  findProduct,
   idsMatching,
   LIVE_STORE,
   PRICE_LIST_SELECT,
   priceListOf,
-  productWrite,
+  PRODUCT_NOT_FOUND,
   STORE_SELECT,
   tabCounts,
   USED_CATEGORY,
@@ -91,9 +90,9 @@ const OPTION_SET_SELECT = {
 /**
  * 관리자 웹 「상품 정보 관리 › 단위 상품」(`/products`). 기초정보 정책서 4장과 데모 master/products.
  *
- * - 상품은 BP 하나에 한 벌이고 만들면 비활성이다. 표준 상품 리스트에는 늘 담긴다(PL-15).
+ * - 상품은 BP 하나에 한 벌이고 만들면 비활성이다. 표준 상품 리스트에는 늘 담긴다(정책서 3장).
  * - 한 번이라도 활성이던 상품은 지울 수 없다(PL-14). 아니면 가리키는 행까지 실제로 지운다.
- * - 저장은 화면 전체를 받는다. 상품 · 리스트 · 카테고리 · 가격 쓰기는 BP 마다 products 잠금 하나로 줄을 선다.
+ * - 저장은 화면 전체를 받는다. 쓰기는 BP 마다 products 잠금에 줄을 서고, 등록 · 수정 · 삭제는 lockForSave 도 잡는다.
  */
 @Injectable()
 export class ProductsService {
@@ -399,6 +398,7 @@ export class ProductsService {
       priceLists: lists.flatMap((l) =>
         l.priceLists.map((p) => ({
           ...priceListOf(p),
+          productListId: l.productListId,
           basePriceAmount: p.priceListItems[0]?.basePriceAmount ?? null,
         })),
       ),
@@ -419,7 +419,7 @@ export class ProductsService {
   ): Promise<CreateProductResponseDto> {
     assertComposition(dto);
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       await lockForSave(tx, bpCodeId);
       const productListId = await ensureStandardLists(tx, bpCodeId);
       const product = await tx.product.create({
@@ -449,9 +449,9 @@ export class ProductsService {
   ): Promise<UpdateProductResponseDto> {
     assertComposition(dto);
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       await lockForSave(tx, bpCodeId);
-      const before = await findOne(tx, bpCodeId, productId, dto.updatedAt);
+      const before = await findProduct(tx, bpCodeId, productId, dto.updatedAt);
       if (before.productType === 'SINGLE' && dto.productType === 'SET')
         await assertNotInSet(tx, productId, '세트 상품으로 바꿀 수 있습니다');
       await saveParts({ tx, bpCodeId, productId, by: callerId }, dto);
@@ -472,16 +472,22 @@ export class ProductsService {
     });
   }
 
-  /** 상태 스위치 — 정한 값으로 두는 것이라 updatedAt 을 받지 않는다. 처음 켠 일시는 한 번만 적는다(PL-14). */
+  /** 상태 스위치 — 목록 줄에서도 누르므로 updatedAt 은 보냈을 때만 본다. 처음 켠 일시는 한 번만 적는다(PL-14). */
   async changeActive(
     callerId: number,
     bp: TargetBpContext,
     productId: number,
     isActive: boolean,
+    updatedAt?: string,
   ): Promise<UpdateProductResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
-      const { firstActivatedAt } = await findOne(tx, bpCodeId, productId);
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      const { firstActivatedAt } = await findProduct(
+        tx,
+        bpCodeId,
+        productId,
+        updatedAt,
+      );
       return tx.product.update({
         where: { productId },
         data: {
@@ -503,8 +509,8 @@ export class ProductsService {
     dto: UpdateProductStoresDto,
   ): Promise<UpdateProductResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
-      await findOne(tx, bpCodeId, productId, dto.updatedAt);
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      await findProduct(tx, bpCodeId, productId, dto.updatedAt);
       await saveStores({ tx, bpCodeId, productId, by: callerId }, dto);
       return tx.product.update({
         where: { productId },
@@ -521,68 +527,54 @@ export class ProductsService {
     productId: number,
   ): Promise<void> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    const keys = await productWrite(this.prisma, bpCodeId, async (tx) => {
-      await lockForSave(tx, bpCodeId);
-      const { firstActivatedAt } = await findOne(tx, bpCodeId, productId);
-      if (firstActivatedAt)
-        throw new ConflictException(
-          '판매한 적이 있는 상품은 삭제할 수 없습니다. 비활성으로 바꿔 주세요.',
-        );
-      await assertNotInSet(tx, productId, '삭제할 수 있습니다');
-      const where = { productId };
-      const images = await tx.productImageFile.findMany({
-        where,
-        select: { storageKey: true },
-      });
-      await tx.storeProductServiceSetting.deleteMany({
-        where: { storeProductSetting: where },
-      });
-      await tx.storeProductSetting.deleteMany({ where });
-      await tx.productOption.deleteMany({ where: { productOptionSet: where } });
-      await tx.productOptionSet.deleteMany({ where });
-      await tx.productComponent.deleteMany({ where });
-      await tx.productStoreMapping.deleteMany({ where });
-      await tx.productBadgeMapping.deleteMany({ where });
-      await tx.categoryProduct.deleteMany({ where });
-      await tx.priceListItemServicePrice.deleteMany({
-        where: { priceListItem: where },
-      });
-      await tx.priceListItem.deleteMany({ where });
-      await tx.priceChangeHistory.deleteMany({ where });
-      await tx.productListItem.deleteMany({ where });
-      await tx.productImageFile.deleteMany({ where });
-      await tx.product.delete({ where });
-      return images.map((i) => i.storageKey);
-    });
+    const keys = await baseInfoWrite(
+      this.prisma,
+      'products',
+      bpCodeId,
+      async (tx) => {
+        await lockForSave(tx, bpCodeId);
+        const { firstActivatedAt } = await findProduct(tx, bpCodeId, productId);
+        if (firstActivatedAt)
+          throw new ConflictException(
+            '판매한 적이 있는 상품은 삭제할 수 없습니다. 비활성으로 바꿔 주세요.',
+          );
+        await assertNotInSet(tx, productId, '삭제할 수 있습니다');
+        const where = { productId };
+        const images = await tx.productImageFile.findMany({
+          where,
+          select: { storageKey: true },
+        });
+        await tx.storeProductServiceSetting.deleteMany({
+          where: { storeProductSetting: where },
+        });
+        await tx.storeProductSetting.deleteMany({ where });
+        await tx.productOption.deleteMany({
+          where: { productOptionSet: where },
+        });
+        await tx.productOptionSet.deleteMany({ where });
+        await tx.productComponent.deleteMany({ where });
+        await tx.productStoreMapping.deleteMany({ where });
+        await tx.productBadgeMapping.deleteMany({ where });
+        await tx.categoryProduct.deleteMany({ where });
+        await tx.priceListItemServicePrice.deleteMany({
+          where: { priceListItem: where },
+        });
+        await tx.priceListItem.deleteMany({ where });
+        await tx.priceChangeHistory.deleteMany({ where });
+        await tx.productListItem.deleteMany({ where });
+        await tx.productImageFile.deleteMany({ where });
+        await tx.product.delete({ where });
+        return images.map((i) => i.storageKey);
+      },
+    );
     await this.images.deleteFiles(keys);
   }
 }
 
-/** 상품 저장은 옵션 상품을 등록하고 뱃지 · 옵션의 상태를 읽어 판단한다 — products(productWrite)에 이어 정한 순서로 잠근다. */
+/** 상품 저장은 옵션 상품을 등록하고 뱃지 · 옵션의 상태를 읽어 판단한다 — products(baseInfoWrite)에 이어 정한 순서로 잠근다. */
 async function lockForSave(tx: Tx, bpCodeId: number): Promise<void> {
   await lockBaseInfo(tx, 'option-products', bpCodeId);
   await lockBaseInfo(tx, 'product-badges', bpCodeId);
-}
-
-async function findOne(
-  tx: Tx,
-  bpCodeId: number,
-  productId: number,
-  updatedAt?: string,
-) {
-  const row = await tx.product.findFirst({
-    where: { productId, bpCodeId },
-    select: {
-      productType: true,
-      standardPriceAmount: true,
-      firstActivatedAt: true,
-      updatedAt: true,
-    },
-  });
-  if (!row) throw new NotFoundException(PRODUCT_NOT_FOUND);
-  if (updatedAt !== undefined && !isSameMillisecond(row.updatedAt, updatedAt))
-    throw new ConflictException(CHANGED_MEANWHILE);
-  return row;
 }
 
 async function saveParts(ctx: SaveContext, dto: SaveProductDto): Promise<void> {

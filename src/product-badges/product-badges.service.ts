@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
-import { baseInfoBpId, lockBaseInfo } from '../base-info/base-info-caller';
+import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { nameKey } from '../base-info/name-key';
 import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
@@ -97,21 +97,25 @@ export class ProductBadgesService {
     dto: CreateProductBadgeDto,
   ): Promise<CreateProductBadgeResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'product-badges', bpCodeId);
-      await assertNameFree(tx, bpCodeId, dto.name);
-      return tx.productBadge.create({
-        data: {
-          bpCodeId,
-          name: dto.name,
-          color: dto.color,
-          isActive: dto.isActive,
-          createdBy: callerId,
-          updatedBy: callerId,
-        },
-        select: { productBadgeId: true },
-      });
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'product-badges',
+      bpCodeId,
+      async (tx) => {
+        await assertNameFree(tx, bpCodeId, dto.name);
+        return tx.productBadge.create({
+          data: {
+            bpCodeId,
+            name: dto.name,
+            color: dto.color,
+            isActive: dto.isActive,
+            createdBy: callerId,
+            updatedBy: callerId,
+          },
+          select: { productBadgeId: true },
+        });
+      },
+    );
   }
 
   async update(
@@ -121,23 +125,27 @@ export class ProductBadgesService {
     dto: UpdateProductBadgeDto,
   ): Promise<UpdateProductBadgeResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'product-badges', bpCodeId);
-      const row = await findOne(tx, bpCodeId, productBadgeId);
-      if (!isSameMillisecond(row.updatedAt, dto.updatedAt))
-        throw new ConflictException(CHANGED_MEANWHILE);
-      await assertNameFree(tx, bpCodeId, dto.name, productBadgeId);
-      return tx.productBadge.update({
-        where: { productBadgeId },
-        data: {
-          name: dto.name,
-          color: dto.color,
-          isActive: dto.isActive,
-          updatedBy: callerId,
-        },
-        select: { updatedAt: true },
-      });
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'product-badges',
+      bpCodeId,
+      async (tx) => {
+        const row = await findOne(tx, bpCodeId, productBadgeId);
+        if (!isSameMillisecond(row.updatedAt, dto.updatedAt))
+          throw new ConflictException(CHANGED_MEANWHILE);
+        await assertNameFree(tx, bpCodeId, dto.name, productBadgeId);
+        return tx.productBadge.update({
+          where: { productBadgeId },
+          data: {
+            name: dto.name,
+            color: dto.color,
+            isActive: dto.isActive,
+            updatedBy: callerId,
+          },
+          select: { updatedAt: true },
+        });
+      },
+    );
   }
 
   /** 목록 줄의 상태 스위치 — 정한 값으로 두는 것이라 updatedAt 을 받지 않는다. */
@@ -148,15 +156,19 @@ export class ProductBadgesService {
     isActive: boolean,
   ): Promise<UpdateProductBadgeResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'product-badges', bpCodeId);
-      await findOne(tx, bpCodeId, productBadgeId);
-      return tx.productBadge.update({
-        where: { productBadgeId },
-        data: { isActive, updatedBy: callerId },
-        select: { updatedAt: true },
-      });
-    });
+    return baseInfoWrite(
+      this.prisma,
+      'product-badges',
+      bpCodeId,
+      async (tx) => {
+        await findOne(tx, bpCodeId, productBadgeId);
+        return tx.productBadge.update({
+          where: { productBadgeId },
+          data: { isActive, updatedBy: callerId },
+          select: { updatedAt: true },
+        });
+      },
+    );
   }
 
   async remove(
@@ -165,8 +177,7 @@ export class ProductBadgesService {
     productBadgeId: number,
   ): Promise<void> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    await this.prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'product-badges', bpCodeId);
+    await baseInfoWrite(this.prisma, 'product-badges', bpCodeId, async (tx) => {
       await findOne(tx, bpCodeId, productBadgeId);
       if (await tx.productBadgeMapping.count({ where: { productBadgeId } }))
         throw new ConflictException(IN_USE);

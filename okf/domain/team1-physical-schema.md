@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:18:52Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:18:52Z }
 sources:
   - id: product-badges-drop-class-migration
     resource: ../../prisma/migrations/20261216150714_team1_product_badges_drop_class/migration.sql
@@ -305,7 +305,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   is_deleted` — which the app's duplicate check must repeat exactly (`src/base-info/name-key.ts`). Foreign keys into
   `bp_codes` and `admin_accounts` are SQL-only too. `product_badges.created_by` is nullable: the five default badges
   (inserted here for every undeleted customer BP, 탈퇴 included) have no author. It also turns the parent menu MN000016
-  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off, and adds
+  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off (MN000017 came on later, in `20261216155351`), and adds
   「옵션 상품 관리」 · 「상품 뱃지 관리」 with all rights for PM000001 · BM000001 only.[^option-products-badges-migration]
   `20261216150714_team1_product_badges_drop_class` then dropped `product_badges.badge_class` and the enum
   `product_badge_class` (no constraint depended on them, so the counts stay) and renamed the untouched default badge EVENT
@@ -318,8 +318,8 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   option, where NULL is the product's own line). Foreign keys into `bp_codes` and `admin_accounts` are SQL-only;
   `stores` and the tables among themselves are Prisma relations, all `RESTRICT`. What the API work must know:
   - **The standard rows are made by code and migration, not by anyone.** A BP gets its standard 상품 리스트 and 표준 카테고리 when it
-    is created and a store its `DEFAULT` `product_list_schedules` line ([products](/api/products.md)); `20261216155351` filled in
-    the BPs and stores that existed. `created_by` is nullable on those three tables for this, and only there (CHECK).
+    is created and a store other than the 본사 its `DEFAULT` `product_list_schedules` line ([products](/api/products.md)); `20261216155351` filled in
+    the BPs and open stores that existed. `created_by` is nullable on those three tables for this, and only there (CHECK).
   - **Deleting a never-activated product (PL-14) deletes its `price_change_histories` too** (user decision 2026-12-16) — nothing
     was ever sold. It is the one exception to PL-37, which otherwise never deletes the history; the rows point at the product
     with `RESTRICT`, so they go first, in the same transaction.

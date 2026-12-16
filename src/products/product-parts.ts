@@ -1,11 +1,12 @@
 import {
   BadRequestException,
-  ServiceUnavailableException,
+  ConflictException,
+  NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { lockBaseInfo } from '../base-info/base-info-caller';
 import { nameKey } from '../base-info/name-key';
 import { dateOnly } from '../common/date-only';
+import { isSameMillisecond } from '../common/updated-at';
 import type { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
 import type {
@@ -17,38 +18,53 @@ import { promotionStatusOf } from './product-rules';
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
 
-export const CHANGED_MEANWHILE =
+export const PRODUCT_NOT_FOUND = '상품을 찾을 수 없습니다';
+const CHANGED_MEANWHILE =
   '다른 관리자가 먼저 수정했습니다. 최신 정보를 불러온 뒤 다시 저장해 주세요.';
 
-/** 저장 한 번이 줄마다 여러 문장이다 — 옵션이 많은 세트도 끝나게 기본 5초보다 길게 둔다. */
-const PRODUCT_TX = { maxWait: 5_000, timeout: 15_000 };
-
 /**
- * 상품 · 상품 리스트의 쓰기 한 번. products 잠금에 줄을 서고, BP 행을 공유로 잠근다 — BP 탈퇴가 BP · 마스터 계정 · 점포
- * 순서로 잠그므로, 점포나 등록자 외래키부터 잡으면 교착이다. 줄이 길어 시간을 넘기면 장애가 아니라 다시 시도할 일이라 503 이다.
+ * 쓰기 안에서 상품을 잠그고 읽는다(readProduct). 옵션 상품의 가격 변경은 products 잠금 없이 상품의 updatedAt 을 올리므로,
+ * 행을 잠그지 않으면 그 변경을 못 본 채 새 updatedAt 을 돌려줄 수 있다.
  */
-export async function productWrite<T>(
-  prisma: PrismaService,
+export async function findProduct(
+  tx: Tx,
   bpCodeId: number,
-  work: (tx: Tx) => Promise<T>,
-): Promise<T> {
-  try {
-    return await prisma.$transaction(async (tx) => {
-      await lockBaseInfo(tx, 'products', bpCodeId);
-      await tx.$queryRaw`SELECT 1 FROM "bp_codes" WHERE "bp_code_id" = ${bpCodeId} FOR KEY SHARE`;
-      return work(tx);
-    }, PRODUCT_TX);
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2028'
-    )
-      throw new ServiceUnavailableException(
-        '저장이 몰렸습니다. 잠시 뒤 다시 시도해 주세요.',
-        { cause: error },
-      );
-    throw error;
-  }
+  productId: number,
+  updatedAt?: string,
+) {
+  await tx.$executeRaw`SELECT 1 FROM "products"
+    WHERE "product_id" = ${productId} AND "bp_code_id" = ${bpCodeId} FOR NO KEY UPDATE`;
+  return readProduct(tx, bpCodeId, productId, updatedAt);
+}
+
+/** 이 BP 의 상품 — 없으면 404, 화면이 보낸 updatedAt 이 낡았으면 409. */
+export async function readProduct(
+  db: Db,
+  bpCodeId: number,
+  productId: number,
+  updatedAt?: string,
+) {
+  const row = await db.product.findFirst({
+    where: { productId, bpCodeId },
+    select: {
+      productType: true,
+      standardPriceAmount: true,
+      firstActivatedAt: true,
+      updatedAt: true,
+    },
+  });
+  if (!row) throw new NotFoundException(PRODUCT_NOT_FOUND);
+  assertFresh(row, updatedAt);
+  return row;
+}
+
+/** 화면이 가진 값을 보냈으면 지금 값과 견준다. */
+export function assertFresh(
+  row: { updatedAt: Date },
+  updatedAt: string | undefined,
+): void {
+  if (updatedAt !== undefined && !isSameMillisecond(row.updatedAt, updatedAt))
+    throw new ConflictException(CHANGED_MEANWHILE);
 }
 
 /** 쓰는 분류 — 그 분류와 상위 분류가 모두 사용 중. 쓰는 분류에 하나도 없으면 미배정이다. */

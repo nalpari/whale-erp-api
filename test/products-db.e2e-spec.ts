@@ -176,9 +176,13 @@ describe('상품 정보 관리 (e2e, DB)', () => {
     const res = await call('post', '/stores', body, token).expect(201);
     return (res.body as { storeId: number }).storeId;
   };
-  const addOption = async (name: string, extraPriceAmount = 500) => {
+  const addOption = async (
+    name: string,
+    extraPriceAmount = 500,
+    token = bm,
+  ) => {
     const body = { name, extraPriceAmount };
-    const res = await call('post', '/option-products', body).expect(201);
+    const res = await call('post', '/option-products', body, token).expect(201);
     return (res.body as { optionProductId: number }).optionProductId;
   };
   const optionSet = (name: string, options: object[], over: object = {}) => ({
@@ -300,6 +304,42 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       await call('get', standard, undefined, otherBm).expect(404);
       await call('delete', standard, undefined, otherBm).expect(404);
     });
+
+    it('다른 BP 의 옵션 · 뱃지 · 단일 상품은 고를 수 없고 선택지에도 없다', async () => {
+      const optionProductId = await addOption('남의 옵션', 500, otherBm);
+      const badge = { name: '남의 뱃지', color: '#00875f' };
+      const res = await call('post', '/product-badges', badge, otherBm).expect(
+        201,
+      );
+      const { productBadgeId } = res.body as { productBadgeId: number };
+      const { productId } = await add('남의 단일', {}, otherBm);
+      const storeId = await addStore('남의 선택지 점포', otherBm);
+      for (const over of [
+        { optionSets: [optionSet('추가', [{ optionProductId }])] },
+        { badgeIds: [productBadgeId] },
+        {
+          productType: 'SET',
+          components: [{ componentProductId: productId, optionSets: [] }],
+        },
+      ])
+        await call('post', '/products', form('x', over)).expect(400);
+      const choices = (await call('get', '/products/choices').expect(200))
+        .body as ProductChoicesResponseDto;
+      expect(choices.optionProducts.map((o) => o.name)).not.toContain(
+        '남의 옵션',
+      );
+      expect(choices.badges.map((b) => b.name)).not.toContain('남의 뱃지');
+      expect(choices.stores.map((s) => s.storeId)).not.toContain(storeId);
+    });
+
+    it('다른 BP 의 상품 이미지는 올리지도 빼지도 못한다', async () => {
+      const { productId } = await add('남의 이미지', {}, otherBm);
+      const path = `/products/${productId}/image`;
+      storage.put.mockClear();
+      await call('put', path).attach('file', PNG, 'a.png').expect(404);
+      await call('delete', path).expect(404);
+      expect(storage.put).not.toHaveBeenCalled();
+    });
   });
 
   describe('등록 · 채번 · 삭제', () => {
@@ -368,6 +408,17 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         ).toContain(message);
     });
 
+    it('다국어 이름은 언어마다 제자리에 저장한다', async () => {
+      const names = {
+        nameEn: 'Latte',
+        nameJa: 'ラテ',
+        nameZhHans: '拿铁咖啡',
+        nameZhHant: '拿鐵咖啡',
+      };
+      const { productId } = await add('라떼 이름', names);
+      expect(await detail(productId)).toMatchObject(names);
+    });
+
     it('낡은 updatedAt 은 409, 표준가격을 바꾸면 이력이 한 줄 남는다', async () => {
       const { productId } = await add('가격 시험', { nameEn: 'Price' });
       const before = await detail(productId);
@@ -386,6 +437,71 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           select: { beforeAmount: true, afterAmount: true, changedBy: true },
         }),
       ).toEqual([{ beforeAmount: 3000, afterAmount: 3500, changedBy: by }]);
+    });
+  });
+
+  describe('화면이 가진 updatedAt', () => {
+    const at = (updatedAt: unknown) =>
+      `?updatedAt=${encodeURIComponent(String(updatedAt))}`;
+
+    it('상태 · 이미지 — 보낸 값이 낡았으면 409, 안 보내면 그대로 바꾼다', async () => {
+      const { productId, updatedAt } = await add('낡은 화면');
+      await save(productId, 200, { name: '다른 관리자가 고침' });
+      const path = `/products/${productId}`;
+      const on = { isActive: true };
+      const image = (query: string) =>
+        call('put', `${path}/image${query}`).attach('file', PNG, 'a.png');
+      storage.put.mockClear();
+      expect(
+        messageOf(
+          await call('patch', `${path}/active${at(updatedAt)}`, on).expect(409),
+        ),
+      ).toContain('다른 관리자가 먼저 수정했습니다.');
+      await image(at(updatedAt)).expect(409);
+      await call('delete', `${path}/image${at(updatedAt)}`).expect(409);
+      expect(storage.put).not.toHaveBeenCalled();
+      await image('?updatedAt=2026-12-16').expect(400);
+      expect(await detail(productId)).toMatchObject({
+        isActive: false,
+        image: null,
+      });
+
+      // 앞 응답의 값을 이어 보내면 된다
+      const now = (await detail(productId)).updatedAt;
+      const put = (await image(at(now)).expect(200))
+        .body as ProductImageResponseDto;
+      await call('patch', `${path}/active${at(put.updatedAt)}`, on).expect(200);
+      await call('delete', `${path}/image`).expect(200);
+      await call('patch', `${path}/active`, { isActive: false }).expect(200);
+    });
+
+    it('상품 리스트의 상태 · 담기 · 빼기도 같다', async () => {
+      const made = (
+        await call('post', '/products/lists', { name: '낡은 리스트' }).expect(
+          201,
+        )
+      ).body as { productListId: number; updatedAt: string };
+      const path = `/products/lists/${made.productListId}`;
+      const { productId } = await add('담을 상품');
+      const item = `${path}/products/${productId}`;
+      const on = { isActive: true };
+      await call('patch', `${path}/active`, on).expect(200);
+      const stale = at(made.updatedAt);
+      await call('patch', `${path}/active${stale}`, on).expect(409);
+      await call('put', `${item}${stale}`).expect(409);
+      const { updatedAt } = (await call('put', item).expect(200)).body as {
+        updatedAt: string;
+      };
+      await call('delete', `${item}${stale}`).expect(409);
+      await call('delete', `${item}${at(updatedAt)}`).expect(200);
+      await call('delete', path).expect(204);
+    });
+
+    it('대상 점포 · 적용 점포를 낡은 값으로 저장하면 409', async () => {
+      const { productId, updatedAt } = await add('낡은 점포 화면');
+      await save(productId, 200, { name: '고친 이름' });
+      const body = { isAllStores: true, storeIds: [], updatedAt };
+      await call('put', `/products/${productId}/stores`, body).expect(409);
     });
   });
 
@@ -581,9 +697,19 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(
         await prisma.storeProductSetting.findMany({
           where: { productId },
-          select: { productOptionId: true },
+          select: {
+            productOptionId: true,
+            isSoldOut: true,
+            storeProductServiceSettings: { select: { isOnSale: true } },
+          },
         }),
-      ).toEqual([{ productOptionId }]);
+      ).toEqual([
+        {
+          productOptionId,
+          isSoldOut: true,
+          storeProductServiceSettings: [{ isOnSale: false }],
+        },
+      ]);
     });
 
     it('한 묶음에 같은 옵션 · 비활성 옵션 · 없는 옵션 · 남의 묶음은 거절한다', async () => {
@@ -743,6 +869,90 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       await call('delete', `/products/${set.productId}`).expect(204);
     });
 
+    it('묶음이 있는 연결 상품의 순서를 바꿔도 묶음 · 옵션 ID 와 점포 설정이 남고, 딸린 것이 많은 세트도 지워진다', async () => {
+      const optionProductId = await addOption('세트 옵션', 100);
+      const line = { optionProductId };
+      const a = await add('구성 A');
+      const b = await add('구성 B');
+      const badge = await call('post', '/product-badges', {
+        name: '세트 뱃지',
+        color: '#00875f',
+      }).expect(201);
+      const { productBadgeId } = badge.body as { productBadgeId: number };
+      const categoryId = await addCategory('세트 분류');
+      const storeId = await addStore('세트 점포');
+      const { productId } = await add('딸린 것이 많은 세트', {
+        productType: 'SET',
+        components: [
+          component(a.productId, [optionSet('A 묶음', [line])]),
+          component(b.productId, [optionSet('B 묶음', [line])]),
+        ],
+        optionSets: [optionSet('공통', [line])],
+        badgeIds: [productBadgeId],
+        categoryIds: [categoryId],
+        isAllStores: false,
+        storeIds: [storeId],
+      });
+      const d = await detail(productId);
+      const sets = [
+        ...d.optionSets,
+        ...d.components.flatMap((c) => c.optionSets),
+      ];
+      for (const productOptionId of [
+        null,
+        ...sets.map((s) => s.options[0].productOptionId),
+      ])
+        await prisma.storeProductSetting.create({
+          data: {
+            storeId,
+            productId,
+            productOptionId,
+            isSoldOut: true,
+            updatedBy: by,
+            storeProductServiceSettings: {
+              create: { serviceCode: 'POS', isOnSale: false, updatedBy: by },
+            },
+          },
+        });
+
+      const [first, second] = formOf(d).components;
+      await save(productId, 200, { components: [second, first] });
+      const after = await detail(productId);
+      const idsOf = (c: ProductDetailResponseDto['components'][number]) => [
+        c.name,
+        c.productComponentId,
+        c.optionSets[0].productOptionSetId,
+        c.optionSets[0].options[0].productOptionId,
+      ];
+      expect(after.components.map(idsOf)).toEqual(
+        [...d.components].reverse().map(idsOf),
+      );
+      expect(after.optionSets).toEqual(d.optionSets);
+      const setting = { productId, isSoldOut: true };
+      expect(await prisma.storeProductSetting.count({ where: setting })).toBe(
+        4,
+      );
+      const service = { storeProductSetting: setting };
+      expect(
+        await prisma.storeProductServiceSetting.count({ where: service }),
+      ).toBe(4);
+
+      // 묶음은 제자리에서만 고친다 — 공통 · 다른 연결 상품 · 다른 상품의 묶음으로 바꿔 보내지 못한다
+      const [common] = formOf(d).optionSets;
+      const mixed = { ...first, optionSets: [common] };
+      await save(productId, 400, { components: [mixed, second] });
+      const crossed = { ...first, optionSets: second.optionSets };
+      await save(productId, 400, { components: [crossed] });
+      await save(a.productId, 400, { optionSets: [common] });
+      expect((await detail(productId)).optionSets).toEqual(d.optionSets);
+
+      await call('put', `/products/${productId}/image`)
+        .attach('file', PNG, 'a.png')
+        .expect(200);
+      await call('delete', `/products/${productId}`).expect(204);
+      expect(await detail(a.productId)).toMatchObject({ setProductCount: 0 });
+    });
+
     it('서로를 세트에 넣는 동시 저장은 하나만 된다', async () => {
       const a = await detail((await add('맞물림 A')).productId);
       const b = await detail((await add('맞물림 B')).productId);
@@ -759,7 +969,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           }),
         );
       const res = await Promise.all([put(a, b), put(b, a)]);
-      expect(res.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
     });
   });
 
@@ -892,6 +1102,8 @@ describe('상품 정보 관리 (e2e, DB)', () => {
     await call('delete', path).expect(200);
     expect((await detail(productId)).image).toBeNull();
     storage.delete.mockClear();
+    // 파일을 지우지 못해도 삭제는 된 것이다
+    storage.delete.mockRejectedValueOnce(new Error('저장소 오류'));
     await call('delete', `/products/${productId}`).expect(204);
     expect(storage.delete).toHaveBeenCalledTimes(2);
   });
@@ -913,29 +1125,57 @@ describe('상품 정보 관리 (e2e, DB)', () => {
     const all = await list('');
     expect(all.items[0].productId).toBe(productId);
     expect(all.counts.products).toBe(all.total);
+    const components = [{ componentProductId: productId, optionSets: [] }];
+    const set = await add('목록 세트', { productType: 'SET', components });
+    const active = `/products/${set.productId}/active`;
+    await call('patch', active, { isActive: true }).expect(200);
+    all.total += 1;
     const on = await list('isActive=true');
+    expect(on.items[0].productId).toBe(set.productId);
     expect(on.items.every((i) => i.isActive)).toBe(true);
     const sets = await list('productType=SET');
+    expect(sets.items[0].productId).toBe(set.productId);
     expect(sets.items.every((i) => i.productType === 'SET')).toBe(true);
     const singles = await list('productType=SINGLE');
     expect(singles.total + sets.total).toBe(all.total);
   });
 
   it('선택지 — 활성 옵션, 본사와 폐점을 뺀 점포, 분류 트리', async () => {
+    const option = await addOption('선택지 옵션');
+    const off = await addOption('꺼진 선택지 옵션');
+    await call('put', `/option-products/${option}/favorite`).expect(200);
+    const inactive = { isActive: false };
+    await call('patch', `/option-products/${off}/active`, inactive).expect(200);
+    for (const badge of [
+      { name: '선택지 뱃지', color: '#00875f' },
+      { name: '꺼진 선택지 뱃지', color: '#00875f', isActive: false },
+    ])
+      await call('post', '/product-badges', badge).expect(201);
+    await addStore('선택지 점포');
+    await closeStore(await addStore('닫은 선택지 점포'));
+    const top = await addCategory('선택지 분류');
+    const under = { parentCategoryId: top };
+    await addCategory('켜진 아래', under);
+    await addCategory('꺼진 아래', { ...under, ...inactive });
+
     const choices = (await call('get', '/products/choices').expect(200))
       .body as ProductChoicesResponseDto;
-    const options = choices.optionProducts.map((o) => o.name);
-    expect(options).toContain('샷 추가');
-    expect(options).not.toContain('휘핑');
-    expect(choices.badges).toEqual([]);
+    const favoriteOf = new Map(
+      choices.optionProducts.map((o) => [o.name, o.favoriteOrder]),
+    );
+    expect(favoriteOf.get('선택지 옵션')).toBe(1);
+    expect(favoriteOf.has('꺼진 선택지 옵션')).toBe(false);
+    const badges = choices.badges.map((b) => b.name);
+    expect(badges).toContain('선택지 뱃지');
+    expect(badges).not.toContain('꺼진 선택지 뱃지');
     const stores = choices.stores.map((s) => s.name);
-    expect(stores).toContain('품절 점포');
-    expect(stores).not.toContain('대상 X');
+    expect(stores).toContain('선택지 점포');
+    expect(stores).not.toContain('닫은 선택지 점포');
     expect(choices.stores.map((s) => s.storeId)).not.toContain(hqStoreId);
-    const coffee = choices.categories.find((c) => c.name === '커피');
-    expect(coffee?.children.map((c) => [c.name, c.isActive])).toEqual([
-      ['드립', true],
-      ['시즌', false],
+    const category = choices.categories.find((c) => c.name === '선택지 분류');
+    expect(category?.children.map((c) => [c.name, c.isActive])).toEqual([
+      ['켜진 아래', true],
+      ['꺼진 아래', false],
     ]);
   });
 
@@ -974,10 +1214,22 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       await call('patch', `${path}/active`, { isActive: true }).expect(200);
       const page = (await call('get', '/products/lists').expect(200))
         .body as ProductListPageResponseDto;
-      expect(page.items.map((i) => [i.name, i.isActive])).toEqual([
-        ['여름 메뉴 2', true],
-      ]);
-      expect(page.counts.productLists).toBe(1);
+      expect(page.items[0]).toMatchObject({
+        name: '여름 메뉴 2',
+        isActive: true,
+        storeCount: 0,
+      });
+      expect(page.counts.productLists).toBe(page.total);
+      await addList('꺼진 겨울');
+      const named = async (query: string) =>
+        (
+          (await call('get', `/products/lists?${query}`).expect(200))
+            .body as ProductListPageResponseDto
+        ).items.map((i) => i.name);
+      const keyword = encodeURIComponent('여름메뉴');
+      expect(await named(`keyword=${keyword}`)).toEqual(['여름 메뉴 2']);
+      expect(await named('isActive=true')).toEqual(['여름 메뉴 2']);
+      expect(await named('isActive=false')).toContain('꺼진 겨울');
       await call('post', '/products/lists', { name: ' ' }).expect(400);
     });
 
@@ -1090,6 +1342,226 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       // 가격 줄과 이력이 있는 채로도 한 번도 활성화하지 않은 상품은 지운다
       for (const { productId } of [kept, out])
         await call('delete', `/products/${productId}`).expect(204);
+    });
+
+    it('한 리스트에서 빼거나 상품을 저장해도 다른 리스트의 가격 · 배정은 남는다', async () => {
+      const standard = await addCategory('두 리스트 표준');
+      const { productId } = await add('두 리스트 상품', {
+        categoryIds: [standard],
+      });
+      const prepare = async (name: string) => {
+        const productListId = await addList(name);
+        const item = `/products/lists/${productListId}/products/${productId}`;
+        await call('put', item).expect(200);
+        const { priceListId } = await prisma.priceList.create({
+          data: {
+            bpCodeId,
+            productListId,
+            priceListType: 'PROMOTION',
+            name,
+            startDate: new Date('2020-01-01'),
+            endDate: new Date('2020-01-31'),
+            createdBy: by,
+            priceListItems: {
+              create: {
+                productId,
+                basePriceAmount: 1000,
+                createdBy: by,
+                priceListItemServicePrices: {
+                  create: {
+                    serviceCode: 'POS',
+                    priceAmount: 900,
+                    updatedBy: by,
+                  },
+                },
+              },
+            },
+          },
+        });
+        const categoryListId = await addCategoryList(productListId, name);
+        const categoryId = await addCategory(name, {}, categoryListId);
+        await prisma.categoryProduct.create({
+          data: { categoryId, productId, displayOrder: 1, createdBy: by },
+        });
+        return { item, productListId, priceListId, categoryId };
+      };
+      const a = await prepare('리스트 가');
+      const b = await prepare('리스트 나');
+      const assigned = async () =>
+        (
+          await prisma.categoryProduct.findMany({
+            where: { productId },
+            orderBy: { categoryId: 'asc' },
+          })
+        ).map((c) => c.categoryId);
+      const all = [standard, a.categoryId, b.categoryId];
+      await save(productId, 200);
+      expect(await assigned()).toEqual(all);
+      await save(productId, 200, { categoryIds: [] });
+      expect(await assigned()).toEqual([a.categoryId, b.categoryId]);
+      await save(productId, 200, { categoryIds: [standard] });
+      expect(
+        (await detail(productId)).priceLists.map((p) => p.productListId),
+      ).toEqual([a.productListId, b.productListId]);
+
+      await call('delete', a.item).expect(200);
+      expect(await assigned()).toEqual([standard, b.categoryId]);
+      expect(
+        await prisma.priceListItem.findMany({
+          where: { productId },
+          select: {
+            priceListId: true,
+            basePriceAmount: true,
+            priceListItemServicePrices: { select: { priceAmount: true } },
+          },
+        }),
+      ).toEqual([
+        {
+          priceListId: b.priceListId,
+          basePriceAmount: 1000,
+          priceListItemServicePrices: [{ priceAmount: 900 }],
+        },
+      ]);
+      const history = await prisma.priceChangeHistory.findMany({
+        where: { productId },
+      });
+      expect(history.map((h) => h.priceListId)).toEqual([
+        a.priceListId,
+        a.priceListId,
+      ]);
+    });
+
+    it('다른 BP 의 상품 리스트는 보이지도 바뀌지도 않는다', async () => {
+      const name = '남의 리스트';
+      const body = { name };
+      const made = await call('post', '/products/lists', body, otherBm).expect(
+        201,
+      );
+      const { productListId, updatedAt } = made.body as {
+        productListId: number;
+        updatedAt: string;
+      };
+      const theirs = await add('남의 리스트 상품', {}, otherBm);
+      const mine = await add('내 상품');
+      const path = `/products/lists/${productListId}`;
+      const item = (id: number) => `${path}/products/${id}`;
+      await call('put', item(theirs.productId), undefined, otherBm).expect(200);
+      const read = async () =>
+        (await call('get', path, undefined, otherBm).expect(200))
+          .body as unknown;
+      const before = await read();
+
+      await call('get', path).expect(404);
+      await call('put', path, { name: 'x', updatedAt }).expect(404);
+      await call('patch', `${path}/active`, { isActive: true }).expect(404);
+      const stores = { storeIds: [], updatedAt };
+      await call('put', `${path}/stores`, stores).expect(404);
+      await call('put', item(mine.productId)).expect(404);
+      await call('delete', item(theirs.productId)).expect(404);
+      await call('delete', path).expect(404);
+      expect(await read()).toEqual(before);
+      const page = (await call('get', '/products/lists').expect(200))
+        .body as ProductListPageResponseDto;
+      expect(page.items.map((i) => i.name)).not.toContain(name);
+      expect(page.counts.productLists).toBe(page.total);
+    });
+
+    it('점포를 빼도 다른 점포와 다른 리스트의 노출은 그대로다', async () => {
+      const [id, other] = [await addList('노출 가'), await addList('노출 나')];
+      const [x, y] = [await addStore('노출 X'), await addStore('노출 Y')];
+      await putStores(id, 200, [x, y]);
+      await putStores(other, 200, [x]);
+      await prisma.productListSchedule.updateMany({
+        where: { storeId: y },
+        data: { productListId: id },
+      });
+      const period = {
+        listRole: 'PERIOD' as const,
+        startDate: new Date('2026-12-20'),
+        endDate: new Date('2026-12-31'),
+        createdBy: by,
+      };
+      await prisma.productListSchedule.createMany({
+        data: [
+          { ...period, storeId: x, productListId: id },
+          { ...period, storeId: x, productListId: other },
+          { ...period, storeId: y, productListId: id },
+        ],
+      });
+      await putStores(id, 200, [y]);
+      const schedules = async (storeId: number) =>
+        (
+          await prisma.productListSchedule.findMany({
+            where: { storeId },
+            orderBy: { productListScheduleId: 'asc' },
+            select: {
+              listRole: true,
+              productListId: true,
+              productList: { select: { isStandard: true } },
+            },
+          })
+        ).map((s) => [
+          s.listRole,
+          s.productList.isStandard ? '표준' : s.productListId,
+        ]);
+      expect(await schedules(x)).toEqual([
+        ['DEFAULT', '표준'],
+        ['PERIOD', other],
+      ]);
+      expect(await schedules(y)).toEqual([
+        ['DEFAULT', id],
+        ['PERIOD', id],
+      ]);
+    });
+
+    it('지운 점포의 적용 · 점포 분류 설정 · 참조 가격이 남아 있어도 리스트를 지운다', async () => {
+      const id = await addList('흔적 많은 리스트');
+      const storeId = await addStore('지운 점포');
+      await putStores(id, 200, [storeId]);
+      const priceList = { bpCodeId, productListId: id, createdBy: by };
+      const { priceListId } = await prisma.priceList.create({
+        data: { ...priceList, priceListType: 'GENERAL', name: '참조 일반' },
+      });
+      const promotion = await prisma.priceList.create({
+        data: {
+          ...priceList,
+          priceListType: 'PROMOTION',
+          name: '참조하는 할인',
+          startDate: new Date('2026-12-20'),
+          endDate: new Date('2026-12-31'),
+          referencePriceListId: priceListId,
+        },
+      });
+      await prisma.productListSchedule.updateMany({
+        where: { storeId },
+        data: { productListId: id, generalPriceListId: priceListId },
+      });
+      const categoryListId = await addCategoryList(id, '흔적 카테고리');
+      const categoryId = await addCategory('흔적', {}, categoryListId);
+      await prisma.storeCategorySetting.create({
+        data: { storeId, categoryId, isUsed: false, updatedBy: by },
+      });
+      await prisma.store.update({
+        where: { storeId },
+        data: { isDeleted: true },
+      });
+      await call('delete', `/products/lists/${id}`).expect(204);
+      expect(
+        await prisma.productListSchedule.findMany({
+          where: { storeId },
+          select: {
+            generalPriceListId: true,
+            productList: { select: { isStandard: true } },
+          },
+        }),
+      ).toEqual([
+        { generalPriceListId: null, productList: { isStandard: true } },
+      ]);
+      expect(
+        await prisma.priceList.findUniqueOrThrow({
+          where: { priceListId: promotion.priceListId },
+        }),
+      ).toMatchObject({ referencePriceListId: null, isDeleted: true });
     });
 
     it('점포를 빼면 기간 줄은 지우고 기본 줄은 표준으로 — 적용 점포가 있으면 리스트를 못 지운다', async () => {

@@ -15,7 +15,7 @@ import { isDefaultOption, isPriceOverridden } from './product-rules';
 
 type Tx = Prisma.TransactionClient;
 
-/** 저장하는 상품 — 부르는 쪽이 products · option-products · product-badges 잠금을 차례로 잡고 있다. */
+/** 저장하는 상품 — products 잠금 안이다. saveBadges · saveComposition 은 lockForSave(products.service)까지 잡고 부른다. */
 export interface SaveContext {
   tx: Tx;
   bpCodeId: number;
@@ -62,7 +62,7 @@ export async function saveCategories(
   const rows = await tx.category.findMany({
     where: { ...standard, categoryId: { in: added } },
     select: {
-      categoryId: true,
+      name: true,
       isActive: true,
       parentCategory: { select: { isActive: true } },
       _count: { select: { children: true } },
@@ -74,9 +74,12 @@ export async function saveCategories(
     );
   if (rows.some((c) => c._count.children > 0))
     throw new BadRequestException('카테고리 2단계를 선택해 주세요.');
-  if (rows.some((c) => !c.isActive || c.parentCategory?.isActive === false))
+  const unused = rows.find(
+    (c) => !c.isActive || c.parentCategory?.isActive === false,
+  );
+  if (unused)
     throw new ConflictException(
-      `미사용 카테고리는 새로 고를 수 없습니다. ${RELOAD}`,
+      `「${unused.name}」 카테고리는 미사용이라 새로 고를 수 없습니다. ${RELOAD}`,
     );
   const last = await tx.categoryProduct.groupBy({
     by: ['categoryId'],
@@ -114,15 +117,16 @@ export async function saveBadges(
   if (!added.length) return;
   const rows = await tx.productBadge.findMany({
     where: { bpCodeId, isDeleted: false, productBadgeId: { in: added } },
-    select: { isActive: true },
+    select: { name: true, isActive: true },
   });
   if (rows.length !== added.length)
     throw new BadRequestException(
       `고를 수 없는 상품 뱃지가 있습니다. ${RELOAD}`,
     );
-  if (rows.some((b) => !b.isActive))
+  const inactive = rows.find((b) => !b.isActive);
+  if (inactive)
     throw new ConflictException(
-      `비활성 상품 뱃지는 새로 고를 수 없습니다. ${RELOAD}`,
+      `「${inactive.name}」 뱃지는 비활성이라 새로 고를 수 없습니다. ${RELOAD}`,
     );
   await tx.productBadgeMapping.createMany({
     data: added.map((productBadgeId) => ({
@@ -133,7 +137,7 @@ export async function saveBadges(
   });
 }
 
-/** 대상 점포. 폐점한 점포의 매핑은 조회만 하므로 보내지 않아도 남긴다(PL-3). */
+/** 대상 점포. 전체면 매핑을 모두 지운다(폐점 포함). 고른 점포면 폐점한 점포의 매핑은 보내지 않아도 남긴다(PL-3). */
 export async function saveStores(
   { tx, bpCodeId, productId, by }: SaveContext,
   { isAllStores, storeIds }: TargetStoresDto,
@@ -319,9 +323,16 @@ interface SetPlan {
 }
 interface Option {
   optionProductId: number;
+  name: string;
   extraPriceAmount: number;
   isActive: boolean;
 }
+const OPTION_SELECT = {
+  optionProductId: true,
+  name: true,
+  extraPriceAmount: true,
+  isActive: true,
+} as const;
 type ResolveOption = (line: SaveProductOptionDto) => Promise<Option>;
 
 async function assertComponentProducts(
@@ -353,7 +364,7 @@ async function optionResolver(
   );
   const rows = await tx.optionProduct.findMany({
     where: { bpCodeId, isDeleted: false, optionProductId: { in: ids } },
-    select: { optionProductId: true, extraPriceAmount: true, isActive: true },
+    select: OPTION_SELECT,
   });
   const byId = new Map(rows.map((o) => [o.optionProductId, o]));
   const find = async (id: number) => {
@@ -361,7 +372,7 @@ async function optionResolver(
     if (known) return known;
     const row = await tx.optionProduct.findUniqueOrThrow({
       where: { optionProductId: id },
-      select: { optionProductId: true, extraPriceAmount: true, isActive: true },
+      select: OPTION_SELECT,
     });
     byId.set(id, row);
     return row;
@@ -404,7 +415,7 @@ async function planLines(
     );
     if (!row && !option.isActive)
       throw new ConflictException(
-        '비활성 옵션 상품은 새로 넣을 수 없습니다. 옵션 상품 관리에서 활성으로 바꿔 주세요.',
+        `「${option.name}」은(는) 비활성 옵션 상품이라 「${set.name}」 묶음에 새로 넣을 수 없습니다. 옵션 상품 관리에서 활성으로 바꿔 주세요.`,
       );
     const { extraPriceAmount = option.extraPriceAmount } = line;
     lines.push({

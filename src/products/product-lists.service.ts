@@ -5,9 +5,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
-import { baseInfoBpId } from '../base-info/base-info-caller';
+import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { adminNames } from '../common/admin-names';
-import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateProductListDto,
@@ -21,17 +20,16 @@ import type {
   ProductListPageResponseDto,
 } from './dto/product-list.response.dto';
 import type { UpdateProductResponseDto } from './dto/product.response.dto';
-import { PRODUCT_NOT_FOUND } from './product-images.service';
 import {
+  assertFresh,
   categoriesOf,
   CATEGORY_SELECT,
-  CHANGED_MEANWHILE,
   deletePriceLines,
   idsMatching,
   LIVE_STORE,
   PRICE_LIST_SELECT,
   priceListOf,
-  productWrite,
+  PRODUCT_NOT_FOUND,
   resolveStores,
   STORE_SELECT,
   tabCounts,
@@ -54,7 +52,7 @@ const CHOSEN_BY = {
 /**
  * 관리자 웹 「상품 정보 관리 › 상품 리스트」(`/products` 의 둘째 탭). 기초정보 정책서 5장과 데모 master/product-lists.
  *
- * 표준 상품 리스트(모든 상품이 늘 담기고 늘 활성)는 여기서 보이지도 고쳐지지도 않는다 — 404 다(PL-15 · PL-38).
+ * 표준 상품 리스트(모든 상품이 늘 담기고 늘 활성)는 여기서 보이지도 고쳐지지도 않는다 — 404 다(정책서 3장 · PL-38).
  */
 @Injectable()
 export class ProductListsService {
@@ -246,8 +244,9 @@ export class ProductListsService {
     bp: TargetBpContext,
     productListId: number,
     isActive: boolean,
+    updatedAt?: string,
   ): Promise<UpdateProductResponseDto> {
-    return this.write(callerId, bp, productListId, undefined, (tx) =>
+    return this.write(callerId, bp, productListId, updatedAt, (tx) =>
       touch(tx, productListId, callerId, { isActive }),
     );
   }
@@ -258,12 +257,13 @@ export class ProductListsService {
     bp: TargetBpContext,
     productListId: number,
     productId: number,
+    updatedAt?: string,
   ): Promise<UpdateProductResponseDto> {
     return this.write(
       callerId,
       bp,
       productListId,
-      undefined,
+      updatedAt,
       async (tx, bpCodeId, current) => {
         if (!(await tx.product.count({ where: { productId, bpCodeId } })))
           throw new NotFoundException(PRODUCT_NOT_FOUND);
@@ -282,12 +282,13 @@ export class ProductListsService {
     bp: TargetBpContext,
     productListId: number,
     productId: number,
+    updatedAt?: string,
   ): Promise<UpdateProductResponseDto> {
     return this.write(
       callerId,
       bp,
       productListId,
-      undefined,
+      updatedAt,
       async (tx, _, current) => {
         const { count } = await tx.productListItem.deleteMany({
           where: { productListId, productId },
@@ -348,7 +349,7 @@ export class ProductListsService {
 
   /**
    * 삭제. 적용 점포가 있으면(폐점한 점포도) 막는다. 리스트와 가격 리스트는 지움 표시, 카테고리 리스트는 실제 삭제다
-   * (PL-18 · PL-27). 외래키는 지움 표시를 모르므로 가격 리스트를 가리키는 칸은 여기서 비운다.
+   * (PL-19 · PL-27). 외래키는 지움 표시를 모르므로 가격 리스트를 가리키는 칸은 여기서 비운다.
    */
   async remove(
     callerId: number,
@@ -410,17 +411,13 @@ export class ProductListsService {
     ) => Promise<T>,
   ): Promise<T> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    return productWrite(this.prisma, bpCodeId, async (tx) => {
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const current = await tx.productList.findFirst({
         where: { ...editable(bpCodeId), productListId },
         select: { updatedAt: true },
       });
       if (!current) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
-      if (
-        updatedAt !== undefined &&
-        !isSameMillisecond(current.updatedAt, updatedAt)
-      )
-        throw new ConflictException(CHANGED_MEANWHILE);
+      assertFresh(current, updatedAt);
       return work(tx, bpCodeId, current);
     });
   }

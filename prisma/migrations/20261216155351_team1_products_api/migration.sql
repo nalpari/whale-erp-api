@@ -4,7 +4,7 @@
 -- 1. 채번 표 — 단위 상품 · 카테고리 리스트 · 분류는 행을 지우므로 「가장 큰 코드 + 1」이면 지운 코드가 다시 나온다.
 -- 2. 기존 BP 의 표준 상품 리스트 · 표준 카테고리, 기존 점포의 기본 노출 줄 — 새 BP · 새 점포는 앱이 같은 값으로 넣는다
 --    (src/products/standard-lists.ts).
--- 3. 메뉴 「상품 정보 관리」(MN000017, /products)를 켜고 BP 마스터에게 모든 권한을 준다.
+-- 3. 메뉴 「상품 정보 관리」(MN000017, /products)를 켜고 플랫폼 마스터 · BP 마스터에게 모든 권한을 준다.
 
 CREATE TABLE "base_info_code_counters" (
     "bp_code_id" INTEGER NOT NULL,

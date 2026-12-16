@@ -1,3 +1,4 @@
+import type { SaveProductDto } from './dto/product.dto';
 import {
   assertComposition,
   isPriceOverridden,
@@ -88,6 +89,24 @@ describe('assertComposition', () => {
     );
     const same = set([], { productOptionSetId: 9 });
     expect(check({ optionSets: [same, same] })).toThrow('같은 옵션 묶음');
+  });
+
+  it('상품 하나의 묶음 200개 · 옵션 1,000줄까지 — 연결 상품의 것도 합친다', () => {
+    const lines = (n: number) =>
+      Array.from({ length: n }, () => ({ optionProductId: 1 }));
+    const sets = (n: number, options = 0) =>
+      Array.from({ length: n }, () => set(lines(options)));
+    const component = {
+      componentProductId: 1,
+      optionSets: sets(1),
+    } as SaveProductDto['components'][number];
+    const inSet = { productType: 'SET' as const, components: [component] };
+    expect(check({ optionSets: sets(20, 50) })).not.toThrow();
+    expect(check({ ...inSet, optionSets: sets(199) })).not.toThrow();
+    expect(check({ ...inSet, optionSets: sets(200) })).toThrow('묶음 200개');
+    expect(check({ optionSets: [...sets(20, 50), ...sets(1, 1)] })).toThrow(
+      '옵션 1,000줄',
+    );
   });
 });
 

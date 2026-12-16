@@ -4,24 +4,24 @@ title: Option products and product badges
 description: 관리자 웹 기초정보관리의 「옵션 상품 관리」(/option-products)와 「상품 뱃지 관리」(/product-badges) — BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 겹치지 않는다. 옵션 코드 OP+6자리(BP 마다), 즐겨찾기 10개(BP 공통), 새 BP 의 기본 뱃지 다섯. 쓰는 상품이 있으면 지울 수 없고, 옵션 가격을 바꾸면 따로 바꾸지 않은 상품에 반영한다.
 tags: [admin, base-info, products, options, badges, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:18:52Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:18:52Z }
 sources:
   - id: option-products-service
     resource: ../../src/option-products/option-products.service.ts
     title: OptionProductsService — 목록 · 등록 · 수정 · 상태 · 삭제 · 즐겨찾기
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: option-products-controller
     resource: ../../src/option-products/option-products.controller.ts
     title: /option-products 경로와 메뉴 권한
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-badges-service
     resource: ../../src/product-badges/product-badges.service.ts
     title: ProductBadgesService — 목록 · 등록 · 수정 · 상태 · 삭제
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: product-badges-controller
     resource: ../../src/product-badges/product-badges.controller.ts
     title: /product-badges 경로와 메뉴 권한
-    last_modified: 2026-12-16T06:11:38Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: default-badges
     resource: ../../src/product-badges/default-badges.ts
     title: 새 BP 의 기본 뱃지 다섯
@@ -29,7 +29,7 @@ sources:
   - id: base-info-caller
     resource: ../../src/base-info/base-info-caller.ts
     title: 다루는 BP 와 BP 별 쓰기 잠금
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:18:52Z
   - id: base-info-dto
     resource: ../../src/base-info/base-info.dto.ts
     title: 이름 칸(IsName) · 목록 조건
@@ -44,8 +44,12 @@ sources:
     last_modified: 2026-12-16T01:12:18Z
   - id: base-info-products-migration
     resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
-    title: 쓰는 상품의 표(product_options · product_badge_mappings)와 두 표의 is_deleted 설명
+    title: 쓰는 상품의 표(product_options · product_badge_mappings)
     last_modified: 2026-12-16T05:39:31Z
+  - id: products-api-migration
+    resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
+    title: 두 표의 is_deleted 설명(쓰는 상품이 있으면 막는다)
+    last_modified: 2026-12-16T08:18:52Z
   - id: migration
     resource: ../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql
     title: 표 3개 · 메뉴 2개 · 기존 BP 의 기본 뱃지
@@ -65,8 +69,9 @@ Front's 기초정보 정책서 (PL-1 · 2 · 12 · 44 · 45), `okf/master.md`, t
 
 Written by [the product API](/api/products.md), which attaches both to products:
 
-- `productCount`, `usages`, `unusedOnly` and `counts.unused` count distinct products with a line for the option, whatever the
-  line's or product's status. An option or badge in use cannot be deleted (409); turn it off instead.
+- `productCount` counts distinct products with a line for the option; `usages` has one row per option SET, so a product can
+  repeat. `unusedOnly` and `counts.unused` pick the options with no line at all. The line's and product's status do not matter.
+  An option or badge in use cannot be deleted (409); turn it off instead.
 - A price change reaches the product lines with `is_price_overridden = false` (PL-45, provisional — 문의 Q3) and bumps
   those products' `updatedAt`, so an open product form cannot write the old price back.
 - 「새 옵션으로 등록」 on product save (PL-44) uses `findDuplicate` and `insertOptionProduct` here, under the same lock.
@@ -96,7 +101,7 @@ the group.
 - **Same-name is judged in SQL, not JS.** `nameKey` is the expression of the two partial unique indexes
   (`lower(regexp_replace(name, '\s+', '', 'g'))`). Change one and the app's check and the database disagree: a name
   passes the check and fails with a 500. Names are NFC-normalized on the way in, or decomposed 한글 slips past both.
-- **Every write takes a per-BP advisory lock** (`lockBaseInfo`): numbering, the duplicate check, the ten favorites and
+- **Every write takes a per-BP advisory lock** (`baseInfoWrite`; a wait past 15 seconds, behind a slow product save, is a 503): numbering, the duplicate check, the ten favorites and
   their order are all read-then-write. The e2e sends 11 favorite registrations at once to prove the limit. Behind it the database refuses two favorites with one `display_order` in a BP
   (an `EXCLUDE` checked at commit, since renumbering updates row by row), which with the 1–10 CHECK also caps them at ten.
 - Turning an option off or deleting it removes it from the favorites and closes the gap, so `display_order` is always

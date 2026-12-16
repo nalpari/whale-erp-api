@@ -18,6 +18,9 @@ async function bootstrap() {
   assertTrustProxyForProduction(process.env.TRUST_PROXY, isProduction());
   applyTrustProxy(app, process.env.TRUST_PROXY);
 
+  // 기본 100KB 로는 옵션이 많은 세트 상품의 저장(옵션 1,000줄까지, product-rules.ts)이 413 으로 막힌다.
+  app.useBodyParser('json', { limit: '500kb' });
+
   // 이게 없으면 Nest 가 SIGTERM/SIGINT 리스너를 붙이지 않아
   // PrismaService.onModuleDestroy 가 영영 호출되지 않는다. 컨테이너가 내려갈 때
   // 커넥션이 정리되지 않고 서버 쪽에서 타임아웃될 때까지 남는다.

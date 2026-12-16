@@ -38,6 +38,7 @@ import { AttachmentsInterceptor } from '../storage/upload-check';
 import {
   CreateProductDto,
   ListProductsQueryDto,
+  ScreenUpdatedAtQueryDto,
   UpdateProductDto,
   UpdateProductStoresDto,
 } from './dto/product.dto';
@@ -51,10 +52,10 @@ import {
 } from './dto/product.response.dto';
 import {
   PRODUCT_IMAGE_MAX_BYTES,
-  PRODUCT_NOT_FOUND,
   ProductImagesService,
   type ProductImageUpload,
 } from './product-images.service';
+import { PRODUCT_NOT_FOUND } from './product-parts';
 import { ProductsService } from './products.service';
 
 /**
@@ -73,6 +74,9 @@ import { ProductsService } from './products.service';
 @ApiNotFoundResponse({
   description:
     '없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음',
+})
+@ApiServiceUnavailableResponse({
+  description: '저장이 몰려 시간을 넘김 — 잠시 뒤 다시',
 })
 @UserTypes('admin')
 @Controller('products')
@@ -146,17 +150,22 @@ export class ProductsController {
   /** 활성 · 비활성. 처음 활성으로 바꾸면 그 뒤로는 지울 수 없다. */
   @Patch(':id/active')
   @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
   changeActive(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
     @Body() body: ChangeActiveDto,
+    @Query() { updatedAt }: ScreenUpdatedAtQueryDto,
   ): Promise<UpdateProductResponseDto> {
     return this.products.changeActive(
       user.id,
       bp,
       productIdOf(rawId),
       body.isActive,
+      updatedAt,
     );
   }
 
@@ -202,26 +211,41 @@ export class ProductsController {
     },
   })
   @ApiServiceUnavailableResponse({
-    description: '첨부파일 저장소가 설정되지 않았거나 올리기에 실패함',
+    description:
+      '첨부파일 저장소가 설정되지 않았거나 올리기에 실패함 · 저장이 몰려 시간을 넘김 — 잠시 뒤 다시',
+  })
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
   })
   putImage(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
     @UploadedFiles() files: ProductImageUpload[] | undefined,
+    @Query() { updatedAt }: ScreenUpdatedAtQueryDto,
   ): Promise<ProductImageResponseDto> {
-    return this.images.put(user.id, bp, productIdOf(rawId), files?.[0]);
+    return this.images.put(
+      user.id,
+      bp,
+      productIdOf(rawId),
+      files?.[0],
+      updatedAt,
+    );
   }
 
   /** 목록 이미지 빼기. 이미지가 없으면 그대로다. */
   @Delete(':id/image')
   @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
   removeImage(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
+    @Query() { updatedAt }: ScreenUpdatedAtQueryDto,
   ): Promise<UpdateProductResponseDto> {
-    return this.images.remove(user.id, bp, productIdOf(rawId));
+    return this.images.remove(user.id, bp, productIdOf(rawId), updatedAt);
   }
 }
 
