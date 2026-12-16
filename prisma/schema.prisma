@@ -3703,7 +3703,7 @@ model OptionProduct {
   extraPriceAmount  Int      @default(0) @map("extra_price_amount")
   /// 활성 여부 — 비활성이면 새로 고를 수 없고 즐겨찾기에서 빠진다
   isActive          Boolean  @default(true) @map("is_active")
-  /// 삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)
+  /// 삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사)
   isDeleted         Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3754,7 +3754,7 @@ model ProductBadge {
   color          String
   /// 활성 여부 — 비활성이면 상품에서 새로 고를 수 없고, 이미 단 상품에는 남는다
   isActive       Boolean  @default(true) @map("is_active")
-  /// 삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)
+  /// 삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사)
   isDeleted      Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -4471,4 +4471,18 @@ model StoreCategorySetting {
   @@id([storeId, categoryId])
   @@index([categoryId], map: "store_category_settings_category_id_idx")
   @@map("store_category_settings")
+}
+
+/// 기초정보 채번 — BP 와 접두(PD · CT · SC · CL)마다 마지막으로 쓴 번호. 지운 코드를 다시 쓰지 않으려고 행이 아니라 여기서 센다.
+/// SQL 에만 있는 것: 외래키 bp_code_id, CHECK 2(접두 값 · 1 이상).
+model BaseInfoCodeCounter {
+  /// BP — bp_codes FK
+  bpCodeId   Int    @map("bp_code_id")
+  /// 코드 접두 — PD 단위 상품 · CT 카테고리 리스트 · SC 표준 카테고리의 분류 · CL 카테고리 리스트의 분류
+  codePrefix String @map("code_prefix")
+  /// 마지막으로 쓴 번호 — 1부터
+  lastNumber Int    @map("last_number")
+
+  @@id([bpCodeId, codePrefix])
+  @@map("base_info_code_counters")
 }

@@ -22,7 +22,7 @@ import type {
   StoreDetailResponseDto,
   StoreListResponseDto,
 } from '../src/stores/dto/store.response.dto';
-import { createBp, deleteBps } from './hq-bp';
+import { createBp, deleteBaseInfo, deleteBps } from './hq-bp';
 
 const PASSWORD = 'Whale-admin-1';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
@@ -237,6 +237,7 @@ describe('점포 정보 관리 (e2e, DB)', () => {
       await prisma.storeBusinessProfile.deleteMany({ where: byStore });
       await prisma.storeChangeHistory.deleteMany({ where: byStore });
       await prisma.adminStoreMapping.deleteMany({ where: byStore });
+      await deleteBaseInfo(prisma, bpIds);
       await prisma.store.deleteMany({ where: byStore });
       await prisma.adminLoginLog.deleteMany({ where: byAdmin });
       await prisma.adminSession.deleteMany({ where: byAdmin });

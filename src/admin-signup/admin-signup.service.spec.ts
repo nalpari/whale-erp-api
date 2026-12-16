@@ -52,6 +52,7 @@ describe('AdminSignupService', () => {
     codeGroup: { findMany: jest.Mock };
     codeItem: { findMany: jest.Mock; createMany: jest.Mock };
     productBadge: { createMany: jest.Mock };
+    productList: { findFirst: jest.Mock };
   };
   let mail: { send: jest.Mock };
   let jwt: { signAsync: jest.Mock };
@@ -117,6 +118,10 @@ describe('AdminSignupService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       productBadge: { createMany: jest.fn().mockResolvedValue({ count: 5 }) },
+      // 만드는 것은 standard-lists.spec 이 본다 — 여기서는 이미 있다고 답한다
+      productList: {
+        findFirst: jest.fn().mockResolvedValue({ productListId: 1 }),
+      },
     };
     prisma = {
       adminAccount: {

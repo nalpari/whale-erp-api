@@ -4,12 +4,12 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-11T00:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:18:52Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
     title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-12-10T07:00:00Z
+    last_modified: 2026-12-16T07:18:52Z
   - id: store-operation-info
     resource: ../../src/stores/store-operation-info.ts
     title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행 · 24시간 · 익일 마감 · 전날 겹침), breakTimesOf, 이력 문구
@@ -623,6 +623,9 @@ that lock, the transaction gets more room than Prisma's default (wait 5s, run 15
 and running out of it is a 503 「잠시 뒤 다시 등록」, not a 500.
 
 # Traps
+
+- **Registering a store also gives it a `DEFAULT` product-list line** on the BP's standard list, under the BP's `products` lock
+  taken before the store-code lock ([products](/api/products.md)).
 
 - `GET /stores` was the 근무지 dropdown until 2026-10-14. That moved to
   `/stores/options`, then on 2026-10-30 to `/contracts/store-options`
