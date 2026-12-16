@@ -4,7 +4,7 @@ title: Admin authentication
 description: 관리자 웹 login (1팀 admin_accounts) — login · refresh · logout over admin_sessions, temporary-password login, 아이디 찾기 (masked login id), GET /auth/admin/login-info for the screen, the per-request menu-permission guard, the public 공통코드 API (platform BP only), a platform user's stores and 공통코드 of a picked BP, the store list version (`stores-version`, `me/stores`) the header store picker refreshes by, and the login info version (`me/login-info-version`) the screen re-reads login-info by.
 tags: [auth, jwt, security, session, admin, codes]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-09T01:06:58Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T01:12:18Z }
 sources:
   - id: access-messages
     resource: ../../src/auth/access-messages.ts
@@ -12,8 +12,8 @@ sources:
     last_modified: 2026-10-21T09:08:15Z
   - id: menu-permission-urls-spec
     resource: ../../src/auth/menu-permission-urls.spec.ts
-    title: 컨트롤러 경로 ↔ 메뉴 URL 대응표(23개)
-    last_modified: 2026-10-30T05:13:46Z
+    title: 컨트롤러 경로 ↔ 메뉴 URL 대응표
+    last_modified: 2026-12-16T01:12:18Z
   - id: admin-auth-service
     resource: ../../src/auth/admin-auth.service.ts
     title: 관리자 웹 login · refresh · logout · signup-session
@@ -473,7 +473,7 @@ All `@MenuPermission` routes, 1팀's and 3팀's (점포 · 플랫폼 관리자 �
 문의사항 · 도입문의, 공지사항 · FAQ 관리와 고객지원) moved to the path form the same
 day, each after checking that its controller path's first segment is its menu's
 URL; no route uses a menu code now. `src/auth/menu-permission-urls.spec.ts` pins
-that table — each of the 27 controller classes (근로계약 · 재발송 joined on 2026-10-21,
+that table — every controller class that uses `@MenuPermission` (근로계약 · 재발송 joined on 2026-10-21,
 WHALEERP-592; 직원 상세 요약 the same day, WHALEERP-183; BP 공통코드 관리 on 2026-10-22; BP 권한 그룹 관리 on
 2026-10-30 — it was merged after the switch with `MN000013` codes and missed it, so `/bp-role-groups` was
 absent from the API 권한 주소 and its menu URL could be renamed) against the `menus.url` its

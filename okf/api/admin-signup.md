@@ -4,12 +4,12 @@ title: BP signup (관리자 웹 회원가입)
 description: POST /auth/signup creates a customer BP and its BP 마스터 in one transaction, records the two required 약관 agreements, optionally stores 국세청-verified 사업자정보 from a 10-minute verification token, mails the applicant and the platform masters after commit, and returns a 10-minute signup token that is not an access token; what is deliberately left for later.
 tags: [auth, signup, bp, admin, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-18T03:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T00:45:00Z }
 sources:
   - id: signup-service
     resource: ../../src/admin-signup/admin-signup.service.ts
     title: AdminSignupService (availability, signup transaction, mails)
-    last_modified: 2026-11-18T03:00:00Z
+    last_modified: 2026-12-16T00:45:00Z
   - id: next-bp-code
     resource: ../../src/admin-signup/next-bp-code.ts
     title: nextBpCode — BP code numbering, shared with BP 마스터 등록
@@ -98,6 +98,7 @@ In one transaction the service writes:
 - `admin_accounts`: `role_type_code = BM`, role group `BM000001`, `join_path_code =
   SIGNUP`, `is_all_stores = true`, and the agreed versions and times of both 약관.
 - `terms_agreement_logs`: two rows with `channel = SIGNUP` and the client IP.
+- `product_badges`: the five default badges (`createDefaultBadges`, [option products and badges](/api/option-products.md)).
 - `code_items`: the new BP's copy of every undeleted 플랫폼제공 공통코드 group's platform
   originals (`BP000000`, not deleted, not BP전용), **whether or not the group has been
   applied to BPs** and whatever its status — inactive groups and codes are copied as they

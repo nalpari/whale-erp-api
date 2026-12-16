@@ -3681,3 +3681,92 @@ model FacilityDocument {
   @@unique([storageKey], map: "facility_documents_storage_key_key")
   @@map("facility_documents")
 }
+
+/// 마케팅 · 속성
+enum ProductBadgeClass {
+  MARKETING
+  ATTRIBUTE
+
+  @@map("product_badge_class")
+}
+
+/// 옵션 상품 — 20261216095746_team1_option_products_badges. 손으로 맞춘 모델이다(front ERD 에는 있고 생성 DDL 은 아직).
+/// 이름 부분 고유(공백 · 대소문자 뺀 값, 지운 것 제외) · CHECK 3 · 외래키 bp_code_id · *_by 는 마이그레이션 SQL 에만 있다.
+model OptionProduct {
+  /// 옵션 상품 ID
+  optionProductId   Int      @id @default(autoincrement()) @map("option_product_id")
+  /// BP — bp_codes FK
+  bpCodeId          Int      @map("bp_code_id")
+  /// 옵션 코드 — OP+6자리, 자동 채번, 변경 불가, BP 안 고유
+  optionProductCode String   @map("option_product_code")
+  /// 옵션 상품명 — 1~30자
+  name              String
+  /// 기본 추가 가격 — 0 이상 원 단위 정수, 9자리까지
+  extraPriceAmount  Int      @default(0) @map("extra_price_amount")
+  /// 활성 여부 — 비활성이면 새로 고를 수 없고 즐겨찾기에서 빠진다
+  isActive          Boolean  @default(true) @map("is_active")
+  /// 삭제 여부 — 쓰는 단위 상품이 있으면 삭제할 수 없다(단위 상품 표가 생기면 앱이 검사)
+  isDeleted         Boolean  @default(false) @map("is_deleted")
+  /// 등록 일시
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy         Int      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt         DateTime @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy         Int?     @map("updated_by")
+
+  favorites OptionProductFavorite[] @relation("OptionProductFavoritesOptionProduct")
+
+  @@unique([bpCodeId, optionProductCode], map: "option_products_bp_code_id_option_product_code_key")
+  @@map("option_products")
+}
+
+/// 즐겨찾기 옵션 — BP 공통 10개. 빼면 행을 지운다(is_deleted 없음). CHECK 1 · 순서 겹침 금지(EXCLUDE, 커밋 때 검사) · 외래키 bp_code_id · created_by 는 SQL 에만 있다.
+model OptionProductFavorite {
+  /// 즐겨찾기 ID
+  optionProductFavoriteId Int      @id @default(autoincrement()) @map("option_product_favorite_id")
+  /// BP — bp_codes FK
+  bpCodeId                Int      @map("bp_code_id")
+  /// 옵션 상품 — option_products FK. 활성만 넣는다
+  optionProductId         Int      @map("option_product_id")
+  /// 표시 순서 — 1~10, 빈 번호 없이
+  displayOrder            Int      @map("display_order")
+  /// 등록 일시
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 넣은 관리자 — admin_accounts FK
+  createdBy               Int      @map("created_by")
+
+  optionProduct OptionProduct @relation("OptionProductFavoritesOptionProduct", fields: [optionProductId], references: [optionProductId], onDelete: Restrict, onUpdate: NoAction, map: "option_product_favorites_option_product_id_fkey")
+
+  @@unique([bpCodeId, optionProductId], map: "option_product_favorites_bp_code_id_option_product_id_key")
+  @@map("option_product_favorites")
+}
+
+/// 상품 뱃지 — 이름 부분 고유(공백 · 대소문자 뺀 값, 지운 것 제외) · CHECK 2 · 외래키는 마이그레이션 SQL 에만 있다.
+model ProductBadge {
+  /// 상품 뱃지 ID
+  productBadgeId Int               @id @default(autoincrement()) @map("product_badge_id")
+  /// BP — bp_codes FK
+  bpCodeId       Int               @map("bp_code_id")
+  /// 뱃지 분류 — 마케팅 · 속성
+  badgeClass     ProductBadgeClass @map("badge_class")
+  /// 명칭 — 1~10자
+  name           String
+  /// 색상 — #rrggbb 소문자, 256색(xterm) 판에서 고른 값
+  color          String
+  /// 활성 여부 — 비활성이면 상품에서 새로 고를 수 없고, 이미 단 상품에는 남는다
+  isActive       Boolean           @default(true) @map("is_active")
+  /// 삭제 여부 — 단 상품이 있으면 삭제할 수 없다(뱃지 매핑 표가 생기면 앱이 검사)
+  isDeleted      Boolean           @default(false) @map("is_deleted")
+  /// 등록 일시
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK. BP 가 생길 때 넣은 기본 뱃지는 NULL
+  createdBy      Int?              @map("created_by")
+  /// 최근 수정 일시
+  updatedAt      DateTime          @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy      Int?              @map("updated_by")
+
+  @@map("product_badges")
+}

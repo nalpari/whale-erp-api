@@ -22,6 +22,7 @@ import {
 } from '../mail/mail.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
+import { createDefaultBadges } from '../product-badges/default-badges';
 import { createHqStore } from '../stores/hq-store';
 import { STORE_CODE_TX } from '../stores/next-store-code';
 import { lockType } from '../terms-versions/terms-version-management.service';
@@ -208,6 +209,7 @@ export class AdminSignupService {
           [bpCode],
           account.adminAccountId,
         );
+        await createDefaultBadges(tx, bpCodeId);
         await tx.termsAgreementLog.createMany({
           data: [termsOfUseVersionId, privacyVersionId].map(
             (termsVersionId) => ({
