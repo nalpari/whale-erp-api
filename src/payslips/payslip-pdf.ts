@@ -4,6 +4,7 @@ import { DB_ENUMS } from '../enums/db-enums.generated';
 import type { MyPayslipDetailResponseDto } from './dto/my-payslip.response.dto';
 import {
   calcRows,
+  sortDeductions,
   type CalcRow,
   withItemAmounts,
   workBreakdownRows,
@@ -75,13 +76,20 @@ export function payslipPdfModel(
       p,
     ),
   );
-  // 미리보기와 같다 — 금액이 0 인 줄은 두지 않고, 비과세는 이름 뒤 「(비과세)」. 금액은 고친 값 > 계산값 > 0
+  // 미리보기와 같다 — 금액이 0 인 줄은 두지 않고, 비과세는 이름 뒤 「(비과세)」(3.3% 원천징수에는 비과세가 없어 붙이지 않는다). 금액은 고친 값 > 계산값 > 0
   const lines = (list: typeof items): PayslipPdfLine[] =>
     list.flatMap((i) => {
       const amount = i.adjustedAmount ?? i.calculatedAmount ?? 0;
       return amount === 0
         ? []
-        : [{ name: i.itemName + (i.isTaxFree ? '(비과세)' : ''), amount }];
+        : [
+            {
+              name:
+                i.itemName +
+                (i.isTaxFree && !p.isWithholdingApplied ? '(비과세)' : ''),
+              amount,
+            },
+          ];
     });
   const work = p.workBreakdown
     ? withItemAmounts(
@@ -102,7 +110,10 @@ export function payslipPdfModel(
     sub: `${p.storeName} · 산정 기간 ${p.periodStartDate} ~ ${p.periodEndDate}`,
     work,
     earnings: lines(items.filter((i) => i.itemCategory === 'EARNING')),
-    deductions: lines(items.filter((i) => i.itemCategory !== 'EARNING')),
+    // 공제 순서는 관리자 미리보기 · 직원 앱과 같게(sortDeductions)
+    deductions: lines(
+      sortDeductions(items.filter((i) => i.itemCategory !== 'EARNING')),
+    ),
     totals: {
       gross: amountOf(p.grossPayAmount),
       deduction: amountOf(p.totalDeductionAmount),

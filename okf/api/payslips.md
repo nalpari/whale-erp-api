@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23)
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-11T09:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T03:00:00Z }
 sources:
   - id: pay-calculation
     resource: ../../src/payslips/pay-calculation.ts
@@ -606,9 +606,9 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 파트타이머는 「일자별 근무 내역」(날짜 「2026-09-07」 · 요일 · 비고 · 근무시간 · 시급 · 금액, 급여월 1일 ~ 말일 모든 날짜 — 근무하지 않은 날 「-」, 주마다 앞 달 근무 연장 가산 ·
 주간 소계 · 주휴 수당(「10월 근무 N h 포함」 · 「미지급 · 까닭」) · 주간 소계(주휴 포함), 앞 · 다음 달 명세서가 맡는 주는 「주간 소계 -」 한 줄, 맨 아래 기본급 · 연장근로수당 ·
 주휴수당 · 급여 소계 — 지급 항목 금액(고친 값)에 맞추고 급여 소계는 셋의 합, 줄이 넘치면 다음 장에 열 이름 줄부터. 내역이 없으면 `work: null`) → 지급 항목 | 공제 항목 한 표
-(`isItemCodeShown` 으로 보이는 줄 중 금액 0 인 줄은 빼고, 비과세는 이름 뒤 「(비과세)」, 금액 `adjustedAmount ?? calculatedAmount`, 「1,000 원」) · 지급액계 · 공제액계 ·
+(`isItemCodeShown` 으로 보이는 줄 중 금액 0 인 줄은 빼고, 비과세는 이름 뒤 「(비과세)」 — 3.3% 원천징수 명세서는 비과세가 없어 붙이지 않는다, 공제 순서는 관리자 미리보기와 같은 `sortDeductions`(4대보험 — 장기요양보험이 고용보험 앞 → 소득세 · 지방소득세 → 3.3% → 추가 공제), 금액 `adjustedAmount ?? calculatedAmount`, 「1,000 원」) · 지급액계 · 공제액계 ·
 실지급액(저장된 합계 값, 짙은 줄) → 가산을 끈(`isPremiumApplied === false`) 명세서는 작은 회색 글자 `PREMIUM_OFF_NOTE`(칸 `premiumNote`, PAY-05 · WHALEERP-813) →
-「※ 계산 방법」(칸 `calc` — 근로기준법 시행령 제27조의2: 기본급 · 주휴수당 「시간 × 시급」, 연장근로수당 「시간 × 시급 × 1.5배 · 1배」, 고친 금액 · 야간 · 휴일근로수당은
+「※ 계산 방법」(칸 `calc` — 근로기준법 시행령 제27조의2: 기본급 · 주휴수당 「13시간 20분 × 시급」, 연장근로수당 「시간 × 시급 × 1.5배 · 1배」 — 시간은 시 · 분으로 쓰고 곱이 금액과 꼭 같을 때만 식(`exactFormula`), 날마다 반올림해 더한 금액 · 앞 달 근무 연장 가산처럼 다르면 「일자별 근무 내역 합계」(2026-12-11 통합테스트 리뷰), 표가 없으면 `calculationText`, 고친 금액 · 야간 · 휴일근로수당은
 「시간 · 사업장 지급 금액」, 사업소득세 「지급액계 × 3%」 · 지방소득세 「사업소득세 × 10%」(10원 미만 버림 값과 다르면 「사업장 공제 금액」), 식이 없는 줄은 두지 않는다).
 A4 · 여백 40pt · 화면 px × 0.7. 내려받기 · 메일 첨부(잡은 행의 값) · 일괄 저장 모두 같다.
 

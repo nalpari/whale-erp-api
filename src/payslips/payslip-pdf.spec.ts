@@ -180,8 +180,15 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
     });
   });
 
-  it('지급 줄 — 금액은 고친 값 > 계산값, 0 원 줄은 두지 않고 비과세는 이름 뒤 「(비과세)」', () => {
+  it('지급 줄 — 금액은 고친 값 > 계산값, 0 원 줄은 두지 않고 비과세는 이름 뒤 「(비과세)」(3.3% 명세서는 비과세가 없어 붙이지 않는다)', () => {
     expect(payslipPdfModel(detail(), '유하람').earnings).toEqual([
+      { name: '기본급', amount: 1_050_000 },
+      { name: '식대', amount: 200_000 },
+    ]);
+    expect(
+      payslipPdfModel(detail({ isWithholdingApplied: false }), '유하람')
+        .earnings,
+    ).toEqual([
       { name: '기본급', amount: 1_050_000 },
       { name: '식대(비과세)', amount: 200_000 },
     ]);
@@ -191,6 +198,39 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
     expect(payslipPdfModel(detail(), '유하람').deductions).toEqual([
       { name: '사업소득세(3%)', amount: 37_500 },
       { name: '지방소득세(0.3%)', amount: 3_750 },
+    ]);
+  });
+
+  it('공제 줄 순서는 관리자 미리보기와 같다 — 4대보험(장기요양보험이 고용보험 앞) → 세금 → 3.3% → 추가 공제', () => {
+    const names = payslipPdfModel(
+      detail({
+        isWithholdingApplied: false,
+        items: [
+          item(21, 'ADDITIONAL', 'YEAR_END_SETTLEMENT', '연말정산', {
+            adjustedAmount: 5_000,
+          }),
+          item(13, 'BASIC', 'EMPLOYMENT_INSURANCE', '고용보험', {
+            adjustedAmount: 9_000,
+          }),
+          item(14, 'BASIC', 'LONG_TERM_CARE_INSURANCE', '장기요양보험', {
+            adjustedAmount: 4_000,
+          }),
+          item(15, 'BASIC', 'INCOME_TAX', '소득세', {
+            adjustedAmount: 9_000,
+          }),
+          item(11, 'BASIC', 'NATIONAL_PENSION', '국민연금', {
+            adjustedAmount: 45_000,
+          }),
+        ],
+      }),
+      '유하람',
+    ).deductions.map((d) => d.name);
+    expect(names).toEqual([
+      '국민연금',
+      '장기요양보험',
+      '고용보험',
+      '소득세',
+      '연말정산',
     ]);
   });
 
@@ -276,14 +316,43 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
       ]);
     });
 
-    it('일자별 근무 내역이 있으면 기본급 · 주휴수당 · 연장근로수당은 시간 × 시급(× 배율)', () => {
+    it('일자별 근무 내역이 있으면 「N시간 M분 × 시급」 — 앞 달 근무 연장 가산이 섞인 연장근로수당처럼 곱이 금액과 다르면 「일자별 근무 내역 합계」', () => {
       expect(payslipPdfModel(december(), '유하람').calc).toEqual([
-        { name: '기본급', formula: '13.33 h × 10,320 원', amount: 137_600 },
-        { name: '주휴수당', formula: '3.1 h × 10,320 원', amount: 31_992 },
+        { name: '기본급', formula: '13시간 20분 × 10,320 원', amount: 137_600 },
+        { name: '주휴수당', formula: '3시간 6분 × 10,320 원', amount: 31_992 },
         {
           name: '연장근로수당',
-          formula: '3 h × 10,320 원 × 1.5배',
+          formula: '일자별 근무 내역 합계',
           amount: 25_510,
+        },
+      ]);
+    });
+
+    it('앞 달 근무 연장 가산이 없으면 연장근로수당도 「N시간 × 시급 × 1.5배」', () => {
+      const b = breakdown();
+      const weeks = b.weeks.map((w) => ({
+        ...w,
+        priorMonthOvertimeMinutes: 0,
+        priorMonthOvertimeHourlyWage: null,
+        priorMonthOvertimeAmount: 0,
+      }));
+      const calc = payslipPdfModel(
+        december({
+          workBreakdown: { ...b, weeks },
+          items: [
+            item(3, 'EARNING', 'OVERTIME_PAY', '연장근로수당', {
+              calculatedAmount: 15_480,
+              workMinutes: 60,
+            }),
+          ],
+        }),
+        '유하람',
+      ).calc;
+      expect(calc).toEqual([
+        {
+          name: '연장근로수당',
+          formula: '1시간 × 10,320 원 × 1.5배',
+          amount: 15_480,
         },
       ]);
     });

@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-16
+* **Update**: [Payslips](/api/payslips.md) — 급여명세서 PDF 리뷰 반영(12-11 통합테스트 작업): 계산 방법 식은 시간을 「13시간 20분」으로 · 곱이 금액과 꼭 같을 때만(`exactFormula`, 아니면 「일자별 근무 내역 합계」), 공제 순서를 관리자 미리보기와 같게(`sortDeductions`), 3.3% 명세서 「(비과세)」 없음, 주간 소계 줄 시급 비움. 응답 · 요청 · 마이그레이션 변경 없음.
+
 ## 2026-12-11
 * **Update**: [Payslips](/api/payslips.md) — 급여명세서 PDF 를 관리자 웹 미리보기와 같은 차례 · 표 · 색으로 다시 그림(2026-12-11 통합테스트 사용자 지정): 제목 · 산정 기간 → 일자별 근무 내역(1일 ~ 말일 · 비고 · 한 달 합계) → 지급 | 공제 한 표 · 실지급액 → 가산 끔 안내 → 「※ 계산 방법」(근로기준법 시행령 제27조의2). 표 줄은 새 `payslip-pdf-sheet.ts`(front · staff 와 같은 규칙). 칸 모델이 바뀜(`title` · `sub` · `work` · `earnings` · `deductions` 숫자 금액 · `totals` · `premiumNote` · `calc`) — 발송일 · 끝 안내 · 계산값 기준 안내는 뺐다. 응답 · 요청 · 마이그레이션 변경 없음.
 
