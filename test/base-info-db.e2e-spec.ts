@@ -453,6 +453,11 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       expect(filtered.items.map((b) => b.name)).toEqual(['NEW']);
       // 없앤 분류(2026-12-16)는 모르는 칸이라 400 이다
       await call('get', '/product-badges?badgeClass=MARKETING', bm).expect(400);
+      await call('post', '/product-badges', bm, {
+        badgeClass: 'MARKETING',
+        name: '분류 있음',
+        color: '#00875f',
+      }).expect(400);
     });
 
     it('명칭은 겹치지 않고, 색은 색판의 값만 받는다', async () => {
