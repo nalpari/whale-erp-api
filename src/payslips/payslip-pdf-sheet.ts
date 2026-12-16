@@ -4,7 +4,7 @@ import type {
 } from './dto/my-payslip.response.dto';
 
 // 급여명세서 PDF 의 표 줄 — 관리자 웹 [급여명세서 미리보기](whale-erp-front src/app/payslips/[payslipId]/work-breakdown.ts · payslip-review.tsx
-// calcRows)와 직원 앱 상세(whale-erp-staff src/lib/work-breakdown.ts)를 그대로 옮겼다. 사장님이 미리보기로 본 명세서와 직원이 받는 화면 · PDF 가
+// calculationRows)와 직원 앱 상세(whale-erp-staff src/lib/work-breakdown.ts)를 그대로 옮겼다. 사장님이 미리보기로 본 명세서와 직원이 받는 화면 · PDF 가
 // 같아야 해서다(2026-12-11 통합테스트 사용자 지정). 세 곳 중 하나를 고치면 나머지도 같이 고친다.
 
 type Breakdown = NonNullable<MyPayslipDetailResponseDto['workBreakdown']>;
@@ -26,11 +26,11 @@ export interface WorkBreakdownRow {
   wage: string;
   amount: string;
   /** 한 달 합계 줄(기본급 · 연장근로수당 · 주휴수당)만 — 계산 방법 식을 셀 분 · 시급(한 달에 하나일 때만) · 출퇴근으로 셈한 금액 */
-  calc?: { minutes: number; wage: number | null; amount: number };
+  calculation?: { minutes: number; wage: number | null; amount: number };
 }
 
 /** 「계산 방법」 표 한 줄 — 항목 · 산출식 · 금액 */
-export interface CalcRow {
+export interface CalculationRow {
   name: string;
   formula: string;
   amount: number;
@@ -297,7 +297,7 @@ export function workBreakdownRows(
       single(dayWages),
       won(baseAmount),
     ),
-    calc: {
+    calculation: {
       minutes: workMinutes - overtimeMinutes,
       wage: one(dayWages),
       amount: baseAmount,
@@ -315,7 +315,7 @@ export function workBreakdownRows(
         won(overtimeAmount),
       ),
       // 식은 이 달 날 연장만 센다 — 앞 달 근무 연장 가산이 섞이면 금액이 맞지 않아 식 대신 「일자별 근무 내역 합계」가 된다
-      calc: {
+      calculation: {
         minutes: overtimeMinutes,
         wage: one(dayWages),
         amount: overtimeAmount,
@@ -329,7 +329,7 @@ export function workBreakdownRows(
       single(holidayWages),
       won(holidayAmount),
     ),
-    calc: {
+    calculation: {
       minutes: holidayMinutes,
       wage: one(holidayWages),
       amount: holidayAmount,
@@ -384,15 +384,15 @@ const amountOf = (i: MyPayslipItemDto) =>
  * 「계산 방법」 표 줄 — 근로기준법 시행령 제27조의2(항목별 계산방법 · 연장 · 야간 · 휴일근로 시간 수). 시스템 계산 항목은 식, 관리자가 고친 금액 ·
  * 직접 입력하는 야간 · 휴일근로수당은 시간 + 「사업장 지급 금액」, 고친 3.3% 는 「사업장 공제 금액」. 식이 없는 줄과 0원 줄은 두지 않는다
  */
-export function calcRows(
+export function calculationRows(
   p: Pick<
     MyPayslipDetailResponseDto,
     'isPremiumApplied' | 'isWithholdingApplied' | 'grossPayAmount'
   >,
   items: readonly MyPayslipItemDto[],
   rows: readonly WorkBreakdownRow[] | null,
-): CalcRow[] {
-  const out: CalcRow[] = [];
+): CalculationRow[] {
+  const out: CalculationRow[] = [];
   const edited = (i: MyPayslipItemDto) =>
     i.adjustedAmount !== null && i.adjustedAmount !== i.calculatedAmount;
   const month = (key: string) => rows?.find((r) => r.key === key);
@@ -410,19 +410,19 @@ export function calcRows(
       );
       formula = edited(i)
         ? '사업장 지급 금액'
-        : r?.calc
-          ? (exactFormula(r.calc.minutes, r.calc.wage, amount) ??
+        : r?.calculation
+          ? (exactFormula(r.calculation.minutes, r.calculation.wage, amount) ??
             WORK_TABLE_SUM)
           : i.calculationText;
     } else if (i.itemCode === 'OVERTIME_PAY') {
       // 시간 × 시급 × 배율이 금액과 꼭 같을 때만 식, 아니면 「일자별 근무 내역 합계」(2026-12-11 통합테스트 리뷰)
-      const calc = month('month/overtime')?.calc;
+      const calculation = month('month/overtime')?.calculation;
       formula = edited(i)
         ? paid(i.workMinutes)
-        : calc && p.isPremiumApplied !== null
+        : calculation && i.workMinutes && p.isPremiumApplied !== null
           ? (exactFormula(
-              calc.minutes,
-              calc.wage,
+              calculation.minutes,
+              calculation.wage,
               amount,
               p.isPremiumApplied ? 1.5 : 1,
             ) ?? WORK_TABLE_SUM)

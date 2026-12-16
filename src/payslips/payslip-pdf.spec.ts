@@ -283,7 +283,7 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
 
   describe('※ 계산 방법(근로기준법 시행령 제27조의2)', () => {
     it('3.3% 는 지급액계 × 3% · 사업소득세 × 10%, 고친 기본급은 「사업장 지급 금액」, 상여 · 비과세는 없다', () => {
-      expect(payslipPdfModel(detail(), '유하람').calc).toEqual([
+      expect(payslipPdfModel(detail(), '유하람').calculation).toEqual([
         { name: '기본급', formula: '사업장 지급 금액', amount: 1_050_000 },
         { name: '사업소득세(3%)', formula: '1,250,000 × 3%', amount: 37_500 },
         { name: '지방소득세(0.3%)', formula: '37,500 × 10%', amount: 3_750 },
@@ -291,7 +291,7 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
     });
 
     it('3.3% 를 고쳤으면 「사업장 공제 금액」', () => {
-      const calc = payslipPdfModel(
+      const calculation = payslipPdfModel(
         detail({
           items: [
             item(7, 'WITHHOLDING', 'BUSINESS_INCOME_TAX', '사업소득세(3%)', {
@@ -309,15 +309,15 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
           ],
         }),
         '유하람',
-      ).calc;
-      expect(calc.map((r) => r.formula)).toEqual([
+      ).calculation;
+      expect(calculation.map((r) => r.formula)).toEqual([
         '사업장 공제 금액',
         '30,000 × 10%',
       ]);
     });
 
     it('일자별 근무 내역이 있으면 「N시간 M분 × 시급」 — 앞 달 근무 연장 가산이 섞인 연장근로수당처럼 곱이 금액과 다르면 「일자별 근무 내역 합계」', () => {
-      expect(payslipPdfModel(december(), '유하람').calc).toEqual([
+      expect(payslipPdfModel(december(), '유하람').calculation).toEqual([
         { name: '기본급', formula: '13시간 20분 × 10,320 원', amount: 137_600 },
         { name: '주휴수당', formula: '3시간 6분 × 10,320 원', amount: 31_992 },
         {
@@ -336,7 +336,7 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
         priorMonthOvertimeHourlyWage: null,
         priorMonthOvertimeAmount: 0,
       }));
-      const calc = payslipPdfModel(
+      const calculation = payslipPdfModel(
         december({
           workBreakdown: { ...b, weeks },
           items: [
@@ -347,8 +347,8 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
           ],
         }),
         '유하람',
-      ).calc;
-      expect(calc).toEqual([
+      ).calculation;
+      expect(calculation).toEqual([
         {
           name: '연장근로수당',
           formula: '1시간 × 10,320 원 × 1.5배',
@@ -358,7 +358,7 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
     });
 
     it('고친 연장근로수당은 시간 + 「사업장 지급 금액」, 야간 · 휴일근로수당도 같다', () => {
-      const calc = payslipPdfModel(
+      const calculation = payslipPdfModel(
         december({
           isPremiumApplied: false,
           items: [
@@ -374,8 +374,8 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
           ],
         }),
         '유하람',
-      ).calc;
-      expect(calc.map((r) => r.formula)).toEqual([
+      ).calculation;
+      expect(calculation.map((r) => r.formula)).toEqual([
         '3 h · 사업장 지급 금액',
         '3 h · 사업장 지급 금액',
       ]);
@@ -483,13 +483,27 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
       };
       const { text, addPage } = proto;
       let page = 0;
-      const texts: { page: number; text: string }[] = [];
+      const texts: {
+        page: number;
+        text: string;
+        x: number;
+        y: number;
+        height: number | undefined;
+      }[] = [];
       const textSpy = jest.spyOn(proto, 'text').mockImplementation(function (
         this: unknown,
         ...a: unknown[]
       ) {
         const t = String(a[0]);
-        if (t.trim()) texts.push({ page, text: t });
+        const options = a[3] as { height?: number } | undefined;
+        if (t.trim())
+          texts.push({
+            page,
+            text: t,
+            x: Number(a[1]),
+            y: Number(a[2]),
+            height: options?.height,
+          });
         return text.apply(this, a);
       });
       const pageSpy = jest.spyOn(proto, 'addPage').mockImplementation(function (
@@ -529,6 +543,65 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
         expect(drawn).toContain(t);
       // 일자별 근무 내역이 없으면 그 표는 없다
       expect(drawn).not.toContain('일자별 근무 내역');
+    });
+
+    it('모든 글자에 높이를 넘긴다 — pdfkit 이 그리는 중에 줄을 넘겨 쪽을 새로 열지 않게(2026-12-11 통합테스트 리뷰)', async () => {
+      const { texts } = await draw(payslipPdfModel(december(), '유하람'));
+      expect(texts.filter((t) => t.height === undefined)).toEqual([]);
+    });
+
+    it('긴 비고 · 긴 항목 이름은 자르지 않고 줄을 바꿔 그 줄만 높인다 — 다음 줄과 겹치지 않는다', async () => {
+      const longNote = '미지급 · 근로계약 기간 밖 날 포함';
+      const longName = '설 명절 특별 상여금(근속 3년 이상 직원 대상)';
+      const base = payslipPdfModel(december(), '유하람');
+      const model: PayslipPdfModel = {
+        ...base,
+        work: base.work!.map((r) =>
+          r.label === '주휴 수당' && r.note?.startsWith('미지급')
+            ? { ...r, note: longNote }
+            : r,
+        ),
+        earnings: [...base.earnings, { name: longName, amount: 50_000 }],
+      };
+      const { texts } = await draw(model);
+      const note = texts.find((t) => t.text === longNote)!;
+      const name = texts.find((t) => t.text === longName)!;
+      // 말줄임 없이 그 글자 그대로 — 두 줄 높이
+      expect(note.height!).toBeGreaterThan(14);
+      expect(name.height!).toBeGreaterThan(14);
+      // 같은 쪽 같은 칸(x)의 바로 아래 줄 글자는 그 글자 높이 밑에서 시작한다
+      for (const drawn of [note, name]) {
+        const below = texts
+          .filter(
+            (t) =>
+              t.page === drawn.page &&
+              Math.abs(t.x - drawn.x) < 0.5 &&
+              t.y > drawn.y + 1,
+          )
+          .sort((a, b) => a.y - b.y)[0];
+        if (below)
+          expect(below.y).toBeGreaterThanOrEqual(drawn.y + drawn.height! - 1);
+      }
+    });
+
+    it('지급 · 공제 줄이 한 쪽을 넘으면 다음 쪽에 머리 줄부터 잇고, 합계 · 실지급액은 마지막 쪽에 한 번', async () => {
+      const base = payslipPdfModel(detail(), '유하람');
+      const deductions = Array.from({ length: 45 }, (_, i) => ({
+        name: `추가 공제 ${i + 1}`,
+        amount: 1_000,
+      }));
+      const { pages, texts } = await draw({ ...base, deductions });
+      expect(pages).toBeLessThanOrEqual(3);
+      const pageOf = (text: string) =>
+        texts.filter((t) => t.text === text).map((t) => t.page);
+      expect(pageOf('실지급액')).toHaveLength(1);
+      expect(pageOf('지급액계')).toEqual(pageOf('실지급액'));
+      // 공제 줄이 있는 쪽마다 머리 줄
+      const linePages = new Set(
+        texts.filter((t) => t.text.startsWith('추가 공제')).map((t) => t.page),
+      );
+      for (const p of linePages) expect(pageOf('공제 항목')).toContain(p);
+      expect(linePages.size).toBeGreaterThan(1);
     });
 
     it('가산을 끈 명세서는 안내 문장을 그린다(PAY-05)', async () => {
