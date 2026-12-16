@@ -2874,16 +2874,22 @@ model Store {
   creator AdminAccount? @relation("StoresCreatedBy", fields: [createdBy], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "stores_created_by_fkey")
   updater AdminAccount? @relation("StoresUpdatedBy", fields: [updatedBy], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "stores_updated_by_fkey")
 
-  floors            StoreFloor[]           @relation("StoreFloorsStore")
-  imageFiles        StoreImageFile[]       @relation("StoreImageFilesStore")
-  businessProfile   StoreBusinessProfile?  @relation("StoreBusinessProfilesStore")
-  changeHistories   StoreChangeHistory[]   @relation("StoreChangeHistoriesStore")
-  adminMappings     AdminStoreMapping[]    @relation("AdminStoreMappingsStore")
-  holidayMappings   HolidayStoreMapping[]  @relation("HolidayStoreMappingsStore")
-  holidayExclusions HolidayExcludedStore[] @relation("HolidayExcludedStoresStore")
-  facilities        Facility[]             @relation("FacilitiesStore")
-  businessHours     StoreBusinessHour[]    @relation("StoreBusinessHoursStore")
-  amenities         StoreAmenity[]         @relation("StoreAmenitiesStore")
+  floors                 StoreFloor[]            @relation("StoreFloorsStore")
+  imageFiles             StoreImageFile[]        @relation("StoreImageFilesStore")
+  businessProfile        StoreBusinessProfile?   @relation("StoreBusinessProfilesStore")
+  changeHistories        StoreChangeHistory[]    @relation("StoreChangeHistoriesStore")
+  adminMappings          AdminStoreMapping[]     @relation("AdminStoreMappingsStore")
+  holidayMappings        HolidayStoreMapping[]   @relation("HolidayStoreMappingsStore")
+  holidayExclusions      HolidayExcludedStore[]  @relation("HolidayExcludedStoresStore")
+  facilities             Facility[]              @relation("FacilitiesStore")
+  businessHours          StoreBusinessHour[]     @relation("StoreBusinessHoursStore")
+  amenities              StoreAmenity[]          @relation("StoreAmenitiesStore")
+  productStoreMappings   ProductStoreMapping[]   @relation("ProductStoreMappingsStore")
+  storeMasterDataSetting StoreMasterDataSetting? @relation("StoreMasterDataSettingsStore")
+  storeProductLists      StoreProductList[]      @relation("StoreProductListsStore")
+  productListSchedules   ProductListSchedule[]   @relation("ProductListSchedulesStore")
+  storeProductSettings   StoreProductSetting[]   @relation("StoreProductSettingsStore")
+  storeCategorySettings  StoreCategorySetting[]  @relation("StoreCategorySettingsStore")
 
   @@unique([storeCode], map: "stores_store_code_key")
   @@index([bpCodeId], map: "stores_bp_code_id_idx")
@@ -3705,7 +3711,7 @@ model OptionProduct {
   extraPriceAmount  Int      @default(0) @map("extra_price_amount")
   /// 활성 여부 — 비활성이면 새로 고를 수 없고 즐겨찾기에서 빠진다
   isActive          Boolean  @default(true) @map("is_active")
-  /// 삭제 여부 — 쓰는 단위 상품이 있으면 삭제할 수 없다(단위 상품 표가 생기면 앱이 검사)
+  /// 삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)
   isDeleted         Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3716,7 +3722,8 @@ model OptionProduct {
   /// 수정자 — admin_accounts FK
   updatedBy         Int?     @map("updated_by")
 
-  favorites OptionProductFavorite[] @relation("OptionProductFavoritesOptionProduct")
+  favorites      OptionProductFavorite[] @relation("OptionProductFavoritesOptionProduct")
+  productOptions ProductOption[]         @relation("ProductOptionsOptionProduct")
 
   @@unique([bpCodeId, optionProductCode], map: "option_products_bp_code_id_option_product_code_key")
   @@map("option_products")
@@ -3757,7 +3764,7 @@ model ProductBadge {
   color          String
   /// 활성 여부 — 비활성이면 상품에서 새로 고를 수 없고, 이미 단 상품에는 남는다
   isActive       Boolean           @default(true) @map("is_active")
-  /// 삭제 여부 — 단 상품이 있으면 삭제할 수 없다(뱃지 매핑 표가 생기면 앱이 검사)
+  /// 삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사 — 단위 상품 API 와 함께 넣는다)
   isDeleted      Boolean           @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3768,5 +3775,710 @@ model ProductBadge {
   /// 수정자 — admin_accounts FK
   updatedBy      Int?              @map("updated_by")
 
+  productBadgeMappings ProductBadgeMapping[] @relation("ProductBadgeMappingsProductBadge")
+
   @@map("product_badges")
+}
+
+// ── 기초정보관리 상품 · 카테고리 · 가격 · 점포 적용 — 20261216140127_team1_base_info_products
+// 표 22개. 손으로 맞춘 모델이다(front ERD 에는 있고 생성 DDL 은 아직). 옵션 상품 · 즐겨찾기 · 상품 뱃지는 바로 위에 있다.
+// bp_codes · admin_accounts 외래키는 SQL 에만 둔다.
+
+/// 단일 상품 · 세트 상품
+enum ProductType {
+  SINGLE
+  SET
+
+  @@map("product_type")
+}
+
+/// 과세 · 면세 · 비과세
+enum ProductTaxType {
+  TAXABLE
+  EXEMPT
+  NON_TAXABLE
+
+  @@map("product_tax_type")
+}
+
+/// JPG · PNG
+enum ProductImageFileType {
+  JPG
+  PNG
+
+  @@map("product_image_file_type")
+}
+
+/// 일반 · 프로모션
+enum PriceListType {
+  GENERAL
+  PROMOTION
+
+  @@map("price_list_type")
+}
+
+/// 기본 · 기간
+enum ProductListRole {
+  DEFAULT
+  PERIOD
+
+  @@map("product_list_role")
+}
+
+/// 단위 상품 — 새 상품은 비활성이고(PL-13), 한 번도 활성화하지 않은 상품만 행을 지운다(PL-14) — 그래서 is_deleted 가 없다.
+/// SQL 에만 있는 것: CHECK 6, 외래키 bp_code_id · created_by · updated_by.
+model Product {
+  /// 단위 상품 ID
+  productId           Int            @id @default(autoincrement()) @map("product_id")
+  /// BP — bp_codes FK
+  bpCodeId            Int            @map("bp_code_id")
+  /// 상품 코드 — PD+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)
+  productCode         String         @map("product_code")
+  /// 상품 유형 — 단일 · 세트. 세트는 연결 상품이 1줄 이상(앱 검사)
+  productType         ProductType    @default(SINGLE) @map("product_type")
+  /// 상품명 — 1~50자
+  name                String
+  /// 영어 이름 — 선택, 100자까지
+  nameEn              String?        @map("name_en")
+  /// 중국어 간체 이름 — 선택, 100자까지
+  nameZhHans          String?        @map("name_zh_hans")
+  /// 중국어 번체 이름 — 선택, 100자까지
+  nameZhHant          String?        @map("name_zh_hant")
+  /// 일본어 이름 — 선택, 100자까지
+  nameJa              String?        @map("name_ja")
+  /// 설명 — 1~200자, 필수
+  description         String
+  /// 과세 구분 — 과세(가격에 VAT 포함) · 면세 · 비과세
+  taxType             ProductTaxType @default(TAXABLE) @map("tax_type")
+  /// 표준가격 — 0 이상 원 단위 정수, 9자리까지. 0 은 무료. 가격 적용 순서의 마지막(PL-34)
+  standardPriceAmount Int            @map("standard_price_amount")
+  /// 활성 여부 — 처음 false(PL-13)
+  isActive            Boolean        @default(false) @map("is_active")
+  /// 전체 점포 여부 — 대상 점포(PL-15). true 면 표준 상품 리스트를 쓰는 모든 점포, false 면 product_store_mappings 의 점포만
+  isAllStores         Boolean        @default(true) @map("is_all_stores")
+  /// 처음 활성화 일시 — 비어 있을 때만 행을 지울 수 있다(PL-14)
+  firstActivatedAt    DateTime?      @map("first_activated_at") @db.Timestamptz(6)
+  /// 등록 일시
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy           Int            @map("created_by")
+  /// 최근 수정 일시
+  updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy           Int?           @map("updated_by")
+
+  productImageFiles    ProductImageFile[]    @relation("ProductImageFilesProduct")
+  productBadgeMappings ProductBadgeMapping[] @relation("ProductBadgeMappingsProduct")
+  components           ProductComponent[]    @relation("ProductComponentsProduct")
+  componentOf          ProductComponent[]    @relation("ProductComponentsComponentProduct")
+  productOptionSets    ProductOptionSet[]    @relation("ProductOptionSetsProduct")
+  productStoreMappings ProductStoreMapping[] @relation("ProductStoreMappingsProduct")
+  productListItems     ProductListItem[]     @relation("ProductListItemsProduct")
+  categoryProducts     CategoryProduct[]     @relation("CategoryProductsProduct")
+  priceListItems       PriceListItem[]       @relation("PriceListItemsProduct")
+  priceChangeHistories PriceChangeHistory[]  @relation("PriceChangeHistoriesProduct")
+  storeProductSettings StoreProductSetting[] @relation("StoreProductSettingsProduct")
+
+  @@unique([bpCodeId, productCode], map: "products_bp_code_id_product_code_key")
+  @@map("products")
+}
+
+/// 단위 상품 이미지 — 목록 이미지 1장(PL-11). 바꾸면 기존 행을 삭제 처리하고 새 행을 만든다.
+/// SQL 에만 있는 것: CHECK 2, 고유 인덱스 product_image_files_product_id_key, 외래키 created_by.
+model ProductImageFile {
+  /// 이미지 ID
+  productImageFileId Int                  @id @default(autoincrement()) @map("product_image_file_id")
+  /// 단위 상품 — products FK
+  productId          Int                  @map("product_id")
+  /// 파일 이름 — 1~255자
+  fileName           String               @map("file_name")
+  /// 파일 종류 — JPG · PNG
+  fileType           ProductImageFileType @map("file_type")
+  /// 파일 크기 — 5MB 이하
+  sizeBytes          Int                  @map("size_bytes")
+  /// 저장 위치 — 파일 저장소 키, 행마다 고유
+  storageKey         String               @map("storage_key")
+  /// 삭제 여부 — 교체 · 빼기 시 true
+  isDeleted          Boolean              @default(false) @map("is_deleted")
+  /// 등록 일시
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy          Int                  @map("created_by")
+
+  product Product @relation("ProductImageFilesProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_image_files_product_id_fkey")
+
+  @@unique([storageKey], map: "product_image_files_storage_key_key")
+  @@index([productId], map: "product_image_files_product_id_idx")
+  @@map("product_image_files")
+}
+
+/// 단위 상품 뱃지 매핑 — 상품에 단 뱃지 한 줄. 빼면 행을 지운다.
+/// SQL 에만 있는 것: 외래키 created_by.
+model ProductBadgeMapping {
+  /// 단위 상품 — products FK
+  productId      Int      @map("product_id")
+  /// 상품 뱃지 — product_badges FK, 같은 BP 의 뱃지. 새로 고르는 것은 활성만(앱 검사)
+  productBadgeId Int      @map("product_badge_id")
+  /// 등록 일시
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy      Int      @map("created_by")
+
+  product      Product      @relation("ProductBadgeMappingsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_badge_mappings_product_id_fkey")
+  productBadge ProductBadge @relation("ProductBadgeMappingsProductBadge", fields: [productBadgeId], references: [productBadgeId], onDelete: Restrict, onUpdate: NoAction, map: "product_badge_mappings_product_badge_id_fkey")
+
+  @@id([productId, productBadgeId])
+  @@index([productBadgeId], map: "product_badge_mappings_product_badge_id_idx")
+  @@map("product_badge_mappings")
+}
+
+/// 연결 상품 — 세트 상품을 이루는 단일 상품 한 줄(PL-46). 수량 칸이 없어 같은 상품이 두 개면 두 줄이다. 줄을 빼면 행과 그 줄의 옵션 SET 을 지운다.
+/// SQL 에만 있는 것: CHECK 2, 외래키 created_by.
+model ProductComponent {
+  /// 연결 상품 ID
+  productComponentId Int      @id @default(autoincrement()) @map("product_component_id")
+  /// 세트 상품 — products FK, product_type = SET(앱 검사)
+  productId          Int      @map("product_id")
+  /// 연결 상품 — products FK, product_type = SINGLE 만(앱 검사)
+  componentProductId Int      @map("component_product_id")
+  /// 표시 순서 — 1부터. 같은 상품의 묶음 번호(「아메리카노 1」)를 이 순서로 매긴다
+  displayOrder       Int      @map("display_order")
+  /// 등록 일시
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy          Int      @map("created_by")
+
+  product          Product @relation("ProductComponentsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_components_product_id_fkey")
+  componentProduct Product @relation("ProductComponentsComponentProduct", fields: [componentProductId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_components_component_product_id_fkey")
+
+  productOptionSets ProductOptionSet[] @relation("ProductOptionSetsProductComponent")
+
+  @@index([productId], map: "product_components_product_id_idx")
+  @@index([componentProductId], map: "product_components_component_product_id_idx")
+  @@map("product_components")
+}
+
+/// 옵션 SET — 단위 상품의 옵션 묶음(PL-12). 세트 상품은 연결 줄을 비우면 세트 공통, 채우면 그 연결 줄의 묶음이다(PL-47).
+/// SQL 에만 있는 것: CHECK 2, 외래키 created_by · updated_by.
+model ProductOptionSet {
+  /// 옵션 SET ID
+  productOptionSetId Int      @id @default(autoincrement()) @map("product_option_set_id")
+  /// 단위 상품 — products FK
+  productId          Int      @map("product_id")
+  /// 연결 상품 — product_components FK, 비면 세트 공통(단일 상품은 늘 비움). 그 상품의 연결 줄이어야 한다(앱 검사)
+  productComponentId Int?     @map("product_component_id")
+  /// SET 이름 — 1~30자
+  name               String
+  /// 필수선택 여부
+  isRequired         Boolean  @default(false) @map("is_required")
+  /// 다중선택 여부 — false 면 한 옵션만 고른다
+  isMultiple         Boolean  @default(false) @map("is_multiple")
+  /// 노출 순서 — 1부터
+  displayOrder       Int      @map("display_order")
+  /// 사용 여부
+  isActive           Boolean  @default(true) @map("is_active")
+  /// 등록 일시
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy          Int      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy          Int?     @map("updated_by")
+
+  product          Product           @relation("ProductOptionSetsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_option_sets_product_id_fkey")
+  productComponent ProductComponent? @relation("ProductOptionSetsProductComponent", fields: [productComponentId], references: [productComponentId], onDelete: Restrict, onUpdate: NoAction, map: "product_option_sets_product_component_id_fkey")
+
+  productOptions ProductOption[] @relation("ProductOptionsProductOptionSet")
+
+  @@index([productId], map: "product_option_sets_product_id_idx")
+  @@index([productComponentId], map: "product_option_sets_product_component_id_idx")
+  @@map("product_option_sets")
+}
+
+/// 옵션 — 옵션 SET 안의 옵션 한 줄 — 어떤 옵션 상품을 얼마에 넣는지(PL-12 · 44 · 45).
+/// SQL 에만 있는 것: CHECK 4, product_options_product_option_set_id_default_excl(EXCLUDE, 커밋 때 검사), 외래키 created_by · updated_by.
+model ProductOption {
+  /// 옵션 ID
+  productOptionId    Int      @id @default(autoincrement()) @map("product_option_id")
+  /// 옵션 SET — product_option_sets FK
+  productOptionSetId Int      @map("product_option_set_id")
+  /// 옵션 상품 — option_products FK, 한 SET 안 고유
+  optionProductId    Int      @map("option_product_id")
+  /// 추가 가격 — 0 이상, 9자리까지. 옵션 상품의 기본 추가 가격을 복사해 채우고 비우면 0원
+  extraPriceAmount   Int      @map("extra_price_amount")
+  /// 추가 가격 직접 수정 여부 — false 인 줄만 옵션 상품의 기본 추가 가격을 바꿀 때 함께 바뀐다(PL-45 잠정)
+  isPriceOverridden  Boolean  @default(false) @map("is_price_overridden")
+  /// 최대 수량 — 1~99(잠정). 비면 수량 선택 없음
+  maxQuantity        Int?     @map("max_quantity")
+  /// 기본 수량 — 최대 수량이 있는 기본 선택 옵션만, 1~최대 수량. 이만큼은 상품 금액에 들어 있다
+  defaultQuantity    Int?     @map("default_quantity")
+  /// 기본 선택 여부 — SET 마다 하나
+  isDefault          Boolean  @default(false) @map("is_default")
+  /// 노출 순서 — 1부터
+  displayOrder       Int      @map("display_order")
+  /// 사용 여부 — 끄면 부가서비스에 보이지 않는다
+  isActive           Boolean  @default(true) @map("is_active")
+  /// 등록 일시
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy          Int      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy          Int?     @map("updated_by")
+
+  productOptionSet ProductOptionSet @relation("ProductOptionsProductOptionSet", fields: [productOptionSetId], references: [productOptionSetId], onDelete: Restrict, onUpdate: NoAction, map: "product_options_product_option_set_id_fkey")
+  optionProduct    OptionProduct    @relation("ProductOptionsOptionProduct", fields: [optionProductId], references: [optionProductId], onDelete: Restrict, onUpdate: NoAction, map: "product_options_option_product_id_fkey")
+
+  storeProductSettings StoreProductSetting[] @relation("StoreProductSettingsProductOption")
+
+  @@unique([productOptionSetId, optionProductId], map: "product_options_product_option_set_id_option_product_id_key")
+  @@index([optionProductId], map: "product_options_option_product_id_idx")
+  @@map("product_options")
+}
+
+/// 단위 상품 점포 매핑 — 단위 상품의 대상 점포(PL-15). products.is_all_stores 가 false 일 때만 행을 둔다. 풀면 행을 지운다.
+/// SQL 에만 있는 것: 외래키 created_by.
+model ProductStoreMapping {
+  /// 단위 상품 — products FK
+  productId Int      @map("product_id")
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)
+  storeId   Int      @map("store_id")
+  /// 등록 일시
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy Int      @map("created_by")
+
+  product Product @relation("ProductStoreMappingsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_store_mappings_product_id_fkey")
+  store   Store   @relation("ProductStoreMappingsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "product_store_mappings_store_id_fkey")
+
+  @@id([productId, storeId])
+  @@index([storeId], map: "product_store_mappings_store_id_idx")
+  @@map("product_store_mappings")
+}
+
+/// 상품 리스트 — 단위 상품을 묶어 점포에 통째로 적용하는 단위(PL-16). 표준 상품 리스트(is_standard)는 BP 마다 한 줄이고 늘 활성, 지울 수 없다.
+/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 product_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
+model ProductList {
+  /// 상품 리스트 ID
+  productListId Int      @id @default(autoincrement()) @map("product_list_id")
+  /// BP — bp_codes FK
+  bpCodeId      Int      @map("bp_code_id")
+  /// 표준 상품 리스트 여부 — true 인 행은 BP 마다 하나
+  isStandard    Boolean  @default(false) @map("is_standard")
+  /// 리스트명 — 1~50자
+  name          String
+  /// 활성 여부 — 처음 false. 표준은 늘 true
+  isActive      Boolean  @default(false) @map("is_active")
+  /// 삭제 여부 — 점포에 매핑된 리스트는 지울 수 없다(PL-19, 앱 검사)
+  isDeleted     Boolean  @default(false) @map("is_deleted")
+  /// 등록 일시
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK. BP 가 생길 때 만든 표준 상품 리스트는 NULL
+  createdBy     Int?     @map("created_by")
+  /// 최근 수정 일시
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy     Int?     @map("updated_by")
+
+  productListItems     ProductListItem[]     @relation("ProductListItemsProductList")
+  categoryList         CategoryList?         @relation("CategoryListsProductList")
+  priceLists           PriceList[]           @relation("PriceListsProductList")
+  storeProductLists    StoreProductList[]    @relation("StoreProductListsProductList")
+  productListSchedules ProductListSchedule[] @relation("ProductListSchedulesProductList")
+
+  @@index([bpCodeId], map: "product_lists_bp_code_id_idx")
+  @@map("product_lists")
+}
+
+/// 상품 리스트 상품 — 상품 리스트에 담은 단위 상품(N:N). 빼면 행과 그 리스트의 가격 줄 · 카테고리 배정을 지운다(PL-18).
+/// SQL 에만 있는 것: 외래키 created_by.
+model ProductListItem {
+  /// 상품 리스트 — product_lists FK
+  productListId Int      @map("product_list_id")
+  /// 단위 상품 — products FK
+  productId     Int      @map("product_id")
+  /// 등록 일시
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy     Int      @map("created_by")
+
+  productList ProductList @relation("ProductListItemsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_items_product_list_id_fkey")
+  product     Product     @relation("ProductListItemsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_items_product_id_fkey")
+
+  @@id([productListId, productId])
+  @@index([productId], map: "product_list_items_product_id_idx")
+  @@map("product_list_items")
+}
+
+/// 카테고리 리스트 — 분류 트리 한 벌. 표준 카테고리는 BP 마다 하나(PL-23), 나머지는 상품 리스트와 1:1(PL-25). 지우면 행과 분류 · 배정을 지운다(PL-27).
+/// SQL 에만 있는 것: CHECK 4, 고유 인덱스 category_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
+model CategoryList {
+  /// 카테고리 리스트 ID
+  categoryListId   Int      @id @default(autoincrement()) @map("category_list_id")
+  /// BP — bp_codes FK
+  bpCodeId         Int      @map("bp_code_id")
+  /// 표준 카테고리 여부 — true 인 행은 BP 마다 하나
+  isStandard       Boolean  @default(false) @map("is_standard")
+  /// 상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리면 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)
+  productListId    Int?     @map("product_list_id")
+  /// 리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)
+  categoryListCode String   @map("category_list_code")
+  /// 리스트명 — 1~30자, BP 안 고유(글자 그대로 비교). 표준은 「표준 카테고리」
+  name             String
+  /// 사용 여부
+  isActive         Boolean  @default(true) @map("is_active")
+  /// 등록 일시
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK. BP 가 생길 때 만든 표준 카테고리는 NULL
+  createdBy        Int?     @map("created_by")
+  /// 최근 수정 일시
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy        Int?     @map("updated_by")
+
+  productList ProductList? @relation("CategoryListsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "category_lists_product_list_id_fkey")
+
+  categories Category[] @relation("CategoriesCategoryList")
+
+  @@unique([bpCodeId, categoryListCode], map: "category_lists_bp_code_id_category_list_code_key")
+  @@unique([productListId], map: "category_lists_product_list_id_key")
+  @@unique([bpCodeId, name], map: "category_lists_bp_code_id_name_key")
+  @@map("category_lists")
+}
+
+/// 분류 — 카테고리 리스트 안의 분류 하나. 2단계까지(PL-20). 지우면 행과 하위 분류 · 배정을 지운다(PL-27).
+/// SQL 에만 있는 것: CHECK 5, 외래키 created_by · updated_by.
+model Category {
+  /// 분류 ID
+  categoryId       Int      @id @default(autoincrement()) @map("category_id")
+  /// 카테고리 리스트 — category_lists FK
+  categoryListId   Int      @map("category_list_id")
+  /// 상위 분류 — categories FK, 1단계는 비움. 같은 리스트의 1단계만(앱 검사)
+  parentCategoryId Int?     @map("parent_category_id")
+  /// 단계 — 1 · 2
+  depth            Int
+  /// 분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리. 자동 채번, 변경 불가. BP 안 모든 리스트에 걸쳐 이어 세고, 지운 코드도 다시 쓰지 않는다(앱 채번)
+  categoryCode     String   @map("category_code")
+  /// 분류명 — 1~30자
+  name             String
+  /// 사용 여부 — 미사용 분류에도 배정할 수 있다
+  isActive         Boolean  @default(true) @map("is_active")
+  /// 노출 순서 — 형제 분류 사이, 1부터
+  displayOrder     Int      @map("display_order")
+  /// 등록 일시
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy        Int      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy        Int?     @map("updated_by")
+
+  categoryList   CategoryList @relation("CategoriesCategoryList", fields: [categoryListId], references: [categoryListId], onDelete: Restrict, onUpdate: NoAction, map: "categories_category_list_id_fkey")
+  parentCategory Category?    @relation("CategoriesParentCategory", fields: [parentCategoryId], references: [categoryId], onDelete: Restrict, onUpdate: NoAction, map: "categories_parent_category_id_fkey")
+
+  children              Category[]             @relation("CategoriesParentCategory")
+  categoryProducts      CategoryProduct[]      @relation("CategoryProductsCategory")
+  storeCategorySettings StoreCategorySetting[] @relation("StoreCategorySettingsCategory")
+
+  @@unique([categoryListId, categoryCode], map: "categories_category_list_id_category_code_key")
+  @@index([parentCategoryId], map: "categories_parent_category_id_idx")
+  @@map("categories")
+}
+
+/// 분류 상품 배정 — 분류에 배정한 단위 상품(PL-22, N:N). 빼면 행을 지운다.
+/// SQL 에만 있는 것: CHECK 1, 외래키 created_by.
+model CategoryProduct {
+  /// 분류 — categories FK
+  categoryId   Int      @map("category_id")
+  /// 단위 상품 — products FK
+  productId    Int      @map("product_id")
+  /// 노출 순서 — 분류 안 상품 순서, 1부터. 새로 배정한 상품은 맨 아래
+  displayOrder Int      @map("display_order")
+  /// 등록 일시
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy    Int      @map("created_by")
+
+  category Category @relation("CategoryProductsCategory", fields: [categoryId], references: [categoryId], onDelete: Restrict, onUpdate: NoAction, map: "category_products_category_id_fkey")
+  product  Product  @relation("CategoryProductsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "category_products_product_id_fkey")
+
+  @@id([categoryId, productId])
+  @@index([productId], map: "category_products_product_id_idx")
+  @@map("category_products")
+}
+
+/// 가격 리스트 — 상품 리스트 하나에 붙는 가격표(PL-31). 상품 리스트 · 유형은 등록 뒤 바꾸지 않는다. 논리 삭제.
+/// SQL 에만 있는 것: CHECK 3, 외래키 bp_code_id · created_by · updated_by.
+model PriceList {
+  /// 가격 리스트 ID
+  priceListId          Int           @id @default(autoincrement()) @map("price_list_id")
+  /// BP — bp_codes FK
+  bpCodeId             Int           @map("bp_code_id")
+  /// 상품 리스트 — product_lists FK, 변경 불가. 표준 상품 리스트에는 프로모션만(앱 검사)
+  productListId        Int           @map("product_list_id")
+  /// 가격 리스트 유형 — 일반 · 프로모션, 변경 불가
+  priceListType        PriceListType @map("price_list_type")
+  /// 가격 리스트 이름 — 1~30자
+  name                 String
+  /// 시작일 — 프로모션만 필수, 일반은 비움
+  startDate            DateTime?     @map("start_date") @db.Date
+  /// 종료일 — 프로모션만 필수, 시작일 이후(같은 날 포함). 상태는 기간으로 셈한다(PL-35)
+  endDate              DateTime?     @map("end_date") @db.Date
+  /// 기준 가격 리스트 — price_lists FK. 프로모션만, 같은 상품 리스트의 일반(앱 검사). 비면 표준가격
+  referencePriceListId Int?          @map("reference_price_list_id")
+  /// 삭제 여부
+  isDeleted            Boolean       @default(false) @map("is_deleted")
+  /// 등록 일시
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy            Int           @map("created_by")
+  /// 최근 수정 일시
+  updatedAt            DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy            Int?          @map("updated_by")
+
+  productList        ProductList @relation("PriceListsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "price_lists_product_list_id_fkey")
+  referencePriceList PriceList?  @relation("PriceListsReferencePriceList", fields: [referencePriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "price_lists_reference_price_list_id_fkey")
+
+  referencingPriceLists PriceList[]           @relation("PriceListsReferencePriceList")
+  priceListItems        PriceListItem[]       @relation("PriceListItemsPriceList")
+  priceChangeHistories  PriceChangeHistory[]  @relation("PriceChangeHistoriesPriceList")
+  generalSchedules      ProductListSchedule[] @relation("ProductListSchedulesGeneralPriceList")
+  promotionSchedules    ProductListSchedule[] @relation("ProductListSchedulesPromotionPriceList")
+
+  @@index([bpCodeId], map: "price_lists_bp_code_id_idx")
+  @@index([productListId], map: "price_lists_product_list_id_idx")
+  @@index([referencePriceListId], map: "price_lists_reference_price_list_id_idx")
+  @@map("price_lists")
+}
+
+/// 가격 줄 — 가격 리스트의 상품 하나의 기본 가격(PL-32). 가격을 적어 저장해야 행이 생긴다(PL-18).
+/// SQL 에만 있는 것: CHECK 1, 외래키 created_by · updated_by.
+model PriceListItem {
+  /// 가격 줄 ID
+  priceListItemId Int      @id @default(autoincrement()) @map("price_list_item_id")
+  /// 가격 리스트 — price_lists FK
+  priceListId     Int      @map("price_list_id")
+  /// 단위 상품 — products FK
+  productId       Int      @map("product_id")
+  /// 기본 가격 — 0 이상, 9자리까지. 비면 다음 순위 가격, 0 은 무료(PL-33)
+  basePriceAmount Int?     @map("base_price_amount")
+  /// 등록 일시
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy       Int      @map("created_by")
+  /// 최근 수정 일시
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy       Int?     @map("updated_by")
+
+  priceList PriceList @relation("PriceListItemsPriceList", fields: [priceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "price_list_items_price_list_id_fkey")
+  product   Product   @relation("PriceListItemsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "price_list_items_product_id_fkey")
+
+  priceListItemServicePrices PriceListItemServicePrice[] @relation("PriceListItemServicePricesPriceListItem")
+
+  @@unique([priceListId, productId], map: "price_list_items_price_list_id_product_id_key")
+  @@index([productId], map: "price_list_items_product_id_idx")
+  @@map("price_list_items")
+}
+
+/// 부가서비스별 가격 — 프로모션 가격 줄의 부가서비스별 칸(PL-32, 일반은 없음 — 앱 검사). 비우면 행을 지운다.
+/// SQL 에만 있는 것: CHECK 2, 외래키 updated_by.
+model PriceListItemServicePrice {
+  /// 가격 줄 — price_list_items FK
+  priceListItemId Int      @map("price_list_item_id")
+  /// 부가서비스 코드 — 공통코드 SERVICE
+  serviceCode     String   @map("service_code")
+  /// 가격 — 0 이상, 9자리까지. 0 은 무료
+  priceAmount     Int      @map("price_amount")
+  /// 최근 수정 일시
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy       Int      @map("updated_by")
+
+  priceListItem PriceListItem @relation("PriceListItemServicePricesPriceListItem", fields: [priceListItemId], references: [priceListItemId], onDelete: Restrict, onUpdate: NoAction, map: "price_list_item_service_prices_price_list_item_id_fkey")
+
+  @@id([priceListItemId, serviceCode])
+  @@map("price_list_item_service_prices")
+}
+
+/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.
+/// SQL 에만 있는 것: CHECK 5, 외래키 changed_by.
+model PriceChangeHistory {
+  /// 변경 이력 ID
+  priceChangeHistoryId Int      @id @default(autoincrement()) @map("price_change_history_id")
+  /// 단위 상품 — products FK
+  productId            Int      @map("product_id")
+  /// 가격 리스트 — price_lists FK, 비면 표준가격 변경
+  priceListId          Int?     @map("price_list_id")
+  /// 부가서비스 코드 — 공통코드 SERVICE, 비면 기본 가격(표준가격)
+  serviceCode          String?  @map("service_code")
+  /// 이전 값 — 비면 빈 칸이었다
+  beforeAmount         Int?     @map("before_amount")
+  /// 새 값 — 비면 빈 칸으로 바꿨다. 표준가격은 비울 수 없어 늘 있다
+  afterAmount          Int?     @map("after_amount")
+  /// 변경 일시
+  changedAt            DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+  /// 변경자 — admin_accounts FK
+  changedBy            Int      @map("changed_by")
+
+  product   Product    @relation("PriceChangeHistoriesProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "price_change_histories_product_id_fkey")
+  priceList PriceList? @relation("PriceChangeHistoriesPriceList", fields: [priceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "price_change_histories_price_list_id_fkey")
+
+  @@index([productId, changedAt], map: "price_change_histories_product_id_changed_at_idx")
+  @@index([priceListId, changedAt], map: "price_change_histories_price_list_id_changed_at_idx")
+  @@map("price_change_histories")
+}
+
+/// 점포 적용 — 점포의 점포 적용 한 줄(점포와 1:1, PL-40). 칸이 수정 기록뿐이라 둘지는 1팀 확인이 남아 있다(front ERD).
+/// SQL 에만 있는 것: 외래키 updated_by.
+model StoreMasterDataSetting {
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않는다(앱 검사)
+  storeId   Int      @id @map("store_id")
+  /// 최근 수정 일시
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy Int?     @map("updated_by")
+
+  store Store @relation("StoreMasterDataSettingsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_master_data_settings_store_id_fkey")
+
+  @@map("store_master_data_settings")
+}
+
+/// 점포 상품 리스트 — 점포가 쓸 수 있는 상품 리스트 매핑(PL-17). 표준 상품 리스트는 매핑이 필요 없어 넣지 않는다(앱 검사). 풀면 행을 지운다.
+/// SQL 에만 있는 것: 외래키 created_by.
+model StoreProductList {
+  /// 점포 상품 리스트 ID
+  storeProductListId Int      @id @default(autoincrement()) @map("store_product_list_id")
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)
+  storeId            Int      @map("store_id")
+  /// 상품 리스트 — product_lists FK
+  productListId      Int      @map("product_list_id")
+  /// 카테고리 사용 여부 — false 면 그 리스트 상품을 분류 없이 보인다(쟁점 3)
+  isCategoryUsed     Boolean  @default(true) @map("is_category_used")
+  /// 등록 일시
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK
+  createdBy          Int      @map("created_by")
+
+  store       Store       @relation("StoreProductListsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_lists_store_id_fkey")
+  productList ProductList @relation("StoreProductListsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_lists_product_list_id_fkey")
+
+  @@unique([storeId, productListId], map: "store_product_lists_store_id_product_list_id_key")
+  @@index([productListId], map: "store_product_lists_product_list_id_idx")
+  @@map("store_product_lists")
+}
+
+/// 점포 상품 리스트 노출 — 점포의 기본 상품 리스트 하나와 기간 상품 리스트들, 줄마다 일반 · 프로모션 가격 리스트(PL-17 · 36).
+/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 product_list_schedules_store_id_default_key, 외래키 created_by · updated_by.
+model ProductListSchedule {
+  /// 노출 ID
+  productListScheduleId Int             @id @default(autoincrement()) @map("product_list_schedule_id")
+  /// 점포 — stores FK. 본사 점포(is_hq)는 넣지 않고, 폐점 점포는 새로 넣지 않는다 — 폐점 전 행은 남는다(앱 검사, PL-3)
+  storeId               Int             @map("store_id")
+  /// 상품 리스트 — product_lists FK. 표준이거나 그 점포에 매핑된 리스트(앱 검사)
+  productListId         Int             @map("product_list_id")
+  /// 노출 역할 — 기본은 점포마다 하나, 기간은 여럿
+  listRole              ProductListRole @map("list_role")
+  /// 시작일 — 기간만 필수
+  startDate             DateTime?       @map("start_date") @db.Date
+  /// 종료일 — 기간만 필수, 시작일 이후(같은 날 포함)
+  endDate               DateTime?       @map("end_date") @db.Date
+  /// 일반 가격 리스트 — price_lists FK, 그 상품 리스트의 일반(앱 검사). 비면 표준가격
+  generalPriceListId    Int?            @map("general_price_list_id")
+  /// 프로모션 가격 리스트 — price_lists FK, 그 상품 리스트의 프로모션(앱 검사). 비면 일반 가격
+  promotionPriceListId  Int?            @map("promotion_price_list_id")
+  /// 등록 일시
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK. 자동으로 넣은 기본 줄은 NULL
+  createdBy             Int?            @map("created_by")
+  /// 최근 수정 일시
+  updatedAt             DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy             Int?            @map("updated_by")
+
+  store              Store       @relation("ProductListSchedulesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedules_store_id_fkey")
+  productList        ProductList @relation("ProductListSchedulesProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedules_product_list_id_fkey")
+  generalPriceList   PriceList?  @relation("ProductListSchedulesGeneralPriceList", fields: [generalPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedules_general_price_list_id_fkey")
+  promotionPriceList PriceList?  @relation("ProductListSchedulesPromotionPriceList", fields: [promotionPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedules_promotion_price_list_id_fkey")
+
+  @@index([storeId], map: "product_list_schedules_store_id_idx")
+  @@index([productListId], map: "product_list_schedules_product_list_id_idx")
+  @@index([generalPriceListId], map: "product_list_schedules_general_price_list_id_idx")
+  @@index([promotionPriceListId], map: "product_list_schedules_promotion_price_list_id_idx")
+  @@map("product_list_schedules")
+}
+
+/// 점포 상품 설정 — 점포가 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.
+/// SQL 에만 있는 것: 고유 인덱스 store_product_settings_store_product_option_key, 외래키 updated_by.
+model StoreProductSetting {
+  /// 점포 상품 설정 ID
+  storeProductSettingId Int      @id @default(autoincrement()) @map("store_product_setting_id")
+  /// 점포 — stores FK
+  storeId               Int      @map("store_id")
+  /// 단위 상품 — products FK
+  productId             Int      @map("product_id")
+  /// 옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사). 옵션 상품 id(option_product_id)가 아니다
+  productOptionId       Int?     @map("product_option_id")
+  /// 품절 여부 — 모든 부가서비스에 같이 적용
+  isSoldOut             Boolean  @default(false) @map("is_sold_out")
+  /// 최근 수정 일시
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy             Int      @map("updated_by")
+
+  store         Store          @relation("StoreProductSettingsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_store_id_fkey")
+  product       Product        @relation("StoreProductSettingsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_id_fkey")
+  productOption ProductOption? @relation("StoreProductSettingsProductOption", fields: [productOptionId], references: [productOptionId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_option_id_fkey")
+
+  storeProductServiceSettings StoreProductServiceSetting[] @relation("StoreProductServiceSettingsStoreProductSetting")
+
+  @@index([productId], map: "store_product_settings_product_id_idx")
+  @@index([productOptionId], map: "store_product_settings_product_option_id_idx")
+  @@map("store_product_settings")
+}
+
+/// 부가서비스별 판매 상태 — 점포 상품 설정 한 줄의 부가서비스별 판매 상태(PL-41). 행이 없으면 판매다.
+/// SQL 에만 있는 것: CHECK 1, 외래키 updated_by.
+model StoreProductServiceSetting {
+  /// 점포 상품 설정 — store_product_settings FK
+  storeProductSettingId Int      @map("store_product_setting_id")
+  /// 부가서비스 코드 — 공통코드 SERVICE
+  serviceCode           String   @map("service_code")
+  /// 판매 여부 — false 면 판매 중지
+  isOnSale              Boolean  @map("is_on_sale")
+  /// 최근 수정 일시
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy             Int      @map("updated_by")
+
+  storeProductSetting StoreProductSetting @relation("StoreProductServiceSettingsStoreProductSetting", fields: [storeProductSettingId], references: [storeProductSettingId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_service_settings_store_product_setting_id_fkey")
+
+  @@id([storeProductSettingId, serviceCode])
+  @@map("store_product_service_settings")
+}
+
+/// 점포 분류 사용 — 점포가 분류마다 정하는 사용 여부(PL-41). 행이 없으면 사용이다.
+/// SQL 에만 있는 것: 외래키 updated_by.
+model StoreCategorySetting {
+  /// 점포 — stores FK
+  storeId    Int      @map("store_id")
+  /// 분류 — categories FK
+  categoryId Int      @map("category_id")
+  /// 사용 여부
+  isUsed     Boolean  @map("is_used")
+  /// 최근 수정 일시
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// 수정자 — admin_accounts FK
+  updatedBy  Int      @map("updated_by")
+
+  store    Store    @relation("StoreCategorySettingsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_category_settings_store_id_fkey")
+  category Category @relation("StoreCategorySettingsCategory", fields: [categoryId], references: [categoryId], onDelete: Restrict, onUpdate: NoAction, map: "store_category_settings_category_id_fkey")
+
+  @@id([storeId, categoryId])
+  @@index([categoryId], map: "store_category_settings_category_id_idx")
+  @@map("store_category_settings")
 }
