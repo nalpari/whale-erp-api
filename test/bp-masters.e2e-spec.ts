@@ -261,6 +261,20 @@ describe('BP 마스터 계정 관리 (e2e, DB)', () => {
       bpCodeIds.push(bpCodeId);
     });
 
+    it('기본 상품 뱃지 다섯을 활성으로 넣었다', async () => {
+      const badges = await prisma.productBadge.findMany({
+        where: { bpCodeId, isActive: true, isDeleted: false },
+        orderBy: { productBadgeId: 'asc' },
+      });
+      expect(badges.map((b) => b.name)).toEqual([
+        'NEW',
+        'BEST',
+        'EVENT',
+        'HOT',
+        'ICED',
+      ]);
+    });
+
     it('플랫폼제공 공통코드를 새 BP 로 복사했다', async () => {
       const [copied, originals] = await Promise.all([
         prisma.codeItem.count({ where: { bpCode } }),

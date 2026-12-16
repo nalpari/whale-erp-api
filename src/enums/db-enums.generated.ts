@@ -260,6 +260,10 @@ export const DB_ENUMS: EnumSource = {
     ['SUCCEEDED', '성공'],
     ['FAILED', '실패'],
   ],
+  ProductBadgeClass: [
+    ['MARKETING', '마케팅'],
+    ['ATTRIBUTE', '속성'],
+  ],
   PublicHolidaySource: [
     ['RULE', '규칙 계산'],
     ['PUBLIC_API', '공식 API'],
