@@ -20016,7 +20016,7 @@
             "name": "unusedOnly",
             "required": false,
             "in": "query",
-            "description": "true 면 어느 단위 상품에도 쓰지 않는 옵션만 — 단위 상품 API 가 아직 없어 지금은 거르지 않는다",
+            "description": "true 면 어느 단위 상품에도 쓰지 않는 옵션만",
             "schema": {
               "type": "boolean"
             }
@@ -20461,7 +20461,7 @@
             "bearer": []
           }
         ],
-        "summary": "수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다.",
+        "summary": "수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. 추가 가격을 바꾸면 그 상품에서 따로 바꾸지 않은 옵션 줄에도 반영한다.",
         "tags": [
           "OptionProducts"
         ]
@@ -20499,6 +20499,9 @@
           },
           "404": {
             "description": "없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "쓰는 단위 상품이 있음"
           }
         },
         "security": [
@@ -21072,6 +21075,1215 @@
         "summary": "목록 줄 스위치로 활성 · 비활성",
         "tags": [
           "ProductBadges"
+        ]
+      }
+    },
+    "/products/lists": {
+      "get": {
+        "operationId": "ProductListsController_list",
+        "parameters": [
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "찾는 글자 — 공백 · 대소문자를 무시하고 들어 있으면 나온다",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          },
+          {
+            "name": "isActive",
+            "required": false,
+            "in": "query",
+            "description": "상태 — true 활성 · false 비활성, 주지 않으면 전체",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "쪽 번호 — 1부터",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000000,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": true,
+            "in": "query",
+            "description": "한 쪽 건수 — 50 · 100, 기본 50",
+            "schema": {
+              "default": 50,
+              "type": "number",
+              "enum": [
+                50,
+                100
+              ]
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductListPageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "목록. 최근 등록이 위, 한 쪽 50 · 100건. 표준 상품 리스트는 나오지 않는다.",
+        "tags": [
+          "ProductLists"
+        ]
+      },
+      "post": {
+        "operationId": "ProductListsController_create",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateProductListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "등록 — 이름만 받아 비활성으로 만든다. 상품과 점포는 상세에서 넣는다.",
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
+    "/products/lists/{id}": {
+      "get": {
+        "operationId": "ProductListsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductListDetailResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProductLists"
+        ]
+      },
+      "put": {
+        "operationId": "ProductListsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "그 사이 다른 관리자가 고침"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "이름 수정.",
+        "tags": [
+          "ProductLists"
+        ]
+      },
+      "delete": {
+        "operationId": "ProductListsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "적용 점포가 있음(폐점한 점포 포함)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 지운다. 상품은 남는다.",
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
+    "/products/lists/{id}/active": {
+      "patch": {
+        "operationId": "ProductListsController_changeActive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeActiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
+    "/products/lists/{id}/products/{productId}": {
+      "put": {
+        "operationId": "ProductListsController_addProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "상품 담기. 이미 담겨 있으면 그대로다.",
+        "tags": [
+          "ProductLists"
+        ]
+      },
+      "delete": {
+        "operationId": "ProductListsController_removeProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "상품 빼기 — 이 리스트의 가격과 카테고리 배정이 함께 빠진다. 담겨 있지 않으면 그대로다.",
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
+    "/products/lists/{id}/stores": {
+      "put": {
+        "operationId": "ProductListsController_updateStores",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductListStoresDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "그 사이 다른 관리자가 고침"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "적용 점포 — 전체를 보낸다. 뺀 점포는 이 리스트의 기간 노출이 지워지고 기본 리스트였으면 표준으로 돌아간다.",
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
+    "/products": {
+      "get": {
+        "operationId": "ProductsController_list",
+        "parameters": [
+          {
+            "name": "productType",
+            "required": false,
+            "in": "query",
+            "description": "상품 유형 — 세트에 넣을 상품을 찾을 때는 SINGLE",
+            "schema": {
+              "$ref": "#/components/schemas/ProductType"
+            }
+          },
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "description": "표준 카테고리의 분류 ID — 그 분류나 그 아래 분류에 배정된 상품. 미사용 분류의 배정은 세지 않는다",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "unassignedOnly",
+            "required": false,
+            "in": "query",
+            "description": "true 면 미배정만 — 표준 카테고리가 없거나 배정된 분류가 모두 미사용인 상품",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "찾는 글자 — 공백 · 대소문자를 무시하고 들어 있으면 나온다",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          },
+          {
+            "name": "isActive",
+            "required": false,
+            "in": "query",
+            "description": "상태 — true 활성 · false 비활성, 주지 않으면 전체",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "쪽 번호 — 1부터",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000000,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": true,
+            "in": "query",
+            "description": "한 쪽 건수 — 50 · 100, 기본 50",
+            "schema": {
+              "default": 50,
+              "type": "number",
+              "enum": [
+                50,
+                100
+              ]
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "목록. 최근 등록이 위, 한 쪽 50 · 100건. 세트에 넣을 상품을 찾을 때는 `productType=SINGLE` 로 부른다.",
+        "tags": [
+          "Products"
+        ]
+      },
+      "post": {
+        "operationId": "ProductsController_create",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "미사용 카테고리 · 비활성 뱃지나 옵션 상품을 새로 고름"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "등록. 비활성으로 만들고 상품 코드는 서버가 매긴다(PD+6자리, BP 마다). 이미지는 등록한 뒤 이미지 경로로 올린다.",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/choices": {
+      "get": {
+        "operationId": "ProductsController_choices",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductChoicesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "등록 · 수정 화면의 선택지 — 카테고리 · 뱃지 · 옵션 상품 · 점포.",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/{id}": {
+      "get": {
+        "operationId": "ProductsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetailResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Products"
+        ]
+      },
+      "put": {
+        "operationId": "ProductsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "그 사이 다른 관리자가 고침 · 세트에 들어 있는 상품을 세트 상품으로 바꿈 · 미사용 카테고리 · 비활성 뱃지나 옵션 상품을 새로 고름"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "수정. 화면 전체를 보낸다 — 빠진 옵션 묶음 · 옵션 · 연결 상품 줄은 지운다. 상태는 상태 경로로 바꾼다.",
+        "tags": [
+          "Products"
+        ]
+      },
+      "delete": {
+        "operationId": "ProductsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "활성화한 적이 있음 · 세트 상품에 들어 있음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "삭제. 한 번도 활성화하지 않았고 세트에 들어 있지 않은 상품만 — 가격 · 배정 · 이미지까지 실제로 지운다.",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/{id}/active": {
+      "patch": {
+        "operationId": "ProductsController_changeActive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeActiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "활성 · 비활성. 처음 활성으로 바꾸면 그 뒤로는 지울 수 없다.",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/{id}/stores": {
+      "put": {
+        "operationId": "ProductsController_updateStores",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductStoresDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "그 사이 다른 관리자가 고침"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "상세의 [대상 점포 설정].",
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/{id}/image": {
+      "put": {
+        "operationId": "ProductsController_putImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "첨부파일 저장소가 설정되지 않았거나 올리기에 실패함"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "목록 이미지 올리기 · 바꾸기 — multipart 의 `file` 한 개, JPG · PNG 5MB 이하. 상품의 새 updatedAt 을 함께 준다.",
+        "tags": [
+          "Products"
+        ]
+      },
+      "delete": {
+        "operationId": "ProductsController_removeImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateProductResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 카테고리 · 뱃지 · 옵션 · 점포 · 연결 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "목록 이미지 빼기. 이미지가 없으면 그대로다.",
+        "tags": [
+          "Products"
         ]
       }
     }
@@ -43038,7 +44250,7 @@
           },
           "productCount": {
             "type": "number",
-            "description": "쓰는 단위 상품 수 — 단위 상품 API 가 아직 없어 지금은 늘 0"
+            "description": "쓰는 단위 상품 수"
           },
           "updatedAt": {
             "format": "date-time",
@@ -43070,7 +44282,7 @@
           },
           "unused": {
             "type": "number",
-            "description": "어느 상품에도 안 쓰는 옵션 — 단위 상품 API 가 아직 없어 지금은 all 과 같다"
+            "description": "어느 상품에도 안 쓰는 옵션"
           }
         },
         "required": [
@@ -43253,7 +44465,7 @@
           },
           "productCount": {
             "type": "number",
-            "description": "쓰는 단위 상품 수 — 단위 상품 API 가 아직 없어 지금은 늘 0"
+            "description": "쓰는 단위 상품 수"
           },
           "updatedAt": {
             "format": "date-time",
@@ -43269,7 +44481,7 @@
             "description": "즐겨찾기 순서 1~10 — 즐겨찾기가 아니면 null"
           },
           "usages": {
-            "description": "쓰는 단위 상품 — 단위 상품 API 가 아직 없어 지금은 늘 빈 목록",
+            "description": "쓰는 단위 상품 — 옵션 묶음마다 한 줄이라 같은 상품이 여러 번 나올 수 있다",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OptionProductUsageDto"
@@ -43277,7 +44489,7 @@
           },
           "isDeletable": {
             "type": "boolean",
-            "description": "지울 수 있는가 — 쓰는 단위 상품이 있으면 false. 지금은 늘 true"
+            "description": "지울 수 있는가 — 쓰는 단위 상품이 있으면 false"
           }
         },
         "required": [
@@ -43511,7 +44723,7 @@
           },
           "isDeletable": {
             "type": "boolean",
-            "description": "지울 수 있는가 — 뱃지를 단 상품이 있으면 false. 단위 상품 API 가 아직 없어 지금은 늘 true"
+            "description": "지울 수 있는가 — 뱃지를 단 상품이 있으면 false"
           }
         },
         "required": [
@@ -43627,6 +44839,1587 @@
         },
         "required": [
           "updatedAt"
+        ]
+      },
+      "CategoryListRefDto": {
+        "type": "object",
+        "properties": {
+          "categoryListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categoryListId",
+          "name"
+        ]
+      },
+      "ProductListItemDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "productCount": {
+            "type": "number",
+            "description": "담은 상품 수"
+          },
+          "categoryList": {
+            "nullable": true,
+            "description": "붙은 카테고리 리스트 — 없으면 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoryListRefDto"
+              }
+            ]
+          },
+          "generalPriceListCount": {
+            "type": "number",
+            "description": "붙은 일반 가격 리스트 수"
+          },
+          "promotionPriceListCount": {
+            "type": "number",
+            "description": "붙은 프로모션 가격 리스트 수"
+          },
+          "storeCount": {
+            "type": "number",
+            "description": "적용 점포 수 — 폐점한 점포도 센다"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedByName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "productListId",
+          "name",
+          "isActive",
+          "productCount",
+          "categoryList",
+          "generalPriceListCount",
+          "promotionPriceListCount",
+          "storeCount",
+          "updatedAt",
+          "updatedByName"
+        ]
+      },
+      "ProductTabCountsDto": {
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "number",
+            "description": "단위 상품"
+          },
+          "productLists": {
+            "type": "number",
+            "description": "상품 리스트(표준 상품 리스트는 세지 않는다)"
+          }
+        },
+        "required": [
+          "products",
+          "productLists"
+        ]
+      },
+      "ProductListPageResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductListItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "조건에 맞는 전체 건수 — 표준 상품 리스트는 나오지 않는다"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProductTabCountsDto"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "counts"
+        ]
+      },
+      "ProductCategoryDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "number"
+          },
+          "parentName": {
+            "type": "string",
+            "description": "1단계 분류명 — 1단계에 바로 배정했으면 그 이름"
+          },
+          "childName": {
+            "type": "string",
+            "nullable": true,
+            "description": "2단계 분류명 — 1단계에 바로 배정했으면 null"
+          },
+          "isUsed": {
+            "type": "boolean",
+            "description": "쓰는 분류인가 — 그 분류나 상위 분류가 미사용이면 false. 쓰는 분류가 하나도 없으면 미배정이다"
+          }
+        },
+        "required": [
+          "categoryId",
+          "parentName",
+          "childName",
+          "isUsed"
+        ]
+      },
+      "ProductInProductListDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "standardPriceAmount": {
+            "type": "number"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "이 리스트의 카테고리 리스트에서 배정된 분류",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryDto"
+            }
+          },
+          "isUnassigned": {
+            "type": "boolean",
+            "description": "카테고리 리스트가 있는데 쓰는 분류에 배정되지 않았다 — 카테고리 리스트가 없으면 늘 false"
+          }
+        },
+        "required": [
+          "productId",
+          "productCode",
+          "name",
+          "standardPriceAmount",
+          "isActive",
+          "categories",
+          "isUnassigned"
+        ]
+      },
+      "PriceListType": {
+        "type": "string",
+        "enum": [
+          "GENERAL",
+          "PROMOTION"
+        ]
+      },
+      "PriceListOfProductListDto": {
+        "type": "object",
+        "properties": {
+          "priceListType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceListType"
+              }
+            ]
+          },
+          "promotionStatus": {
+            "nullable": true,
+            "description": "SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null",
+            "enum": [
+              "SCHEDULED",
+              "ONGOING",
+              "ENDED"
+            ],
+            "type": "string"
+          },
+          "priceListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "프로모션 기간 YYYY-MM-DD — 일반은 null"
+          },
+          "endDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "storeNames": {
+            "description": "이 가격 리스트를 고른 점포 이름",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "priceListType",
+          "promotionStatus",
+          "priceListId",
+          "name",
+          "startDate",
+          "endDate",
+          "storeNames"
+        ]
+      },
+      "ProductStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeStatusCode": {
+            "type": "string",
+            "description": "공통코드 STORE_STATUS — CLOSED 면 조회만"
+          },
+          "storeId": {
+            "type": "number"
+          },
+          "storeCode": {
+            "type": "string",
+            "example": "ST000001"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storeTypeCode": {
+            "type": "string",
+            "description": "공통코드 STORE_TYPE"
+          }
+        },
+        "required": [
+          "storeStatusCode",
+          "storeId",
+          "storeCode",
+          "name",
+          "storeTypeCode"
+        ]
+      },
+      "ProductListDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "products": {
+            "description": "담은 상품 — 최근에 넣은 것이 위",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductInProductListDto"
+            }
+          },
+          "categoryList": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoryListRefDto"
+              }
+            ]
+          },
+          "priceLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceListOfProductListDto"
+            }
+          },
+          "stores": {
+            "description": "적용 점포 — 폐점한 점포는 조회만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductStoreDto"
+            }
+          },
+          "isDeletable": {
+            "type": "boolean",
+            "description": "지울 수 있는가 — 적용 점포가 있으면 false"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedByName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "productListId",
+          "name",
+          "isActive",
+          "products",
+          "categoryList",
+          "priceLists",
+          "stores",
+          "isDeletable",
+          "createdAt",
+          "updatedAt",
+          "updatedByName"
+        ]
+      },
+      "CreateProductListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "리스트명 1~50자",
+            "minLength": 1,
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CreateProductListResponseDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "productListId",
+          "updatedAt"
+        ]
+      },
+      "UpdateProductListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "리스트명 1~50자",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "상세에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          }
+        },
+        "required": [
+          "name",
+          "updatedAt"
+        ]
+      },
+      "UpdateProductResponseDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updatedAt"
+        ]
+      },
+      "UpdateProductListStoresDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "description": "상세에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "storeIds": {
+            "description": "적용할 점포 전부 — 빠진 점포는 푼다. 폐점한 점포의 적용은 보내지 않아도 남는다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "updatedAt",
+          "storeIds"
+        ]
+      },
+      "ProductType": {
+        "type": "string",
+        "enum": [
+          "SINGLE",
+          "SET"
+        ]
+      },
+      "ProductItemDto": {
+        "type": "object",
+        "properties": {
+          "productType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductType"
+              }
+            ]
+          },
+          "productId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string",
+            "description": "상품 코드",
+            "example": "PD000001"
+          },
+          "name": {
+            "type": "string"
+          },
+          "standardPriceAmount": {
+            "type": "number",
+            "description": "표준가격(원)"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "categories": {
+            "description": "표준 카테고리의 배정 — 쓰는 분류가 앞",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryDto"
+            }
+          },
+          "isUnassigned": {
+            "type": "boolean",
+            "description": "미배정 — 배정이 없거나 모두 미사용 분류다"
+          },
+          "productListCount": {
+            "type": "number",
+            "description": "담긴 상품 리스트 수(표준 상품 리스트는 세지 않는다)"
+          },
+          "optionSetCount": {
+            "type": "number",
+            "description": "옵션 묶음 수(세트 공통 · 연결 상품별 포함) — 세트에 넣을 때 「옵션 묶음 N개」"
+          },
+          "thumbnailUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "목록 이미지의 줄인 사본 주소(5분) — 이미지가 없거나 저장소가 없으면 null"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "productType",
+          "productId",
+          "productCode",
+          "name",
+          "standardPriceAmount",
+          "isActive",
+          "categories",
+          "isUnassigned",
+          "productListCount",
+          "optionSetCount",
+          "thumbnailUrl",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ProductPageResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "조건에 맞는 전체 건수"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProductTabCountsDto"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "counts"
+        ]
+      },
+      "ProductCategoryChoiceChildDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false 면 새로 고를 수 없다"
+          }
+        },
+        "required": [
+          "categoryId",
+          "name",
+          "isActive"
+        ]
+      },
+      "ProductCategoryChoiceDto": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "description": "2단계 — 하나라도 있으면 1단계에는 바로 배정할 수 없다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryChoiceChildDto"
+            }
+          },
+          "categoryId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false 면 새로 고를 수 없다"
+          }
+        },
+        "required": [
+          "children",
+          "categoryId",
+          "name",
+          "isActive"
+        ]
+      },
+      "ProductBadgeChoiceDto": {
+        "type": "object",
+        "properties": {
+          "productBadgeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "example": "#00875f"
+          }
+        },
+        "required": [
+          "productBadgeId",
+          "name",
+          "color"
+        ]
+      },
+      "ProductOptionChoiceDto": {
+        "type": "object",
+        "properties": {
+          "optionProductId": {
+            "type": "number"
+          },
+          "optionProductCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "extraPriceAmount": {
+            "type": "number",
+            "description": "기본 추가 가격(원)"
+          },
+          "favoriteOrder": {
+            "type": "number",
+            "nullable": true,
+            "description": "즐겨찾기 순서 1~10 — 즐겨찾기가 아니면 null"
+          }
+        },
+        "required": [
+          "optionProductId",
+          "optionProductCode",
+          "name",
+          "extraPriceAmount",
+          "favoriteOrder"
+        ]
+      },
+      "ProductStoreChoiceDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "storeCode": {
+            "type": "string",
+            "example": "ST000001"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storeTypeCode": {
+            "type": "string",
+            "description": "공통코드 STORE_TYPE"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeCode",
+          "name",
+          "storeTypeCode"
+        ]
+      },
+      "ProductChoicesResponseDto": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "description": "표준 카테고리의 분류 — 노출 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryChoiceDto"
+            }
+          },
+          "badges": {
+            "description": "활성 뱃지 — 등록한 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductBadgeChoiceDto"
+            }
+          },
+          "optionProducts": {
+            "description": "활성 옵션 상품 — 이름 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductOptionChoiceDto"
+            }
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductStoreChoiceDto"
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "badges",
+          "optionProducts",
+          "stores"
+        ]
+      },
+      "ProductTaxType": {
+        "type": "string",
+        "enum": [
+          "TAXABLE",
+          "EXEMPT",
+          "NON_TAXABLE"
+        ]
+      },
+      "ProductImageFileType": {
+        "type": "string",
+        "enum": [
+          "JPG",
+          "PNG"
+        ]
+      },
+      "ProductImageDto": {
+        "type": "object",
+        "properties": {
+          "fileType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductImageFileType"
+              }
+            ]
+          },
+          "productImageFileId": {
+            "type": "number"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "원본 주소(5분) — 저장소가 없으면 null"
+          }
+        },
+        "required": [
+          "fileType",
+          "productImageFileId",
+          "fileName",
+          "sizeBytes",
+          "url"
+        ]
+      },
+      "ProductBadgeDto": {
+        "type": "object",
+        "properties": {
+          "productBadgeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "example": "#00875f"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "false 면 뺄 수만 있다"
+          }
+        },
+        "required": [
+          "productBadgeId",
+          "name",
+          "color",
+          "isActive"
+        ]
+      },
+      "ProductOptionDto": {
+        "type": "object",
+        "properties": {
+          "productOptionId": {
+            "type": "number"
+          },
+          "optionProductId": {
+            "type": "number"
+          },
+          "optionProductCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "extraPriceAmount": {
+            "type": "number",
+            "description": "이 상품의 추가 가격(원)"
+          },
+          "baseExtraPriceAmount": {
+            "type": "number",
+            "description": "옵션 상품의 기본 추가 가격(원) — 「기본 N원」"
+          },
+          "isPriceOverridden": {
+            "type": "boolean",
+            "description": "이 상품에서 추가 가격을 따로 바꿨는가 — false 면 옵션 상품의 가격을 바꿀 때 함께 바뀐다"
+          },
+          "maxQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "null 이면 수량 선택 없음"
+          },
+          "defaultQuantity": {
+            "type": "number",
+            "nullable": true
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "이 상품에서 쓰는가"
+          },
+          "isOptionProductActive": {
+            "type": "boolean",
+            "description": "옵션 상품 자체가 활성인가 — false 면 주문 화면에 보이지 않는다"
+          }
+        },
+        "required": [
+          "productOptionId",
+          "optionProductId",
+          "optionProductCode",
+          "name",
+          "extraPriceAmount",
+          "baseExtraPriceAmount",
+          "isPriceOverridden",
+          "maxQuantity",
+          "defaultQuantity",
+          "isDefault",
+          "isActive",
+          "isOptionProductActive"
+        ]
+      },
+      "ProductOptionSetDto": {
+        "type": "object",
+        "properties": {
+          "productOptionSetId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "isMultiple": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "options": {
+            "description": "노출 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductOptionDto"
+            }
+          }
+        },
+        "required": [
+          "productOptionSetId",
+          "name",
+          "isRequired",
+          "isMultiple",
+          "isActive",
+          "options"
+        ]
+      },
+      "ProductComponentDto": {
+        "type": "object",
+        "properties": {
+          "productComponentId": {
+            "type": "number"
+          },
+          "componentProductId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "optionSets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductOptionSetDto"
+            }
+          }
+        },
+        "required": [
+          "productComponentId",
+          "componentProductId",
+          "productCode",
+          "name",
+          "isActive",
+          "optionSets"
+        ]
+      },
+      "ProductInListDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productListId",
+          "name",
+          "isActive"
+        ]
+      },
+      "ProductInCategoryListDto": {
+        "type": "object",
+        "properties": {
+          "categoryListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productListId": {
+            "type": "number"
+          },
+          "categories": {
+            "description": "비어 있으면 그 리스트에서 미배정",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryDto"
+            }
+          }
+        },
+        "required": [
+          "categoryListId",
+          "name",
+          "productListId",
+          "categories"
+        ]
+      },
+      "ProductInPriceListDto": {
+        "type": "object",
+        "properties": {
+          "priceListType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceListType"
+              }
+            ]
+          },
+          "promotionStatus": {
+            "nullable": true,
+            "description": "프로모션 상태 — SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null",
+            "enum": [
+              "SCHEDULED",
+              "ONGOING",
+              "ENDED"
+            ],
+            "type": "string"
+          },
+          "priceListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "프로모션 기간 YYYY-MM-DD — 일반은 null"
+          },
+          "endDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "basePriceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "이 상품의 기본 가격(원) — 빈 칸이면 null"
+          }
+        },
+        "required": [
+          "priceListType",
+          "promotionStatus",
+          "priceListId",
+          "name",
+          "startDate",
+          "endDate",
+          "basePriceAmount"
+        ]
+      },
+      "ProductDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "productType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductType"
+              }
+            ]
+          },
+          "taxType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductTaxType"
+              }
+            ]
+          },
+          "productId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameJa": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameZhHans": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameZhHant": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "standardPriceAmount": {
+            "type": "number"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "image": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductImageDto"
+              }
+            ]
+          },
+          "categories": {
+            "description": "표준 카테고리의 배정",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryDto"
+            }
+          },
+          "isUnassigned": {
+            "type": "boolean"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductBadgeDto"
+            }
+          },
+          "components": {
+            "description": "세트 구성 — 연결한 순서. 같은 상품이 여럿이면 「아메리카노 1 · 2」는 화면이 붙인다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductComponentDto"
+            }
+          },
+          "optionSets": {
+            "description": "단일 상품의 옵션 묶음, 세트 상품이면 「세트 공통」",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductOptionSetDto"
+            }
+          },
+          "isAllStores": {
+            "type": "boolean"
+          },
+          "stores": {
+            "description": "고른 점포 — 전체면 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductStoreDto"
+            }
+          },
+          "productLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductInListDto"
+            }
+          },
+          "categoryLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductInCategoryListDto"
+            }
+          },
+          "priceLists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductInPriceListDto"
+            }
+          },
+          "firstActivatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "처음 활성으로 바꾼 일시 — 있으면 지울 수 없다"
+          },
+          "setProductCount": {
+            "type": "number",
+            "description": "이 상품을 넣은 세트 상품 수 — 있으면 지울 수도 세트로 바꿀 수도 없다"
+          },
+          "isDeletable": {
+            "type": "boolean",
+            "description": "지울 수 있는가 — 한 번도 활성화하지 않았고 세트에 들어 있지 않다"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedByName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "productType",
+          "taxType",
+          "productId",
+          "productCode",
+          "name",
+          "nameEn",
+          "nameJa",
+          "nameZhHans",
+          "nameZhHant",
+          "description",
+          "standardPriceAmount",
+          "isActive",
+          "image",
+          "categories",
+          "isUnassigned",
+          "badges",
+          "components",
+          "optionSets",
+          "isAllStores",
+          "stores",
+          "productLists",
+          "categoryLists",
+          "priceLists",
+          "firstActivatedAt",
+          "setProductCount",
+          "isDeletable",
+          "createdAt",
+          "createdByName",
+          "updatedAt",
+          "updatedByName"
+        ]
+      },
+      "SaveProductOptionDto": {
+        "type": "object",
+        "properties": {
+          "newOptionName": {
+            "type": "string",
+            "description": "새 옵션 이름 1~30자 — 저장할 때 옵션 상품으로 등록한다. 공백 · 대소문자를 뺀 이름이 이미 있으면 그 옵션을 쓴다",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "기본 선택 — 묶음마다 하나. 빼면 false",
+            "default": false
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "사용 여부 — 빼면 사용",
+            "default": true
+          },
+          "optionProductId": {
+            "type": "number",
+            "description": "옵션 상품 ID — 새 옵션이면 빼고 newOptionName 을 보낸다. 한 묶음에 같은 옵션은 한 번만"
+          },
+          "extraPriceAmount": {
+            "type": "number",
+            "description": "이 상품의 추가 가격(원). 기본 가격을 따르는 줄(isPriceOverridden false)은 뺀다 — 저장하는 때의 기본 추가 가격을 쓴다(새 옵션이면 0). 따로 바꾼 줄은 꼭 보낸다: 빼면 기본 가격으로 돌아간다"
+          },
+          "maxQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "최대 수량 1~99 — 비우면 수량 선택 없음"
+          },
+          "defaultQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "기본 수량 — 최대 수량까지. 넣으면 이 옵션이 기본 선택이 된다"
+          }
+        }
+      },
+      "SaveProductOptionSetDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "묶음 이름 1~30자",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "사용 여부 — 빼면 사용",
+            "default": true
+          },
+          "productOptionSetId": {
+            "type": "number",
+            "description": "고치는 묶음이면 상세에서 받은 ID, 새 묶음이면 뺀다. 빠진 묶음은 지운다"
+          },
+          "isRequired": {
+            "type": "boolean",
+            "description": "필수 선택"
+          },
+          "isMultiple": {
+            "type": "boolean",
+            "description": "다중 선택"
+          },
+          "options": {
+            "description": "옵션 — 보낸 차례가 노출 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveProductOptionDto"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "isRequired",
+          "isMultiple",
+          "options"
+        ]
+      },
+      "SaveProductComponentDto": {
+        "type": "object",
+        "properties": {
+          "productComponentId": {
+            "type": "number",
+            "description": "있던 줄이면 상세에서 받은 ID, 새로 넣은 줄이면 뺀다. 빠진 줄은 그 옵션 묶음과 함께 지운다"
+          },
+          "componentProductId": {
+            "type": "number",
+            "description": "연결한 단일 상품 — 있던 줄의 상품은 바꿀 수 없다(빼고 새로 넣는다)"
+          },
+          "optionSets": {
+            "description": "이 줄의 옵션 묶음 — [옵션 가져오기]로 복사한 것도 새 묶음으로 보낸다(묶음 ID 없이)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveProductOptionSetDto"
+            }
+          }
+        },
+        "required": [
+          "componentProductId",
+          "optionSets"
+        ]
+      },
+      "CreateProductDto": {
+        "type": "object",
+        "properties": {
+          "productType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductType"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "상품명 1~50자",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true,
+            "description": "영어 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "nameJa": {
+            "type": "string",
+            "nullable": true,
+            "description": "일본어 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "nameZhHans": {
+            "type": "string",
+            "nullable": true,
+            "description": "중국어 간체 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "nameZhHant": {
+            "type": "string",
+            "nullable": true,
+            "description": "중국어 번체 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "description": "설명 1~200자",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "taxType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductTaxType"
+              }
+            ]
+          },
+          "standardPriceAmount": {
+            "type": "number",
+            "description": "표준가격(원) — 0 은 무료"
+          },
+          "categoryIds": {
+            "description": "표준 카테고리의 분류 — 선택. 2단계가 있는 1단계와 미사용 분류는 새로 고를 수 없다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "badgeIds": {
+            "description": "상품 뱃지 — 3개까지(이미 단 비활성 뱃지 포함). 비활성 뱃지는 새로 고를 수 없다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "components": {
+            "description": "세트 구성 — 세트 상품이면 1줄 이상, 단일 상품이면 빈 목록. 보낸 차례가 순서다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveProductComponentDto"
+            }
+          },
+          "optionSets": {
+            "description": "옵션 묶음 — 단일 상품의 옵션, 세트 상품이면 「세트 공통」",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveProductOptionSetDto"
+            }
+          },
+          "isAllStores": {
+            "type": "boolean",
+            "description": "true 면 표준 상품 리스트를 쓰는 모든 점포(storeIds 는 무시하고 고른 점포를 비운다), false 면 고른 점포만"
+          },
+          "storeIds": {
+            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "productType",
+          "name",
+          "description",
+          "taxType",
+          "standardPriceAmount",
+          "categoryIds",
+          "badgeIds",
+          "components",
+          "optionSets",
+          "isAllStores",
+          "storeIds"
+        ]
+      },
+      "CreateProductResponseDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "productCode",
+          "updatedAt"
+        ]
+      },
+      "UpdateProductDto": {
+        "type": "object",
+        "properties": {
+          "productType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductType"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "상품명 1~50자",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true,
+            "description": "영어 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "nameJa": {
+            "type": "string",
+            "nullable": true,
+            "description": "일본어 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "nameZhHans": {
+            "type": "string",
+            "nullable": true,
+            "description": "중국어 간체 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "nameZhHant": {
+            "type": "string",
+            "nullable": true,
+            "description": "중국어 번체 이름",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "description": "설명 1~200자",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "taxType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductTaxType"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "상세에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "standardPriceAmount": {
+            "type": "number",
+            "description": "표준가격(원) — 0 은 무료"
+          },
+          "categoryIds": {
+            "description": "표준 카테고리의 분류 — 선택. 2단계가 있는 1단계와 미사용 분류는 새로 고를 수 없다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "badgeIds": {
+            "description": "상품 뱃지 — 3개까지(이미 단 비활성 뱃지 포함). 비활성 뱃지는 새로 고를 수 없다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "components": {
+            "description": "세트 구성 — 세트 상품이면 1줄 이상, 단일 상품이면 빈 목록. 보낸 차례가 순서다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveProductComponentDto"
+            }
+          },
+          "optionSets": {
+            "description": "옵션 묶음 — 단일 상품의 옵션, 세트 상품이면 「세트 공통」",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveProductOptionSetDto"
+            }
+          },
+          "isAllStores": {
+            "type": "boolean",
+            "description": "true 면 표준 상품 리스트를 쓰는 모든 점포(storeIds 는 무시하고 고른 점포를 비운다), false 면 고른 점포만"
+          },
+          "storeIds": {
+            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "productType",
+          "name",
+          "description",
+          "taxType",
+          "updatedAt",
+          "standardPriceAmount",
+          "categoryIds",
+          "badgeIds",
+          "components",
+          "optionSets",
+          "isAllStores",
+          "storeIds"
+        ]
+      },
+      "UpdateProductStoresDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "description": "상세에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "isAllStores": {
+            "type": "boolean",
+            "description": "true 면 표준 상품 리스트를 쓰는 모든 점포(storeIds 는 무시하고 고른 점포를 비운다), false 면 고른 점포만"
+          },
+          "storeIds": {
+            "description": "고른 점포 전부 — isAllStores 가 false 면 하나 이상. 폐점한 점포의 매핑은 보내지 않아도 남는다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "updatedAt",
+          "isAllStores",
+          "storeIds"
+        ]
+      },
+      "ProductImageResponseDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "image": {
+            "$ref": "#/components/schemas/ProductImageDto"
+          }
+        },
+        "required": [
+          "updatedAt",
+          "image"
         ]
       }
     }

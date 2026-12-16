@@ -35,6 +35,7 @@ import { StoresModule } from './stores/stores.module';
 import { FacilitiesModule } from './facilities/facilities.module';
 import { OptionProductsModule } from './option-products/option-products.module';
 import { ProductBadgesModule } from './product-badges/product-badges.module';
+import { ProductsModule } from './products/products.module';
 import { TodosModule } from './todos/todos.module';
 import { WorkSchedulesModule } from './work-schedules/work-schedules.module';
 import { AttendanceModule } from './attendance/attendance.module';
@@ -88,6 +89,7 @@ import { HomeModule } from './home/home.module';
     HomeModule,
     OptionProductsModule,
     ProductBadgesModule,
+    ProductsModule,
   ],
   controllers: [AppController],
   providers: [

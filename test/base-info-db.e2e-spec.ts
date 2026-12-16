@@ -179,7 +179,7 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       const mine = await menusOf(bm);
       expect(mine).toContain('/option-products');
       expect(mine).toContain('/product-badges');
-      expect(mine).not.toContain('/products');
+      expect(mine).toContain('/products');
       expect(await menusOf(fm)).not.toContain('/option-products');
     });
   });

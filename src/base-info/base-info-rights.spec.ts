@@ -1,6 +1,8 @@
 import { MENU_PERMISSION } from '../auth/menu-permission.guard';
 import { OptionProductsController } from '../option-products/option-products.controller';
 import { ProductBadgesController } from '../product-badges/product-badges.controller';
+import { ProductListsController } from '../products/product-lists.controller';
+import { ProductsController } from '../products/products.controller';
 
 const rightsOf = (controller: { prototype: object }) =>
   Object.fromEntries(
@@ -31,6 +33,33 @@ describe('기초정보 경로의 메뉴 권한', () => {
       reorderFavorites: update,
       addFavorite: update,
       removeFavorite: update,
+      remove,
+    }));
+
+  it('단위 상품 — 이미지 · 대상 점포는 수정 권한', () =>
+    expect(rightsOf(ProductsController)).toEqual({
+      list: read,
+      choices: read,
+      detail: read,
+      create,
+      update,
+      changeActive: update,
+      updateStores: update,
+      putImage: update,
+      removeImage: update,
+      remove,
+    }));
+
+  it('상품 리스트 — 상품을 담고 빼는 것은 리스트 수정이다', () =>
+    expect(rightsOf(ProductListsController)).toEqual({
+      list: read,
+      detail: read,
+      create,
+      update,
+      changeActive: update,
+      addProduct: update,
+      removeProduct: update,
+      updateStores: update,
       remove,
     }));
 

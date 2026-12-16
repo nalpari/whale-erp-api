@@ -1,0 +1,88 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { PriceListType } from '@prisma/client';
+import { PROMOTION_STATUSES, type PromotionStatus } from '../product-rules';
+import {
+  ProductCategoryDto,
+  ProductStoreDto,
+  ProductTabCountsDto,
+} from './product.response.dto';
+
+export class CategoryListRefDto {
+  categoryListId: number;
+  name: string;
+}
+
+export class ProductListItemDto {
+  productListId: number;
+  name: string;
+  isActive: boolean;
+  /** 담은 상품 수 */
+  productCount: number;
+  /** 붙은 카테고리 리스트 — 없으면 null */
+  categoryList: CategoryListRefDto | null;
+  /** 붙은 일반 가격 리스트 수 */
+  generalPriceListCount: number;
+  /** 붙은 프로모션 가격 리스트 수 */
+  promotionPriceListCount: number;
+  /** 적용 점포 수 — 폐점한 점포도 센다 */
+  storeCount: number;
+  updatedAt: Date;
+  updatedByName: string | null;
+}
+
+export class ProductListPageResponseDto {
+  items: ProductListItemDto[];
+  /** 조건에 맞는 전체 건수 — 표준 상품 리스트는 나오지 않는다 */
+  total: number;
+  counts: ProductTabCountsDto;
+}
+
+/** 담은 상품 한 줄 */
+export class ProductInProductListDto {
+  productId: number;
+  productCode: string;
+  name: string;
+  standardPriceAmount: number;
+  isActive: boolean;
+  /** 이 리스트의 카테고리 리스트에서 배정된 분류 */
+  categories: ProductCategoryDto[];
+  /** 카테고리 리스트가 있는데 쓰는 분류에 배정되지 않았다 — 카테고리 리스트가 없으면 늘 false */
+  isUnassigned: boolean;
+}
+
+export class PriceListOfProductListDto {
+  priceListId: number;
+  name: string;
+  @ApiProperty({ enum: PriceListType, enumName: 'PriceListType' })
+  priceListType: PriceListType;
+  /** 프로모션 기간 YYYY-MM-DD — 일반은 null */
+  startDate: string | null;
+  endDate: string | null;
+  /** SCHEDULED 대기 · ONGOING 진행 중 · ENDED 종료. 일반은 null */
+  @ApiProperty({ enum: PROMOTION_STATUSES, nullable: true })
+  promotionStatus: PromotionStatus | null;
+  /** 이 가격 리스트를 고른 점포 이름 */
+  storeNames: string[];
+}
+
+export class ProductListDetailResponseDto {
+  productListId: number;
+  name: string;
+  isActive: boolean;
+  /** 담은 상품 — 최근에 넣은 것이 위 */
+  products: ProductInProductListDto[];
+  categoryList: CategoryListRefDto | null;
+  priceLists: PriceListOfProductListDto[];
+  /** 적용 점포 — 폐점한 점포는 조회만 */
+  stores: ProductStoreDto[];
+  /** 지울 수 있는가 — 적용 점포가 있으면 false */
+  isDeletable: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  updatedByName: string | null;
+}
+
+export class CreateProductListResponseDto {
+  productListId: number;
+  updatedAt: Date;
+}
