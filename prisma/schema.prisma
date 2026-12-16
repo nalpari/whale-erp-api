@@ -2140,6 +2140,310 @@ model Lead {
   @@map("leads")
 }
 
+// 픽업오더 주문 표 8개(20261216172800_team3_pickup_orders). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
+// 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 블록이 빠진다.
+// SQL 에만 있는 것: CHECK 19, 1팀 외래키 4(bp_code_id · store_id 3).
+
+/// 결제 대기 · 결제 실패 · 접수대기 · 제조중 · 제조완료 · 픽업완료 · 매장취소 · 고객취소
+enum PickupOrderStatus {
+  PAYMENT_PENDING
+  PAYMENT_FAILED
+  WAITING_ACCEPTANCE
+  PREPARING
+  READY
+  PICKED_UP
+  STORE_CANCELED
+  CUSTOMER_CANCELED
+
+  @@map("pickup_order_status")
+}
+
+/// 고객 · 매장 · 자동
+enum PickupOrderActor {
+  CUSTOMER
+  STORE
+  SYSTEM
+
+  @@map("pickup_order_actor")
+}
+
+/// 새 주문 · 주문 변경
+enum PickupOrderEventKind {
+  ORDER_CREATED
+  ORDER_UPDATED
+
+  @@map("pickup_order_event_kind")
+}
+
+/// 고객 취소 · 점포 거부 · 점포 취소 · 미접수 자동 취소 · 재제조
+enum PickupClaimType {
+  CUSTOMER_CANCEL
+  STORE_REJECT
+  STORE_CANCEL
+  AUTO_CANCEL
+  REMAKE
+
+  @@map("pickup_claim_type")
+}
+
+/// 매장 과실 · 고객 실수
+enum PickupRemakeFaultType {
+  STORE_FAULT
+  CUSTOMER_MISTAKE
+
+  @@map("pickup_remake_fault_type")
+}
+
+/// 픽업오더 주문. customer_id 는 고객 표가 생기면 외래키를 건다
+model PickupOrder {
+  /// 주문 ID — 주문을 가리키는 값. 주문번호는 표시용이다
+  pickupOrderId         Int               @id @default(autoincrement()) @map("pickup_order_id")
+  /// BP
+  bpCodeId              Int               @map("bp_code_id")
+  /// 점포
+  storeId               Int               @map("store_id")
+  /// 주문한 고객
+  customerId            Int               @map("customer_id")
+  /// 주문 상태
+  status                PickupOrderStatus @default(PAYMENT_PENDING)
+  /// 주문번호 — YYMMDD + 점포코드 숫자 6자리 + 순번 4자리. 결제 승인 때 매긴다
+  orderNumber           String?           @map("order_number")
+  /// 픽업번호 — 점포 번호대 안. 같은 날 다시 나올 수 있다
+  pickupNumber          Int?              @map("pickup_number")
+  /// 고객이 고른 예상 픽업시간(분)
+  pickupMinutes         Int               @map("pickup_minutes")
+  /// 도착 예정 시각 — 결제 시각 + 고른 분
+  arrivalAt             DateTime?         @map("arrival_at") @db.Timestamptz(3)
+  /// 요청사항 — 80자
+  requestNote           String?           @map("request_note")
+  /// 주문자 이름 — 주문 시점 값. 매장에는 가려서 준다
+  customerName          String            @map("customer_name")
+  /// 주문자 휴대전화번호 — 주문 시점 값. 매장에는 끝 4자리만 준다
+  customerPhone         String            @map("customer_phone")
+  /// 점포 이름 — 주문 시점 값(아래 네 칸도 같다)
+  storeName             String            @map("store_name")
+  /// 점포 전화
+  storePhone            String?           @map("store_phone")
+  /// 점포 주소
+  storeAddress          String?           @map("store_address")
+  /// 사업자등록번호
+  bizRegistrationNumber String?           @map("biz_registration_number")
+  /// 대표자
+  bizCeoName            String?           @map("biz_ceo_name")
+  /// 주문금액 — 메뉴 줄 합계
+  itemsAmount           Int               @map("items_amount")
+  /// 할인 금액 — 1차에는 늘 0
+  discountAmount        Int               @default(0) @map("discount_amount")
+  /// 결제금액
+  paymentAmount         Int               @map("payment_amount")
+  /// 과세 금액(공급가액)
+  taxableAmount         Int               @map("taxable_amount")
+  /// 부가세
+  vatAmount             Int               @map("vat_amount")
+  /// 면세 금액
+  taxFreeAmount         Int               @default(0) @map("tax_free_amount")
+  /// 취소 제한 동의 시각
+  consentedAt           DateTime          @map("consented_at") @db.Timestamptz(3)
+  /// 결제 시각
+  paidAt                DateTime?         @map("paid_at") @db.Timestamptz(3)
+  /// 미접수 자동 취소 예정 시각
+  autoCancelAt          DateTime?         @map("auto_cancel_at") @db.Timestamptz(3)
+  /// 접수 시각
+  acceptedAt            DateTime?         @map("accepted_at") @db.Timestamptz(3)
+  /// 제조완료 시각
+  readyAt               DateTime?         @map("ready_at") @db.Timestamptz(3)
+  /// 픽업 시각 — 완료 취소하면 비운다
+  pickedUpAt            DateTime?         @map("picked_up_at") @db.Timestamptz(3)
+  /// 취소 시각
+  canceledAt            DateTime?         @map("canceled_at") @db.Timestamptz(3)
+  /// 취소한 쪽
+  cancelActor           PickupOrderActor? @map("cancel_actor")
+  /// 취소 사유 — 점포 사유는 고객에게 그대로 보인다
+  cancelReason          String?           @map("cancel_reason")
+  /// 고객이 주문내역에서 지움
+  isDeletedByCustomer   Boolean           @default(false) @map("is_deleted_by_customer")
+  /// 만든 시각
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 마지막 변경 시각 — 변경마다 앞 값보다 늦다(nextUpdatedAt)
+  updatedAt             DateTime          @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  items           PickupOrderItem[]
+  statusHistories PickupOrderStatusHistory[]
+  events          PickupOrderEvent[]
+  claims          PickupClaim[]
+
+  @@unique([orderNumber], map: "pickup_orders_order_number_key")
+  @@index([storeId, status, paidAt], map: "pickup_orders_store_id_status_paid_at_idx")
+  @@index([customerId, paidAt], map: "pickup_orders_customer_id_paid_at_idx")
+  @@map("pickup_orders")
+}
+
+/// 픽업오더 주문 상품 — 이름 · 가격은 주문 시점 값
+model PickupOrderItem {
+  /// 메뉴 줄 ID
+  pickupOrderItemId Int     @id @default(autoincrement()) @map("pickup_order_item_id")
+  /// 주문
+  pickupOrderId     Int     @map("pickup_order_id")
+  /// 상품 — products 의 값만 둔다. 외래키는 주문 생성을 만들 때 정한다
+  productId         Int     @map("product_id")
+  /// 상품명
+  productName       String  @map("product_name")
+  /// 상품 단가
+  unitPriceAmount   Int     @map("unit_price_amount")
+  /// 한 개당 옵션 금액 합계
+  optionsAmount     Int     @default(0) @map("options_amount")
+  /// 수량 — 1~20
+  quantity          Int
+  /// 줄 금액 — (단가 + 옵션) × 수량
+  lineAmount        Int     @map("line_amount")
+  /// 면세 메뉴 여부
+  isTaxFree         Boolean @default(false) @map("is_tax_free")
+
+  order      PickupOrder             @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_order_items_pickup_order_id_fkey")
+  options    PickupOrderItemOption[]
+  claimItems PickupClaimItem[]
+
+  @@index([pickupOrderId], map: "pickup_order_items_pickup_order_id_idx")
+  @@map("pickup_order_items")
+}
+
+/// 픽업오더 주문 상품 옵션
+model PickupOrderItemOption {
+  /// 주문 옵션 ID
+  pickupOrderItemOptionId Int    @id @default(autoincrement()) @map("pickup_order_item_option_id")
+  /// 메뉴 줄
+  pickupOrderItemId       Int    @map("pickup_order_item_id")
+  /// 상품 옵션 — product_options 의 값만 둔다. 상품 수정에서 옵션 줄이 지워질 수 있어 외래키를 걸지 않는다
+  productOptionId         Int    @map("product_option_id")
+  /// 옵션 SET 이름
+  optionSetName           String @map("option_set_name")
+  /// 옵션 이름
+  optionName              String @map("option_name")
+  /// 옵션 추가 가격
+  extraPriceAmount        Int    @default(0) @map("extra_price_amount")
+  /// 옵션 수량
+  quantity                Int    @default(1)
+
+  orderItem PickupOrderItem @relation(fields: [pickupOrderItemId], references: [pickupOrderItemId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_order_item_options_pickup_order_item_id_fkey")
+
+  @@index([pickupOrderItemId], map: "pickup_order_item_options_pickup_order_item_id_idx")
+  @@map("pickup_order_item_options")
+}
+
+/// 픽업오더 주문 상태 이력
+model PickupOrderStatusHistory {
+  /// 이력 ID
+  pickupOrderStatusHistoryId Int                @id @default(autoincrement()) @map("pickup_order_status_history_id")
+  /// 주문
+  pickupOrderId              Int                @map("pickup_order_id")
+  /// 바뀌기 전 상태
+  fromStatus                 PickupOrderStatus? @map("from_status")
+  /// 바뀐 뒤 상태
+  toStatus                   PickupOrderStatus  @map("to_status")
+  /// 바꾼 쪽
+  actor                      PickupOrderActor
+  /// 거부 · 취소 사유
+  reason                     String?
+  /// 매장 요청의 중복 방지 키
+  idempotencyKey             String?            @map("idempotency_key") @db.Uuid
+  /// 바뀐 시각
+  changedAt                  DateTime           @default(now()) @map("changed_at") @db.Timestamptz(3)
+
+  order PickupOrder @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_order_status_histories_pickup_order_id_fkey")
+
+  @@index([pickupOrderId], map: "pickup_order_status_histories_pickup_order_id_idx")
+  @@map("pickup_order_status_histories")
+}
+
+/// 픽업오더 주문 이벤트 — 매장 프로그램에 SSE 로 보낼 기록, 30일 보관
+model PickupOrderEvent {
+  /// 순번
+  pickupOrderEventId Int                  @id @default(autoincrement()) @map("pickup_order_event_id")
+  /// 이벤트 ID — 매장 프로그램이 중복을 거르는 값
+  eventUid           String               @default(dbgenerated("gen_random_uuid()")) @map("event_uid") @db.Uuid
+  /// 주문
+  pickupOrderId      Int                  @map("pickup_order_id")
+  /// 점포
+  storeId            Int                  @map("store_id")
+  /// 새 주문 · 주문 변경
+  kind               PickupOrderEventKind
+  /// 그때의 주문 상태
+  status             PickupOrderStatus
+  /// 처음 수신 확인한 시각
+  acknowledgedAt     DateTime?            @map("acknowledged_at") @db.Timestamptz(3)
+  /// 만든 시각
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order PickupOrder @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_order_events_pickup_order_id_fkey")
+
+  @@unique([eventUid], map: "pickup_order_events_event_uid_key")
+  @@index([pickupOrderId], map: "pickup_order_events_pickup_order_id_idx")
+  @@map("pickup_order_events")
+}
+
+/// 픽업오더 클레임 — 취소 · 거부 · 재제조. 만들 때 완료다
+model PickupClaim {
+  /// 클레임 ID
+  pickupClaimId Int                    @id @default(autoincrement()) @map("pickup_claim_id")
+  /// 주문
+  pickupOrderId Int                    @map("pickup_order_id")
+  /// 종류
+  claimType     PickupClaimType        @map("claim_type")
+  /// 요청한 쪽
+  actor         PickupOrderActor
+  /// 사유 — 50자
+  reason        String
+  /// 재제조 구분 — 재제조만
+  faultType     PickupRemakeFaultType? @map("fault_type")
+  /// 만든 시각
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order PickupOrder       @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_claims_pickup_order_id_fkey")
+  items PickupClaimItem[]
+
+  @@index([pickupOrderId], map: "pickup_claims_pickup_order_id_idx")
+  @@map("pickup_claims")
+}
+
+/// 재제조 대상 메뉴 줄
+model PickupClaimItem {
+  /// 대상 ID
+  pickupClaimItemId Int @id @default(autoincrement()) @map("pickup_claim_item_id")
+  /// 클레임
+  pickupClaimId     Int @map("pickup_claim_id")
+  /// 메뉴 줄
+  pickupOrderItemId Int @map("pickup_order_item_id")
+  /// 다시 만들 수량
+  quantity          Int
+
+  claim     PickupClaim     @relation(fields: [pickupClaimId], references: [pickupClaimId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_claim_items_pickup_claim_id_fkey")
+  orderItem PickupOrderItem @relation(fields: [pickupOrderItemId], references: [pickupOrderItemId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_claim_items_pickup_order_item_id_fkey")
+
+  @@unique([pickupClaimId, pickupOrderItemId], map: "pickup_claim_items_claim_id_order_item_id_key")
+  @@map("pickup_claim_items")
+}
+
+/// 매장 요청의 처음 결과 — 같은 중복 방지 키로 다시 오면 그대로 돌려준다
+model PickupStoreRequest {
+  /// 요청 ID
+  pickupStoreRequestId Int      @id @default(autoincrement()) @map("pickup_store_request_id")
+  /// 점포
+  storeId              Int      @map("store_id")
+  /// 중복 방지 키 — 점포 안에서 유일
+  idempotencyKey       String   @map("idempotency_key") @db.Uuid
+  /// 요청 내용 해시 — 같은 키에 다른 내용이 왔는지 가린다
+  requestHash          String   @map("request_hash")
+  /// 응답 상태 코드
+  responseStatus       Int      @map("response_status")
+  /// 응답 본문
+  responseBody         Json     @map("response_body")
+  /// 처리한 시각
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([storeId, idempotencyKey], map: "pickup_store_requests_store_id_idempotency_key_key")
+  @@map("pickup_store_requests")
+}
+
 // 직원 자료 일괄 저장(WHALEERP-336, 20261029134408_team3_bulk_exports). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
 // 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 세 블록이 빠진다(okf domain/team3-physical-schema.md).
 // SQL 에만 있는 것: CHECK 5, 1팀 외래키 3(bp_code_id · requested_by · downloaded_by), 부분 고유 인덱스 1.

@@ -234,6 +234,36 @@ export const DB_ENUMS: EnumSource = {
     ['PAID_IN_PREVIOUS_MONTH', '앞 달 명세서에서 지급'],
     ['COUNTED_IN_NEXT_MONTH', '다음 달 명세서에서 셈'],
   ],
+  PickupClaimType: [
+    ['CUSTOMER_CANCEL', '고객 취소'],
+    ['STORE_REJECT', '점포 거부'],
+    ['STORE_CANCEL', '점포 취소'],
+    ['AUTO_CANCEL', '미접수 자동 취소'],
+    ['REMAKE', '재제조'],
+  ],
+  PickupOrderActor: [
+    ['CUSTOMER', '고객'],
+    ['STORE', '매장'],
+    ['SYSTEM', '자동'],
+  ],
+  PickupOrderEventKind: [
+    ['ORDER_CREATED', '새 주문'],
+    ['ORDER_UPDATED', '주문 변경'],
+  ],
+  PickupOrderStatus: [
+    ['PAYMENT_PENDING', '결제 대기'],
+    ['PAYMENT_FAILED', '결제 실패'],
+    ['WAITING_ACCEPTANCE', '접수대기'],
+    ['PREPARING', '제조중'],
+    ['READY', '제조완료'],
+    ['PICKED_UP', '픽업완료'],
+    ['STORE_CANCELED', '매장취소'],
+    ['CUSTOMER_CANCELED', '고객취소'],
+  ],
+  PickupRemakeFaultType: [
+    ['STORE_FAULT', '매장 과실'],
+    ['CUSTOMER_MISTAKE', '고객 실수'],
+  ],
   PostAudienceType: [
     ['GUEST', '비회원'],
     ['MEMBER', '회원'],
