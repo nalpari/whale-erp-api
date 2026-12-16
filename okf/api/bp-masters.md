@@ -41,7 +41,7 @@ sources:
   - id: bp-masters-e2e
     resource: ../../test/bp-masters.e2e-spec.ts
     title: e2e on a real database — 403 for BP accounts, concurrent register, code copy, history paging, cascade, delete, withdrawn BP (histories 409 · detail withdrawal)
-    last_modified: 2026-10-28T01:57:16Z
+    last_modified: 2026-12-16T08:20:33Z
   - id: bp-master-excel-source
     resource: ../../src/bp-masters/bp-master-excel.source.ts
     title: BpMasterExcelSource — 공통 엑셀에 주는 건수 · 파일(/bp-masters)
