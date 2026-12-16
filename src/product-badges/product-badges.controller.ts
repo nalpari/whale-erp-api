@@ -36,6 +36,7 @@ import {
 } from './dto/product-badge.dto';
 import {
   CreateProductBadgeResponseDto,
+  ProductBadgeConflictResponseDto,
   ProductBadgeDetailResponseDto,
   ProductBadgeListResponseDto,
   UpdateProductBadgeResponseDto,
@@ -88,7 +89,10 @@ export class ProductBadgesController {
   /** 등록 */
   @Post()
   @MenuPermission('create')
-  @ApiConflictResponse({ description: '명칭이 겹침(분류와 상관없이)' })
+  @ApiConflictResponse({
+    type: ProductBadgeConflictResponseDto,
+    description: '명칭이 겹침(`code: PRODUCT_BADGE_NAME_DUPLICATE`)',
+  })
   create(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
@@ -101,7 +105,9 @@ export class ProductBadgesController {
   @Put(':id')
   @MenuPermission('update')
   @ApiConflictResponse({
-    description: '명칭이 겹침 · 그 사이 다른 관리자가 고침',
+    type: ProductBadgeConflictResponseDto,
+    description:
+      '명칭이 겹침(`code: PRODUCT_BADGE_NAME_DUPLICATE`) · 그 사이 다른 관리자가 고침(code 없음)',
   })
   update(
     @CurrentUser() user: AuthUser,

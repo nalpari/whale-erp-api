@@ -20690,15 +20690,6 @@
         "operationId": "ProductBadgesController_list",
         "parameters": [
           {
-            "name": "badgeClass",
-            "required": false,
-            "in": "query",
-            "description": "분류 — 주지 않으면 전체",
-            "schema": {
-              "$ref": "#/components/schemas/ProductBadgeClass"
-            }
-          },
-          {
             "name": "keyword",
             "required": false,
             "in": "query",
@@ -20828,7 +20819,14 @@
             "description": "없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "명칭이 겹침(분류와 상관없이)"
+            "description": "명칭이 겹침(`code: PRODUCT_BADGE_NAME_DUPLICATE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductBadgeConflictResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -20947,7 +20945,14 @@
             "description": "없거나 지운 상품 뱃지 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "명칭이 겹침 · 그 사이 다른 관리자가 고침"
+            "description": "명칭이 겹침(`code: PRODUCT_BADGE_NAME_DUPLICATE`) · 그 사이 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductBadgeConflictResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -43430,23 +43435,9 @@
           "isActive"
         ]
       },
-      "ProductBadgeClass": {
-        "type": "string",
-        "enum": [
-          "MARKETING",
-          "ATTRIBUTE"
-        ]
-      },
       "ProductBadgeItemDto": {
         "type": "object",
         "properties": {
-          "badgeClass": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProductBadgeClass"
-              }
-            ]
-          },
           "productBadgeId": {
             "type": "number"
           },
@@ -43467,7 +43458,6 @@
           }
         },
         "required": [
-          "badgeClass",
           "productBadgeId",
           "name",
           "color",
@@ -43497,13 +43487,6 @@
       "ProductBadgeDetailResponseDto": {
         "type": "object",
         "properties": {
-          "badgeClass": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProductBadgeClass"
-              }
-            ]
-          },
           "productBadgeId": {
             "type": "number"
           },
@@ -43532,7 +43515,6 @@
           }
         },
         "required": [
-          "badgeClass",
           "productBadgeId",
           "name",
           "color",
@@ -43545,17 +43527,9 @@
       "CreateProductBadgeDto": {
         "type": "object",
         "properties": {
-          "badgeClass": {
-            "description": "분류 — 마케팅 · 속성",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProductBadgeClass"
-              }
-            ]
-          },
           "name": {
             "type": "string",
-            "description": "명칭 — 앞뒤 공백을 뗀 1~10자. 공백 · 대소문자를 뺀 이름이 분류와 상관없이 BP 안에서 겹치면 409",
+            "description": "명칭 — 앞뒤 공백을 뗀 1~10자. 공백 · 대소문자를 뺀 이름이 BP 안에서 겹치면 409",
             "minLength": 1,
             "maxLength": 10
           },
@@ -43572,7 +43546,6 @@
           }
         },
         "required": [
-          "badgeClass",
           "name",
           "color"
         ]
@@ -43588,20 +43561,36 @@
           "productBadgeId"
         ]
       },
+      "ProductBadgeConflictResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "명칭이 겹쳤을 때만",
+            "example": "PRODUCT_BADGE_NAME_DUPLICATE"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
       "UpdateProductBadgeDto": {
         "type": "object",
         "properties": {
-          "badgeClass": {
-            "description": "분류 — 마케팅 · 속성",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProductBadgeClass"
-              }
-            ]
-          },
           "name": {
             "type": "string",
-            "description": "명칭 — 앞뒤 공백을 뗀 1~10자. 공백 · 대소문자를 뺀 이름이 분류와 상관없이 BP 안에서 겹치면 409",
+            "description": "명칭 — 앞뒤 공백을 뗀 1~10자. 공백 · 대소문자를 뺀 이름이 BP 안에서 겹치면 409",
             "minLength": 1,
             "maxLength": 10
           },
@@ -43622,7 +43611,6 @@
           }
         },
         "required": [
-          "badgeClass",
           "name",
           "color",
           "updatedAt",

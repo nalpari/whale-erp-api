@@ -4,8 +4,12 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 57 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:39:31Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T06:11:38Z }
 sources:
+  - id: product-badges-drop-class-migration
+    resource: ../../prisma/migrations/20261216150714_team1_product_badges_drop_class/migration.sql
+    title: 상품 뱃지 분류 칸 · enum 삭제, 고치지 않은 기본 뱃지 EVENT → 추천
+    last_modified: 2026-12-16T06:11:38Z
   - id: base-info-products-migration
     resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
     title: 기초정보관리 나머지 표 22개(CHECK 44 · 부분 고유 4 · EXCLUDE 1 · NULLS NOT DISTINCT 고유 1)
@@ -25,7 +29,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 58개 + 1팀 57개)
-    last_modified: 2026-12-16T05:39:31Z
+    last_modified: 2026-12-16T06:11:38Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -290,7 +294,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   block that checks the menu, URL overlap and permission.[^terms-version-management-migration]
 - **옵션 상품 · 즐겨찾기 · 상품 뱃지** — `20261216095746_team1_option_products_badges` ([API](/api/option-products.md)) — in
   1팀's logical ERD, not yet in its generated DDL; `schema.prisma` edited by hand (`OptionProduct` ·
-  `OptionProductFavorite` · `ProductBadge`, enum `ProductBadgeClass`). Nine SQL-only constraints: six CHECKs (code
+  `OptionProductFavorite` · `ProductBadge`). Nine SQL-only constraints: six CHECKs (code
   `^OP[0-9]{6}$`, name 1–30 and 1–10, price 0–999,999,999, favorite order 1–10, colour `#rrggbb` lowercase), one
   `EXCLUDE … DEFERRABLE INITIALLY DEFERRED` (one `display_order` per BP, checked at commit) and two
   partial uniques on an **expression** — `(bp_code_id, lower(regexp_replace(name, '\s+', '', 'g'))) WHERE NOT
@@ -299,6 +303,9 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   (inserted here for every undeleted customer BP, 탈퇴 included) have no author. It also turns the parent menu MN000016
   기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off, and adds
   「옵션 상품 관리」 · 「상품 뱃지 관리」 with all rights for PM000001 · BM000001 only.[^option-products-badges-migration]
+  `20261216150714_team1_product_badges_drop_class` then dropped `product_badges.badge_class` and the enum
+  `product_badge_class` (no constraint depended on them, so the counts stay) and renamed the untouched default badge EVENT
+  to 추천.[^product-badges-drop-class-migration]
 - **기초정보관리 — 상품 · 상품 리스트 · 카테고리 · 가격 · 점포 적용** — `20261216140127_team1_base_info_products`, 22 tables from 1팀's
   logical ERD (not yet in its generated DDL), models appended by hand at the end of `schema.prisma`. **Tables only**: no API, no
   menu and no rows. Fifty SQL-only constraints: 44 CHECKs, four partial uniques (one live image per
@@ -549,5 +556,6 @@ must be absent, and no lunar holiday may appear after 2050.
 [^holiday-periods-migration]: BP 휴일 대상 · 예외 점포를 기간 행으로(기본키 · 부분 고유 · CHECK)
 [^facility-company-phone-migration]: 시설물 구매처 · A/S센터 전화번호 CHECK 에 대표번호 8자리(15xx · 16xx · 18xx)
 [^facility-document-codes-migration]: 시설물 문서 종류 enum → 플랫폼고정 공통코드 FACILITY_DOCUMENT(TEXT · 모양 CHECK)
+[^product-badges-drop-class-migration]: 상품 뱃지 분류 삭제 · 고치지 않은 기본 뱃지 EVENT → 추천
 [^option-products-badges-migration]: 옵션 상품 · 즐겨찾기 · 상품 뱃지 표와 메뉴 · 기본 뱃지
 [^hq-stores-migration]: 본사 점포 stores.is_hq(부분 고유 · 직영 CHECK) · BP 상호명 · 사업자정보를 본사 사업자정보로 옮기고 bp_codes 칸 삭제

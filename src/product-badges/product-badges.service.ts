@@ -3,12 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, type ProductBadgeClass } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, lockBaseInfo } from '../base-info/base-info-caller';
 import { nameKey } from '../base-info/name-key';
 import { isSameMillisecond } from '../common/updated-at';
-import { DB_ENUMS } from '../enums/db-enums.generated';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateProductBadgeDto,
@@ -27,11 +26,10 @@ type Tx = Prisma.TransactionClient;
 const NOT_FOUND = '상품 뱃지를 찾을 수 없습니다';
 const CHANGED_MEANWHILE =
   '다른 관리자가 먼저 수정했습니다. 최신 정보를 불러온 뒤 다시 저장해 주세요.';
-const CLASS_LABELS = new Map<string, string>(DB_ENUMS.ProductBadgeClass);
+const NAME_DUPLICATE_CODE = 'PRODUCT_BADGE_NAME_DUPLICATE';
 
 const ITEM_SELECT = {
   productBadgeId: true,
-  badgeClass: true,
   name: true,
   color: true,
   isActive: true,
@@ -41,7 +39,7 @@ const ITEM_SELECT = {
 /**
  * 관리자 웹 「상품 뱃지 관리」(`/product-badges`). front okf master.md 「상품 뱃지」와 데모 master/product-badges.
  *
- * - 뱃지는 BP 하나에 한 벌이고 명칭은 분류와 상관없이 공백 · 대소문자를 빼고 겹치지 않는다. 기본 다섯은 BP 가 생길 때
+ * - 뱃지는 BP 하나에 한 벌이고 명칭은 공백 · 대소문자를 빼고 겹치지 않는다. 기본 다섯은 BP 가 생길 때
  *   넣고(default-badges.ts) 여느 뱃지와 똑같이 고치고 끄고 지운다.
  * - 어느 상품이 쓰는지는 보이지 않는다(2026-12-16 사용자 지정). 지울 수 있는지만 알린다.
  * - **뱃지를 상품에 다는 API 가 아직 없다**(표 product_badge_mappings 는 있다). 그래서 지금은 늘 지울 수 있다. 단위 상품을 만들 때 단 상품이 있으면 막는다.
@@ -56,11 +54,10 @@ export class ProductBadgesService {
     query: ListProductBadgesQueryDto,
   ): Promise<ProductBadgeListResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
-    const { page, pageSize, keyword, badgeClass, isActive } = query;
+    const { page, pageSize, keyword, isActive } = query;
     const where: Prisma.ProductBadgeWhereInput = {
       bpCodeId,
       isDeleted: false,
-      ...(badgeClass && { badgeClass }),
       ...(isActive !== undefined && { isActive }),
       ...(keyword && {
         productBadgeId: { in: await this.idsMatching(bpCodeId, keyword) },
@@ -101,7 +98,6 @@ export class ProductBadgesService {
       return tx.productBadge.create({
         data: {
           bpCodeId,
-          badgeClass: dto.badgeClass,
           name: dto.name,
           color: dto.color,
           isActive: dto.isActive,
@@ -129,7 +125,6 @@ export class ProductBadgesService {
       return tx.productBadge.update({
         where: { productBadgeId },
         data: {
-          badgeClass: dto.badgeClass,
           name: dto.name,
           color: dto.color,
           isActive: dto.isActive,
@@ -208,16 +203,17 @@ async function assertNameFree(
   name: string,
   exceptId = 0,
 ): Promise<void> {
-  const [duplicate] = await tx.$queryRaw<
-    { badgeClass: ProductBadgeClass; name: string }[]
-  >`
-    SELECT "badge_class"::text AS "badgeClass", "name"
+  const [duplicate] = await tx.$queryRaw<{ name: string }[]>`
+    SELECT "name"
       FROM "product_badges"
      WHERE "bp_code_id" = ${bpCodeId} AND NOT "is_deleted"
        AND "product_badge_id" <> ${exceptId}
        AND ${nameKey(Prisma.sql`"name"`)} = ${nameKey(Prisma.sql`${name}::text`)}`;
   if (duplicate)
-    throw new ConflictException(
-      `이미 있는 명칭입니다(${CLASS_LABELS.get(duplicate.badgeClass)} · ${duplicate.name}).`,
-    );
+    throw new ConflictException({
+      statusCode: 409,
+      error: 'Conflict',
+      message: `이미 있는 명칭입니다(${duplicate.name}).`,
+      code: NAME_DUPLICATE_CODE,
+    });
 }

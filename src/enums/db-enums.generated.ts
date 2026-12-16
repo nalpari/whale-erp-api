@@ -264,10 +264,6 @@ export const DB_ENUMS: EnumSource = {
     ['SUCCEEDED', '성공'],
     ['FAILED', '실패'],
   ],
-  ProductBadgeClass: [
-    ['MARKETING', '마케팅'],
-    ['ATTRIBUTE', '속성'],
-  ],
   ProductImageFileType: [
     ['JPG', 'JPG'],
     ['PNG', 'PNG'],

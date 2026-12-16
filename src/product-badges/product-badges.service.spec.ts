@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import type { ConflictException } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
 import { BADGE_COLORS } from './badge-colors';
 import { createDefaultBadges, DEFAULT_BADGES } from './default-badges';
@@ -8,14 +7,12 @@ import { ProductBadgesService } from './product-badges.service';
 const BP = { bpCodeId: 7, isPlatformCaller: false };
 const AT = new Date('2026-12-16T01:00:00.123Z');
 const SAVE = {
-  badgeClass: 'ATTRIBUTE' as const,
   name: '매운맛',
   color: '#d70000',
   isActive: true,
 };
 const row = (id: number, over: Record<string, unknown> = {}) => ({
   productBadgeId: id,
-  badgeClass: 'MARKETING',
   name: 'NEW',
   color: '#00875f',
   isActive: true,
@@ -45,20 +42,14 @@ describe('BADGE_COLORS', () => {
 });
 
 describe('createDefaultBadges', () => {
-  it('기존 BP 에 넣은 마이그레이션과 값 · 순서가 같다', () => {
-    const sql = readFileSync(
-      join(
-        __dirname,
-        '../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql',
-      ),
-      'utf8',
-    );
-    const rows = [
-      ...sql.matchAll(
-        /\(\d, '(MARKETING|ATTRIBUTE)', '([^']+)', '(#[0-9a-f]{6})'\)/g,
-      ),
-    ].map(([, badgeClass, name, color]) => ({ badgeClass, name, color }));
-    expect(rows).toEqual(DEFAULT_BADGES);
+  it('정한 다섯과 순서다', () => {
+    expect(DEFAULT_BADGES).toEqual([
+      { name: 'NEW', color: '#00875f' },
+      { name: 'BEST', color: '#d78700' },
+      { name: '추천', color: '#af5fd7' },
+      { name: 'ICED', color: '#0087d7' },
+      { name: 'HOT', color: '#d70000' },
+    ]);
   });
 
   it('새 BP 에 다섯을 넣는다', async () => {
@@ -70,9 +61,9 @@ describe('createDefaultBadges', () => {
     expect(data.map((b) => [b.bpCodeId, b.name])).toEqual([
       [7, 'NEW'],
       [7, 'BEST'],
-      [7, 'EVENT'],
-      [7, 'HOT'],
+      [7, '추천'],
       [7, 'ICED'],
+      [7, 'HOT'],
     ]);
   });
 });
@@ -135,7 +126,7 @@ describe('ProductBadgesService', () => {
         expect(order).toBeGreaterThan(locked);
   });
 
-  it('목록은 최근 등록이 위고 분류 · 상태 · 찾는 글자로 거른다', async () => {
+  it('목록은 최근 등록이 위고 상태 · 찾는 글자로 거른다', async () => {
     prisma.$queryRaw.mockResolvedValue([{ id: 3 }]);
     prisma.productBadge.findMany.mockResolvedValue([row(3)]);
     prisma.productBadge.count.mockResolvedValue(1);
@@ -143,13 +134,11 @@ describe('ProductBadgesService', () => {
       page: 1,
       pageSize: 50,
       keyword: 'new',
-      badgeClass: 'MARKETING',
       isActive: false,
     });
     const where = {
       bpCodeId: 7,
       isDeleted: false,
-      badgeClass: 'MARKETING',
       isActive: false,
       productBadgeId: { in: [3] },
     };
@@ -178,7 +167,6 @@ describe('ProductBadgesService', () => {
 
   it('등록은 BP 잠금 뒤 이름을 확인하고 넣는다', async () => {
     const input = {
-      badgeClass: 'ATTRIBUTE',
       name: '디카페인',
       color: '#875f00',
       isActive: true,
@@ -193,27 +181,28 @@ describe('ProductBadgesService', () => {
     });
   });
 
-  it('이름이 겹치면 분류와 상관없이 409 — 겹친 뱃지의 분류 · 이름을 알린다', async () => {
-    prisma.$queryRaw.mockResolvedValue([
-      { badgeClass: 'MARKETING', name: 'NEW' },
-    ]);
+  it('이름이 겹치면 409 — 겹친 뱃지의 이름과 code 를 알린다', async () => {
+    prisma.$queryRaw.mockResolvedValue([{ name: 'NEW' }]);
     await expect(
       service.create(1, BP, {
-        badgeClass: 'ATTRIBUTE',
         name: 'n ew',
         color: '#875f00',
         isActive: true,
       }),
     ).rejects.toMatchObject({
       status: 409,
-      message: '이미 있는 명칭입니다(마케팅 · NEW).',
+      response: {
+        statusCode: 409,
+        error: 'Conflict',
+        message: '이미 있는 명칭입니다(NEW).',
+        code: 'PRODUCT_BADGE_NAME_DUPLICATE',
+      },
     });
     expect(prisma.productBadge.create).not.toHaveBeenCalled();
   });
 
-  it('읽은 뒤 다른 관리자가 고쳤으면 409, 아니면 분류까지 저장한다', async () => {
+  it('읽은 뒤 다른 관리자가 고쳤으면 409, 아니면 저장한다', async () => {
     const input = {
-      badgeClass: 'ATTRIBUTE' as const,
       name: 'NEW',
       color: '#d70000',
       isActive: false,
@@ -222,9 +211,13 @@ describe('ProductBadgesService', () => {
     prisma.productBadge.findFirst.mockResolvedValue(
       row(3, { updatedAt: new Date(AT.getTime() + 1) }),
     );
-    await expect(service.update(1, BP, 3, input)).rejects.toMatchObject({
-      status: 409,
-    });
+    const stale: unknown = await service
+      .update(1, BP, 3, input)
+      .catch((error: unknown) => error);
+    expect(stale).toMatchObject({ status: 409 });
+    expect((stale as ConflictException).getResponse()).not.toHaveProperty(
+      'code',
+    );
     prisma.productBadge.findFirst.mockResolvedValue(row(3));
     await expect(service.update(1, BP, 3, input)).resolves.toEqual({
       updatedAt: AT,
@@ -233,7 +226,6 @@ describe('ProductBadgesService', () => {
     expect(prisma.productBadge.update).toHaveBeenCalledWith({
       where: { productBadgeId: 3 },
       data: {
-        badgeClass: 'ATTRIBUTE',
         name: 'NEW',
         color: '#d70000',
         isActive: false,

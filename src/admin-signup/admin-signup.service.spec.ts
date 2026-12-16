@@ -325,9 +325,9 @@ describe('AdminSignupService', () => {
       expect(data.map((b) => [b.bpCodeId, b.name])).toEqual([
         [40, 'NEW'],
         [40, 'BEST'],
-        [40, 'EVENT'],
-        [40, 'HOT'],
+        [40, '추천'],
         [40, 'ICED'],
+        [40, 'HOT'],
       ]);
     });
 
