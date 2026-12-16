@@ -351,7 +351,7 @@ describe('PayslipSendService', () => {
       await send();
       expect(model.mock.calls[0][0]).toMatchObject({ isPremiumApplied: false });
       expect(
-        (model.mock.results[0].value as pdf.PayslipPdfModel).earningsNote,
+        (model.mock.results[0].value as pdf.PayslipPdfModel).premiumNote,
       ).toBe(pdf.PREMIUM_OFF_NOTE);
       model.mockRestore();
     });
@@ -389,19 +389,12 @@ describe('PayslipSendService', () => {
       );
       const render = jest.spyOn(pdf, 'renderPayslipPdf');
       await send();
+      // 관리자 미리보기와 같은 표 — 근무한 날 줄은 날짜 「2026-07-06」 · 금액 「50,150 원」(2026-12-11 통합테스트)
       expect(
-        render.mock.calls[0][0].workBreakdown!.rows.map((r) => [
-          r.label,
-          r.amount,
-        ]),
-      ).toEqual([
-        ['7/6 – 7/12', ''],
-        ['7/6 (월)', '50,150원'],
-        ['주간 소계', '50,150원'],
-        ['주휴 수당', '0원'],
-        ['주간 소계(주휴 포함)', '50,150원'],
-        ['급여 소계', '50,150원'],
-      ]);
+        render.mock.calls[0][0]
+          .work!.filter((r) => r.kind === 'day' && r.amount !== '-')
+          .map((r) => [r.date, r.weekday, r.amount]),
+      ).toEqual([['2026-07-06', '월', '50,150 원']]);
       render.mockRestore();
     });
 
@@ -445,8 +438,8 @@ describe('PayslipSendService', () => {
         pdf.payslipPdfModel(found!.detail, found!.staffName),
       );
       expect(model.mock.results[0].value).toMatchObject({
-        net: '967,000원',
-        info: expect.arrayContaining([['직원', '유하람']]) as unknown,
+        title: expect.stringContaining('유하람 · ') as unknown,
+        totals: { net: 967_000 },
       });
       model.mockRestore();
     });
@@ -626,15 +619,9 @@ describe('PayslipSendService', () => {
       expect(
         prisma.payslip.findFirstOrThrow.mock.invocationCallOrder[0],
       ).toBeGreaterThan(prisma.payslip.updateMany.mock.invocationCallOrder[0]);
-      const claimedAt = call(prisma.payslip.updateMany, 0).data
-        .updatedAt as Date;
+      // PDF 는 관리자 미리보기와 같은 칸이라 발송일을 싣지 않는다(2026-12-11 통합테스트) — 금액이 잡은 행의 값인지만 본다
       const drawn = model.mock.results[0].value as pdf.PayslipPdfModel;
-      expect(drawn.net).toBe('1,067,000원');
-      // 발송일은 이번 발송(잡은 시각) — 지난 발송일이 아니다
-      expect(drawn.info).toContainEqual([
-        '발송일',
-        `${claimedAt.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' })}`,
-      ]);
+      expect(drawn.totals.net).toBe(1_067_000);
       model.mockRestore();
     });
 

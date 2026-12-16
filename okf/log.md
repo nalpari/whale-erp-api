@@ -1,6 +1,12 @@
 # Directory Update Log
 
 ## 2026-12-16
+* **Update**: [Payslips](/api/payslips.md) — code-review 반영: 출처에 `payslip-pdf-sheet.ts` 를 더하고 `payslip-pdf.ts` 출처 수정 시각을 갱신.
+* **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — PDF PR 리뷰: 긴 비고 · 항목 이름 · 산출식이 아래 줄과 겹치던 것을 줄바꿈 + 그 줄만 높이기로(자르지 않는다), 지급 | 공제 표 쪽 나눔, 이름 약어 `calc` → `calculation`, 이 달 연장 0분이면 연장근로수당은 api 식(관리자 미리보기와 같다). 일괄 저장 문서의 가산 미적용 안내 자리를 지금 배치로.
+* **Update**: [Payslips](/api/payslips.md) — 급여명세서 PDF 리뷰 반영(12-11 통합테스트 작업): 계산 방법 식은 시간을 「13시간 20분」으로 · 곱이 금액과 꼭 같을 때만(`exactFormula`, 아니면 「일자별 근무 내역 합계」), 공제 순서를 관리자 미리보기와 같게(`sortDeductions`), 3.3% 명세서 「(비과세)」 없음, 주간 소계 줄 시급 비움. 응답 · 요청 · 마이그레이션 변경 없음.
+
+## 2026-12-11
+* **Update**: [Payslips](/api/payslips.md) — 급여명세서 PDF 를 관리자 웹 미리보기와 같은 차례 · 표 · 색으로 다시 그림(2026-12-11 통합테스트 사용자 지정): 제목 · 산정 기간 → 일자별 근무 내역(1일 ~ 말일 · 비고 · 한 달 합계) → 지급 | 공제 한 표 · 실지급액 → 가산 끔 안내 → 「※ 계산 방법」(근로기준법 시행령 제27조의2). 표 줄은 새 `payslip-pdf-sheet.ts`(front · staff 와 같은 규칙). 칸 모델이 바뀜(`title` · `sub` · `work` · `earnings` · `deductions` 숫자 금액 · `totals` · `premiumNote` · `calculation`) — 발송일 · 끝 안내 · 계산값 기준 안내는 뺐다. 응답 · 요청 · 마이그레이션 변경 없음.
 * **Creation**: [Option products and product badges](/api/option-products.md) — 기초정보관리 옵션 상품 · 즐겨찾기 · 상품 뱃지 API 와 표 3개 · 메뉴 2개(`20261216095746_team1_option_products_badges`). 단위 상품 표가 없어 쓰는 상품 수 · 삭제 막기 · 가격 반영(PL-45)은 아직이다. **배포 순서**: front 화면 → `pnpm db:deploy` → 곧바로 api 컨테이너 교체(마이그레이션이 메뉴를 켜고, 새 코드는 가입 · BP 등록 때 새 표에 쓴다). 그 사이 생긴 BP 는 개념 문서의 보충 SQL 로 채운다. [Team 1 physical schema](/domain/team1-physical-schema.md) 35 모델 · SQL 전용 제약 81.
 * **Update**: [BP signup](/api/admin-signup.md) · [BP masters](/api/bp-masters.md) — BP 를 만들 때 기본 상품 뱃지 다섯(NEW · BEST · EVENT · HOT · ICED)을 같은 트랜잭션에서 넣는다.
 

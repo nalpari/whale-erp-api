@@ -1,15 +1,22 @@
 import { join } from 'node:path';
 import PDFDocument from 'pdfkit';
 import { DB_ENUMS } from '../enums/db-enums.generated';
-import type {
-  MyPayslipDetailResponseDto,
-  MyPayslipItemDto,
-} from './dto/my-payslip.response.dto';
+import type { MyPayslipDetailResponseDto } from './dto/my-payslip.response.dto';
+import {
+  calculationRows,
+  sortDeductions,
+  type CalculationRow,
+  withItemAmounts,
+  workBreakdownRows,
+  type WorkBreakdownRow,
+  won,
+} from './payslip-pdf-sheet';
 import { amountOf as lineAmountOf, isItemCodeShown } from './payslip-shared';
 
-// 직원 앱 「명세서 내보내기」(PAY-2)의 PDF. 직원 앱 급여 상세(whale-erp-staff `(app)/pay/[payslipId]`)와 같은 칸 · 같은 줄 규칙이다.
-// 가산을 끈 명세서는 지급 합계 아래 안내 문장 — 직원 앱 상세의 지급 표 아래와 같은 글자(PAY-05, WHALEERP-813).
-// 다른 점: 다시 보낸 명세서도 발송일(마지막 발송)과 끝 안내를 넣는다 — 상세는 데모 resent 대로 둘 다 뺀다.
+// 직원 앱 「명세서 내보내기」(PAY-2)의 PDF. 관리자 웹 [급여명세서 미리보기](whale-erp-front payslip-review.tsx PayslipPreview)와 같은 차례 · 표 ·
+// 색이다 — 사장님이 미리보기로 본 명세서와 직원이 받는 PDF 가 같아야 해서다(2026-12-11 통합테스트 사용자 지정, 전엔 이름 · 금액 두 칸 목록이었다).
+// 제목(이름 · 급여월) · 아래 근무지 · 산정 기간 → 일자별 근무 내역(파트타이머) → 지급 항목 | 공제 항목 · 지급액계 · 공제액계 · 실지급액 →
+// (가산 끔 안내) → ※ 계산 방법. 표 줄은 payslip-pdf-sheet.ts(관리자 · 직원 앱과 같은 규칙).
 // 데이터 → 칸(payslipPdfModel)과 칸 → PDF(renderPayslipPdf)를 나눠 칸은 단위 테스트로 본다.
 // 글꼴은 직원 앱과 같은 Pretendard(1.3.9, OFL — assets/fonts/Pretendard-LICENSE.txt). nest-cli.json assets 가 dist 로 복사한다.
 
@@ -17,172 +24,34 @@ const FONT_DIR = join(__dirname, 'assets', 'fonts');
 const REGULAR = join(FONT_DIR, 'Pretendard-Regular.otf');
 const BOLD = join(FONT_DIR, 'Pretendard-Bold.otf');
 
-const TIME_ZONE = 'Asia/Seoul';
-
 /** 가산 미적용 안내 — 관리자 검토 화면(whale-erp-front payslip-review.tsx) · 직원 앱 상세와 같은 글자(PAY-05) */
 export const PREMIUM_OFF_NOTE =
   '상시 근로자 5인 미만 사업장으로 연장 · 야간 · 휴일근로 가산수당을 적용하지 않았습니다.';
 
-export interface PayslipPdfRow {
+/** 지급 · 공제 표 한 줄 — 이름(비과세는 뒤에 「(비과세)」) · 금액 */
+export interface PayslipPdfLine {
   name: string;
-  /** 이름 아래 작은 글자 — 비과세 · 원천징수 끝자리 안내(PAY-7), 그 밖의 지급 줄은 계산식(WHALEERP-755) */
-  note: string | null;
-  amount: string;
-}
-
-/** 일자별 근무 내역 표 한 줄(WHALEERP-794) — 열: 날짜(요일) · 근무시간 · 시급 · 금액 */
-export interface PayslipPdfWorkRow {
-  /** 주 머리 줄은 「11/30 – 12/6」, 날짜 줄은 「12/1 (화)」, 그 밖은 줄 이름(앞 달 근무 연장 가산 · 주간 소계 · 주휴 수당 · 주간 소계(주휴 포함) · 급여 소계) */
-  label: string;
-  hours: string;
-  wage: string;
-  amount: string;
-  /** 이름 아래 작은 글자 — 주휴를 주지 않은 까닭 */
-  note: string | null;
-  /** 날짜 줄이 아닌 줄 — 굵게 */
-  group: boolean;
-  /** 주 머리 줄(리뷰 ⑥) — 다음 줄과 함께 쪽을 넘긴다 */
-  week: boolean;
+  amount: number;
 }
 
 export interface PayslipPdfModel {
+  /** 「유하람 · 2026년 7월 급여명세서」 */
   title: string;
-  info: [string, string][];
-  /** 파트타이머 일자별 근무 내역(WHALEERP-794, S-DOVWAR). 내역이 없으면(정직원 · 옛 명세서 · 미계산) 칸이 없다 — 지금과 같은 모델 */
-  workBreakdown?: { rows: PayslipPdfWorkRow[]; notice: string | null };
-  earnings: PayslipPdfRow[];
-  /** 지급 항목 표의 지급 합계 줄 아래 작은 회색 글자 — 가산을 끈 명세서만(PAY-05). 없으면 null */
-  earningsNote: string | null;
-  deductions: PayslipPdfRow[];
-  totals: [string, string][];
-  net: string;
+  /** 「모리커피 연남점 · 산정 기간 2026-07-01 ~ 2026-07-31」 */
+  sub: string;
+  /** 파트타이머 일자별 근무 내역(WHALEERP-794). 내역이 없으면(정직원 · 옛 명세서 · 미계산) null */
+  work: WorkBreakdownRow[] | null;
+  earnings: PayslipPdfLine[];
+  deductions: PayslipPdfLine[];
+  totals: { gross: number; deduction: number; net: number };
+  /** 지급 · 공제 표 아래 작은 회색 글자 — 가산을 끈 명세서만(PAY-05). 없으면 null */
+  premiumNote: string | null;
+  /** ※ 계산 방법 — 근로기준법 시행령 제27조의2 */
+  calculation: CalculationRow[];
 }
 
-const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
-
-const rowOf = (item: MyPayslipItemDto): PayslipPdfRow => ({
-  name: item.itemName,
-  note: item.isTaxFree
-    ? '비과세'
-    : item.itemCategory === 'WITHHOLDING'
-      ? '끝자리 세무 확인 대기(PAY-7)'
-      : // 안내가 없는 지급 줄은 관리자 상세 · 직원 앱과 같은 계산식(WHALEERP-755). 없으면(계산하지 않음 · 2026-11-24 전 명세서) 비운다
-        item.itemCategory === 'EARNING'
-        ? item.calculationText
-        : null,
-  // 직원 앱과 같다: 고친 값 > 계산값 > 0. 합계는 저장된 값을 쓴다.
-  amount: won(item.adjustedAmount ?? item.calculatedAmount ?? 0),
-});
-
-const ymd = (date: string) => date.split('-').map(Number);
-
-/** 표 안 시간 글자 — 근로계약 소정근로시간 표와 같은 「8 h」 · 「6.5 h」 · 「7.83 h」(지급 항목의 「7시간 50분」과 다르다) */
-const hoursOf = (minutes: number) => `${Number((minutes / 60).toFixed(2))} h`;
 const labelOf = (name: keyof typeof DB_ENUMS, value: string): string =>
   DB_ENUMS[name].find(([v]) => v === value)?.[1] ?? value;
-
-/** 주 머리 줄 「11/30 – 12/6」 — 그 주 월요일 – 일요일(staff weekLabel 과 같은 글자). 일요일은 UTC 날짜로 세어 해 넘김 「12/28 – 1/3」 */
-function weekLabel(weekStartDate: string): string {
-  const [y, m, d] = ymd(weekStartDate);
-  const sunday = new Date(Date.UTC(y, m - 1, d + 6));
-  return `${m}/${d} – ${sunday.getUTCMonth() + 1}/${sunday.getUTCDate()}`;
-}
-
-/** 일자별 근무 내역 → 표 줄(관리자 웹 · 직원 앱과 같은 차례 · 글자). 화면처럼 더하거나 곱하지 않고 api 값을 그대로 쓴다 */
-function workRowsOf(
-  b: NonNullable<MyPayslipDetailResponseDto['workBreakdown']>,
-): PayslipPdfWorkRow[] {
-  const row = (
-    label: string,
-    hours: string,
-    wage: string,
-    amount: string,
-    note: string | null = null,
-  ): PayslipPdfWorkRow => ({
-    label,
-    hours,
-    wage,
-    amount,
-    note,
-    group: true,
-    week: false,
-  });
-  const rows: PayslipPdfWorkRow[] = [];
-  for (const w of b.weeks) {
-    // 날짜 줄이 없는 주에도 — 어느 주의 소계 · 주휴인지 알게
-    rows.push({ ...row(weekLabel(w.weekStartDate), '', '', ''), week: true });
-    for (const d of w.days) {
-      const [, m, day] = ymd(d.workDate);
-      rows.push({
-        label: `${m}/${day} (${labelOf('Weekday', d.weekday)})`,
-        hours:
-          hoursOf(d.workedMinutes) +
-          (d.overtimeMinutes > 0
-            ? ` (연장 ${hoursOf(d.overtimeMinutes)})`
-            : ''),
-        wage: won(d.hourlyWage),
-        amount: won(d.amount),
-        note: null,
-        group: false,
-        week: false,
-      });
-    }
-    if (w.priorMonthOvertimeAmount > 0)
-      rows.push(
-        row(
-          '앞 달 근무 연장 가산',
-          hoursOf(w.priorMonthOvertimeMinutes),
-          won(w.priorMonthOvertimeHourlyWage!),
-          won(w.priorMonthOvertimeAmount),
-        ),
-      );
-    rows.push(row('주간 소계', hoursOf(w.workedMinutes), '', won(w.amount)));
-    rows.push(
-      w.weeklyHolidayStatus === 'PAID'
-        ? row(
-            '주휴 수당',
-            hoursOf(w.weeklyHolidayMinutes) +
-              (w.priorMonthWorkedMinutes > 0
-                ? ` (앞 달 근무 ${hoursOf(w.priorMonthWorkedMinutes)} 포함)`
-                : ''),
-            won(w.weeklyHolidayHourlyWage!),
-            won(w.weeklyHolidayAmount),
-          )
-        : row(
-            '주휴 수당',
-            '',
-            '',
-            won(w.weeklyHolidayAmount),
-            labelOf('PayslipWeeklyHolidayStatus', w.weeklyHolidayStatus),
-          ),
-    );
-    rows.push(row('주간 소계(주휴 포함)', '', '', won(w.totalAmount)));
-  }
-  rows.push(row('급여 소계', '', '', won(b.totalAmount)));
-  return rows;
-}
-
-/** 「2026년 8월 1일 – 8월 31일」. 해를 넘으면 끝에도 해를 적는다(직원 앱 periodLabel). */
-function periodLabel(start: string, end: string): string {
-  const [sy, sm, sd] = ymd(start);
-  const [ey, em, ed] = ymd(end);
-  return `${sy}년 ${sm}월 ${sd}일 – ${ey === sy ? '' : `${ey}년 `}${em}월 ${ed}일`;
-}
-
-/** 「2026년 8월 10일」(한국 날짜). */
-function dateLabel(at: Date): string {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: TIME_ZONE,
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-    })
-      .formatToParts(at)
-      .map((x) => [x.type, x.value]),
-  );
-  return `${p.year}년 ${p.month}월 ${p.day}일`;
-}
 
 /**
  * 검토 중(금액 null)인 명세서는 컨트롤러가 409 로 막아 여기 오지 않는다. 오면 0원짜리 급여 파일을 만들지 않고 멈춘다.
@@ -193,18 +62,11 @@ function amountOf(value: number | null): number {
   return value;
 }
 
-/** 명세서 → PDF 칸. 직원 앱 상세와 같은 줄 · 같은 금액 규칙. */
+/** 명세서 → PDF 칸. 관리자 미리보기 · 직원 앱 상세와 같은 줄 · 같은 금액 규칙 */
 export function payslipPdfModel(
   p: MyPayslipDetailResponseDto,
   staffName: string,
 ): PayslipPdfModel {
-  const sends = p.logs
-    .filter((l) => l.logType === 'SEND')
-    .sort((a, b) => a.changedAt.getTime() - b.changedAt.getTime());
-  const last = sends.at(-1);
-  const employmentType =
-    DB_ENUMS.EmploymentType.find(([v]) => v === p.employmentType)?.[1] ??
-    p.employmentType;
   // 보이는 줄은 관리자 화면 · 직원 앱과 같은 규칙(isItemCodeShown — 3.3% 원천징수 · 4대보험 가입, 미가입이어도 0 아닌 금액은 보인다,
   // WHALEERP-756)
   const items = p.items.filter((i) =>
@@ -214,33 +76,52 @@ export function payslipPdfModel(
       p,
     ),
   );
+  // 미리보기와 같다 — 금액이 0 인 줄은 두지 않고, 비과세는 이름 뒤 「(비과세)」(3.3% 원천징수에는 비과세가 없어 붙이지 않는다). 금액은 고친 값 > 계산값 > 0
+  const lines = (list: typeof items): PayslipPdfLine[] =>
+    list.flatMap((i) => {
+      const amount = i.adjustedAmount ?? i.calculatedAmount ?? 0;
+      return amount === 0
+        ? []
+        : [
+            {
+              name:
+                i.itemName +
+                (i.isTaxFree && !p.isWithholdingApplied ? '(비과세)' : ''),
+              amount,
+            },
+          ];
+    });
+  const work = p.workBreakdown
+    ? withItemAmounts(
+        workBreakdownRows(
+          p.workBreakdown,
+          {
+            weekday: (v) => labelOf('Weekday', v),
+            holidayStatus: (v) => labelOf('PayslipWeeklyHolidayStatus', v),
+          },
+          { start: p.periodStartDate, end: p.periodEndDate },
+        ),
+        items,
+      )
+    : null;
+  const [year, month] = p.periodStartDate.split('-').map(Number);
   return {
-    title: '급여명세서',
-    info: [
-      ['급여 기간', periodLabel(p.periodStartDate, p.periodEndDate)],
-      ['직원', staffName],
-      ['근무지', p.storeName],
-      ['계약 유형', employmentType],
-      // 다시 보냈어도 마지막 발송일만 — 「다시 발송」은 적지 않는다(PAY-20)
-      ['발송일', last ? dateLabel(last.changedAt) : '-'],
-    ],
-    ...(p.workBreakdown && {
-      workBreakdown: {
-        rows: workRowsOf(p.workBreakdown),
-        notice: p.workBreakdown.isDifferentFromItems
-          ? '계산값 기준 내역이며 고친 금액과 다를 수 있습니다'
-          : null,
-      },
-    }),
-    earnings: items.filter((i) => i.itemCategory === 'EARNING').map(rowOf),
+    title: `${staffName} · ${year}년 ${month}월 급여명세서`,
+    sub: `${p.storeName} · 산정 기간 ${p.periodStartDate} ~ ${p.periodEndDate}`,
+    work,
+    earnings: lines(items.filter((i) => i.itemCategory === 'EARNING')),
+    // 공제 순서는 관리자 미리보기 · 직원 앱과 같게(sortDeductions)
+    deductions: lines(
+      sortDeductions(items.filter((i) => i.itemCategory !== 'EARNING')),
+    ),
+    totals: {
+      gross: amountOf(p.grossPayAmount),
+      deduction: amountOf(p.totalDeductionAmount),
+      net: amountOf(p.netPayAmount),
+    },
     // null(검토 중)은 여기 오지 않지만, 와도 넣지 않는다
-    earningsNote: p.isPremiumApplied === false ? PREMIUM_OFF_NOTE : null,
-    deductions: items.filter((i) => i.itemCategory !== 'EARNING').map(rowOf),
-    totals: [
-      ['지급 합계', won(amountOf(p.grossPayAmount))],
-      ['공제 합계', won(amountOf(p.totalDeductionAmount))],
-    ],
-    net: won(amountOf(p.netPayAmount)),
+    premiumNote: p.isPremiumApplied === false ? PREMIUM_OFF_NOTE : null,
+    calculation: calculationRows(p, items, work),
   };
 }
 
@@ -279,15 +160,26 @@ export function contentDisposition({
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-const INK = '#1f2937';
-const MUTED = '#6b7280';
-const LINE = '#d1d5db';
+// 색 — 관리자 미리보기와 같은 값: 먹색 · 라벨 회색 · 연회청(바깥 테두리) · 진한 선 · 표 머리 바탕 · 표 선 · 머리(한 단계 짙게) · 짙은 줄 · 버튼 선
+const INK = '#3c4046';
+const LABEL = '#888888';
+const BRAND_SOFT = '#8f9eaf';
+const STRONG = '#c9d1de';
+const THEAD_BG = '#f8f9fb';
+const THEAD_LINE = '#e9edf5';
+const SUBTLE = '#f0f1f3';
+const NAV = '#282f37';
+const BUTTON_LINE = '#e5e5e5';
 
-/** 칸 → A4 PDF 한 장(넘치면 다음 장). 글꼴은 쓴 글자만 넣는다(pdfkit 서브셋). */
+/** 화면 px → PDF pt. A4 본문 폭(515pt)이 미리보기 폭(약 736px)과 같은 비율이 되게 */
+const S = 0.7;
+const px = (n: number) => n * S;
+
+/** 칸 → A4 PDF(넘치면 다음 장). 글꼴은 쓴 글자만 넣는다(pdfkit 서브셋). */
 export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
   const doc = new PDFDocument({
     size: 'A4',
-    margin: 56,
+    margin: 40,
     info: { Title: model.title, Producer: 'WHALE ERP' },
   });
   doc.registerFont('R', REGULAR);
@@ -301,188 +193,423 @@ export function renderPayslipPdf(model: PayslipPdfModel): Promise<Buffer> {
 
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
+  const top0 = doc.page.margins.top;
   const bottom = doc.page.height - doc.page.margins.bottom;
-  /** 남은 높이가 h 보다 모자라면 다음 장으로 — 넘겼으면 true. 한 줄(이름 · 금액)이 두 장에 갈리거나 빈 장이 생기지 않게 그리기 전에 잰다 */
+  const LINE_W = 0.7;
+  let y = top0;
+  /** 남은 높이가 h 보다 모자라면 다음 장으로 */
   const ensure = (h: number) => {
-    if (doc.y + h <= bottom) return false;
+    if (y + h <= bottom) return;
     doc.addPage();
-    return true;
+    y = top0;
   };
-  /** 작은 글자(8.5pt) 한 덩이의 높이 — 위 1pt 띄움 포함. 글꼴을 R 8.5 로 바꾼다 */
-  const noteHeight = (note: string | null) =>
-    note ? doc.font('R').fontSize(8.5).heightOfString(note, { width }) + 1 : 0;
-  const rule = (color = LINE) => {
+  const fill = (x: number, t: number, w: number, h: number, color: string) =>
+    doc.rect(x, t, w, h).fillColor(color).fill();
+  const hline = (x1: number, x2: number, at: number, color: string) =>
     doc
-      .moveTo(left, doc.y)
-      .lineTo(left + width, doc.y)
-      .lineWidth(0.7)
+      .moveTo(x1, at)
+      .lineTo(x2, at)
+      .lineWidth(LINE_W)
       .strokeColor(color)
       .stroke();
+  const vline = (x: number, t: number, b: number, color: string) =>
+    doc.moveTo(x, t).lineTo(x, b).lineWidth(LINE_W).strokeColor(color).stroke();
+  type TextOptions = {
+    align?: 'left' | 'center' | 'right';
+    bold?: boolean;
+    size?: number;
+    color?: string;
+    padLeft?: number;
+    padRight?: number;
+    /** 칸 폭에서 줄을 바꿔 다 보인다(말줄임하지 않는다) */
+    wrap?: boolean;
   };
-  type PairOptions = { bold?: boolean; size?: number; note?: string | null };
-  /** pair 한 줄의 높이 — 금액 · 이름(65% 너비) 가운데 큰 값 + 작은 글자. 글꼴을 바꾸므로 그리기 전에 다시 잡는다 */
-  const pairHeight = (
-    name: string,
-    value: string,
-    { bold = false, size = 11, note = null }: PairOptions = {},
-  ) => {
-    doc.font(bold ? 'B' : 'R').fontSize(size);
-    return (
-      Math.max(
-        doc.heightOfString(value, { width }),
-        doc.heightOfString(name, { width: width * 0.65 }),
-      ) + noteHeight(note)
-    );
-  };
-  /** 왼쪽 이름(아래 작은 글자) · 오른쪽 금액 한 줄 */
-  const pair = (name: string, value: string, options: PairOptions = {}) => {
-    const { bold = false, size = 11, note = null } = options;
-    ensure(pairHeight(name, value, options));
-    const top = doc.y;
+  /** 글자 모양을 맞춘다 */
+  const font = (bold: boolean, size: number, color = INK) =>
     doc
       .font(bold ? 'B' : 'R')
-      .fontSize(size)
-      .fillColor(INK);
-    doc.text(value, left, top, { width, align: 'right' });
-    doc.text(name, left, top, { width: width * 0.65 });
-    if (note)
-      doc
-        .font('R')
-        .fontSize(8.5)
-        .fillColor(MUTED)
-        .text(note, left, doc.y + 1);
-    doc.moveDown(0.45);
-  };
-  const table = (
-    head: string,
-    rows: PayslipPdfRow[],
-    total: [string, string],
+      .fontSize(px(size))
+      .fillColor(color);
+  /** 칸 폭에서 줄을 바꿔 그릴 때의 높이 — wrap 칸의 줄 높이를 정할 때 쓴다 */
+  const textHeight = (
+    text: string,
+    w: number,
+    { bold = false, size = 14, padLeft = 10, padRight = 10 }: TextOptions = {},
   ) => {
-    doc.moveDown(0.8);
-    // 머리(제목 + 선) 와 첫 줄이 같은 장에
-    doc.font('B').fontSize(13);
-    const headHeight =
-      doc.heightOfString(head, { width }) + doc.currentLineHeight(true) * 0.8;
-    const firstHeight = rows[0]
-      ? pairHeight(rows[0].name, rows[0].amount, { note: rows[0].note })
-      : doc.font('R').fontSize(10).heightOfString('항목 없음', { width });
-    ensure(headHeight + firstHeight);
-    doc.font('B').fontSize(13).fillColor(INK).text(head, left, doc.y);
-    doc.moveDown(0.3);
-    rule(INK);
-    doc.moveDown(0.5);
-    if (rows.length === 0)
-      doc
-        .font('R')
-        .fontSize(10)
-        .fillColor(MUTED)
-        .text('항목 없음', left, doc.y)
-        .moveDown(0.45);
-    for (const r of rows) pair(r.name, r.amount, { note: r.note });
-    rule();
-    doc.moveDown(0.5);
-    pair(total[0], total[1], { bold: true });
+    if (!text) return 0;
+    font(bold, size);
+    return doc.heightOfString(text, { width: w - px(padLeft + padRight) });
+  };
+  /**
+   * 칸 안 글자 — 세로 가운데. wrap 이면 칸 폭에서 줄을 바꿔 다 보이고(비고 · 항목 이름 · 산출식 — 직원이 보는 글은 자르지 않는다,
+   * 2026-12-11 통합테스트 리뷰), 아니면 한 줄에 말줄임. 늘 height 를 넘긴다 — 없으면 pdfkit 이 말줄임 없이 줄을 바꾸고 바닥에서 쪽을 새로 열었다
+   */
+  const cell = (
+    text: string,
+    x: number,
+    t: number,
+    w: number,
+    h: number,
+    {
+      align = 'left',
+      bold = false,
+      size = 14,
+      color = INK,
+      padLeft = 10,
+      padRight = 10,
+      wrap = false,
+    }: TextOptions = {},
+  ) => {
+    if (!text) return;
+    const innerW = w - px(padLeft + padRight);
+    font(bold, size, color);
+    const th = wrap
+      ? doc.heightOfString(text, { width: innerW })
+      : doc.currentLineHeight();
+    doc.text(text, x + px(padLeft), t + Math.max(0, (h - th) / 2), {
+      width: innerW,
+      height: th + 1,
+      align,
+      ...(wrap ? {} : { lineBreak: false, ellipsis: true }),
+    });
+  };
+  /** 둥근 상자 안에만 그리고(모서리 바깥으로 바탕이 삐지지 않게) 테두리를 두른다 */
+  const box = (
+    t: number,
+    h: number,
+    border: string,
+    draw: () => void,
+    radius = px(4),
+  ) => {
+    doc.save();
+    doc.roundedRect(left, t, width, h, radius).clip();
+    draw();
+    doc.restore();
+    doc
+      .roundedRect(left, t, width, h, radius)
+      .lineWidth(LINE_W)
+      .strokeColor(border)
+      .stroke();
   };
 
-  doc.font('B').fontSize(22).fillColor(INK).text(model.title, left, doc.y);
-  doc.moveDown(0.8);
-  for (const [label, value] of model.info) {
-    const top = doc.y;
-    doc
-      .font('R')
-      .fontSize(10.5)
-      .fillColor(MUTED)
-      .text(label, left, top, { width: 80 });
-    doc
-      .font('R')
-      .fontSize(10.5)
-      .fillColor(INK)
-      .text(value, left + 90, top, { width: width - 90 });
-    doc.moveDown(0.25);
-  }
-  if (model.workBreakdown) {
-    // 일자별 근무 내역(WHALEERP-794) — 지급 항목 위. 50줄 안팎이라 줄마다 남은 높이를 보고 넘친다면 다음 장에 머리줄부터 다시 그린다
-    const cols = [
-      { x: left, w: width * 0.34, align: 'left' as const },
-      { x: left + width * 0.34, w: width * 0.3, align: 'right' as const },
-      { x: left + width * 0.64, w: width * 0.16, align: 'right' as const },
-      { x: left + width * 0.8, w: width * 0.2, align: 'right' as const },
-    ];
-    const line = (cells: string[], bold: boolean, color = INK) => {
-      const top = doc.y;
-      doc
-        .font(bold ? 'B' : 'R')
-        .fontSize(9.5)
-        .fillColor(color);
-      cells.forEach((c, i) =>
-        doc.text(c, cols[i].x, top, { width: cols[i].w, align: cols[i].align }),
-      );
-      doc.x = left;
-      doc.y = top + doc.currentLineHeight(true);
-    };
-    const head = () => {
-      line(['날짜(요일)', '근무시간', '시급', '금액'], true, MUTED);
-      doc.moveDown(0.2);
-      rule();
-      doc.moveDown(0.3);
-    };
-    doc.moveDown(0.8);
-    doc.font('B').fontSize(13).fillColor(INK).text('일자별 근무 내역', left);
-    doc.moveDown(0.3);
-    rule(INK);
-    doc.moveDown(0.5);
-    head();
-    for (const r of model.workBreakdown.rows) {
-      const noteH = noteHeight(r.note);
-      doc.font(r.group ? 'B' : 'R').fontSize(9.5);
-      // 주 머리 줄은 다음 줄(+ 줄 사이)과 함께 — 쪽 끝에 머리 줄만 남지 않게
-      const lineH = doc.currentLineHeight(true);
-      if (ensure(lineH + noteH + (r.week ? lineH * 1.25 : 0))) head();
-      line([r.label, r.hours, r.wage, r.amount], r.group);
-      if (r.note)
-        doc
-          .font('R')
-          .fontSize(8.5)
-          .fillColor(MUTED)
-          .text(r.note, left, doc.y + 1);
-      doc.moveDown(0.25);
-    }
-    if (model.workBreakdown.notice) {
-      doc.moveDown(0.3);
-      doc
-        .font('R')
-        .fontSize(8.5)
-        .fillColor(MUTED)
-        .text(model.workBreakdown.notice, left, doc.y, { width });
-    }
-  }
-  table('지급 항목', model.earnings, model.totals[0]);
-  if (model.earningsNote)
-    doc
-      .font('R')
-      .fontSize(8.5)
-      .fillColor(MUTED)
-      .text(model.earningsNote, left, doc.y, { width });
-  table('공제 항목', model.deductions, model.totals[1]);
+  // 제목 · 아래 근무지 · 산정 기간
+  cell(model.title, left, y, width, px(22), {
+    bold: true,
+    size: 15,
+    padLeft: 0,
+  });
+  y += px(22) + px(4);
+  cell(model.sub, left, y, width, px(18), {
+    size: 13,
+    color: LABEL,
+    padLeft: 0,
+  });
+  y += px(18);
 
-  doc.moveDown(1);
-  // 선과 실지급액이 같은 장에
-  const gap = doc.currentLineHeight(true) * 0.6;
-  ensure(gap + pairHeight('실지급액', model.net, { bold: true, size: 16 }));
-  rule(INK);
-  doc.y += gap;
-  pair('실지급액', model.net, { bold: true, size: 16 });
-  doc.moveDown(1.2);
-  doc
-    .font('R')
-    .fontSize(8.5)
-    .fillColor(MUTED)
-    .text(
-      '급여 지급은 이 명세서로 처리하지 않습니다. 실제 지급은 회사의 지급 절차를 따릅니다.',
+  if (model.work && model.work.length > 0) {
+    // 일자별 근무 내역 — 날짜(110) · 요일(60) · 비고(140) · 근무시간 · 시급 · 금액(남는 폭을 셋이 나눈다), 줄 36px
+    const rest = (width - px(310)) / 3;
+    const ws = [px(110), px(60), px(140), rest, rest, rest];
+    const xs = ws.reduce<number[]>((a, w, i) => [...a, a[i] + w], [left]);
+    const rowH = px(36);
+    const weightBold = (r: WorkBreakdownRow) => !r.key.startsWith('month/');
+    // 합치는 줄(주간 소계 · 주간 소계(주휴 포함) · 급여 소계)은 시급을 비운다
+    const wageShown = (r: WorkBreakdownRow) =>
+      !(
+        r.key === 'total' ||
+        r.key.endsWith('/subtotal') ||
+        r.key.endsWith('/total')
+      );
+    const bgOf = (r: WorkBreakdownRow) =>
+      r.kind !== 'summary'
+        ? '#ffffff'
+        : r.key === 'total'
+          ? THEAD_LINE
+          : r.key.startsWith('month/')
+            ? THEAD_BG
+            : r.key.endsWith('/total')
+              ? SUBTLE
+              : THEAD_BG;
+    const spanOf = (r: WorkBreakdownRow) =>
+      r.kind !== 'summary'
+        ? 1
+        : r.key === 'total' || r.key.startsWith('month/')
+          ? 3
+          : 2;
+    const head = (t: number) => {
+      fill(left, t, width, rowH, SUBTLE);
+      ['날짜', '요일', '비고', '근무시간', '시급', '금액'].forEach((h, i) => {
+        cell(h, xs[i], t, ws[i], rowH, { align: 'center', bold: true });
+        if (i > 0) vline(xs[i], t, t + rowH, THEAD_LINE);
+      });
+      hline(left, left + width, t + rowH, THEAD_LINE);
+    };
+    const row = (r: WorkBreakdownRow, t: number, h: number) => {
+      fill(left, t, width, h, bgOf(r));
+      const span = spanOf(r);
+      for (let i = span; i < 6; i++) vline(xs[i], t, t + h, THEAD_LINE);
+      hline(left, left + width, t + h, THEAD_LINE);
+      // 한 달 합계 묶음 위 · 급여 소계 위아래는 진한 선
+      if (r.key === 'month/work' || r.key === 'total')
+        hline(left, left + width, t, STRONG);
+      if (r.key === 'total') hline(left, left + width, t + h, STRONG);
+      const bold = r.kind === 'summary' && weightBold(r);
+      if (r.kind === 'summary') {
+        const spanW = xs[span] - left;
+        cell(r.label, left, t, spanW, h, { align: 'center', bold });
+      } else {
+        cell(r.date, xs[0], t, ws[0], h, { align: 'center' });
+        cell(r.weekday, xs[1], t, ws[1], h, { align: 'center' });
+      }
+      if (span <= 2 && r.note)
+        cell(r.note, xs[2], t, ws[2], h, {
+          size: 13,
+          color: LABEL,
+          wrap: true,
+        });
+      const right = { align: 'right' as const, bold, padRight: 18 };
+      cell(r.hours, xs[3], t, ws[3], h, right);
+      cell(wageShown(r) ? r.wage : '', xs[4], t, ws[4], h, right);
+      cell(r.amount, xs[5], t, ws[5], h, right);
+    };
+    // 제목 · 머리 · 두 줄이 같은 장에
+    y += px(18);
+    ensure(px(20) + px(8) + rowH * 3);
+    cell('일자별 근무 내역', left, y, width, px(20), {
+      bold: true,
+      padLeft: 0,
+    });
+    y += px(20) + px(8);
+    // 줄 높이 — 비고가 칸에서 두 줄이 되면 그 줄만 높인다(위아래 여백 6px)
+    const heightOf = (r: WorkBreakdownRow) =>
+      Math.max(
+        rowH,
+        (r.kind === 'day' || spanOf(r) <= 2) && r.note
+          ? textHeight(r.note, ws[2], { size: 13 }) + px(12)
+          : 0,
+      );
+    // 쪽마다 머리 줄부터 다시 — 한 쪽에 들어가는 줄만큼 끊어 상자 하나씩 그린다
+    let rest2 = model.work;
+    while (rest2.length > 0) {
+      ensure(rowH + heightOf(rest2[0]) * 2);
+      let used = rowH;
+      let fit = 0;
+      while (fit < rest2.length && y + used + heightOf(rest2[fit]) <= bottom) {
+        used += heightOf(rest2[fit]);
+        fit++;
+      }
+      const part = rest2.slice(0, Math.max(1, fit));
+      rest2 = rest2.slice(part.length);
+      const t = y;
+      const hs = part.map(heightOf);
+      const total = rowH + hs.reduce((a, b) => a + b, 0);
+      box(t, total, BRAND_SOFT, () => {
+        head(t);
+        let rt = t + rowH;
+        part.forEach((r, i) => {
+          row(r, rt, hs[i]);
+          rt += hs[i];
+        });
+      });
+      y = t + total;
+      if (rest2.length > 0) {
+        doc.addPage();
+        y = top0;
+      }
+    }
+  }
+
+  // 지급 항목 | 공제 항목 — 한 표에 나란히, 줄 수가 적은 쪽은 빈 칸. 머리 34px(한 단계 짙은 회색) · 항목 26px(줄 사이 가로선 없음,
+  // 이름이 칸에서 두 줄이 되면 그 줄만 높인다) · 합계 34px · 실지급액 46px 짙은 줄. 한 쪽을 넘으면 머리 줄부터 다음 쪽에 잇는다
+  {
+    const amountW = px(130);
+    const nameW = (width - amountW * 2) / 2;
+    const xs = [
       left,
-      doc.y,
-      { width },
+      left + nameW,
+      left + nameW + amountW,
+      left + nameW * 2 + amountW,
+    ];
+    const mid = xs[2];
+    const n = Math.max(model.earnings.length, model.deductions.length, 1);
+    const headH = px(34);
+    const lineH = px(26);
+    const sumH = px(34);
+    const netH = px(46);
+    const lineHeights = Array.from({ length: n }, (_, i) =>
+      Math.max(
+        lineH,
+        textHeight(model.earnings[i]?.name ?? '', nameW) + px(8),
+        textHeight(model.deductions[i]?.name ?? '', nameW) + px(8),
+      ),
     );
+    y += px(18);
+    const head = (t: number) => {
+      fill(left, t, width, headH, SUBTLE);
+      cell('지급 항목', left, t, nameW + amountW, headH, {
+        align: 'center',
+        bold: true,
+      });
+      cell('공제 항목', mid, t, nameW + amountW, headH, {
+        align: 'center',
+        bold: true,
+      });
+      hline(left, left + width, t + headH, STRONG);
+    };
+    const line = (i: number, rt: number, h: number) => {
+      const e = model.earnings[i];
+      const d = model.deductions[i];
+      const nameOpts = { color: LABEL, wrap: true };
+      if (e) {
+        cell(e.name, xs[0], rt, nameW, h, nameOpts);
+        cell(won(e.amount), xs[1], rt, amountW, h, { align: 'right' });
+      }
+      if (d) {
+        cell(d.name, xs[2], rt, nameW, h, nameOpts);
+        cell(won(d.amount), xs[3], rt, amountW, h, { align: 'right' });
+      }
+    };
+    // 한 쪽에 다 들어가는 표는 나누지 않고 통째로 다음 쪽에 — 짧은 표가 두 쪽에 갈리면 읽기 어려웠다. 쪽보다 높을 때만 나눈다
+    const wholeHeight =
+      headH + lineHeights.reduce((sum, v) => sum + v, 0) + sumH + netH;
+    if (wholeHeight <= bottom - top0) ensure(wholeHeight);
+    let i = 0;
+    for (;;) {
+      // 이 쪽에 들어가는 줄 — 마지막 쪽은 합계 · 실지급액까지 같은 쪽에 둔다
+      ensure(headH + (lineHeights[i] ?? 0) + sumH + netH);
+      const linesHeight = (from: number, to: number) =>
+        lineHeights.slice(from, to).reduce((sum, v) => sum + v, 0);
+      let end = i;
+      while (end < n && y + headH + linesHeight(i, end + 1) <= bottom) end++;
+      // 줄이 하나도 들어가지 않으면(한 줄이 쪽보다 높다) 그 줄 하나만
+      if (end === i && i < n) end = i + 1;
+      let last =
+        end >= n && y + headH + linesHeight(i, end) + sumH + netH <= bottom;
+      // 줄은 다 들어가는데 합계 · 실지급액이 넘치면 마지막 줄을 다음 쪽으로 넘겨 합계와 함께 둔다(줄이 하나뿐이면 다음 쪽은 머리 · 합계만)
+      if (end >= n && !last && end - i > 1) end = n - 1;
+      last = last && end >= n;
+      const used = headH + linesHeight(i, end);
+      const t = y;
+      const h = used + (last ? sumH + netH : 0);
+      box(t, h, BRAND_SOFT, () => {
+        head(t);
+        let rt = t + headH;
+        for (let k = i; k < end; k++) {
+          line(k, rt, lineHeights[k]);
+          rt += lineHeights[k];
+        }
+        vline(mid, t, rt + (last ? sumH : 0), STRONG);
+        if (!last) return;
+        const st = rt;
+        fill(left, st, width, sumH, THEAD_BG);
+        hline(left, left + width, st, STRONG);
+        hline(left, left + width, st + sumH, STRONG);
+        cell('지급액계', xs[0], st, nameW, sumH, { bold: true });
+        cell(won(model.totals.gross), xs[1], st, amountW, sumH, {
+          align: 'right',
+          bold: true,
+        });
+        cell('공제액계', xs[2], st, nameW, sumH, { bold: true });
+        cell(won(model.totals.deduction), xs[3], st, amountW, sumH, {
+          align: 'right',
+          bold: true,
+        });
+        vline(mid, st, st + sumH, STRONG);
+        const nt = st + sumH;
+        fill(left, nt, width, netH, NAV);
+        cell('실지급액', left, nt, width / 2, netH, {
+          bold: true,
+          size: 15,
+          color: '#ffffff',
+        });
+        cell(won(model.totals.net), mid, nt, width / 2, netH, {
+          align: 'right',
+          bold: true,
+          size: 18,
+          color: '#ffffff',
+        });
+      });
+      y = t + h;
+      i = end;
+      if (last) break;
+      doc.addPage();
+      y = top0;
+    }
+  }
+
+  if (model.premiumNote) {
+    y += px(8);
+    ensure(px(18));
+    cell(model.premiumNote, left, y, width, px(18), {
+      size: 12,
+      color: LABEL,
+      padLeft: 0,
+    });
+    y += px(18);
+  }
+
+  if (model.calculation.length > 0) {
+    // ※ 계산 방법 — 흐린 회색 상자(표 머리 바탕 · 표 선 테두리), 머리 아래 선 하나, 줄 사이 가로선 없이 24px · 13px
+    const padX = px(16);
+    const padY = px(12);
+    const titleH = px(20);
+    const headH = px(28);
+    const rowH = px(24);
+    const ws0 = [px(150), width - padX * 2 - px(280), px(130)];
+    const rowHeights = model.calculation.map((r) =>
+      Math.max(
+        rowH,
+        textHeight(r.formula, ws0[1], { size: 13 }) + px(6),
+        textHeight(r.name, ws0[0], { size: 13 }) + px(6),
+      ),
+    );
+    const h =
+      padY * 2 +
+      titleH +
+      px(6) +
+      headH +
+      px(4) +
+      rowHeights.reduce((a, b) => a + b, 0);
+    y += px(18);
+    ensure(h);
+    const t = y;
+    const inner = width - padX * 2;
+    const ws = ws0;
+    const xs = [left + padX, left + padX + ws[0], left + padX + ws[0] + ws[1]];
+    doc.roundedRect(left, t, width, h, px(4)).fillColor(THEAD_BG).fill();
+    doc
+      .roundedRect(left, t, width, h, px(4))
+      .lineWidth(LINE_W)
+      .strokeColor(THEAD_LINE)
+      .stroke();
+    cell('※ 계산 방법', xs[0], t + padY, inner, titleH, {
+      bold: true,
+      padLeft: 0,
+    });
+    const ht = t + padY + titleH + px(6);
+    const headOpts = { size: 13, color: LABEL };
+    cell('항목', xs[0], ht, ws[0], headH, headOpts);
+    cell('산출식', xs[1], ht, ws[1], headH, headOpts);
+    cell('금액', xs[2], ht, ws[2], headH, { ...headOpts, align: 'right' });
+    hline(left + padX, left + padX + inner, ht + headH, BUTTON_LINE);
+    let rt = ht + headH + px(4);
+    model.calculation.forEach((r, i) => {
+      const rh = rowHeights[i];
+      cell(r.name, xs[0], rt, ws[0], rh, {
+        size: 13,
+        color: LABEL,
+        wrap: true,
+      });
+      cell(r.formula, xs[1], rt, ws[1], rh, { size: 13, wrap: true });
+      cell(won(r.amount), xs[2], rt, ws[2], rh, {
+        size: 13,
+        align: 'right',
+      });
+      rt += rh;
+    });
+    y = t + h;
+  }
+
   doc.end();
   return done;
 }
