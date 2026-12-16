@@ -1,11 +1,15 @@
 ---
 type: Reference
 title: Team 1 physical schema
-description: The PostgreSQL schema for 1팀's 35 tables (auth · BP · stores · facilities · option products · badges · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
+description: The PostgreSQL schema for 1팀's 57 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T01:12:18Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:03:28Z }
 sources:
+  - id: base-info-products-migration
+    resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
+    title: 기초정보관리 나머지 표 22개(CHECK 34 · 부분 고유 4 · EXCLUDE 1 · NULLS NOT DISTINCT 고유 1)
+    last_modified: 2026-12-16T05:03:28Z
   - id: option-products-badges-migration
     resource: ../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql
     title: 옵션 상품 · 즐겨찾기 · 상품 뱃지 표와 메뉴 · 기본 뱃지
@@ -20,8 +24,8 @@ sources:
     last_modified: 2026-10-07T00:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 48개 + 1팀 35개)
-    last_modified: 2026-12-16T01:12:18Z
+    title: Prisma 스키마 (3팀 48개 + 1팀 57개)
+    last_modified: 2026-12-16T05:03:28Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -97,7 +101,7 @@ sources:
 27 models are in `prisma/schema.prisma` from the start — 28 since the excel download log
 (`20261028140448`, below), 30 since the facilities (`20261111153316`, below), 32 since the store
 operation info (`20261202001826`, below), 35 since the option products and badges
-(`20261216095746`, below) — and three
+(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below) — and three
 migrations carry the first 27 —
 `20261006000000_team1_initial` for the DDL, `20261006000100_team1_initial_data`
 for the 245 constant rows, and `20261006000200_team1_public_holidays` for the 1346
@@ -130,17 +134,17 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-81 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+121 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
 the 본사 점포 migration, six from the store operation info, two from the terms version management and two from
-the store business hours overnight migration and nine from the option products and badges, less the four of the initial DDL's
+the store business hours overnight migration and nine from the option products and badges and forty from the rest of 기초정보관리, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
 later widened in place, not added
 (the `schema.prisma` header still counts the initial DDL's
-37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
+37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration][^base-info-products-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
 the same trap as 3팀's, whose CHECKs live only in their DDL migration.
 
 - **CHECK constraints** (32) — code formats (`^BP[0-9]{6}$`, `^MN[0-9]{6}$`,
@@ -295,6 +299,31 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   (inserted here for every undeleted customer BP, 탈퇴 included) have no author. It also turns the parent menu MN000016
   기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off, and adds
   「옵션 상품 관리」 · 「상품 뱃지 관리」 with all rights for PM000001 · BM000001 only.[^option-products-badges-migration]
+- **기초정보관리 — 상품 · 상품 리스트 · 카테고리 · 가격 · 점포 적용** — `20261216140127_team1_base_info_products`, 22 tables from 1팀's
+  logical ERD (not yet in its generated DDL), models appended by hand at the end of `schema.prisma`. **Tables only**: no API, no
+  menu and no rows. Forty SQL-only constraints: 34 CHECKs, four partial uniques (one live image per
+  product, one standard 상품 리스트 and one 표준 카테고리 per BP, one `DEFAULT` line per store), one deferred `EXCLUDE` (one
+  default option per SET, checked at commit so the default can move in any save order) and one `NULLS NOT DISTINCT` unique (`store_product_settings`: store · product ·
+  option, where NULL is the product's own line). Foreign keys into `bp_codes` and `admin_accounts` are SQL-only;
+  `stores` and the tables among themselves are Prisma relations, all `RESTRICT`. What the API work must know:
+  - **The standard rows do not exist yet.** The ERD wants a standard 상품 리스트 and 표준 카테고리 from BP creation and a
+    `DEFAULT` `product_list_schedules` line from store creation. The migration that comes with that code must also
+    fill in the existing BPs and stores; `created_by` is nullable on those three tables for this.
+  - **Deleting a never-activated product (PL-14) meets `price_change_histories`**, which is never deleted (PL-37) and
+    points at the product with `RESTRICT`. A product whose price changed before its first activation cannot be
+    deleted unless its history goes too — undecided. Recommended: delete the history with it (nothing was ever sold), and
+    do not log the first price at registration, or no product could be deleted at all.
+  - **Every foreign key is `RESTRICT`, so deletes go from the outside in.** An option line, option SET or 연결 상품: first the
+    `store_product_service_settings` and `store_product_settings` that point at the options. A 분류 or 카테고리 리스트: first
+    `store_category_settings` and `category_products`. A price line: first its `price_list_item_service_prices`.
+  - Turning a default option off must clear `default_quantity` in the same update (CHECK).
+  - 카테고리 리스트 names are unique as typed, unlike option products and badges, which ignore spaces and case (front ERD and demo).
+  - Not guarded by the database, so the app checks: every pair belongs to one BP, a 세트 holds 단일 상품 only, an option SET's
+    component line is its own product's, a 2단계 분류's parent is a 1단계 of the same list, 분류 코드 unique across a BP's lists,
+    no 본사 점포, no 일반 price list on the standard 상품 리스트.
+  - Two limits are this migration's own: translated names up to 100 characters (the ERD gives none) and amounts up to
+    999,999,999 (the demo's input width).
+  - `store_master_data_settings` holds only who saved last; whether to keep it is an open question in the ERD.
 - **One lock now guards every business number** — with the database unique gone, uniqueness is the
   duplicate check run inside the write transaction under
   `pg_advisory_xact_lock(hashtext('stores:biz:<번호>'))`. Every path that writes a number takes the
@@ -486,7 +515,8 @@ must be absent, and no lunar holiday may appear after 2050.
 
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
-[^prisma-schema]: Prisma 스키마 (3팀 48개 + 1팀 35개)
+[^prisma-schema]: Prisma 스키마 (3팀 48개 + 1팀 57개)
+[^base-info-products-migration]: 기초정보관리 나머지 표 22개
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설
 [^terms-version-management-migration]: 이용약관 관리 — 재동의 여부 칸 · 버전 모양 · 제목 길이 CHECK · 메뉴
 [^store-business-hours-overnight-migration]: 점포 영업시간 24시간 영업 · 익일 마감 — 칸 2개 · CHECK 2개 · open_close_pair · break_pair 넓힘

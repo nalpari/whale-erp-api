@@ -256,6 +256,10 @@ export const DB_ENUMS: EnumSource = {
     ['TODO', 'TO-DO'],
     ['PAYSLIP', '급여명세서'],
   ],
+  PriceListType: [
+    ['GENERAL', '일반'],
+    ['PROMOTION', '프로모션'],
+  ],
   ProcessResult: [
     ['SUCCEEDED', '성공'],
     ['FAILED', '실패'],
@@ -263,6 +267,23 @@ export const DB_ENUMS: EnumSource = {
   ProductBadgeClass: [
     ['MARKETING', '마케팅'],
     ['ATTRIBUTE', '속성'],
+  ],
+  ProductImageFileType: [
+    ['JPG', 'JPG'],
+    ['PNG', 'PNG'],
+  ],
+  ProductListRole: [
+    ['DEFAULT', '기본'],
+    ['PERIOD', '기간'],
+  ],
+  ProductTaxType: [
+    ['TAXABLE', '과세'],
+    ['EXEMPT', '면세'],
+    ['NON_TAXABLE', '비과세'],
+  ],
+  ProductType: [
+    ['SINGLE', '단일 상품'],
+    ['SET', '세트 상품'],
   ],
   PublicHolidaySource: [
     ['RULE', '규칙 계산'],

@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-16
+* **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Option products and product badges](/api/option-products.md) — 기초정보관리의 나머지 표 22개(`20261216140127_team1_base_info_products`: 단위 상품 · 상품 리스트 · 카테고리 · 가격 · 점포 적용). 표만 있고 api · 메뉴 · 데이터는 없다. 1팀 57 모델 · SQL 전용 제약 121. 표준 상품 리스트 · 표준 카테고리 · 점포 기본 노출 줄은 그것을 만드는 api 작업에서 기존 BP · 점포까지 채운다.
 * **Update**: [Payslips](/api/payslips.md) — code-review 반영: 출처에 `payslip-pdf-sheet.ts` 를 더하고 `payslip-pdf.ts` 출처 수정 시각을 갱신.
 * **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — PDF PR 리뷰: 긴 비고 · 항목 이름 · 산출식이 아래 줄과 겹치던 것을 줄바꿈 + 그 줄만 높이기로(자르지 않는다), 지급 | 공제 표 쪽 나눔, 이름 약어 `calc` → `calculation`, 이 달 연장 0분이면 연장근로수당은 api 식(관리자 미리보기와 같다). 일괄 저장 문서의 가산 미적용 안내 자리를 지금 배치로.
 * **Update**: [Payslips](/api/payslips.md) — 급여명세서 PDF 리뷰 반영(12-11 통합테스트 작업): 계산 방법 식은 시간을 「13시간 20분」으로 · 곱이 금액과 꼭 같을 때만(`exactFormula`, 아니면 「일자별 근무 내역 합계」), 공제 순서를 관리자 미리보기와 같게(`sortDeductions`), 3.3% 명세서 「(비과세)」 없음, 주간 소계 줄 시급 비움. 응답 · 요청 · 마이그레이션 변경 없음.

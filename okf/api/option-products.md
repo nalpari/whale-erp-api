@@ -1,15 +1,15 @@
 ---
 type: API
 title: Option products and product badges
-description: 관리자 웹 기초정보관리의 「옵션 상품 관리」(/option-products)와 「상품 뱃지 관리」(/product-badges) — BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 겹치지 않는다. 옵션 코드 OP+6자리(BP 마다), 즐겨찾기 10개(BP 공통), 새 BP 의 기본 뱃지 다섯. 단위 상품 표가 아직 없어 쓰는 상품 수 · 삭제 막기 · 가격 반영은 비어 있다.
+description: 관리자 웹 기초정보관리의 「옵션 상품 관리」(/option-products)와 「상품 뱃지 관리」(/product-badges) — BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 겹치지 않는다. 옵션 코드 OP+6자리(BP 마다), 즐겨찾기 10개(BP 공통), 새 BP 의 기본 뱃지 다섯. 단위 상품 API 가 아직 없어 쓰는 상품 수 · 삭제 막기 · 가격 반영은 비어 있다.
 tags: [admin, base-info, products, options, badges, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T01:12:18Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:03:28Z }
 sources:
   - id: option-products-service
     resource: ../../src/option-products/option-products.service.ts
     title: OptionProductsService — 목록 · 등록 · 수정 · 상태 · 삭제 · 즐겨찾기
-    last_modified: 2026-12-16T01:12:18Z
+    last_modified: 2026-12-16T05:03:28Z
   - id: option-products-controller
     resource: ../../src/option-products/option-products.controller.ts
     title: /option-products 경로와 메뉴 권한
@@ -17,7 +17,7 @@ sources:
   - id: product-badges-service
     resource: ../../src/product-badges/product-badges.service.ts
     title: ProductBadgesService — 목록 · 등록 · 수정 · 상태 · 삭제
-    last_modified: 2026-12-16T01:12:18Z
+    last_modified: 2026-12-16T05:03:28Z
   - id: product-badges-controller
     resource: ../../src/product-badges/product-badges.controller.ts
     title: /product-badges 경로와 메뉴 권한
@@ -53,9 +53,10 @@ sources:
 Front's 기초정보 정책서 (PL-1 · 2 · 12 · 44 · 45), `okf/master.md`, the 1팀 logical ERD and the demo screens
 `master/option-products` · `master/product-badges`. The spec store had no item for these screens on 2026-12-16.
 
-# Waiting for the product tables
+# Waiting for the product API
 
-`products`, `product_options` and `product_badge_mappings` do not exist yet. **Until they do, nothing is in use**:
+`products`, `product_options` and `product_badge_mappings` exist since `20261216140127_team1_base_info_products`
+([Team 1 physical schema](/domain/team1-physical-schema.md)), but nothing writes them yet. **Until the product API does, nothing is in use**:
 `productCount` is 0, `usages` is `[]`, `isDeletable` is always true, `unusedOnly` filters nothing and
 `counts.unused` equals `counts.all`. The fields are in the contract now so the screens can be built once. Whoever
 builds the product API must connect, in these two services:
