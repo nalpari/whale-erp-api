@@ -57,7 +57,11 @@ sources:
   - id: pdf
     resource: ../../src/payslips/payslip-pdf.ts
     title: 직원 앱 명세서 PDF(칸 모델 · pdfkit 렌더 · 파일 이름)
-    last_modified: 2026-12-10T05:22:05Z
+    last_modified: 2026-12-16T00:50:02Z
+  - id: pdf-sheet
+    resource: ../../src/payslips/payslip-pdf-sheet.ts
+    title: 명세서 PDF 표 줄(일자별 근무 내역 · 계산 방법 · 공제 순서)
+    last_modified: 2026-12-16T00:50:02Z
   - id: purge
     resource: ../../src/payslips/payslip-purge.ts
     title: 급여명세서 보존 기간 파기 payslip-purge (WHALEERP-649)
