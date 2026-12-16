@@ -269,9 +269,9 @@ describe('BP 마스터 계정 관리 (e2e, DB)', () => {
       expect(badges.map((b) => b.name)).toEqual([
         'NEW',
         'BEST',
-        'EVENT',
-        'HOT',
+        '추천',
         'ICED',
+        'HOT',
       ]);
     });
 

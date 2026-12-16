@@ -150,7 +150,7 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
 
     it('플랫폼 계정이 등록하면 고른 BP 에 들어간다 — 고르지 않으면 400', async () => {
       const name = '플랫폼 등록';
-      const badge = { badgeClass: 'MARKETING', name, color: '#000000' };
+      const badge = { name, color: '#000000' };
       await call('post', '/option-products', pm, { name }).expect(400);
       await call('post', '/product-badges', pm, badge).expect(400);
       await call(
@@ -427,15 +427,13 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
         .body as CreateProductBadgeResponseDto;
 
     it('등록 · 목록(최근이 위) · 거르기', async () => {
-      await add({ badgeClass: 'MARKETING', name: 'NEW', color: '#00875F' });
+      await add({ name: 'NEW', color: '#00875F' });
       await add({
-        badgeClass: 'ATTRIBUTE',
         name: '디카페인',
         color: '#875f00',
       });
       // 다른 BP 는 같은 명칭을 쓸 수 있다
       await call('post', '/product-badges', otherBm, {
-        badgeClass: 'MARKETING',
         name: 'NEW',
         color: '#00875f',
       }).expect(201);
@@ -448,31 +446,37 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       const filtered = (
         await call(
           'get',
-          '/product-badges?badgeClass=MARKETING&isActive=true&keyword=n%20e',
+          '/product-badges?isActive=true&keyword=n%20e',
           bm,
         ).expect(200)
       ).body as ProductBadgeListResponseDto;
       expect(filtered.items.map((b) => b.name)).toEqual(['NEW']);
-      await call('get', '/product-badges?badgeClass=ETC', bm).expect(400);
+      // 없앤 분류(2026-12-16)는 모르는 칸이라 400 이다
+      await call('get', '/product-badges?badgeClass=MARKETING', bm).expect(400);
+      await call('post', '/product-badges', bm, {
+        badgeClass: 'MARKETING',
+        name: '분류 있음',
+        color: '#00875f',
+      }).expect(400);
     });
 
-    it('명칭은 분류가 달라도 겹치지 않고, 색은 색판의 값만 받는다', async () => {
+    it('명칭은 겹치지 않고, 색은 색판의 값만 받는다', async () => {
       const dup = await call('post', '/product-badges', bm, {
-        badgeClass: 'ATTRIBUTE',
         name: 'n ew',
         color: '#875f00',
       }).expect(409);
-      expect((dup.body as { message: string }).message).toBe(
-        '이미 있는 명칭입니다(마케팅 · NEW).',
-      );
+      expect(dup.body).toEqual({
+        statusCode: 409,
+        error: 'Conflict',
+        message: '이미 있는 명칭입니다(NEW).',
+        code: 'PRODUCT_BADGE_NAME_DUPLICATE',
+      });
       const color = await call('post', '/product-badges', bm, {
-        badgeClass: 'ATTRIBUTE',
         name: '매움',
         color: '#123456',
       }).expect(400);
       expect(JSON.stringify(color.body)).toContain('색상을 선택해 주세요.');
       await call('post', '/product-badges', bm, {
-        badgeClass: 'ATTRIBUTE',
         name: '열한글자가되는뱃지이름',
         color: '#875f00',
       }).expect(400);
@@ -480,7 +484,6 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
 
     it('수정 · 상태 스위치 · 삭제', async () => {
       const { productBadgeId } = await add({
-        badgeClass: 'ATTRIBUTE',
         name: '매운맛',
         color: '#d70000',
       });
@@ -489,14 +492,14 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
         .body as ProductBadgeDetailResponseDto;
       expect(before.isDeletable).toBe(true);
       const body = {
-        badgeClass: 'MARKETING',
         name: '매운맛',
         color: '#ff0000',
         isActive: true,
         updatedAt: before.updatedAt,
       };
       await call('put', path, bm, body).expect(200);
-      await call('put', path, bm, body).expect(409);
+      const stale = await call('put', path, bm, body).expect(409);
+      expect(stale.body).not.toHaveProperty('code');
       const { updatedAt } = (await call('get', path, bm))
         .body as ProductBadgeDetailResponseDto;
       const dup = await call('put', path, bm, {
@@ -504,19 +507,21 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
         name: 'ne w',
         updatedAt,
       }).expect(409);
-      expect((dup.body as { message: string }).message).toContain('NEW');
+      expect(dup.body).toMatchObject({
+        message: '이미 있는 명칭입니다(NEW).',
+        code: 'PRODUCT_BADGE_NAME_DUPLICATE',
+      });
       await call('patch', `${path}/active`, bm, { isActive: false }).expect(
         200,
       );
       expect((await call('get', path, bm)).body).toMatchObject({
-        badgeClass: 'MARKETING',
         color: '#ff0000',
         isActive: false,
       });
       await call('get', path, otherBm).expect(404);
       await call('delete', path, bm).expect(204);
       await call('get', path, bm).expect(404);
-      await add({ badgeClass: 'ATTRIBUTE', name: '매운맛', color: '#d70000' });
+      await add({ name: '매운맛', color: '#d70000' });
     });
   });
 
@@ -542,12 +547,11 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
     await prisma.productBadge.create({
       data: {
         bpCodeId,
-        badgeClass: 'ATTRIBUTE',
         name: 'NEW',
         color: '#000000',
       },
     });
-    const data = { bpCodeId, badgeClass: 'MARKETING' as const };
+    const data = { bpCodeId };
     await expect(
       prisma.productBadge.create({
         data: { ...data, name: ' n e w', color: '#000000' },

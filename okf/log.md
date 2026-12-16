@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-16
+* **Update**: [Option products and product badges](/api/option-products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 상품 뱃지의 분류(마케팅 · 속성)를 없앴다(`20261216150714_team1_product_badges_drop_class`, `badgeClass` 조회 · 입력 · 응답과 enum `ProductBadgeClass` 삭제). 기본 뱃지는 NEW · BEST · 추천 · ICED · HOT, 기존 BP 는 고치지 않은 EVENT 만 「추천」으로. 명칭 중복 409 에 `code: PRODUCT_BADGE_NAME_DUPLICATE`. 관리자 웹과 함께 배포한다.
 * **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Naming conventions](/conventions/naming.md) — 사용자 결정 2건: 활성화한 적 없는 상품을 지우면 가격 이력도 함께 지우고, 지운 상품 · 카테고리 코드는 다시 쓰지 않는다(마지막 번호를 둘 곳은 API 작업에서 만든다).
 * **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Naming conventions](/conventions/naming.md) · [Option products and product badges](/api/option-products.md) — 기초정보관리 표 리뷰 반영: CHECK 10개(등록자 · 표준가격 이력 · 자기 참조 · 부가서비스 코드 모양) 추가, 폐점 점포 규칙과 삭제 순서 · 논리 삭제 뒤처리 · Prisma 함정 안내, 행을 지우는 표 예외, 3팀 모델 수 58.
 * **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Option products and product badges](/api/option-products.md) — 기초정보관리의 나머지 표 22개(`20261216140127_team1_base_info_products`: 단위 상품 · 상품 리스트 · 카테고리 · 가격 · 점포 적용). 표만 있고 api · 메뉴 · 데이터는 없다. 1팀 57 모델 · SQL 전용 제약 131. 표준 상품 리스트 · 표준 카테고리 · 점포 기본 노출 줄은 그것을 만드는 api 작업에서 기존 BP · 점포까지 채운다.

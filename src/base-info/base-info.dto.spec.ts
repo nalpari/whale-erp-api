@@ -15,7 +15,6 @@ const messagesOf = (cls: new () => object, body: object) =>
   );
 const badge = (name: unknown) =>
   messagesOf(CreateProductBadgeDto, {
-    badgeClass: 'MARKETING',
     color: '#00875f',
     name,
   });
