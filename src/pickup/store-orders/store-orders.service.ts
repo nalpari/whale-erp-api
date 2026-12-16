@@ -146,7 +146,9 @@ export class StoreOrdersService {
     idempotencyKey: string,
     command: StoreCommand,
   ): Promise<Outcome> {
-    await tx.$queryRaw`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${orderId} AND store_id = ${storeId} FOR UPDATE`;
+    const locked = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${orderId} AND store_id = ${storeId} FOR UPDATE`;
     const order = await tx.pickupOrder.findFirst({
       where: {
         pickupOrderId: orderId,
@@ -155,7 +157,8 @@ export class StoreOrdersService {
       },
       include: STORE_ORDER_INCLUDE,
     });
-    if (!order)
+    // 잠근 행이 없으면 그 사이 생긴 주문이 보여도 잠금 없이 처리하지 않는다
+    if (!locked.length || !order)
       return failure(
         HttpStatus.NOT_FOUND,
         'Not Found',

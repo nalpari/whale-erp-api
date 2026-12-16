@@ -470,13 +470,16 @@ describe('매장 주문 처리 (e2e, DB)', () => {
         // 주문 행을 쥐고 있어 첫 요청이 키를 잡은 채 기다린다
         await tx.$queryRaw`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${id} FOR UPDATE`;
         first = act(id, { action: 'ACCEPT' }, key);
-        for (let i = 0; i < 100; i++) {
-          const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
-            SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-          if (waiting > 0) break;
+        const [{ holder }] = await tx.$queryRaw<{ holder: number }[]>`
+          SELECT pg_backend_pid() AS holder`;
+        let waiting = false;
+        for (let i = 0; i < 100 && !waiting; i++) {
           await new Promise((r) => setTimeout(r, 20));
+          [{ waiting }] = await prisma.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity a
+              WHERE ${holder}::int = ANY(pg_blocking_pids(a.pid))) AS waiting`;
         }
+        expect(waiting).toBe(true);
         const { status, body } = await failure(
           act(id, { action: 'ACCEPT' }, key),
         );
