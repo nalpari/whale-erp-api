@@ -4,12 +4,12 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 57 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:33:04Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:39:31Z }
 sources:
   - id: base-info-products-migration
     resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
     title: 기초정보관리 나머지 표 22개(CHECK 44 · 부분 고유 4 · EXCLUDE 1 · NULLS NOT DISTINCT 고유 1)
-    last_modified: 2026-12-16T05:33:04Z
+    last_modified: 2026-12-16T05:39:31Z
   - id: option-products-badges-migration
     resource: ../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql
     title: 옵션 상품 · 즐겨찾기 · 상품 뱃지 표와 메뉴 · 기본 뱃지
@@ -25,7 +25,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 58개 + 1팀 57개)
-    last_modified: 2026-12-16T05:33:04Z
+    last_modified: 2026-12-16T05:39:31Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -309,10 +309,9 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   - **The standard rows do not exist yet.** The ERD wants a standard 상품 리스트 and 표준 카테고리 from BP creation and a
     `DEFAULT` `product_list_schedules` line from store creation. The migration that comes with that code must also
     fill in the existing BPs and stores; `created_by` is nullable on those three tables for this, and only there (CHECK).
-  - **Deleting a never-activated product (PL-14) meets `price_change_histories`**, which is never deleted (PL-37) and
-    points at the product with `RESTRICT`. Undecided, for the user to settle: delete the history together with the product
-    (recommended — nothing was ever sold, but it is an exception to PL-37), or keep PL-37 and refuse the delete once a price
-    has changed. With the second, the first price must not be logged at registration, or no product could ever be deleted.
+  - **Deleting a never-activated product (PL-14) deletes its `price_change_histories` too** (user decision 2026-12-16) — nothing
+    was ever sold. It is the one exception to PL-37, which otherwise never deletes the history; the rows point at the product
+    with `RESTRICT`, so they go first, in the same transaction.
   - **Every foreign key is `RESTRICT`, so deletes go from the outside in.** An option line, option SET or 연결 상품: first the
     `store_product_service_settings` and `store_product_settings` that point at the options. A 분류 or 카테고리 리스트: first
     `store_category_settings` and `category_products` (a 1단계 and its 2단계 may go in one `DELETE`). A price line: first its
@@ -323,9 +322,10 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
     `general_price_list_id` · `promotion_price_list_id` and other promotions' `reference_price_list_id` in the same transaction,
     or the deleted list's prices keep applying. Saving price lines must touch the parent's `updated_at` · `updated_by` by hand —
     `@updatedAt` does not follow children.
-  - **Codes of hard-deleted rows can come back.** `products`, `category_lists` and `categories` lose the row, so "largest code + 1"
-    reissues the last one; whether that is allowed is not decided. 분류 코드 is unique across a BP's lists only if it is numbered
-    under the BP lock — the database holds it per list.
+  - **A code is never reissued, not even a deleted one** (user decision 2026-12-16, as for option products). `products`,
+    `category_lists` and `categories` lose the row, so "largest code + 1" would reissue the last one: the API work must add a
+    place that keeps the last number per BP and prefix (PD · CT · SC · CL) with its own migration — **no table here holds it** —
+    and number under the BP lock. 분류 코드 unique across a BP's lists rests on that too; the database holds it per list.
   - `store_product_settings` cannot be `upsert`ed through Prisma (its unique is SQL-only): use raw `ON CONFLICT (store_id,
     product_id, product_option_id)`. Name the product's own line with `productOptionId: null`; `undefined` drops the filter and
     updates every option line too.

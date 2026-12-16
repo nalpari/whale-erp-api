@@ -4,7 +4,7 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:33:04Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:39:31Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
@@ -105,7 +105,8 @@ it was never sent, so there is nothing to keep (2026-10-13 재영); contracts fr
 The link table `post_audiences` (공지사항·FAQ 노출 대상) is also `DELETE`d and
 re-inserted on every edit; the change is recorded as the post's last editor and time (2026-10-13 재영, api #18).
 1팀's 기초정보관리 tables are a fourth, by its ERD: mappings, 옵션 SET and option lines, 분류 and 카테고리 리스트, and price
-lines are `DELETE`d when removed, and a product only while it was never activated ([Team 1 physical schema](/domain/team1-physical-schema.md)).
+lines are `DELETE`d when removed, and a product only while it was never activated — its price history goes
+with it, the one case where a `*_histories` row is deleted (2026-12-16 사용자 결정, [Team 1 physical schema](/domain/team1-physical-schema.md)).
 
 Two consequences come with the flag, and both bite silently:
 

@@ -3832,7 +3832,7 @@ model Product {
   productId           Int            @id @default(autoincrement()) @map("product_id")
   /// BP — bp_codes FK
   bpCodeId            Int            @map("bp_code_id")
-  /// 상품 코드 — PD+6자리, 자동 채번, 변경 불가, BP 안 고유
+  /// 상품 코드 — PD+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)
   productCode         String         @map("product_code")
   /// 상품 유형 — 단일 · 세트. 세트는 연결 상품이 1줄 이상(앱 검사)
   productType         ProductType    @default(SINGLE) @map("product_type")
@@ -4123,7 +4123,7 @@ model CategoryList {
   isStandard       Boolean  @default(false) @map("is_standard")
   /// 상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리면 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)
   productListId    Int?     @map("product_list_id")
-  /// 리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유
+  /// 리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)
   categoryListCode String   @map("category_list_code")
   /// 리스트명 — 1~30자, BP 안 고유(글자 그대로 비교). 표준은 「표준 카테고리」
   name             String
@@ -4159,7 +4159,7 @@ model Category {
   parentCategoryId Int?     @map("parent_category_id")
   /// 단계 — 1 · 2
   depth            Int
-  /// 분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리. 자동 채번, 변경 불가. BP 안 모든 리스트에 걸쳐 이어 센다(앱 채번)
+  /// 분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리. 자동 채번, 변경 불가. BP 안 모든 리스트에 걸쳐 이어 세고, 지운 코드도 다시 쓰지 않는다(앱 채번)
   categoryCode     String   @map("category_code")
   /// 분류명 — 1~30자
   name             String
@@ -4305,7 +4305,7 @@ model PriceListItemServicePrice {
   @@map("price_list_item_service_prices")
 }
 
-/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다.
+/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.
 /// SQL 에만 있는 것: CHECK 5, 외래키 changed_by.
 model PriceChangeHistory {
   /// 변경 이력 ID

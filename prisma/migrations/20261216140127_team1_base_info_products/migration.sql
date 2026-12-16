@@ -52,7 +52,7 @@ CREATE UNIQUE INDEX "products_bp_code_id_product_code_key" ON "products" ("bp_co
 COMMENT ON TABLE "products" IS '단위 상품 — 새 상품은 비활성이고(PL-13), 한 번도 활성화하지 않은 상품만 행을 지운다(PL-14) — 그래서 is_deleted 가 없다.';
 COMMENT ON COLUMN "products"."product_id" IS '단위 상품 ID';
 COMMENT ON COLUMN "products"."bp_code_id" IS 'BP — bp_codes FK';
-COMMENT ON COLUMN "products"."product_code" IS '상품 코드 — PD+6자리, 자동 채번, 변경 불가, BP 안 고유';
+COMMENT ON COLUMN "products"."product_code" IS '상품 코드 — PD+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)';
 COMMENT ON COLUMN "products"."product_type" IS '상품 유형 — 단일 · 세트. 세트는 연결 상품이 1줄 이상(앱 검사)';
 COMMENT ON COLUMN "products"."name" IS '상품명 — 1~50자';
 COMMENT ON COLUMN "products"."name_en" IS '영어 이름 — 선택, 100자까지';
@@ -311,7 +311,7 @@ COMMENT ON COLUMN "category_lists"."category_list_id" IS '카테고리 리스트
 COMMENT ON COLUMN "category_lists"."bp_code_id" IS 'BP — bp_codes FK';
 COMMENT ON COLUMN "category_lists"."is_standard" IS '표준 카테고리 여부 — true 인 행은 BP 마다 하나';
 COMMENT ON COLUMN "category_lists"."product_list_id" IS '상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리면 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)';
-COMMENT ON COLUMN "category_lists"."category_list_code" IS '리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유';
+COMMENT ON COLUMN "category_lists"."category_list_code" IS '리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)';
 COMMENT ON COLUMN "category_lists"."name" IS '리스트명 — 1~30자, BP 안 고유(글자 그대로 비교). 표준은 「표준 카테고리」';
 COMMENT ON COLUMN "category_lists"."is_active" IS '사용 여부';
 COMMENT ON COLUMN "category_lists"."created_at" IS '등록 일시';
@@ -348,7 +348,7 @@ COMMENT ON COLUMN "categories"."category_id" IS '분류 ID';
 COMMENT ON COLUMN "categories"."category_list_id" IS '카테고리 리스트 — category_lists FK';
 COMMENT ON COLUMN "categories"."parent_category_id" IS '상위 분류 — categories FK, 1단계는 비움. 같은 리스트의 1단계만(앱 검사)';
 COMMENT ON COLUMN "categories"."depth" IS '단계 — 1 · 2';
-COMMENT ON COLUMN "categories"."category_code" IS '분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리. 자동 채번, 변경 불가. BP 안 모든 리스트에 걸쳐 이어 센다(앱 채번)';
+COMMENT ON COLUMN "categories"."category_code" IS '분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리. 자동 채번, 변경 불가. BP 안 모든 리스트에 걸쳐 이어 세고, 지운 코드도 다시 쓰지 않는다(앱 채번)';
 COMMENT ON COLUMN "categories"."name" IS '분류명 — 1~30자';
 COMMENT ON COLUMN "categories"."is_active" IS '사용 여부 — 미사용 분류에도 배정할 수 있다';
 COMMENT ON COLUMN "categories"."display_order" IS '노출 순서 — 형제 분류 사이, 1부터';
@@ -480,7 +480,7 @@ ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_serv
 ALTER TABLE "price_change_histories" ADD CONSTRAINT "price_change_histories_after_amount_required" CHECK ("price_list_id" IS NOT NULL OR "after_amount" IS NOT NULL);
 CREATE INDEX "price_change_histories_product_id_changed_at_idx" ON "price_change_histories" ("product_id", "changed_at");
 CREATE INDEX "price_change_histories_price_list_id_changed_at_idx" ON "price_change_histories" ("price_list_id", "changed_at");
-COMMENT ON TABLE "price_change_histories" IS '가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다.';
+COMMENT ON TABLE "price_change_histories" IS '가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.';
 COMMENT ON COLUMN "price_change_histories"."price_change_history_id" IS '변경 이력 ID';
 COMMENT ON COLUMN "price_change_histories"."product_id" IS '단위 상품 — products FK';
 COMMENT ON COLUMN "price_change_histories"."price_list_id" IS '가격 리스트 — price_lists FK, 비면 표준가격 변경';
