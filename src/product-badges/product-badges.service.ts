@@ -26,6 +26,8 @@ type Tx = Prisma.TransactionClient;
 const NOT_FOUND = '상품 뱃지를 찾을 수 없습니다';
 const CHANGED_MEANWHILE =
   '다른 관리자가 먼저 수정했습니다. 최신 정보를 불러온 뒤 다시 저장해 주세요.';
+const IN_USE =
+  '뱃지를 단 상품이 있어 삭제할 수 없습니다. 비활성으로 바꿔 주세요.';
 const NAME_DUPLICATE_CODE = 'PRODUCT_BADGE_NAME_DUPLICATE';
 
 const ITEM_SELECT = {
@@ -42,7 +44,7 @@ const ITEM_SELECT = {
  * - 뱃지는 BP 하나에 한 벌이고 명칭은 공백 · 대소문자를 빼고 겹치지 않는다. 기본 다섯은 BP 가 생길 때
  *   넣고(default-badges.ts) 여느 뱃지와 똑같이 고치고 끄고 지운다.
  * - 어느 상품이 쓰는지는 보이지 않는다(2026-12-16 사용자 지정). 지울 수 있는지만 알린다.
- * - **뱃지를 상품에 다는 API 가 아직 없다**(표 product_badge_mappings 는 있다). 그래서 지금은 늘 지울 수 있다. 단위 상품을 만들 때 단 상품이 있으면 막는다.
+ * - 상품에는 단위 상품 저장이 단다(products/product-save.ts). 단 상품이 있으면 지울 수 없다.
  */
 @Injectable()
 export class ProductBadgesService {
@@ -83,7 +85,10 @@ export class ProductBadgesService {
   ): Promise<ProductBadgeDetailResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const row = await findOne(this.prisma, bpCodeId, productBadgeId);
-    return { ...row, isDeletable: true };
+    const count = await this.prisma.productBadgeMapping.count({
+      where: { productBadgeId },
+    });
+    return { ...row, isDeletable: count === 0 };
   }
 
   async create(
@@ -163,6 +168,8 @@ export class ProductBadgesService {
     await this.prisma.$transaction(async (tx) => {
       await lockBaseInfo(tx, 'product-badges', bpCodeId);
       await findOne(tx, bpCodeId, productBadgeId);
+      if (await tx.productBadgeMapping.count({ where: { productBadgeId } }))
+        throw new ConflictException(IN_USE);
       await tx.productBadge.update({
         where: { productBadgeId },
         data: { isDeleted: true, updatedBy: callerId },

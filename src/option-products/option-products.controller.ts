@@ -146,7 +146,7 @@ export class OptionProductsController {
     return this.optionProducts.create(user.id, bp, body);
   }
 
-  /** 수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. */
+  /** 수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. 추가 가격을 바꾸면 그 상품에서 따로 바꾸지 않은 옵션 줄에도 반영한다. */
   @Put(':id')
   @MenuPermission('update')
   @ApiConflictResponse({
@@ -185,6 +185,7 @@ export class OptionProductsController {
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
+  @ApiConflictResponse({ description: '쓰는 단위 상품이 있음' })
   remove(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,

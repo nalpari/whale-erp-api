@@ -36,7 +36,7 @@ const notOmitted = (_: object, value: unknown) => value !== undefined;
 
 /** 옵션 상품 목록 검색. keyword 는 옵션 상품명 · 옵션 코드에서 찾는다. */
 export class ListOptionProductsQueryDto extends ListBaseInfoQueryDto {
-  /** true 면 어느 단위 상품에도 쓰지 않는 옵션만 — 단위 상품 API 가 아직 없어 지금은 거르지 않는다 */
+  /** true 면 어느 단위 상품에도 쓰지 않는 옵션만 */
   @IsOptional()
   @Transform(toBoolean)
   @IsBoolean()
