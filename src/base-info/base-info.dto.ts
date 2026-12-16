@@ -40,12 +40,19 @@ export const IsName = (
           validate: (value: unknown) =>
             typeof value === 'string' &&
             value !== '' &&
-            [...value].length <= max,
+            [...value].length <= max &&
+            NO_NUL.test(value),
         },
       },
-      { message: ({ value }) => (value ? tooLongMessage : emptyMessage) },
+      {
+        message: ({ value }: { value: unknown }) =>
+          typeof value !== 'string' || value === ''
+            ? emptyMessage
+            : NO_NUL.test(value)
+              ? tooLongMessage
+              : '쓸 수 없는 문자가 있습니다.',
+      },
     ),
-    Matches(NO_NUL, { message: '쓸 수 없는 문자가 있습니다.' }),
   );
 
 /** 쿼리의 'true' · 'false' 만 참 · 거짓으로 — 그 밖의 값은 그대로 두어 400 이 된다. */

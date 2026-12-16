@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-16
-* **Creation**: [Option products and product badges](/api/option-products.md) — 기초정보관리 옵션 상품 · 즐겨찾기 · 상품 뱃지 API 와 표 3개 · 메뉴 2개(`20261216095746_team1_option_products_badges`). 단위 상품 표가 없어 쓰는 상품 수 · 삭제 막기 · 가격 반영(PL-45)은 아직이다. **배포 순서**: front 화면 → `pnpm db:deploy` → 곧바로 api 컨테이너 교체(마이그레이션이 메뉴를 켜고, 새 코드는 가입 · BP 등록 때 새 표에 쓴다). 그 사이 생긴 BP 는 개념 문서의 보충 SQL 로 채운다. [Team 1 physical schema](/domain/team1-physical-schema.md) 35 모델 · SQL 전용 제약 80.
+* **Creation**: [Option products and product badges](/api/option-products.md) — 기초정보관리 옵션 상품 · 즐겨찾기 · 상품 뱃지 API 와 표 3개 · 메뉴 2개(`20261216095746_team1_option_products_badges`). 단위 상품 표가 없어 쓰는 상품 수 · 삭제 막기 · 가격 반영(PL-45)은 아직이다. **배포 순서**: front 화면 → `pnpm db:deploy` → 곧바로 api 컨테이너 교체(마이그레이션이 메뉴를 켜고, 새 코드는 가입 · BP 등록 때 새 표에 쓴다). 그 사이 생긴 BP 는 개념 문서의 보충 SQL 로 채운다. [Team 1 physical schema](/domain/team1-physical-schema.md) 35 모델 · SQL 전용 제약 81.
 * **Update**: [BP signup](/api/admin-signup.md) · [BP masters](/api/bp-masters.md) — BP 를 만들 때 기본 상품 뱃지 다섯(NEW · BEST · EVENT · HOT · ICED)을 같은 트랜잭션에서 넣는다.
 
 ## 2026-12-10

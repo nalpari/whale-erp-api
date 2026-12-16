@@ -60,15 +60,16 @@ export class OptionProductNameAvailabilityResponseDto {
   duplicate: OptionProductDuplicateDto | null;
 }
 
-/** 이름이 겹쳐 저장하지 못한 409 */
-export class OptionProductNameConflictResponseDto {
+/** 저장하지 못한 409. `code` · `duplicate` 는 이름이 겹쳤을 때만 있다 — 즐겨찾기가 찼거나 그 사이 고쳐졌으면 `message` 뿐이다 */
+export class OptionProductConflictResponseDto {
   statusCode: number;
   error: string;
   /** @example 이미 있는 옵션 상품명입니다(OP000001). */
   message: string;
-  /** @example OPTION_PRODUCT_NAME_DUPLICATED */
-  code: string;
-  duplicate: OptionProductDuplicateDto;
+  /** 이름이 겹쳤을 때만 @example OPTION_PRODUCT_NAME_DUPLICATED */
+  code?: string;
+  /** 겹친 옵션 상품 — 이름이 겹쳤을 때만 */
+  duplicate?: OptionProductDuplicateDto;
 }
 
 export class CreateOptionProductResponseDto {

@@ -62,7 +62,7 @@ export class CreateProductBadgeDto extends SaveProductBadgeDto {
   isActive: boolean = true;
 }
 
-/** 수정 — 네 칸을 모두 보낸다. 분류도 바꿀 수 있다. */
+/** 수정 — 모든 칸을 보낸다(updatedAt 포함). 분류도 바꿀 수 있다. */
 export class UpdateProductBadgeDto extends SaveProductBadgeDto {
   /** 활성 여부 */
   @IsBoolean()

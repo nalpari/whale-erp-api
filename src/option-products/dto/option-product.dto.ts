@@ -36,7 +36,7 @@ const notOmitted = (_: object, value: unknown) => value !== undefined;
 
 /** 옵션 상품 목록 검색. keyword 는 옵션 상품명 · 옵션 코드에서 찾는다. */
 export class ListOptionProductsQueryDto extends ListBaseInfoQueryDto {
-  /** true 면 어느 단위 상품에도 쓰지 않는 옵션만 */
+  /** true 면 어느 단위 상품에도 쓰지 않는 옵션만 — 단위 상품 API 가 아직 없어 지금은 거르지 않는다 */
   @IsOptional()
   @Transform(toBoolean)
   @IsBoolean()
@@ -82,7 +82,7 @@ export class CreateOptionProductDto {
   isFavorite: boolean = false;
 }
 
-/** 수정 — 세 칸을 모두 보낸다. 즐겨찾기는 별(★) 경로로 따로 바꾼다. */
+/** 수정 — 모든 칸을 보낸다(updatedAt 포함). 즐겨찾기는 별(★) 경로로 따로 바꾼다. */
 export class UpdateOptionProductDto {
   /** 옵션 상품명 — 앞뒤 공백을 뗀 1~30자 */
   @IsOptionName()
@@ -104,7 +104,7 @@ export class UpdateOptionProductDto {
 }
 
 export class ReorderFavoritesDto {
-  /** 지금 즐겨찾기에 있는 옵션 상품 ID 전부를 새 순서로 — 빠지거나 더 있으면 409 */
+  /** 지금 즐겨찾기에 있는 옵션 상품 ID 전부를 새 순서로 — 구성이 다르면 409, 10개를 넘거나 같은 ID 가 두 번이면 400 */
   @IsArray()
   @ArrayMaxSize(FAVORITE_MAX)
   @ArrayUnique()

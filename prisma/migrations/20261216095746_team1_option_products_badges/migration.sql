@@ -1,5 +1,5 @@
 -- 기초정보관리 — 옵션 상품 관리(/option-products) · 상품 뱃지 관리(/product-badges).
--- 근거: front docs/erd/team1/README.md 의 option_products · option_product_favorites · product_badges,
+-- 근거(모두 whale-erp-new-front): docs/erd/team1/README.md 의 option_products · option_product_favorites · product_badges,
 -- docs/raw/2026-11-26-기초정보-정책서.md PL-1 · PL-2 · PL-12 · PL-44 · PL-45, 데모 master/option-products · product-badges.
 --
 -- 1. option_products — BP 가 한 번 등록해 여러 단위 상품의 옵션 SET 에 넣는 옵션. 코드 OP+6자리는 BP 마다 따로 센다.
@@ -67,6 +67,9 @@ ALTER TABLE "option_product_favorites" ADD CONSTRAINT "option_product_favorites_
 ALTER TABLE "option_product_favorites" ADD CONSTRAINT "option_product_favorites_bp_code_id_fkey" FOREIGN KEY ("bp_code_id") REFERENCES "bp_codes" ("bp_code_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
 ALTER TABLE "option_product_favorites" ADD CONSTRAINT "option_product_favorites_option_product_id_fkey" FOREIGN KEY ("option_product_id") REFERENCES "option_products" ("option_product_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
 ALTER TABLE "option_product_favorites" ADD CONSTRAINT "option_product_favorites_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "admin_accounts" ("admin_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+-- 순서는 한 BP 에서 겹치지 않는다 — 1~10 범위와 합쳐 10개 상한이 된다. 번호를 한 줄씩 다시 매기므로 커밋 때 본다(DEFERRED).
+ALTER TABLE "option_product_favorites" ADD CONSTRAINT "option_product_favorites_bp_code_id_display_order_excl"
+  EXCLUDE USING btree ("bp_code_id" WITH =, "display_order" WITH =) DEFERRABLE INITIALLY DEFERRED;
 CREATE UNIQUE INDEX "option_product_favorites_bp_code_id_option_product_id_key" ON "option_product_favorites" ("bp_code_id", "option_product_id");
 
 COMMENT ON TABLE "option_product_favorites" IS '즐겨찾기 옵션';

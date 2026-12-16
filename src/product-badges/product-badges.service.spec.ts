@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PrismaService } from '../prisma/prisma.service';
 import { BADGE_COLORS } from './badge-colors';
 import { createDefaultBadges, DEFAULT_BADGES } from './default-badges';
@@ -5,6 +7,12 @@ import { ProductBadgesService } from './product-badges.service';
 
 const BP = { bpCodeId: 7, isPlatformCaller: false };
 const AT = new Date('2026-12-16T01:00:00.123Z');
+const SAVE = {
+  badgeClass: 'ATTRIBUTE' as const,
+  name: '매운맛',
+  color: '#d70000',
+  isActive: true,
+};
 const row = (id: number, over: Record<string, unknown> = {}) => ({
   productBadgeId: id,
   badgeClass: 'MARKETING',
@@ -37,6 +45,22 @@ describe('BADGE_COLORS', () => {
 });
 
 describe('createDefaultBadges', () => {
+  it('기존 BP 에 넣은 마이그레이션과 값 · 순서가 같다', () => {
+    const sql = readFileSync(
+      join(
+        __dirname,
+        '../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql',
+      ),
+      'utf8',
+    );
+    const rows = [
+      ...sql.matchAll(
+        /\(\d, '(MARKETING|ATTRIBUTE)', '([^']+)', '(#[0-9a-f]{6})'\)/g,
+      ),
+    ].map(([, badgeClass, name, color]) => ({ badgeClass, name, color }));
+    expect(rows).toEqual(DEFAULT_BADGES);
+  });
+
   it('새 BP 에 다섯을 넣는다', async () => {
     const createMany = jest.fn().mockResolvedValue({ count: 5 });
     await createDefaultBadges({ productBadge: { createMany } } as never, 7);
@@ -91,6 +115,24 @@ describe('ProductBadgesService', () => {
       ),
     };
     service = new ProductBadgesService(prisma as unknown as PrismaService);
+  });
+
+  it.each([
+    ['등록', () => service.create(1, BP, SAVE)],
+    [
+      '수정',
+      () => service.update(1, BP, 2, { ...SAVE, updatedAt: AT.toISOString() }),
+    ],
+    ['상태 변경', () => service.changeActive(1, BP, 2, false)],
+    ['삭제', () => service.remove(1, BP, 2)],
+  ])('%s 은(는) BP 잠금을 잡은 뒤에 읽는다', async (_name, write) => {
+    prisma.productBadge.findFirst.mockResolvedValue(row(2));
+    await write();
+    expect(prisma.$executeRaw.mock.calls[0]).toContain('product-badges:7');
+    const [locked] = prisma.$executeRaw.mock.invocationCallOrder;
+    for (const read of [prisma.productBadge.findFirst, prisma.$queryRaw])
+      for (const order of read.mock.invocationCallOrder)
+        expect(order).toBeGreaterThan(locked);
   });
 
   it('목록은 최근 등록이 위고 분류 · 상태 · 찾는 글자로 거른다', async () => {

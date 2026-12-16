@@ -148,6 +148,26 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       },
     );
 
+    it('플랫폼 계정이 등록하면 고른 BP 에 들어간다 — 고르지 않으면 400', async () => {
+      const name = '플랫폼 등록';
+      const badge = { badgeClass: 'MARKETING', name, color: '#000000' };
+      await call('post', '/option-products', pm, { name }).expect(400);
+      await call('post', '/product-badges', pm, badge).expect(400);
+      await call(
+        'post',
+        '/option-products',
+        pm,
+        { name },
+        otherBpCodeId,
+      ).expect(201);
+      await call('post', '/product-badges', pm, badge, otherBpCodeId).expect(
+        201,
+      );
+      const where = { name, bpCodeId: otherBpCodeId };
+      expect(await prisma.optionProduct.count({ where })).toBe(1);
+      expect(await prisma.productBadge.count({ where })).toBe(1);
+    });
+
     it('로그인 정보의 메뉴에 기초정보관리와 두 화면이 BP 마스터에게만 나온다', async () => {
       const menusOf = async (token: string) =>
         JSON.stringify(
@@ -179,7 +199,7 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       ]);
       expect(
         (await addOption({ name: '샷 추가' }, otherBm)).optionProductCode,
-      ).toBe('OP000001');
+      ).toBe('OP000002'); // 플랫폼 계정이 위에서 하나 넣었다
     });
 
     it('이름은 공백 · 대소문자를 빼고 겹치지 않는다 — 동시에 보내도 하나만 된다', async () => {
@@ -277,6 +297,29 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       await call('put', path, bm, body).expect(200);
       await call('put', path, bm, body).expect(409);
       expect(await favoriteIds()).toEqual([b.optionProductId]);
+      const inactive = (
+        await call('get', '/option-products?isActive=false', bm).expect(200)
+      ).body as OptionProductListResponseDto;
+      expect(inactive.items.map((i) => i.name)).toEqual(['펄추가']);
+      expect(inactive.counts.inactive).toBe(1);
+      const fresh = (
+        await call('get', `/option-products/${b.optionProductId}`, bm)
+      ).body as OptionProductDetailResponseDto;
+      const named = await call(
+        'put',
+        `/option-products/${b.optionProductId}`,
+        bm,
+        {
+          name: 'vanilla  SYRUP',
+          extraPriceAmount: 0,
+          isActive: true,
+          updatedAt: fresh.updatedAt,
+        },
+      ).expect(409);
+      expect(named.body).toMatchObject({
+        code: 'OPTION_PRODUCT_NAME_DUPLICATED',
+        duplicate: { name: 'Vanilla Syrup' },
+      });
       const after = (await call('get', path, bm).expect(200))
         .body as OptionProductDetailResponseDto;
       expect(after).toMatchObject({
@@ -297,6 +340,12 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
 
     it('즐겨찾기 순서 바꾸기 · 빼기 · 10개 상한(동시에 넣어도)', async () => {
       const [x, y] = await favoriteIds();
+      const other = await addOption(
+        { name: '남의 즐겨찾기', isFavorite: true },
+        otherBm,
+      );
+      expect(other.favoriteOrder).toBe(1);
+      expect(await favoriteIds()).toEqual([x, y]);
       await call('put', '/option-products/favorites', bm, {
         optionProductIds: [y, x],
       }).expect(200);
@@ -327,6 +376,36 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
         await call('get', '/option-products?favoriteOnly=true', bm).expect(200)
       ).body as OptionProductListResponseDto;
       expect(favoriteOnly.total).toBe(10);
+      // 다른 BP 의 즐겨찾기는 그대로다
+      expect(
+        await prisma.optionProductFavorite.findMany({
+          where: { bpCodeId: otherBpCodeId },
+          select: { optionProductId: true, displayOrder: true },
+        }),
+      ).toEqual([{ optionProductId: other.optionProductId, displayOrder: 1 }]);
+      // 별을 동시에 눌러도 번호가 겹치지 않는다
+      const ids = await favoriteIds();
+      await Promise.all(
+        ids
+          .slice(0, 5)
+          .map((id) =>
+            call('delete', `/option-products/${id}/favorite`, bm).expect(200),
+          ),
+      );
+      await Promise.all(
+        ids
+          .slice(0, 5)
+          .map((id) =>
+            call('put', `/option-products/${id}/favorite`, bm).expect(200),
+          ),
+      );
+      const again = await prisma.optionProductFavorite.findMany({
+        where: { bpCodeId },
+        orderBy: { displayOrder: 'asc' },
+      });
+      expect(again.map((r) => r.displayOrder)).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      ]);
     });
 
     it('삭제하면 목록 · 즐겨찾기에서 빠지고 이름은 다시, 코드는 다시 쓰지 않는다', async () => {
@@ -354,6 +433,12 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
         name: '디카페인',
         color: '#875f00',
       });
+      // 다른 BP 는 같은 명칭을 쓸 수 있다
+      await call('post', '/product-badges', otherBm, {
+        badgeClass: 'MARKETING',
+        name: 'NEW',
+        color: '#00875f',
+      }).expect(201);
       const all = (await call('get', '/product-badges', bm).expect(200))
         .body as ProductBadgeListResponseDto;
       expect(all.items.map((b) => [b.name, b.color, b.isActive])).toEqual([
@@ -412,6 +497,14 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
       };
       await call('put', path, bm, body).expect(200);
       await call('put', path, bm, body).expect(409);
+      const { updatedAt } = (await call('get', path, bm))
+        .body as ProductBadgeDetailResponseDto;
+      const dup = await call('put', path, bm, {
+        ...body,
+        name: 'ne w',
+        updatedAt,
+      }).expect(409);
+      expect((dup.body as { message: string }).message).toContain('NEW');
       await call('patch', `${path}/active`, bm, { isActive: false }).expect(
         200,
       );
@@ -427,7 +520,33 @@ describe('옵션 상품 · 상품 뱃지 (e2e, DB)', () => {
     });
   });
 
+  it('DB 의 마지막 선 — 즐겨찾기 순서는 한 BP 에서 겹치지 않는다', async () => {
+    const favorite = await prisma.optionProductFavorite.findFirstOrThrow({
+      where: { bpCodeId },
+    });
+    const spare = await addOption({ name: '순서 시험' });
+    await expect(
+      prisma.optionProductFavorite.create({
+        data: {
+          bpCodeId,
+          optionProductId: spare.optionProductId,
+          displayOrder: favorite.displayOrder,
+          createdBy: favorite.createdBy,
+        },
+      }),
+    ).rejects.toThrow('option_product_favorites_bp_code_id_display_order_excl');
+  });
+
   it('DB 의 마지막 선 — 이름 부분 고유와 색 모양', async () => {
+    await prisma.productBadge.deleteMany({ where: { bpCodeId } });
+    await prisma.productBadge.create({
+      data: {
+        bpCodeId,
+        badgeClass: 'ATTRIBUTE',
+        name: 'NEW',
+        color: '#000000',
+      },
+    });
     const data = { bpCodeId, badgeClass: 'MARKETING' as const };
     await expect(
       prisma.productBadge.create({

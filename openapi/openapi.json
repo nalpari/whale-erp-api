@@ -20016,7 +20016,7 @@
             "name": "unusedOnly",
             "required": false,
             "in": "query",
-            "description": "true 면 어느 단위 상품에도 쓰지 않는 옵션만",
+            "description": "true 면 어느 단위 상품에도 쓰지 않는 옵션만 — 단위 상품 API 가 아직 없어 지금은 거르지 않는다",
             "schema": {
               "type": "boolean"
             }
@@ -20164,7 +20164,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OptionProductNameConflictResponseDto"
+                  "$ref": "#/components/schemas/OptionProductConflictResponseDto"
                 }
               }
             }
@@ -20221,7 +20221,7 @@
             "bearer": []
           }
         ],
-        "summary": "즐겨찾기 — 순서대로 10개까지. BP 공통이다. `:id` 보다 먼저 둔다.",
+        "summary": "즐겨찾기 — 순서대로 10개까지. BP 공통이다.",
         "tags": [
           "OptionProducts"
         ]
@@ -20335,7 +20335,7 @@
             "bearer": []
           }
         ],
-        "summary": "이름 중복 확인 — 공백 · 대소문자를 빼고 같은 옵션이 있으면 그 옵션을 준다(비활성 포함).",
+        "summary": "이름 중복 확인 — 공백 · 대소문자를 빼고 같은 옵션이 있으면 그 옵션을 준다(비활성 포함). 고치는 중인 옵션을 빼지 않으므로, 수정 화면에서 쓰면 `duplicate.optionProductId` 가 자기 것인지 본다.",
         "tags": [
           "OptionProducts"
         ]
@@ -20450,7 +20450,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OptionProductNameConflictResponseDto"
+                  "$ref": "#/components/schemas/OptionProductConflictResponseDto"
                 }
               }
             }
@@ -43143,7 +43143,7 @@
         "type": "object",
         "properties": {
           "optionProductIds": {
-            "description": "지금 즐겨찾기에 있는 옵션 상품 ID 전부를 새 순서로 — 빠지거나 더 있으면 409",
+            "description": "지금 즐겨찾기에 있는 옵션 상품 ID 전부를 새 순서로 — 구성이 다르면 409, 10개를 넘거나 같은 ID 가 두 번이면 400",
             "uniqueItems": true,
             "type": "array",
             "items": {
@@ -43342,7 +43342,7 @@
           "favoriteOrder"
         ]
       },
-      "OptionProductNameConflictResponseDto": {
+      "OptionProductConflictResponseDto": {
         "type": "object",
         "properties": {
           "statusCode": {
@@ -43356,18 +43356,22 @@
           },
           "code": {
             "type": "string",
+            "description": "이름이 겹쳤을 때만",
             "example": "OPTION_PRODUCT_NAME_DUPLICATED"
           },
           "duplicate": {
-            "$ref": "#/components/schemas/OptionProductDuplicateDto"
+            "description": "겹친 옵션 상품 — 이름이 겹쳤을 때만",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OptionProductDuplicateDto"
+              }
+            ]
           }
         },
         "required": [
           "statusCode",
           "error",
-          "message",
-          "code",
-          "duplicate"
+          "message"
         ]
       },
       "UpdateOptionProductDto": {

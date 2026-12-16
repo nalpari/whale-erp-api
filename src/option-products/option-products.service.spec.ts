@@ -4,6 +4,8 @@ import { OptionProductsService } from './option-products.service';
 
 const BP = { bpCodeId: 7, isPlatformCaller: false };
 const AT = new Date('2026-12-16T01:00:00.123Z');
+const ISO = AT.toISOString();
+const SAVE = { name: '샷 추가', extraPriceAmount: 500, isActive: true };
 const row = (id: number, over: Record<string, unknown> = {}) => ({
   optionProductId: id,
   optionProductCode: `OP00000${id}`,
@@ -89,7 +91,52 @@ describe('OptionProductsService', () => {
       })),
     );
 
+  it.each([
+    ['등록', () => service.create(1, BP, { ...SAVE, isFavorite: true })],
+    ['수정', () => service.update(1, BP, 2, { ...SAVE, updatedAt: ISO })],
+    ['상태 변경', () => service.changeActive(1, BP, 2, false)],
+    ['삭제', () => service.remove(1, BP, 2)],
+    ['즐겨찾기 넣기', () => service.addFavorite(1, BP, 2)],
+    ['즐겨찾기 빼기', () => service.removeFavorite(1, BP, 2)],
+    ['순서 바꾸기', () => service.reorderFavorites(1, BP, [])],
+  ])('%s 은(는) BP 잠금을 잡은 뒤에 읽는다', async (_name, write) => {
+    prisma.optionProduct.findFirst.mockResolvedValue(row(2));
+    await write();
+    expect(prisma.$executeRaw.mock.calls[0]).toContain('option-products:7');
+    const [locked] = prisma.$executeRaw.mock.invocationCallOrder;
+    for (const read of [
+      prisma.optionProduct.findFirst,
+      prisma.optionProductFavorite.findMany,
+      prisma.$queryRaw,
+    ])
+      for (const order of read.mock.invocationCallOrder)
+        expect(order).toBeGreaterThan(locked);
+  });
+
+  it('즐겨찾기는 다루는 BP 의 것만 읽는다', async () => {
+    await service.favorites(1, BP);
+    expect(prisma.optionProductFavorite.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { bpCodeId: 7 } }),
+    );
+  });
+
+  it('이미 활성인 즐겨찾기를 다시 켜도 즐겨찾기에서 빠지지 않는다', async () => {
+    favorites(2);
+    prisma.optionProduct.findFirst.mockResolvedValue(row(2));
+    await service.changeActive(1, BP, 2, true);
+    expect(prisma.optionProductFavorite.delete).not.toHaveBeenCalled();
+  });
+
   describe('목록', () => {
+    it('비활성만 고르면 isActive: false 로 거른다', async () => {
+      await service.list(1, BP, { page: 1, pageSize: 50, isActive: false });
+      expect(prisma.optionProduct.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { bpCodeId: 7, isDeleted: false, isActive: false },
+        }),
+      );
+    });
+
     it('BP 의 지우지 않은 옵션을 코드 내림차순으로, 숫자 카드는 조건과 상관없이 BP 전체로 센다', async () => {
       prisma.optionProduct.findMany.mockResolvedValue([
         row(2, { favorites: [{ displayOrder: 1 }] }),
@@ -121,6 +168,9 @@ describe('OptionProductsService', () => {
       expect(prisma.optionProduct.count).toHaveBeenNthCalledWith(1, { where });
       expect(prisma.optionProduct.count).toHaveBeenNthCalledWith(2, {
         where: { bpCodeId: 7, isDeleted: false },
+      });
+      expect(prisma.optionProduct.count).toHaveBeenNthCalledWith(3, {
+        where: { bpCodeId: 7, isDeleted: false, isActive: true },
       });
       expect(res).toEqual({
         items: [

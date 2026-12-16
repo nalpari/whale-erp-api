@@ -3722,7 +3722,7 @@ model OptionProduct {
   @@map("option_products")
 }
 
-/// 즐겨찾기 옵션 — BP 공통 10개. 빼면 행을 지운다(is_deleted 없음). CHECK 1 · 외래키 bp_code_id · created_by 는 SQL 에만 있다.
+/// 즐겨찾기 옵션 — BP 공통 10개. 빼면 행을 지운다(is_deleted 없음). CHECK 1 · 순서 겹침 금지(EXCLUDE, 커밋 때 검사) · 외래키 bp_code_id · created_by 는 SQL 에만 있다.
 model OptionProductFavorite {
   /// 즐겨찾기 ID
   optionProductFavoriteId Int      @id @default(autoincrement()) @map("option_product_favorite_id")

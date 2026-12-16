@@ -42,7 +42,7 @@ import {
   OptionProductDetailResponseDto,
   OptionProductListResponseDto,
   OptionProductNameAvailabilityResponseDto,
-  OptionProductNameConflictResponseDto,
+  OptionProductConflictResponseDto,
   UpdateOptionProductResponseDto,
 } from './dto/option-product.response.dto';
 import { OptionProductsService } from './option-products.service';
@@ -80,7 +80,7 @@ export class OptionProductsController {
     return this.optionProducts.list(user.id, bp, query);
   }
 
-  /** 즐겨찾기 — 순서대로 10개까지. BP 공통이다. `:id` 보다 먼저 둔다. */
+  /** 즐겨찾기 — 순서대로 10개까지. BP 공통이다. */
   @Get('favorites')
   @MenuPermission('read')
   favorites(
@@ -108,7 +108,7 @@ export class OptionProductsController {
     );
   }
 
-  /** 이름 중복 확인 — 공백 · 대소문자를 빼고 같은 옵션이 있으면 그 옵션을 준다(비활성 포함). */
+  /** 이름 중복 확인 — 공백 · 대소문자를 빼고 같은 옵션이 있으면 그 옵션을 준다(비활성 포함). 고치는 중인 옵션을 빼지 않으므로, 수정 화면에서 쓰면 `duplicate.optionProductId` 가 자기 것인지 본다. */
   @Get('name-availability')
   @MenuPermission('read')
   nameAvailability(
@@ -134,7 +134,7 @@ export class OptionProductsController {
   @Post()
   @MenuPermission('create')
   @ApiConflictResponse({
-    type: OptionProductNameConflictResponseDto,
+    type: OptionProductConflictResponseDto,
     description:
       '이름이 겹침(`code: OPTION_PRODUCT_NAME_DUPLICATED` 와 겹친 옵션 `duplicate`) · 즐겨찾기 10개가 참(code 없음)',
   })
@@ -150,7 +150,7 @@ export class OptionProductsController {
   @Put(':id')
   @MenuPermission('update')
   @ApiConflictResponse({
-    type: OptionProductNameConflictResponseDto,
+    type: OptionProductConflictResponseDto,
     description:
       '이름이 겹침(`code: OPTION_PRODUCT_NAME_DUPLICATED`) · 그 사이 다른 관리자가 고침(code 없음)',
   })

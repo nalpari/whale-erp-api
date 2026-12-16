@@ -4,12 +4,12 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 35 tables (auth · BP · stores · facilities · option products · badges · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T00:45:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T01:12:18Z }
 sources:
   - id: option-products-badges-migration
     resource: ../../prisma/migrations/20261216095746_team1_option_products_badges/migration.sql
     title: 옵션 상품 · 즐겨찾기 · 상품 뱃지 표와 메뉴 · 기본 뱃지
-    last_modified: 2026-12-16T00:45:00Z
+    last_modified: 2026-12-16T01:12:18Z
   - id: team1-migration
     resource: ../../prisma/migrations/20261006000000_team1_initial/migration.sql
     title: 1팀 27 테이블 마이그레이션 (제약의 진실)
@@ -21,7 +21,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 48개 + 1팀 35개)
-    last_modified: 2026-12-16T00:45:00Z
+    last_modified: 2026-12-16T01:12:18Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -130,11 +130,11 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-80 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+81 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
 the 본사 점포 migration, six from the store operation info, two from the terms version management and two from
-the store business hours overnight migration and eight from the option products and badges, less the four of the initial DDL's
+the store business hours overnight migration and nine from the option products and badges, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
@@ -286,8 +286,9 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   block that checks the menu, URL overlap and permission.[^terms-version-management-migration]
 - **옵션 상품 · 즐겨찾기 · 상품 뱃지** — `20261216095746_team1_option_products_badges` ([API](/api/option-products.md)) — in
   1팀's logical ERD, not yet in its generated DDL; `schema.prisma` edited by hand (`OptionProduct` ·
-  `OptionProductFavorite` · `ProductBadge`, enum `ProductBadgeClass`). Eight SQL-only constraints: six CHECKs (code
-  `^OP[0-9]{6}$`, name 1–30 and 1–10, price 0–999,999,999, favorite order 1–10, colour `#rrggbb` lowercase) and two
+  `OptionProductFavorite` · `ProductBadge`, enum `ProductBadgeClass`). Nine SQL-only constraints: six CHECKs (code
+  `^OP[0-9]{6}$`, name 1–30 and 1–10, price 0–999,999,999, favorite order 1–10, colour `#rrggbb` lowercase), one
+  `EXCLUDE … DEFERRABLE INITIALLY DEFERRED` (one `display_order` per BP, checked at commit) and two
   partial uniques on an **expression** — `(bp_code_id, lower(regexp_replace(name, '\s+', '', 'g'))) WHERE NOT
   is_deleted` — which the app's duplicate check must repeat exactly (`src/base-info/name-key.ts`). Foreign keys into
   `bp_codes` and `admin_accounts` are SQL-only too. `product_badges.created_by` is nullable: the five default badges
