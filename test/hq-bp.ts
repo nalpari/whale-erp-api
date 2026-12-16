@@ -10,7 +10,11 @@ import type { BpCode, Prisma } from '@prisma/client';
 
 type Client = Pick<
   Prisma.TransactionClient,
-  'bpCode' | 'store' | 'storeBusinessProfile' | 'storeChangeHistory'
+  | 'bpCode'
+  | 'store'
+  | 'storeBusinessProfile'
+  | 'storeChangeHistory'
+  | 'productBadge'
 >;
 
 /** 옛 bp_codes 의 상호명 · 사업자정보 칸 — 지금은 본사 점포 사업자정보(biz_trade_name 등)로 간다. */
@@ -181,5 +185,7 @@ export async function deleteBps(
 ): Promise<void> {
   const ids = await deleteHqStores(client, target);
   if (ids.length === 0) return;
+  // 가입 · 플랫폼 BP 등록이 넣은 기본 뱃지
+  await client.productBadge.deleteMany({ where: { bpCodeId: { in: ids } } });
   await client.bpCode.deleteMany({ where: { bpCodeId: { in: ids } } });
 }
