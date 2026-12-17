@@ -6,8 +6,10 @@ import {
   type CatalogStore,
   StoreCatalogService,
 } from '../catalog/store-catalog.service';
+import { RefundsService } from '../refunds/refunds.service';
 import { nextUpdatedAt } from '../store-orders/store-order-rules';
 import type {
+  CanceledOrderDto,
   CreatedOrderDto,
   OrderCheckDto,
   PaidOrderDto,
@@ -28,6 +30,9 @@ const MAX_LINES = 20;
 const DEFAULT_MIN_PICKUP_MINUTES = 5;
 /** 이니시스 결제창의 최소 결제 금액(원). */
 const MIN_PAYMENT_AMOUNT = 1000;
+
+/** 고객 취소는 사유를 받지 않는다 (S-ODCNCL). */
+const CUSTOMER_CANCEL_REASON = '고객 요청';
 
 /** 주문자 — 고객 표가 생기기 전이라 부르는 쪽이 이름 · 휴대전화번호를 준다. */
 export type OrderCustomer = { customerId: number; name: string; phone: string };
@@ -72,6 +77,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: StoreCatalogService,
+    private readonly refunds: RefundsService,
   ) {}
 
   /** 결제 전 확인 — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다 (S-PYCHCK). */
@@ -265,6 +271,80 @@ export class OrdersService {
     );
   }
 
+  /**
+   * 고객이 접수대기 주문을 취소한다 (S-ODCNCL). 이미 고객이 취소했으면 처음 결과를 준다 — 응답을 놓쳐 다시 보내도 한 번만 취소된다.
+   */
+  async cancel(customerId: number, orderId: number): Promise<CanceledOrderDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        unknown[]
+      >`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${orderId} AND customer_id = ${customerId} FOR UPDATE`;
+      if (!locked.length) throw notFound();
+      const order = await tx.pickupOrder.findUniqueOrThrow({
+        where: { pickupOrderId: orderId },
+      });
+      const { status, storeId } = order;
+      if (status === 'PAYMENT_PENDING' || status === 'PAYMENT_FAILED')
+        throw notFound();
+      if (status === 'CUSTOMER_CANCELED') return toCanceledOrder(order);
+      if (status === 'STORE_CANCELED')
+        throw conflict('ORDER_ALREADY_CANCELED', '이미 취소된 주문입니다.', {
+          status,
+        });
+      if (status !== 'WAITING_ACCEPTANCE')
+        throw conflict(
+          'STORE_ALREADY_ACCEPTED',
+          '매장이 이미 접수해 취소할 수 없습니다.',
+          { status },
+        );
+
+      const now = new Date();
+      const toStatus = 'CUSTOMER_CANCELED';
+      const actor = 'CUSTOMER';
+      const { pickupClaimId } = await tx.pickupClaim.create({
+        data: {
+          pickupOrderId: orderId,
+          claimType: 'CUSTOMER_CANCEL',
+          actor,
+          reason: CUSTOMER_CANCEL_REASON,
+          createdAt: now,
+        },
+      });
+      await this.refunds.request(tx, order, pickupClaimId, now);
+      await tx.pickupOrderStatusHistory.create({
+        data: {
+          pickupOrderId: orderId,
+          fromStatus: status,
+          toStatus,
+          actor,
+          reason: CUSTOMER_CANCEL_REASON,
+          changedAt: now,
+        },
+      });
+      await tx.pickupOrderEvent.create({
+        data: {
+          pickupOrderId: orderId,
+          storeId,
+          kind: 'ORDER_UPDATED',
+          status: toStatus,
+          createdAt: now,
+        },
+      });
+      return toCanceledOrder(
+        await tx.pickupOrder.update({
+          where: { pickupOrderId: orderId },
+          data: {
+            status: toStatus,
+            canceledAt: now,
+            cancelActor: actor,
+            cancelReason: CUSTOMER_CANCEL_REASON,
+            updatedAt: nextUpdatedAt(order.updatedAt, now),
+          },
+        }),
+      );
+    });
+  }
+
   private async inspect(
     request: OrderRequest,
     now: Date,
@@ -390,3 +470,11 @@ export function toPaidOrder(order: {
     arrivalAt: order.arrivalAt!.toISOString(),
   };
 }
+
+const toCanceledOrder = (order: {
+  pickupOrderId: number;
+  canceledAt: Date | null;
+}): CanceledOrderDto => ({
+  orderId: order.pickupOrderId,
+  canceledAt: order.canceledAt!.toISOString(),
+});

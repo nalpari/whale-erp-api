@@ -3,6 +3,7 @@ import { HttpException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Prisma } from '@prisma/client';
 import { AppModule } from '../src/app.module';
+import { InicisClient } from '../src/pickup/payments/inicis.client';
 import {
   StoreOrdersService,
   type StoreCommand,
@@ -31,7 +32,11 @@ describe('매장 주문 처리 (e2e, DB)', () => {
       );
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      // 취소 · 거부가 환불을 남긴다 — INICIS_* 가 있는 PC 에서 앱의 크론이 실제 이니시스를 부르지 않게 한다
+      .overrideProvider(InicisClient)
+      .useValue(null)
+      .compile();
     app = moduleFixture.createNestApplication();
     await app.init();
     prisma = app.get(PrismaService);
@@ -62,6 +67,8 @@ describe('매장 주문 처리 (e2e, DB)', () => {
 
   const clearOrders = async () => {
     const order = { bpCodeId };
+    await prisma.pickupRefund.deleteMany({ where: { order } });
+    await prisma.pickupPayment.deleteMany({ where: { order } });
     await prisma.pickupClaimItem.deleteMany({ where: { claim: { order } } });
     await prisma.pickupClaim.deleteMany({ where: { order } });
     await prisma.pickupOrderEvent.deleteMany({ where: { order } });
@@ -140,6 +147,21 @@ describe('매장 주문 처리 (e2e, DB)', () => {
             },
           },
         },
+        ...(paid && {
+          payments: {
+            create: {
+              storeId: data.storeId ?? storeId,
+              method: 'CARD',
+              status: 'APPROVED',
+              pgOrderId: `PK${n}-${seq}`,
+              amount: 10000,
+              authTid: `AUTH${n}-${seq}`,
+              tid: `TID${n}-${seq}`,
+              authenticatedAt: paidAt,
+              approvedAt: paidAt,
+            },
+          },
+        }),
         ...data,
       },
       include: { items: true },

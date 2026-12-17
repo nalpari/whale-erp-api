@@ -4,12 +4,12 @@ title: Pickup store orders
 description: 픽업오더 주문 표 8개와 매장 요청 처리(접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 취소 · 재제조) 서비스 — 경로는 아직 없다.
 tags: [pickup, orders, idempotency]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:53:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:04:59Z }
 sources:
   - id: store-orders-service
     resource: ../../src/pickup/store-orders/store-orders.service.ts
     title: StoreOrdersService — 처리할 주문 조회와 매장 요청 처리
-    last_modified: 2026-12-16T05:53:00Z
+    last_modified: 2026-12-17T07:04:59Z
   - id: store-order-rules
     resource: ../../src/pickup/store-orders/store-order-rules.ts
     title: 받는 상태 · 기한 · 거절 코드
@@ -27,8 +27,7 @@ sources:
 # 지금 있는 것
 
 `PickupModule` 은 서비스까지다. 매장 프로그램 인증이 정해지지 않아 controller 가 없다. 응답 모양 · 거절 코드는 API 초안을
-따른다.[^store-order-draft] 결제 · 환불 표도 없다(계약 PG 미정) — 그래서 초안의 `payment` · `refundedAt` 과 상태 `REFUNDED` 는 아직
-주지 않고, 취소는 매장취소와 클레임까지만 남긴다.
+따른다.[^store-order-draft] 취소 · 거부하면 환불도 함께 남는다 — [Pickup cancellation and refunds](/api/pickup-refunds.md).
 
 아직 없는 것(뒤 작업):
 

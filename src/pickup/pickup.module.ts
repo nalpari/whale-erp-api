@@ -7,6 +7,8 @@ import { InicisClient } from './payments/inicis.client';
 import { readInicisConfig } from './payments/inicis.config';
 import { PaymentsScheduler } from './payments/payments.scheduler';
 import { PaymentsService } from './payments/payments.service';
+import { RefundsScheduler } from './refunds/refunds.scheduler';
+import { RefundsService } from './refunds/refunds.service';
 import { StoreOrdersService } from './store-orders/store-orders.service';
 
 // 경로(controller)는 매장 프로그램 · 고객 인증이 정해지면 붙인다 — 지금은 서비스까지다.
@@ -33,6 +35,13 @@ import { StoreOrdersService } from './store-orders/store-orders.service';
       ) => new PaymentsService(prisma, orders, inicis),
     },
     PaymentsScheduler,
+    {
+      provide: RefundsService,
+      inject: [PrismaService, InicisClient],
+      useFactory: (prisma: PrismaService, inicis: InicisClient | null) =>
+        new RefundsService(prisma, inicis),
+    },
+    RefundsScheduler,
   ],
 })
 export class PickupModule {}

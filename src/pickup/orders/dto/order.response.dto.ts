@@ -41,3 +41,8 @@ export class PaidOrderDto {
   /** 도착 예정 시각 = 결제 시각 + 고른 분 */
   arrivalAt: string;
 }
+
+export class CanceledOrderDto {
+  orderId: number;
+  canceledAt: string;
+}

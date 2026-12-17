@@ -1,6 +1,8 @@
 # Directory Update Log
 
 ## 2026-12-17
+* **Update**: [Pickup store orders](/api/pickup-store-orders.md) · [Pickup order creation](/api/pickup-orders.md) · [Pickup payments (KG Inicis)](/api/pickup-payments.md) — 취소가 환불을 남기는 것과 고객 취소를 반영.
+* **Creation**: [Pickup cancellation and refunds](/api/pickup-refunds.md) — 고객 취소와 환불 표(`20261217150610_team3_pickup_refunds`), 이니시스 결제 취소와 재시도.
 * **Creation**: [Prices](/api/prices.md) — 기초정보관리 가격 정보 관리 API(`/prices`): 일반 · 프로모션 가격 리스트의 목록 · 등록 · 가격 저장 · 기간 · 삭제와 가격 변경 이력. API 전용 enum `SalesService` · `PriceKind`. 마이그레이션 `20261217131334_team1_prices_menu`(MN000018 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.
 * **Update**: [Products and product lists](/api/products.md) — 상품을 리스트에서 뺄 때 지운 가격 리스트의 가격 줄은 지우지 않고 이력도 남기지 않는다. [Team 1 physical schema](/domain/team1-physical-schema.md) — MN000018 이 켜졌고, 가격 API 가 가격 표를 쓴다.
 * **Update**: [Categories](/api/categories.md) · [Products and product lists](/api/products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — PR 전 리뷰 반영: `updatedAt` 을 받지 않는 곳(리스트 등록 · 복사), 표준 행을 채우는 때, 1단계에 상품과 2단계를 섞지 않는 규칙의 근거 날짜를 바로잡았다.

@@ -193,6 +193,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     if (!prisma || !bpCodeId) return;
     const ofBp = { bpCodeId };
     const ofStore = { storeId };
+    await prisma.pickupPayment.deleteMany({ where: { order: ofBp } });
     await prisma.pickupOrderEvent.deleteMany({ where: { order: ofBp } });
     await prisma.pickupOrderStatusHistory.deleteMany({
       where: { order: ofBp },
@@ -979,6 +980,21 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       expect(order.autoCancelAt!.getTime()).toBe(
         changed.changedAt.getTime() + 15 * 60_000,
       );
+      // 결제 기록은 PaymentsService 가 같은 트랜잭션에 남긴다 — 여기서는 직접 만든다
+      await prisma.pickupPayment.create({
+        data: {
+          pickupOrderId: orderId,
+          storeId,
+          method: 'CARD',
+          status: 'APPROVED',
+          pgOrderId: `PK${orderId}`,
+          amount: 13000,
+          authTid: `AUTH${orderId}`,
+          tid: `TID${orderId}`,
+          authenticatedAt: paidAt,
+          approvedAt: paidAt,
+        },
+      });
       const { items } = await app.get(StoreOrdersService).listActive(storeId);
       expect(items.map((o) => o.orderId)).toEqual([orderId]);
     });

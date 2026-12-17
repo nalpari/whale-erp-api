@@ -1,10 +1,10 @@
 ---
 type: Service
 title: Pickup payments (KG Inicis)
-description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 경로와 환불은 아직 없다.
+description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 경로는 아직 없다.
 tags: [pickup, payments, inicis]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:05:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:04:59Z }
 sources:
   - id: payments-service
     resource: ../../src/pickup/payments/payments.service.ts
@@ -63,7 +63,7 @@ sources:
 # 아직 없는 것
 
 - controller. `P_NEXT_URL` 은 이니시스가 고객 브라우저로 부르므로 인증 없이 열고, 모르는 칸이 와도 막지 않아야 한다.
-- 취소된 주문의 환불과 재시도, 결제 대기 유효 시간, 대사 3회 실패 · 망취소 때의 알림.
+- 결제 대기 유효 시간, 대사 3회 실패 · 망취소 때의 알림.
 - 결제창 값 가운데 iOS 앱으로 돌아올 `app_scheme` 과 창 닫기 주소 `P_CLOSE_URL` — 앱을 만들 때 더한다.
 - 간편결제 화면을 바로 여는 코드(`d_easypay`) — 공개 문서에 없어 계약 뒤 받는다. 그 전에는 결제창에서 고객이 고른다.
 - 면세 금액(`P_TAX` · `P_TAXFREE`) — 「부가세 업체정함」 계약이 있어야 보낼 수 있다.
