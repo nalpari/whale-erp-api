@@ -47,7 +47,7 @@ sources:
     title: 컨트롤러 등록 순서
     last_modified: 2026-12-16T07:18:52Z
   - id: migration
-    resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
+    resource: ../../prisma/migrations/20261217091151_team1_products_api/migration.sql
     title: 채번 표 · 기존 BP 와 점포의 표준 행 · 메뉴 켜기
     last_modified: 2026-12-16T08:28:06Z
 ---
@@ -91,7 +91,7 @@ deleted and remade.
   ([signup](/api/admin-signup.md), [BP masters](/api/bp-masters.md)) and again, if missing, on product and store creation.
   The standard list is 404 on every list route: nobody renames, switches off or deletes it (정책서 3장, PL-38).
 - **Every store but the 본사 has one `DEFAULT` schedule line** from creation, on the standard list (a store already closed when
-  `20261216155351` ran has none). Unmapping a list from a store, or
+  `20261217091151` ran has none). Unmapping a list from a store, or
   deleting the list, deletes the store's `PERIOD` lines on it and puts a `DEFAULT` line back on the standard list, price
   lists cleared. Leaving the line out would show the store a list it no longer has.
 - **Codes come from `base_info_code_counters`,** not from the largest code: deleting a product removes the row, and

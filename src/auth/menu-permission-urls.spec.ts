@@ -55,7 +55,7 @@ import { PasswordResetLinkAdminController } from './password-reset-link-admin.co
  * - `/platform-notices`(MN000219) · `/platform-faqs`(MN000220) · `/platform-inquiries`(MN000221) ·
  *   `/platform-leads`(MN000222) — 20261020161147_team3_community_menu_single_level_urls
  * - `/option-products` · `/product-badges`(코드는 DB 마다 다르다) — 20261216095746_team1_option_products_badges
- * - MN000017 `/products` — 20261006000100_team1_initial_data, 켜기는 20261216155351_team1_products_api
+ * - MN000017 `/products` — 20261006000100_team1_initial_data, 켜기는 20261217091151_team1_products_api
  */
 const EXPECTED: [string, abstract new (...args: never[]) => unknown, string][] =
   [

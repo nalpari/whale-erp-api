@@ -47,7 +47,7 @@ sources:
     title: 쓰는 상품의 표(product_options · product_badge_mappings)
     last_modified: 2026-12-16T05:39:31Z
   - id: products-api-migration
-    resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
+    resource: ../../prisma/migrations/20261217091151_team1_products_api/migration.sql
     title: 두 표의 is_deleted 설명(쓰는 상품이 있으면 막는다)
     last_modified: 2026-12-16T08:28:06Z
   - id: migration

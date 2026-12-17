@@ -11,7 +11,7 @@ sources:
     title: 상품 뱃지 분류 칸 · enum 삭제, 고치지 않은 기본 뱃지 EVENT → 추천
     last_modified: 2026-12-16T06:11:38Z
   - id: products-api-migration
-    resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
+    resource: ../../prisma/migrations/20261217091151_team1_products_api/migration.sql
     title: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
     last_modified: 2026-12-16T08:28:06Z
   - id: base-info-products-migration
@@ -109,7 +109,7 @@ sources:
 27 models are in `prisma/schema.prisma` from the start — 28 since the excel download log
 (`20261028140448`, below), 30 since the facilities (`20261111153316`, below), 32 since the store
 operation info (`20261202001826`, below), 35 since the option products and badges
-(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261216155351`, below) — and three
+(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261217091151`, below) — and three
 migrations carry the first 27 —
 `20261006000000_team1_initial` for the DDL, `20261006000100_team1_initial_data`
 for the 245 constant rows, and `20261006000200_team1_public_holidays` for the 1346
@@ -305,7 +305,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   is_deleted` — which the app's duplicate check must repeat exactly (`src/base-info/name-key.ts`). Foreign keys into
   `bp_codes` and `admin_accounts` are SQL-only too. `product_badges.created_by` is nullable: the five default badges
   (inserted here for every undeleted customer BP, 탈퇴 included) have no author. It also turns the parent menu MN000016
-  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off (MN000017 came on later, in `20261216155351`), and adds
+  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off (MN000017 came on later, in `20261217091151`), and adds
   「옵션 상품 관리」 · 「상품 뱃지 관리」 with all rights for PM000001 · BM000001 only.[^option-products-badges-migration]
   `20261216150714_team1_product_badges_drop_class` then dropped `product_badges.badge_class` and the enum
   `product_badge_class` (no constraint depended on them, so the counts stay) and renamed the untouched default badge EVENT
@@ -318,7 +318,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   option, where NULL is the product's own line). Foreign keys into `bp_codes` and `admin_accounts` are SQL-only;
   `stores` and the tables among themselves are Prisma relations, all `RESTRICT`. What the API work must know:
   - **The standard rows are made by code and migration, not by anyone.** A BP gets its standard 상품 리스트 and 표준 카테고리 when it
-    is created and a store other than the 본사 its `DEFAULT` `product_list_schedules` line ([products](/api/products.md)); `20261216155351` filled in
+    is created and a store other than the 본사 its `DEFAULT` `product_list_schedules` line ([products](/api/products.md)); `20261217091151` filled in
     the BPs and open stores that existed. `created_by` is nullable on those three tables for this, and only there (CHECK).
   - **Deleting a never-activated product (PL-14) deletes its `price_change_histories` too** (user decision 2026-12-16) — nothing
     was ever sold. It is the one exception to PL-37, which otherwise never deletes the history; the rows point at the product
@@ -354,7 +354,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   - Two limits are not in the ERD: translated names up to 100 characters, and amounts up to 999,999,999 (the demo's input
     width, as `option_products` already does).
   - `store_master_data_settings` holds only who saved last; whether to keep it is an open question in the ERD.
-- **기초정보 채번 표** — `20261216155351_team1_products_api` adds `base_info_code_counters` (PK `bp_code_id` × `code_prefix`, the last
+- **기초정보 채번 표** — `20261217091151_team1_products_api` adds `base_info_code_counters` (PK `bp_code_id` × `code_prefix`, the last
   number used; two SQL-only CHECKs and a SQL-only foreign key), makes the standard rows for existing BPs and open stores, and turns
   on MN000017 상품 정보 관리 with all rights for PM000001 · BM000001. It also narrows `products_description_length` in place, from 200 to 50 characters, and makes the column nullable (상품소개 is optional, front request). Not in front's logical ERD yet. SC and CL codes are
   four digits (`categories_category_code_format`), PD and CT six.[^products-api-migration]
