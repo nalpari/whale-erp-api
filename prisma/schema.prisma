@@ -4140,7 +4140,7 @@ model Product {
   nameZhHant          String?        @map("name_zh_hant")
   /// 일본어 이름 — 선택, 100자까지
   nameJa              String?        @map("name_ja")
-  /// 설명 — 1~200자, 필수
+  /// 상품소개 — 선택, 50자까지
   description         String?
   /// 과세 구분 — 과세(가격에 VAT 포함) · 면세 · 비과세
   taxType             ProductTaxType @default(TAXABLE) @map("tax_type")
