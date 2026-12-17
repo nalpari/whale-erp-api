@@ -7,11 +7,11 @@ const sha512 = (text: string) =>
 describe('InicisClient', () => {
   // 2026-12-17 10:20:30 KST
   const now = new Date('2026-12-17T01:20:30.000Z');
-  const make = (reply: string | Error, staging = false) => {
+  const make = (reply: string | Error, staging = false, status = 200) => {
     const fetchFn = jest.fn<Promise<Response>, [string, RequestInit]>(() =>
       reply instanceof Error
         ? Promise.reject(reply)
-        : Promise.resolve(new Response(reply)),
+        : Promise.resolve(new Response(reply, { status })),
     );
     const client = new InicisClient(
       {
@@ -148,6 +148,25 @@ describe('InicisClient', () => {
         code: '8037',
         message: '한도초과',
       });
+    });
+
+    it('승인 시각을 읽을 수 없으면 지금 시각으로 둔다', async () => {
+      const { client } = make(
+        JSON.stringify({ ...approved, P_APPL_TM: '256000' }),
+      );
+      expect(await client.approve(auth)).toMatchObject({
+        ok: true,
+        approvedAt: now,
+      });
+    });
+
+    it('HTTP 오류면 본문에 거절 코드가 있어도 결과를 모르는 것으로 본다', async () => {
+      const { client } = make(
+        JSON.stringify({ P_STATUS: '9999', P_RMESG: '시스템 오류' }),
+        false,
+        502,
+      );
+      await expect(client.approve(auth)).rejects.toThrow(InicisError);
     });
 
     // 승인됐는지 모르는 경우다 — 거절로 다루면 돈만 빠져나간 주문이 남는다
@@ -319,6 +338,15 @@ describe('InicisClient', () => {
       );
       await expect(client.inquire({ oid: 'P1' })).rejects.toThrow(InicisError);
       expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it('거래금액을 읽을 수 없으면 null 이다', async () => {
+      for (const price of [undefined, '', '1,000원']) {
+        const { client } = make(
+          JSON.stringify({ resultCode: '00', status: '0', price }),
+        );
+        expect((await client.inquire({ tid: 'T' })).amount).toBeNull();
+      }
     });
 
     it('조회가 실패하거나 모르는 상태면 던진다', async () => {

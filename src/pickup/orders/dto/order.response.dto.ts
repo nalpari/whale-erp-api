@@ -6,7 +6,9 @@ export type OrderIssue =
   | 'STORE_NOT_ACCEPTING'
   | 'PICKUP_MINUTES_UNAVAILABLE'
   | 'CART_FULL'
-  | 'ZERO_AMOUNT';
+  | 'ZERO_AMOUNT'
+  /** 결제할 수 있는 가장 적은 금액(1,000원)보다 적다 */
+  | 'BELOW_MINIMUM_AMOUNT';
 
 export class OrderCheckLineDto {
   productId: number;

@@ -414,6 +414,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     it.each([
       ['20줄 넘음', 21, 4000, 'CART_FULL'],
       ['0원', 1, 0, 'ZERO_AMOUNT'],
+      ['999원', 1, 999, 'BELOW_MINIMUM_AMOUNT'],
     ])('%s 은 만들지 않는다', async (_, count, amount, issue) => {
       await prisma.product.update({
         where: { productId: coffee },

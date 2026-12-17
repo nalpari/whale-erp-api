@@ -331,6 +331,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     ) => Promise<unknown>;
     jest
       .spyOn(prisma, '$transaction')
+      .mockImplementationOnce(run) // 승인 요청 선점
       .mockImplementationOnce(async (...args: unknown[]) => {
         await run(...args);
         throw new Error('연결 끊김');
@@ -348,6 +349,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     let committed: Promise<unknown> | undefined;
     jest
       .spyOn(prisma, '$transaction')
+      .mockImplementationOnce(run) // 승인 요청 선점
       .mockImplementationOnce(
         async (work: (tx: unknown) => Promise<unknown>) => {
           // 변경은 했지만 아직 커밋하지 않은 때에 연결이 끊긴다
@@ -444,6 +446,35 @@ describe('픽업 결제 (e2e, DB)', () => {
       expect((await paymentsOf(orderId))[0].status).toBe('APPROVED');
     });
 
+    it('대사가 조회하는 사이 망취소가 시작됐으면 승인으로 남기지 않는다', async () => {
+      const orderId = await newOrder();
+      let finish!: () => void;
+      const asked = new Promise<void>((r) => (finish = r));
+      let canceling!: () => void;
+      const canceled = new Promise<void>((r) => (canceling = r));
+      let settling: Promise<number> | undefined;
+      replies.payAppl = async () => {
+        settling = settleLater();
+        await asked;
+        return new Error('timeout');
+      };
+      // 이니시스는 대사에게 「승인」이라고 답했지만, 그 답이 오기 전에 망취소가 나갔다
+      replies.extra = async () => {
+        finish();
+        await canceled;
+        return inquired('0');
+      };
+      replies.payNetCancel = async () => {
+        canceling();
+        await settling;
+        return { P_STATUS: '00' };
+      };
+      expect((await pay(orderId)).status).toBe('FAILED');
+      expect(calls).toEqual(['payAppl', 'extra', 'payNetCancel']);
+      expect((await paymentsOf(orderId))[0].status).toBe('NET_CANCELED');
+      expect(await orderStatus(orderId)).toBe('PAYMENT_PENDING');
+    });
+
     it('대사가 조회하는 사이 승인으로 저장됐으면 환불하지 않는다', async () => {
       const orderId = await newOrder();
       const { P_OID } = await start(orderId);
@@ -483,23 +514,37 @@ describe('픽업 결제 (e2e, DB)', () => {
     expect((await service.handleAuthResult(authOf(P_OID))).status).toBe('PAID');
   });
 
-  it('결제창 두 개가 함께 승인되면 하나만 남기고 하나는 망취소한다', async () => {
+  it('결제창 두 개를 함께 마쳐도 하나만 승인을 요청한다', async () => {
     const orderId = await newOrder();
     const windows = [await start(orderId), await start(orderId)];
     const outcomes = await Promise.all(
       windows.map(({ P_OID }) => service.handleAuthResult(authOf(P_OID))),
     );
     expect(outcomes.map((o) => o.status).sort()).toEqual(['FAILED', 'PAID']);
-    expect([...calls].sort()).toEqual(['payAppl', 'payAppl', 'payNetCancel']);
+    expect(calls).toEqual(['payAppl']);
     expect((await paymentsOf(orderId)).map((p) => p.status).sort()).toEqual([
       'APPROVED',
-      'NET_CANCELED',
+      'FAILED',
     ]);
-    expect(
-      await prisma.pickupOrderEvent.count({
-        where: { pickupOrderId: orderId },
-      }),
-    ).toBe(1);
+  });
+
+  it('승인 직후 DB 가 잠깐 끊겨도 망취소를 보낸다', async () => {
+    const orderId = await newOrder();
+    jest
+      .spyOn(orders, 'completePayment')
+      .mockRejectedValueOnce(new Error('DB 끊김'));
+    jest
+      .spyOn(
+        service as unknown as { beginCancel: () => Promise<boolean> },
+        'beginCancel',
+      )
+      .mockRejectedValueOnce(new Error('DB 끊김'));
+    expect((await pay(orderId)).status).toBe('FAILED');
+    expect(calls).toEqual(['payAppl', 'payNetCancel']);
+    expect((await paymentsOf(orderId))[0]).toMatchObject({
+      status: 'NET_CANCELED',
+      tid: expect.stringContaining('INIMX_CARD') as string,
+    });
   });
 
   describe('결과를 모르는 결제의 대사 (S-OCRECN)', () => {
@@ -578,8 +623,35 @@ describe('픽업 결제 (e2e, DB)', () => {
       });
     });
 
-    it('그 사이 다른 결제로 주문이 끝났으면 이 결제는 돌려준다', async () => {
-      // 다시 결제는 막혀 있으므로, 먼저 열어 둔 결제창으로 결제한 경우다
+    it('다른 결제로 주문이 끝났으면 이 결제는 돌려준다', async () => {
+      // 다른 결제가 있으면 승인을 요청하지 않으므로, 실패로 닫힌 결제가 늦게 되살아난 경우를 직접 만든다
+      const [{ pickupPaymentId }] = await paymentsOf(orderId);
+      const where = { pickupPaymentId };
+      await prisma.pickupPayment.update({
+        where,
+        data: { status: 'FAILED', failureCode: '9', failureMessage: '-' },
+      });
+      replies.payAppl = approved;
+      expect((await pay(orderId)).status).toBe('PAID');
+      await prisma.pickupPayment.update({
+        where,
+        data: {
+          status: 'NET_CANCELING',
+          failureCode: null,
+          failureMessage: null,
+        },
+      });
+      calls = [];
+      replies.extra = inquiry('0');
+      expect(await settleLater()).toBe(1);
+      expect(calls).toEqual(['extra', 'refund']);
+      expect((await paymentsOf(orderId)).map((p) => p.status)).toEqual([
+        'NET_CANCELED',
+        'APPROVED',
+      ]);
+    });
+
+    it('먼저 열어 둔 결제창으로도 결제하지 못한다', async () => {
       const { pgOrderId } = await prisma.pickupPayment.create({
         data: {
           pickupOrderId: orderId,
@@ -589,17 +661,33 @@ describe('픽업 결제 (e2e, DB)', () => {
           amount: 10000,
         },
       });
-      replies.payAppl = approved;
-      const other = await service.handleAuthResult(authOf(pgOrderId));
-      expect(other.status).toBe('PAID');
-      calls = [];
+      expect(await service.handleAuthResult(authOf(pgOrderId))).toMatchObject({
+        status: 'FAILED',
+        code: 'ANOTHER_PAYMENT',
+      });
+      expect(calls).toEqual([]);
+    });
+
+    it('도착 예정 시각이 지난 뒤 확인됐으면 매장에 보내지 않고 돌려준다', async () => {
+      await prisma.pickupPayment.updateMany({
+        where: { pickupOrderId: orderId },
+        data: { authenticatedAt: new Date(Date.now() - 10 * MINUTE) },
+      });
       replies.extra = inquiry('0');
       expect(await settleLater()).toBe(1);
       expect(calls).toEqual(['extra', 'refund']);
-      expect((await paymentsOf(orderId)).map((p) => p.status)).toEqual([
-        'NET_CANCELED',
-        'APPROVED',
-      ]);
+      expect(await orderStatus(orderId)).toBe('PAYMENT_PENDING');
+    });
+
+    it('그 사이 점포가 주문받기를 껐으면 돌려준다', async () => {
+      jest
+        .spyOn(orders, 'assertPayable')
+        .mockRejectedValue(
+          new HttpException({ code: 'STORE_NOT_ACCEPTING' }, 409),
+        );
+      replies.extra = inquiry('0');
+      expect(await settleLater()).toBe(1);
+      expect(calls).toEqual(['extra', 'refund']);
     });
 
     it.each([

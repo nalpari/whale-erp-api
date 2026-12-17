@@ -185,7 +185,7 @@ export class InicisClient {
   async inquire(target: { tid: string } | { oid: string }): Promise<{
     status: InicisTransactionStatus;
     tid: string | null;
-    /** 거래금액. 응답에 없으면 null */
+    /** 거래금액. 응답에 없거나 읽을 수 없으면 null */
     amount: number | null;
   }> {
     if ('oid' in target && !this.config.canInquireByOid)
@@ -203,7 +203,7 @@ export class InicisClient {
     return {
       status,
       tid: result.tid || null,
-      amount: result.price ? Number(result.price) : null,
+      amount: /^\d+$/.test(result.price ?? '') ? Number(result.price) : null,
     };
   }
 
@@ -276,6 +276,8 @@ export class InicisClient {
         body: new URLSearchParams(fields).toString(),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      // 본문에 결과 코드가 있어도 정상 응답이 아니면 믿지 않는다
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       text = await response.text();
     } catch (cause) {
       throw new InicisError('이니시스 응답을 받지 못했다', { cause });
@@ -327,5 +329,6 @@ function parseKst(
   );
   if (!match) return null;
   const [, y, m, d, hh, mm, ss] = match;
-  return new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}+09:00`);
+  const at = new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}+09:00`);
+  return Number.isNaN(at.getTime()) ? null : at;
 }

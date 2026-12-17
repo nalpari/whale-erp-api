@@ -26,6 +26,8 @@ import {
 /** 장바구니 최대 줄 수 (S-MDCART). */
 const MAX_LINES = 20;
 const DEFAULT_MIN_PICKUP_MINUTES = 5;
+/** 이니시스 결제창의 최소 결제 금액(원). */
+const MIN_PAYMENT_AMOUNT = 1000;
 
 /** 주문자 — 고객 표가 생기기 전이라 부르는 쪽이 이름 · 휴대전화번호를 준다. */
 export type OrderCustomer = { customerId: number; name: string; phone: string };
@@ -304,6 +306,8 @@ export class OrdersService {
       issues.push('PICKUP_MINUTES_UNAVAILABLE');
     if (request.lines.length > MAX_LINES) issues.push('CART_FULL');
     if (paymentAmount === 0) issues.push('ZERO_AMOUNT');
+    else if (paymentAmount !== null && paymentAmount < MIN_PAYMENT_AMOUNT)
+      issues.push('BELOW_MINIMUM_AMOUNT');
 
     return {
       store,
