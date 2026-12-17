@@ -1,4 +1,8 @@
-import { ensureStandardLists, nextBaseInfoCode } from './standard-lists';
+import {
+  ensureStandardLists,
+  nextBaseInfoCode,
+  nextBaseInfoCodes,
+} from './standard-lists';
 
 describe('표준 상품 리스트 · 표준 카테고리', () => {
   const txOf = (found: object | null) => ({
@@ -44,6 +48,15 @@ describe('표준 상품 리스트 · 표준 카테고리', () => {
     expect(await ensureStandardLists(tx as unknown as Tx, 7)).toBe(9);
     expect(tx.productList.create).not.toHaveBeenCalled();
     expect(tx.categoryList.create).not.toHaveBeenCalled();
+  });
+
+  it('여러 개를 한 번에 따면 이어진 번호다. 분류 코드는 4자리까지', async () => {
+    const tx = txOf(null);
+    const next = (prefix: 'SC' | 'CL') => nextBaseInfoCodes(tx, 7, prefix, 3);
+    tx.$queryRaw.mockResolvedValue([{ last: 12 }]);
+    expect(await next('CL')).toEqual(['CL0010', 'CL0011', 'CL0012']);
+    tx.$queryRaw.mockResolvedValue([{ last: 10_000 }]);
+    await expect(next('SC')).rejects.toMatchObject({ status: 409 });
   });
 
   it('6자리를 다 쓰면 409', async () => {

@@ -1,6 +1,10 @@
 # Directory Update Log
 
 ## 2026-12-17
+* **Update**: [Categories](/api/categories.md) · [Products and product lists](/api/products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — PR 전 리뷰 반영: `updatedAt` 을 받지 않는 곳(리스트 등록 · 복사), 표준 행을 채우는 때, 1단계에 상품과 2단계를 섞지 않는 규칙의 근거 날짜를 바로잡았다.
+* **Creation**: [Categories](/api/categories.md) — 기초정보관리 카테고리 정보 관리 API(`/categories`, `/categories/lists`): 표준 카테고리 · 카테고리 리스트의 분류 트리, 순서, 상품 배정, 리스트 등록 · 복사 · 삭제. 마이그레이션 `20261217103515_team1_categories_menu`(MN000019 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.
+* **Update**: [Products and product lists](/api/products.md) — 상품 저장이 표준 카테고리 배정을 바꾸면 표준 트리의 `updatedAt` 도 올린다(열어 둔 카테고리 화면은 409). 반대로 카테고리 화면의 배정 변경은 그 상품의 `updatedAt` 을 올린다.
+* **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) — MN000019 가 켜진 것.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 재영님 머지 블로커(2026-12-17): 다시 계산이 이웃 파트타이머 장을 늘려 함께 다시 계산할 때 그 장이 3.3% 적용 중이면 원천징수 두 줄을 미입력으로 되돌림(`recalculateSheet` 의 `resetWithholding`, 이력 「… → 미입력」). 옛 세액으로 확정 · 발송되던 틈을 막는다 — 미입력이면 확정 422 `DEDUCTION_MISSING`. DTO · openapi · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 최신 main 병합: PDF 가 관리자 미리보기 모양으로 바뀌어, 나눈 장 제목을 「이름 · 2026년 12월 · 파트타이머(12/1 ~ 12/6) 급여명세서」로 맞춤(나누지 않은 장은 main 그대로). 마이그레이션 이름을 main 마지막 뒤인 `20261217095935_team3_payslip_needs_split_detail` 로 바꿈(공용 DB 에 올린 적 없음, 내용 그대로).
 

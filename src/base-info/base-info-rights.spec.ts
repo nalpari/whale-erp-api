@@ -1,4 +1,6 @@
 import { MENU_PERMISSION } from '../auth/menu-permission.guard';
+import { CategoriesController } from '../categories/categories.controller';
+import { CategoryListsController } from '../categories/category-lists.controller';
 import { OptionProductsController } from '../option-products/option-products.controller';
 import { ProductBadgesController } from '../product-badges/product-badges.controller';
 import { ProductListsController } from '../products/product-lists.controller';
@@ -60,6 +62,27 @@ describe('기초정보 경로의 메뉴 권한', () => {
       addProduct: update,
       removeProduct: update,
       updateStores: update,
+      remove,
+    }));
+
+  it('분류 — 순서와 상품 배정은 수정 권한', () =>
+    expect(rightsOf(CategoriesController)).toEqual({
+      create,
+      reorder: update,
+      update,
+      updateProducts: update,
+      remove,
+    }));
+
+  it('카테고리 리스트 — 복사는 등록 권한', () =>
+    expect(rightsOf(CategoryListsController)).toEqual({
+      list: read,
+      choices: read,
+      standard: read,
+      detail: read,
+      create,
+      copy: create,
+      update,
       remove,
     }));
 
