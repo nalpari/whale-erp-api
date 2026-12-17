@@ -41,6 +41,7 @@ import { WorkSchedulesModule } from './work-schedules/work-schedules.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { MyProfileModule } from './my-profile/my-profile.module';
 import { HomeModule } from './home/home.module';
+import { PickupModule } from './pickup/pickup.module';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { HomeModule } from './home/home.module';
     OptionProductsModule,
     ProductBadgesModule,
     ProductsModule,
+    PickupModule,
   ],
   controllers: [AppController],
   providers: [
