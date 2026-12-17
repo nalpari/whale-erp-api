@@ -10,11 +10,15 @@ import { ContractsController } from '../contracts/contracts.controller';
 import { InquiriesController } from '../inquiries/inquiries.controller';
 import { SupportInquiriesController } from '../inquiries/support-inquiries.controller';
 import { LeadsAdminController } from '../leads/leads-admin.controller';
+import { OptionProductsController } from '../option-products/option-products.controller';
 import { PlatformAdminsController } from '../platform-admins/platform-admins.controller';
 import { collectApiMenuUrls } from '../platform-menus/api-menu-urls.service';
 import { PlatformMenusController } from '../platform-menus/platform-menus.controller';
 import { PayslipsController } from '../payslips/payslips.controller';
 import { PlatformRoleGroupsController } from '../platform-role-groups/platform-role-groups.controller';
+import { ProductBadgesController } from '../product-badges/product-badges.controller';
+import { ProductListsController } from '../products/product-lists.controller';
+import { ProductsController } from '../products/products.controller';
 import { PublicHolidaysController } from '../public-holidays/public-holidays.controller';
 import {
   PlatformFaqsController,
@@ -50,6 +54,8 @@ import { PasswordResetLinkAdminController } from './password-reset-link-admin.co
  *   `/bp-holidays`(MN000015) · `/bp-masters`(MN000203) · `/bp-role-groups`(MN000013) — 20261019144438_team1_menu_single_level_urls
  * - `/platform-notices`(MN000219) · `/platform-faqs`(MN000220) · `/platform-inquiries`(MN000221) ·
  *   `/platform-leads`(MN000222) — 20261020161147_team3_community_menu_single_level_urls
+ * - `/option-products` · `/product-badges`(코드는 DB 마다 다르다) — 20261216095746_team1_option_products_badges
+ * - MN000017 `/products` — 20261006000100_team1_initial_data, 켜기는 20261217091151_team1_products_api
  */
 const EXPECTED: [string, abstract new (...args: never[]) => unknown, string][] =
   [
@@ -67,6 +73,10 @@ const EXPECTED: [string, abstract new (...args: never[]) => unknown, string][] =
     ['BpRoleGroupsController', BpRoleGroupsController, '/bp-role-groups'],
     ['PublicHolidaysController', PublicHolidaysController, '/public-holidays'],
     ['BpHolidaysController', BpHolidaysController, '/bp-holidays'],
+    ['OptionProductsController', OptionProductsController, '/option-products'],
+    ['ProductBadgesController', ProductBadgesController, '/product-badges'],
+    ['ProductsController', ProductsController, '/products'],
+    ['ProductListsController', ProductListsController, '/products'],
     ['StaffMembersController', StaffMembersController, '/staff-members'],
     ['RetirementController', RetirementController, '/staff-members'],
     [

@@ -43,12 +43,15 @@ responses is the [staff member list](/api/staff-members.md).
 * [Payslip list, detail and draft creation](/api/payslips.md) - GET /payslips(관리자 웹 급여명세서 목록 · 상세, 상태 건수, 본사 제공 동의 가림), POST /payslips · /payslips/bulk · GET /payslips/candidates(초안 작성) and GET /me/payslips(직원 근무 앱 — 발송된 내 명세서, 퇴직 뒤에도 3년).
 * [Inquiry and lead handling](/api/inquiries.md) - 커뮤니티 관리 문의사항 · 도입문의 처리: platform-admin-only processing · reply · internal memo, concurrent saves are caught by an UPDATE conditioned on the updatedAt the operator read, only the first inquiry reply notifies the author (ops notification + mail).
 * [Facilities](/api/facilities.md) - 관리자 웹 시설물 및 장비 관리(MN000022, /facilities): 점포에 속한 시설물·장비 목록 · 상세 · 등록 · 수정 · 논리 삭제와 문서 3종(종류마다 1개, JPG · PNG · PDF 10MB); 점포는 등록 뒤 못 바꾸고 폐점 점포는 조회만, 운영상태 · 분류 · 점검 주기는 서버가 공통코드(점포 BP 의 행)로 보고 지금 값인 미사용 코드 · 퇴직 담당자는 수정에서 그대로 둘 수 있다. 수리 이력 · 일괄 등록은 아직.
+* [Option products and product badges](/api/option-products.md) - 관리자 웹 기초정보관리 「옵션 상품 관리」(/option-products) · 「상품 뱃지 관리」(/product-badges): BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 고유, 옵션 코드 OP+6자리, 즐겨찾기 10개, 새 BP 의 기본 뱃지 다섯.
+* [Products and product lists](/api/products.md) - 관리자 웹 기초정보관리 「상품 정보 관리」(/products): 단위 상품 · 세트 구성 · 옵션 묶음 · 대상 점포 · 목록 이미지와 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리 · 점포의 기본 노출 줄은 자동으로 생긴다.
 * [Store management](/api/stores.md) - 관리자 웹 점포 정보 관리(MN000002): list · register · edit · status change · delete of 1팀 stores, 대표 이미지 upload and 엑셀 바로 받기; one-way 미운영 → 운영 → 폐점, operating needs 사업자 인증 and coordinates, the 사업자등록번호 is unique among live stores under an advisory lock, and the 국세청 check uses the same client as BP signup.
 * [Notices and FAQ management](/api/posts.md) - 공지사항 · FAQ: platform-admin-only /posts CRUD (publishing needs an audience, concurrent edits are caught by an UPDATE conditioned on the updatedAt the editor read, deletion is a flag), plus the reading side — /public-posts for guests and /support-posts for signed-in admins, filtered by audience, status and KST publish window.
 * [My profile (staff app)](/api/my-profile.md) - 직원 근무 앱 마이페이지: GET /me/profile(계정 칸 · 계정의 본사 제공 동의 · 위치정보 동의 상태), GET /me/memberships(재직 직원 기준 소속 근무지), 소속별 신고 정보(가린 주민등록번호 · 급여 계좌), 개인정보 칸의 AES-256-GCM 형식과 행 id 를 담은 AAD.
 * [TO-DO](/api/todos.md) - 관리자 웹 TO-DO 리스트 관리(MN000026) · 직원 상세 · 직원 근무 앱 TO-DO: 배정 그룹 펼치기(첫 행 ID 가 그룹 ID), 업무 범위 밖 404, 한 명 수행 완료 선점(조건부 UPDATE, 409 TODO_ALREADY_DONE), 대기만 지우는 삭제, 5분마다 도는 수행 임박 알림(dedupe_key 에 수행 예정 일시, 앱 푸시는 발송 대기 행만).
 * [Work schedules](/api/work-schedules.md) - 관리자 웹 근무스케줄 관리(/work-schedules, MN000010) 주간 · 월간 조회(30분 칸 인원, 자정 넘김은 다음 날 새벽 칸에도) · 등록 · 수정 · 삭제: 근무일 + 30분 단위 시각(자정 넘김, 근무일은 시작한 날), 같은 직원 레코드 겹침 409(EXCLUDE), 근무일 기준 계약 기간 · 가입 완료 · 퇴직일 판정, 변경 이력(조회 포함), 일괄 등록 · 지난 주 복사, 저장마다 그 직원에게 앱 푸시(수신 설정을 끄면 알림함에만).
 * [Attendance](/api/attendance.md) - 직원 근무 앱 출퇴근(WHALEERP-207): GET /me/attendance · POST check-in · check-out(고른 근무지, 반경 100m 고정, 계정 행 잠금, 좌표 없이 확인 필요 사유만, 열린 출근은 계정에 하나, 계약 기간 밖 출근 422), 확인 필요 사유(반경 밖 출근 · 반경 밖 퇴근 · 위치 조작 감지, 위치 오차 초과는 안 씀), 3년 보존 뒤 파기 배치 attendance-purge(수신 시각 기준, 짝 출근 · 확인자료 연결을 비우고 보정 이력과 함께 지움).
+* [Pickup store orders](/api/pickup-store-orders.md) - 픽업오더 주문 표 8개와 매장 요청 처리 서비스(중복 방지 키 · 조건부 변경 · 거절 코드). 경로는 아직 없다.
 
 # Design
 
@@ -62,7 +65,7 @@ responses is the [staff member list](/api/staff-members.md).
 
 # Domain
 
-* [Team 1 physical schema](/domain/team1-physical-schema.md) - The PostgreSQL schema for 1팀's 27 tables (auth · BP · stores · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
+* [Team 1 physical schema](/domain/team1-physical-schema.md) - The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 * [Team 3 physical schema](/domain/team3-physical-schema.md) - The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 
 # Not yet written

@@ -51,6 +51,8 @@ describe('AdminSignupService', () => {
     termsAgreementLog: { createMany: jest.Mock };
     codeGroup: { findMany: jest.Mock };
     codeItem: { findMany: jest.Mock; createMany: jest.Mock };
+    productBadge: { createMany: jest.Mock };
+    productList: { findFirst: jest.Mock };
   };
   let mail: { send: jest.Mock };
   let jwt: { signAsync: jest.Mock };
@@ -114,6 +116,11 @@ describe('AdminSignupService', () => {
       codeItem: {
         findMany: jest.fn().mockResolvedValue([]),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      productBadge: { createMany: jest.fn().mockResolvedValue({ count: 5 }) },
+      // 만드는 것은 standard-lists.spec 이 본다 — 여기서는 이미 있다고 답한다
+      productList: {
+        findFirst: jest.fn().mockResolvedValue({ productListId: 1 }),
       },
     };
     prisma = {
@@ -313,6 +320,20 @@ describe('AdminSignupService', () => {
         ],
         skipDuplicates: true,
       });
+    });
+
+    it('새 BP 에 기본 상품 뱃지 다섯을 넣는다', async () => {
+      await service.signup(input());
+      const [{ data }] = tx.productBadge.createMany.mock.calls[0] as [
+        { data: { bpCodeId: number; name: string }[] },
+      ];
+      expect(data.map((b) => [b.bpCodeId, b.name])).toEqual([
+        [40, 'NEW'],
+        [40, 'BEST'],
+        [40, '추천'],
+        [40, 'ICED'],
+        [40, 'HOT'],
+      ]);
     });
 
     it('복사가 실패하면 가입 트랜잭션 밖으로 그대로 던진다 — 함께 롤백되고 메일 · 토큰도 없다', async () => {

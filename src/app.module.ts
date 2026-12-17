@@ -33,11 +33,15 @@ import { StaffMembersModule } from './staff-members/staff-members.module';
 import { StaffSignupModule } from './staff-signup/staff-signup.module';
 import { StoresModule } from './stores/stores.module';
 import { FacilitiesModule } from './facilities/facilities.module';
+import { OptionProductsModule } from './option-products/option-products.module';
+import { ProductBadgesModule } from './product-badges/product-badges.module';
+import { ProductsModule } from './products/products.module';
 import { TodosModule } from './todos/todos.module';
 import { WorkSchedulesModule } from './work-schedules/work-schedules.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { MyProfileModule } from './my-profile/my-profile.module';
 import { HomeModule } from './home/home.module';
+import { PickupModule } from './pickup/pickup.module';
 
 @Module({
   imports: [
@@ -84,6 +88,10 @@ import { HomeModule } from './home/home.module';
     StaffSignupModule,
     BpHolidaysModule,
     HomeModule,
+    OptionProductsModule,
+    ProductBadgesModule,
+    ProductsModule,
+    PickupModule,
   ],
   controllers: [AppController],
   providers: [

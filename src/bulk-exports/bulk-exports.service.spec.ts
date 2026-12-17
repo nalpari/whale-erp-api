@@ -287,7 +287,7 @@ describe('BulkExportsService.buildArchive — 가산 미적용 안내', () => {
     await service.buildArchive('FM', FM_STORE, AT);
     expect(model.mock.calls[0][0]).toMatchObject({ isPremiumApplied: false });
     expect(
-      (model.mock.results[0].value as pdf.PayslipPdfModel).earningsNote,
+      (model.mock.results[0].value as pdf.PayslipPdfModel).premiumNote,
     ).toBe(pdf.PREMIUM_OFF_NOTE);
     model.mockRestore();
   });
@@ -298,19 +298,12 @@ describe('BulkExportsService.buildArchive — 일자별 근무 내역(WHALEERP-7
     const render = jest.spyOn(pdf, 'renderPayslipPdf');
     const { service } = archiveFixture(false, true, WORK_ROWS);
     await service.buildArchive('FM', FM_STORE, AT);
+    // 관리자 미리보기와 같은 표 — 근무한 날 줄은 날짜 「2026-09-07」 · 금액 「50,150 원」(2026-12-11 통합테스트)
     expect(
-      render.mock.calls[0][0].workBreakdown!.rows.map((r) => [
-        r.label,
-        r.amount,
-      ]),
-    ).toEqual([
-      ['9/7 – 9/13', ''],
-      ['9/7 (월)', '50,150원'],
-      ['주간 소계', '50,150원'],
-      ['주휴 수당', '0원'],
-      ['주간 소계(주휴 포함)', '50,150원'],
-      ['급여 소계', '50,150원'],
-    ]);
+      render.mock.calls[0][0]
+        .work!.filter((r) => r.kind === 'day' && r.amount !== '-')
+        .map((r) => [r.date, r.weekday, r.amount]),
+    ).toEqual([['2026-09-07', '월', '50,150 원']]);
     render.mockRestore();
   });
 });

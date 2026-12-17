@@ -2107,7 +2107,7 @@ describe('PayslipEditService', () => {
         await expect(cancel()).resolves.toEqual({ payslipId: 40 });
         const [items, reasons, mixed] = raws();
         expect(raws()).toHaveLength(3);
-        // 섞인 고용 형태 사유는 마이그레이션 20261211144139 와 같이 옛 글자만 지금 글자로(PAY-25)
+        // 섞인 고용 형태 사유는 마이그레이션 20261217095935 와 같이 옛 글자만 지금 글자로(PAY-25)
         expect(mixed.sql).toContain('UPDATE "payslip_review_reasons"');
         expect(mixed.values).toEqual([
           MIXED_EMPLOYMENT_DETAIL,

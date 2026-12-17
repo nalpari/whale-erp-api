@@ -1616,7 +1616,7 @@ export class PayslipEditService {
           '연장수당을 계산하지', '연장근로수당을 계산하지')
         WHERE "payslip_id" = ${payslipId}
           AND "review_reason" = 'CONTRACT_CHANGED'`;
-      // 섞인 고용 형태 사유도 마이그레이션 20261211144139 와 같이 지금 글자로(PAY-25) — 확정 · 발송이던 섞인 명세서는 옛 「직접 입력」
+      // 섞인 고용 형태 사유도 마이그레이션 20261217095935 와 같이 지금 글자로(PAY-25) — 확정 · 발송이던 섞인 명세서는 옛 「직접 입력」
       // 글자로 남아 있고, 검토 중이 되면 나누지 않은 섞인 장(needsSplit)이라 「출퇴근으로 다시 계산」으로 나누라고 알린다
       await tx.$executeRaw`
         UPDATE "payslip_review_reasons"

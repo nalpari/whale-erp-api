@@ -28,12 +28,12 @@ export const ATTENDANCE_REVIEW_REASONS = [
 
 export const NO_ATTENDANCE_DETAIL =
   '이번 급여 기간에 등록된 출퇴근 기록이 없습니다.';
-/** 아래 글자 전(WHALEERP-811 ~ 821)의 글자 — 마이그레이션 20261211144139 · 확정 취소가 이 글자만 지금 글자로 바꾼다 */
+/** 아래 글자 전(WHALEERP-811 ~ 821)의 글자 — 마이그레이션 20261217095935 · 확정 취소가 이 글자만 지금 글자로 바꾼다 */
 export const OLD_MIXED_EMPLOYMENT_DETAIL =
   '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있어 기본급 · 주휴수당 · 연장근로수당은 자동 계산되지 않았습니다. 금액을 직접 입력해 주세요.';
 /**
  * 고용형태가 섞였는데 아직 나누지 않은 장(`needsSplit`)의 「기간 중 계약 변경」 상세(PAY-25, WHALEERP-821) — WHALEERP-821 데이터
- * 마이그레이션(20261211144139_team3_payslip_needs_split_detail)의 UPDATE 결과와 글자까지 같다 — 바꾸면 이미 저장된 사유와 갈리니 새
+ * 마이그레이션(20261217095935_team3_payslip_needs_split_detail)의 UPDATE 결과와 글자까지 같다 — 바꾸면 이미 저장된 사유와 갈리니 새
  * 마이그레이션도 함께.
  */
 export const MIXED_EMPLOYMENT_DETAIL =

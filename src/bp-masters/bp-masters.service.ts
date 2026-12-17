@@ -40,6 +40,8 @@ import {
 } from '../platform-admins/platform-admin-mail';
 import { generateTempPassword } from '../platform-admins/temp-password';
 import { PrismaService } from '../prisma/prisma.service';
+import { createDefaultBadges } from '../product-badges/default-badges';
+import { ensureStandardLists } from '../products/standard-lists';
 import {
   HQ_PROFILE_SELECT,
   type HqBiz,
@@ -412,6 +414,8 @@ export class BpMastersService {
           select: { adminAccountId: true },
         });
         await copyProvidedItems(tx, await providedOriginals(tx), [bpCode], by);
+        await createDefaultBadges(tx, bpCodeId);
+        await ensureStandardLists(tx, bpCodeId);
         const issuedId = await issueTempPassword(
           tx,
           adminAccountId,

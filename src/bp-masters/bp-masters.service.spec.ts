@@ -68,6 +68,8 @@ describe('BpMastersService', () => {
     roleGroup: { findFirst: jest.Mock };
     codeGroup: { findMany: jest.Mock };
     codeItem: { findMany: jest.Mock; createMany: jest.Mock };
+    productBadge: { createMany: jest.Mock };
+    productList: { findFirst: jest.Mock };
     temporaryPassword: {
       create: jest.Mock;
       updateMany: jest.Mock;
@@ -228,6 +230,11 @@ describe('BpMastersService', () => {
       codeItem: {
         findMany: jest.fn().mockResolvedValue([]),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      productBadge: { createMany: jest.fn().mockResolvedValue({ count: 5 }) },
+      // 만드는 것은 standard-lists.spec 이 본다 — 여기서는 이미 있다고 답한다
+      productList: {
+        findFirst: jest.fn().mockResolvedValue({ productListId: 1 }),
       },
       temporaryPassword: {
         create: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),
@@ -905,6 +912,11 @@ describe('BpMastersService', () => {
           data: [partial({ bpCode: 'BP000013', itemCode: 'FT' })],
         }),
       );
+    });
+
+    it('새 BP 에 기본 상품 뱃지 다섯을 넣는다', async () => {
+      await service.create(CALLER, createInput);
+      expect(prisma.productBadge.createMany).toHaveBeenCalledTimes(1);
     });
 
     it('인증 토큰을 실으면 그 값으로 사업자정보를 채우고 번호 중복을 트랜잭션 안에서 다시 본다', async () => {
