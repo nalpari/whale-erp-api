@@ -168,21 +168,28 @@ export async function tabCounts(
   return { products, productLists };
 }
 
+const ID_COLUMN = {
+  products: 'product_id',
+  product_lists: 'product_list_id',
+  price_lists: 'price_list_id',
+} as const;
+
 /** 이름(상품은 코드도)에 글자가 들어 있는 행 — 공백 · 대소문자를 빼고 본다. */
 export async function idsMatching(
   db: Db,
   bpCodeId: number,
   keyword: string,
-  table: 'products' | 'product_lists',
+  table: keyof typeof ID_COLUMN,
 ): Promise<number[]> {
   const key = nameKey(Prisma.sql`${keyword}::text`);
-  const inName = Prisma.sql`strpos(${nameKey(Prisma.sql`"name"`)}, ${key}) > 0`;
-  const rows = await db.$queryRaw<{ id: number }[]>(
+  const inCode =
     table === 'products'
-      ? Prisma.sql`SELECT "product_id" AS "id" FROM "products" WHERE "bp_code_id" = ${bpCodeId}
-          AND (${inName} OR strpos(lower("product_code"), ${key}) > 0)`
-      : Prisma.sql`SELECT "product_list_id" AS "id" FROM "product_lists" WHERE "bp_code_id" = ${bpCodeId} AND ${inName}`,
-  );
+      ? Prisma.sql`OR strpos(lower("product_code"), ${key}) > 0`
+      : Prisma.empty;
+  const rows = await db.$queryRaw<{ id: number }[]>`
+    SELECT ${Prisma.raw(`"${ID_COLUMN[table]}"`)} AS "id" FROM ${Prisma.raw(`"${table}"`)}
+     WHERE "bp_code_id" = ${bpCodeId}
+       AND (strpos(${nameKey(Prisma.sql`"name"`)}, ${key}) > 0 ${inCode})`;
   return rows.map((r) => r.id);
 }
 
@@ -227,7 +234,10 @@ export async function resolveStores(
   return { added, dropped, isEmptied };
 }
 
-/** 상품 리스트에서 상품을 뺄 때 그 리스트의 가격 줄을 지우고, 있던 가격마다 이력을 남긴다(PL-37). */
+/**
+ * 상품 리스트에서 상품을 뺄 때 그 상품 리스트의 살아 있는 가격 리스트에서 가격 줄을 지우고, 있던 가격마다 이력을 남긴다(PL-37).
+ * 지운 가격 리스트의 줄은 건드리지 않는다 — 상품 자체를 지울 때(PL-14)는 그쪽이 productId 로 모두 지운다.
+ */
 export async function deletePriceLines(
   tx: Tx,
   productListId: number,
@@ -235,7 +245,7 @@ export async function deletePriceLines(
   by: number,
 ): Promise<void> {
   const lines = await tx.priceListItem.findMany({
-    where: { productId, priceList: { productListId } },
+    where: { productId, priceList: { productListId, isDeleted: false } },
     select: {
       priceListItemId: true,
       priceListId: true,

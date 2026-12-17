@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:45:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T04:34:00Z }
 sources:
   - id: product-badges-drop-class-migration
     resource: ../../prisma/migrations/20261216150714_team1_product_badges_drop_class/migration.sql
@@ -18,6 +18,10 @@ sources:
     resource: ../../prisma/migrations/20261217103515_team1_categories_menu/migration.sql
     title: 메뉴 「카테고리 정보 관리」 켜기
     last_modified: 2026-12-17T01:55:00Z
+  - id: prices-menu-migration
+    resource: ../../prisma/migrations/20261217131334_team1_prices_menu/migration.sql
+    title: 메뉴 「가격 정보 관리」 켜기
+    last_modified: 2026-12-17T04:34:00Z
   - id: base-info-products-migration
     resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
     title: 기초정보관리 나머지 표 22개(CHECK 44 · 부분 고유 4 · EXCLUDE 1 · NULLS NOT DISTINCT 고유 1)
@@ -309,14 +313,14 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   is_deleted` — which the app's duplicate check must repeat exactly (`src/base-info/name-key.ts`). Foreign keys into
   `bp_codes` and `admin_accounts` are SQL-only too. `product_badges.created_by` is nullable: the five default badges
   (inserted here for every undeleted customer BP, 탈퇴 included) have no author. It also turns the parent menu MN000016
-  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off (MN000017 and MN000019 came on later, in `20261217091151` and `20261217103515_team1_categories_menu`), and adds
+  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off (MN000017, MN000019 and MN000018 came on later, in `20261217091151`, `20261217103515_team1_categories_menu` and `20261217131334_team1_prices_menu`), and adds
   「옵션 상품 관리」 · 「상품 뱃지 관리」 with all rights for PM000001 · BM000001 only.[^option-products-badges-migration]
   `20261216150714_team1_product_badges_drop_class` then dropped `product_badges.badge_class` and the enum
   `product_badge_class` (no constraint depended on them, so the counts stay) and renamed the untouched default badge EVENT
   to 추천.[^product-badges-drop-class-migration]
 - **기초정보관리 — 상품 · 상품 리스트 · 카테고리 · 가격 · 점포 적용** — `20261216140127_team1_base_info_products`, 22 tables from 1팀's
   logical ERD (not yet in its generated DDL), models appended by hand at the end of `schema.prisma`. The migration is tables only; the
-  [product API](/api/products.md) and the [category API](/api/categories.md) write the first of them. Fifty SQL-only constraints: 44 CHECKs, four partial uniques (one live image per
+  [product](/api/products.md), [category](/api/categories.md) and [price](/api/prices.md) APIs write all but the per-store settings. Fifty SQL-only constraints: 44 CHECKs, four partial uniques (one live image per
   product, one standard 상품 리스트 and one 표준 카테고리 per BP, one `DEFAULT` line per store), one deferred `EXCLUDE` (one
   default option per SET, checked at commit so the default can move in any save order) and one `NULLS NOT DISTINCT` unique (`store_product_settings`: store · product ·
   option, where NULL is the product's own line). Foreign keys into `bp_codes` and `admin_accounts` are SQL-only;

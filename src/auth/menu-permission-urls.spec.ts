@@ -21,6 +21,7 @@ import { ProductListsController } from '../products/product-lists.controller';
 import { ProductsController } from '../products/products.controller';
 import { CategoriesController } from '../categories/categories.controller';
 import { CategoryListsController } from '../categories/category-lists.controller';
+import { PricesController } from '../prices/prices.controller';
 import { PublicHolidaysController } from '../public-holidays/public-holidays.controller';
 import {
   PlatformFaqsController,
@@ -59,6 +60,7 @@ import { PasswordResetLinkAdminController } from './password-reset-link-admin.co
  * - `/option-products` · `/product-badges`(코드는 DB 마다 다르다) — 20261216095746_team1_option_products_badges
  * - MN000017 `/products` — 20261006000100_team1_initial_data, 켜기는 20261217091151_team1_products_api
  * - MN000019 `/categories` — 20261006000100_team1_initial_data, 켜기는 20261217103515_team1_categories_menu
+ * - MN000018 `/prices` — 20261006000100_team1_initial_data, 켜기는 20261217131334_team1_prices_menu
  */
 const EXPECTED: [string, abstract new (...args: never[]) => unknown, string][] =
   [
@@ -82,6 +84,7 @@ const EXPECTED: [string, abstract new (...args: never[]) => unknown, string][] =
     ['ProductListsController', ProductListsController, '/products'],
     ['CategoryListsController', CategoryListsController, '/categories'],
     ['CategoriesController', CategoriesController, '/categories'],
+    ['PricesController', PricesController, '/prices'],
     ['StaffMembersController', StaffMembersController, '/staff-members'],
     ['RetirementController', RetirementController, '/staff-members'],
     [
