@@ -13,3 +13,13 @@ for (const [key, value] of Object.entries(DUMMY)) process.env[key] ||= value;
 // 직원 앱 주소 — 근로계약 발송이 초대 링크를 만들 때 없으면 503 이다. 계약을 쓰는 스위트마다 따로 넣지 않게 여기서 비어 있을 때만
 // 채운다(WHALEERP-616). 주소를 시험하는 스위트(비밀번호 재설정 링크 · 직원 가입)는 자기 값을 직접 넣는다.
 process.env.STAFF_APP_URL ||= 'https://staff.e2e.test';
+
+// 실제 이니시스를 부르지 않는다 — 모두 비면 앱의 결제 · 환불 크론이 쉰다. 있는 값(로컬 .env)도 지운다. 픽업 결제 · 환불 스위트는
+// 가짜 응답을 주는 클라이언트를 직접 만든다.
+for (const key of [
+  'INICIS_MID',
+  'INICIS_HASH_KEY',
+  'INICIS_API_KEY',
+  'INICIS_CLIENT_IP',
+])
+  process.env[key] = '';

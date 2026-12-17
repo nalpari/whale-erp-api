@@ -15,6 +15,8 @@ export const STORE_ORDER_INCLUDE = {
     orderBy: { pickupClaimId: 'asc' },
     include: { items: { orderBy: { pickupClaimItemId: 'asc' } } },
   },
+  payments: { where: { status: 'APPROVED' } },
+  refund: true,
 } satisfies Prisma.PickupOrderInclude;
 
 export type StoreOrderRow = Prisma.PickupOrderGetPayload<{
@@ -35,7 +37,11 @@ export function toStoreOrder(order: StoreOrderRow): StoreOrderDto {
     orderId: order.pickupOrderId,
     orderNumber: order.orderNumber!,
     pickupNumber: order.pickupNumber!,
-    status: order.status as StoreOrderStatus,
+    // 환불이 끝난 취소 주문은 「환불」로 준다 (ORD-01)
+    status:
+      order.refund?.status === 'COMPLETED'
+        ? 'REFUNDED'
+        : (order.status as StoreOrderStatus),
     paidAt: order.paidAt!.toISOString(),
     arrivalAt: order.arrivalAt!.toISOString(),
     autoCancelAt:
@@ -71,6 +77,8 @@ export function toStoreOrder(order: StoreOrderRow): StoreOrderDto {
       vatAmount: order.vatAmount,
       taxFreeAmount: order.taxFreeAmount,
     },
+    payment: { method: order.payments[0].method },
+    refundedAt: iso(order.refund?.completedAt ?? null),
     cancellation: order.canceledAt
       ? {
           canceledAt: order.canceledAt.toISOString(),

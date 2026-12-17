@@ -3,6 +3,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { PickupRemakeFaultType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstDayStart, kstToday } from '../../staff-members/kst-date';
+import { RefundsService } from '../refunds/refunds.service';
 import type {
   ActiveStoreOrderListDto,
   StoreOrderDto,
@@ -56,7 +57,10 @@ const failure = (
 
 @Injectable()
 export class StoreOrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly refunds: RefundsService,
+  ) {}
 
   /** 처리할 주문 — 남은 주문 전체(날짜 무관)와 오늘 결제한 픽업완료, 결제 오래된순 (S-SYEVNT). */
   async listActive(storeId: number): Promise<ActiveStoreOrderListDto> {
@@ -203,8 +207,8 @@ export class StoreOrdersService {
     const to = STORE_ACTIONS[command.action].to;
     const reason = 'reason' in command ? command.reason : null;
 
-    if (reason !== null)
-      await tx.pickupClaim.create({
+    if (reason !== null) {
+      const { pickupClaimId } = await tx.pickupClaim.create({
         data: {
           pickupOrderId,
           claimType:
@@ -227,6 +231,9 @@ export class StoreOrdersService {
           }),
         },
       });
+      if (to === 'STORE_CANCELED')
+        await this.refunds.request(tx, order, pickupClaimId, now);
+    }
     if (to)
       await tx.pickupOrderStatusHistory.create({
         data: {

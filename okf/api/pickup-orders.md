@@ -4,12 +4,12 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:26:26Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:04:59Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-17T01:26:26Z
+    last_modified: 2026-12-17T07:04:59Z
   - id: order-rules
     resource: ../../src/pickup/orders/order-rules.ts
     title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
@@ -31,7 +31,8 @@ sources:
 3. `assertPayable` — PG 승인을 요청하기 직전 확인(S-PYAPPR). 가격은 보지 않는다.
 4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매긴다(S-OCAPPR · S-OCNUMB).
 
-[주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 접수대기가 된 뒤는 [Pickup store orders](/api/pickup-store-orders.md) 다.[^orders-service]
+[주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 접수대기가 된 뒤는 [Pickup store orders](/api/pickup-store-orders.md) 다. 고객 취소(`cancel`)는
+[Pickup cancellation and refunds](/api/pickup-refunds.md) 에 있다.[^orders-service]
 
 # 알아 둘 것
 

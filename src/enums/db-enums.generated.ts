@@ -274,6 +274,11 @@ export const DB_ENUMS: EnumSource = {
     ['NET_CANCELING', '망취소 중'],
     ['NET_CANCELED', '망취소'],
   ],
+  PickupRefundStatus: [
+    ['REQUESTED', '처리 중'],
+    ['COMPLETED', '완료'],
+    ['FAILED', '끝내 실패'],
+  ],
   PickupRemakeFaultType: [
     ['STORE_FAULT', '매장 과실'],
     ['CUSTOMER_MISTAKE', '고객 실수'],

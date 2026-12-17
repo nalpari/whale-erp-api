@@ -2272,6 +2272,7 @@ model PickupOrder {
   events          PickupOrderEvent[]
   claims          PickupClaim[]
   payments        PickupPayment[]
+  refund          PickupRefund?
 
   @@unique([orderNumber], map: "pickup_orders_order_number_key")
   @@index([storeId, status, paidAt], map: "pickup_orders_store_id_status_paid_at_idx")
@@ -2370,7 +2371,7 @@ model PickupOrderEvent {
   storeId            Int                  @map("store_id")
   /// 새 주문 · 주문 변경
   kind               PickupOrderEventKind
-  /// 그때의 주문 상태
+  /// 그때의 DB 주문 상태. 환불이 끝난 이벤트도 매장취소 · 고객취소다 — 매장에는 이 값이 아니라 order.status 를 보낸다
   status             PickupOrderStatus
   /// 처음 수신 확인한 시각
   acknowledgedAt     DateTime?            @map("acknowledged_at") @db.Timestamptz(3)
@@ -2403,6 +2404,7 @@ model PickupClaim {
 
   order PickupOrder       @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_claims_pickup_order_id_fkey")
   items PickupClaimItem[]
+  refund PickupRefund?
 
   @@index([pickupOrderId], map: "pickup_claims_pickup_order_id_idx")
   @@map("pickup_claims")
@@ -2568,12 +2570,69 @@ model PickupPayment {
   updatedAt           DateTime            @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   order PickupOrder @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_payments_pickup_order_id_fkey")
+  refund PickupRefund?
 
   @@unique([pgOrderId], map: "pickup_payments_pg_order_id_key")
   @@unique([authTid], map: "pickup_payments_auth_tid_key")
   @@unique([tid], map: "pickup_payments_tid_key")
   @@index([pickupOrderId], map: "pickup_payments_pickup_order_id_idx")
   @@map("pickup_payments")
+}
+
+// 픽업오더 환불(20261217150610_team3_pickup_refunds).
+// SQL 에만 있는 것: CHECK 4, 1팀 외래키 1(store_id).
+
+/// 처리 중 · 완료 · 끝내 실패
+enum PickupRefundStatus {
+  REQUESTED
+  COMPLETED
+  FAILED
+
+  @@map("pickup_refund_status")
+}
+
+/// 취소된 주문의 환불 — 전액 결제 취소 한 건. 다시 시도해도 새 줄을 만들지 않는다 (ORD-10 · ORD-19)
+model PickupRefund {
+  /// 환불 ID
+  pickupRefundId  Int                @id @default(autoincrement()) @map("pickup_refund_id")
+  /// 주문 — 주문마다 하나
+  pickupOrderId   Int                @map("pickup_order_id")
+  /// 환불을 만든 취소 클레임
+  pickupClaimId   Int                @map("pickup_claim_id")
+  /// 취소할 결제
+  pickupPaymentId Int                @map("pickup_payment_id")
+  /// 점포 — 점포별 매출을 세려고 남긴다 (ORD-21)
+  storeId         Int                @map("store_id")
+  /// 환불 금액 — 결제 금액 전부
+  amount          Int
+  /// 상태
+  status          PickupRefundStatus @default(REQUESTED)
+  /// 이니시스에 시도한 횟수
+  attemptCount    Int                @default(0) @map("attempt_count")
+  /// 다음 시도 시각. 처리하는 동안은 5분 뒤로 밀어 다른 서버가 잡지 못하게 한다
+  nextAttemptAt   DateTime?          @map("next_attempt_at") @db.Timestamptz(3)
+  /// 처음 실패한 시각 — 24시간이 지나면 끝내 실패다
+  firstFailedAt   DateTime?          @map("first_failed_at") @db.Timestamptz(3)
+  /// 마지막 실패 코드 — 이니시스 값이거나 UNKNOWN(응답을 못 받음)
+  failureCode     String?            @map("failure_code")
+  /// 마지막 실패 사유. 고객에게 보이지 않는다
+  failureMessage  String?            @map("failure_message")
+  /// 환불 완료 시각 — 이니시스 취소 시각. 응답을 놓쳐 거래조회로 끝냈으면 조회한 시각
+  completedAt     DateTime?          @map("completed_at") @db.Timestamptz(3)
+  /// 만든 시각
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 마지막 변경 시각
+  updatedAt       DateTime           @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  order   PickupOrder   @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_refunds_pickup_order_id_fkey")
+  claim   PickupClaim   @relation(fields: [pickupClaimId], references: [pickupClaimId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_refunds_pickup_claim_id_fkey")
+  payment PickupPayment @relation(fields: [pickupPaymentId], references: [pickupPaymentId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_refunds_pickup_payment_id_fkey")
+
+  @@unique([pickupOrderId], map: "pickup_refunds_pickup_order_id_key")
+  @@unique([pickupClaimId], map: "pickup_refunds_pickup_claim_id_key")
+  @@unique([pickupPaymentId], map: "pickup_refunds_pickup_payment_id_key")
+  @@index([status, nextAttemptAt], map: "pickup_refunds_status_next_attempt_at_idx")
+  @@map("pickup_refunds")
 }
 
 // 직원 자료 일괄 저장(WHALEERP-336, 20261029134408_team3_bulk_exports). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
