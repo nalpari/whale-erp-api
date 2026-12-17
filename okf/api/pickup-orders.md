@@ -4,12 +4,12 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:04:59Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:36:31Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-17T07:04:59Z
+    last_modified: 2026-12-17T07:36:31Z
   - id: order-rules
     resource: ../../src/pickup/orders/order-rules.ts
     title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
@@ -60,7 +60,8 @@ sources:
 - 결제 대기 유효 시간, 장바구니 비우기, 최근 요청사항.
 - 고객 표 — 주문자 이름 · 휴대전화번호를 부르는 쪽이 준다.
 - 픽업오더 구독 확인(SMN-11) — 구독 표가 없다.
-- 주문받기 · 연결 신호 · 번호대를 바꾸는 기능. 지금은 표만 있다.
+- 자동 취소 시간 · 도착 최소 시간 · 번호대를 바꾸는 기능. 주문받기와 연결 신호는
+  [Pickup order acceptance and auto-cancel](/api/pickup-store-acceptance.md) 에 있다.
 
 [^orders-service]: OrdersService
 [^order-rules]: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
