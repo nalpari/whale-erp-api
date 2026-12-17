@@ -1,0 +1,67 @@
+---
+type: Service
+title: Pickup order creation
+description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
+tags: [pickup, orders, catalog, numbering]
+status: draft
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:26:26Z }
+sources:
+  - id: orders-service
+    resource: ../../src/pickup/orders/orders.service.ts
+    title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
+    last_modified: 2026-12-17T01:26:26Z
+  - id: order-rules
+    resource: ../../src/pickup/orders/order-rules.ts
+    title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
+    last_modified: 2026-12-17T01:26:26Z
+  - id: store-catalog
+    resource: ../../src/pickup/catalog/store-catalog.service.ts
+    title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
+    last_modified: 2026-12-17T01:26:26Z
+  - id: settings-migration
+    resource: ../../prisma/migrations/20261217100517_team3_pickup_order_settings/migration.sql
+    title: 점포 주문 설정 · 번호 발급 기록
+    last_modified: 2026-12-17T01:26:26Z
+---
+
+# 흐름
+
+1. `check` — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다(S-PYCHCK).
+2. `create` — 같은 확인을 다시 하고 주문을 결제 대기로 만든다. 걸리면 409 `ORDER_CHECK_FAILED` 와 확인 결과를 준다.
+3. `assertPayable` — PG 승인을 요청하기 직전 확인(S-PYAPPR). 가격은 보지 않는다.
+4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매긴다(S-OCAPPR · S-OCNUMB).
+
+[주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 접수대기가 된 뒤는 [Pickup store orders](/api/pickup-store-orders.md) 다.[^orders-service]
+
+# 알아 둘 것
+
+- **`completePayment` 는 승인을 확인하지 않는다.** 결제 기록과 PG 가 없어서다. 고객 요청에서 바로 부르면 돈을 내지 않은 주문이
+  매장에 간다. PG 를 붙일 때 승인 결과를 확인한 뒤에만 부른다.
+- **승인을 기다리는 사이에 주문이 버려질 수 있다.** PG 호출 동안 주문 행을 잠그지 않아서다. 그러면 `completePayment` 가 409
+  `PAID_ORDER_ABANDONED` 를 주고, 부르는 쪽이 반드시 망취소한다.
+- **1팀 표는 `StoreCatalogService` 한 곳에서만 읽는다**(DC-PKTECH 4절). 노출 조건 다섯 가지와 프로모션 → 일반 → 표준가격 순서가
+  여기 있다. 메뉴 목록 API 도 이 값을 쓴다.[^store-catalog]
+- **기간 상품 리스트가 겹치면 늦게 시작한 것을 쓴다.** 1팀 문의 Q9 의 답이 오기 전까지의 임시 규칙이다. 하루 경계는 한국 0시로 본다.
+- **세트 상품은 안에 든 상품이 품절 · 비활성이어도 주문된다.** 연결은 세트의 가격 · 노출을 바꾸지 않는다(기초정보 PL-46). 점포가 세트도 품절로
+  바꿔야 한다.
+- **비과세는 면세와 같이 면세 금액에 넣는다.** 명세에는 면세만 적혀 있다.
+- **옵션이 더하는 금액은 단가 × 수량이 아니다.** 기본 수량이 있으면 넘긴 개수만큼, 없으면 한 번이다(MNU-05). 주문 상세 · 영수증은
+  `pickup_order_item_options.added_amount` 를 쓴다 — 기본 수량은 나중에 바뀔 수 있어 다시 셈할 수 없다.[^order-rules]
+- **회원마다 결제 대기는 하나다.** 회원별 advisory lock 으로 차례로 만들고, 부분 고유 인덱스가 마지막에 막는다.[^settings-migration]
+- **번호는 `pickup_number_counters` 한 줄을 고치는 동안의 행 잠금으로 차례로 매긴다.** 영업일은 처리한 때가 아니라 결제 시각의
+  한국 날짜다.
+- **`pickup_store_settings` 행이 없는 점포는 주문받기 OFF 다.**
+
+# 아직 없는 것
+
+- controller · 고객 인증, 요청 검사(메뉴 수량 1~20, 요청사항 80자). 서비스는 검사하지 않아 DB 오류(500)가 된다. 결제 금액이
+  999,999,999원(이니시스 `P_AMT` 9자리)을 넘는 주문도 여기서 막는다.
+- 결제 기록 · PG 승인 · 망취소 · 결제 대기 유효 시간, 장바구니 비우기, 최근 요청사항.
+- 고객 표 — 주문자 이름 · 휴대전화번호를 부르는 쪽이 준다.
+- 픽업오더 구독 확인(SMN-11) — 구독 표가 없다.
+- 주문받기 · 연결 신호 · 번호대를 바꾸는 기능. 지금은 표만 있다.
+
+[^orders-service]: OrdersService
+[^order-rules]: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
+[^store-catalog]: StoreCatalogService
+[^settings-migration]: 점포 주문 설정 · 번호 발급 기록

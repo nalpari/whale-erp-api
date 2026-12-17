@@ -38,6 +38,8 @@ sources:
   서비스는 검사하지 않는다. 길이 · 키 · 주문 ID 는 DB 오류(500)가 되지만, 줄바꿈 · 공백만 있는 사유는 DB 도 막지 않는다.
 - 환불 완료 이벤트의 상태를 담을 곳. `pickup_order_status` 에는 환불이 없다.
 
+주문을 만드는 쪽은 [Pickup order creation](/api/pickup-orders.md) 이다.
+
 # 알아 둘 것
 
 - **중복 방지 키는 advisory lock + 결과 행이다.** `pg_try_advisory_xact_lock` 을 못 얻으면 409 `IDEMPOTENCY_KEY_IN_USE`, 얻으면
