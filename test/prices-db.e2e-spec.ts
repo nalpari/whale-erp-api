@@ -304,7 +304,10 @@ describe('가격 정보 관리 (e2e, DB)', () => {
             {
               productId: latte,
               basePriceAmount: null,
-              servicePrices: [{ serviceCode: 'KIOSK', priceAmount: 3000 }],
+              servicePrices: [
+                { serviceCode: 'KIOSK', priceAmount: 3000 },
+                { serviceCode: 'POS', priceAmount: 0 },
+              ],
             },
           ],
         }),
@@ -316,12 +319,17 @@ describe('가격 정보 관리 (e2e, DB)', () => {
         referencePriceListId: general,
         generalPriceLists: [{ priceListId: general, name: '역세권가' }],
       });
+      // 0 원은 무료로 남고, 칸은 SalesService 순서(POS 먼저)로 나온다
       expect(rowOf(d, latte)).toMatchObject({
         basePriceAmount: null,
-        servicePrices: [{ serviceCode: 'KIOSK', priceAmount: 3000 }],
+        servicePrices: [
+          { serviceCode: 'POS', priceAmount: 0 },
+          { serviceCode: 'KIOSK', priceAmount: 3000 },
+        ],
       });
-      expect(changes(await histories())).toEqual([
+      expect(changes(await histories()).sort()).toEqual([
         [latte, 'KIOSK', null, 3000],
+        [latte, 'POS', null, 0],
       ]);
     });
 
@@ -691,6 +699,48 @@ describe('가격 정보 관리 (e2e, DB)', () => {
       general: 0,
       promotion: 1,
     });
+    // 지운 일반 리스트는 기준가격으로 다시 고를 수 없다
+    await call(
+      'post',
+      '/prices',
+      promo({ referencePriceListId: general }),
+    ).expect(409);
+    await save(promotion, { referencePriceListId: general }, 409);
+    // 프로모션을 지우면 점포의 프로모션 선택도 풀린다
+    await call('delete', `/prices/${promotion}`).expect(204);
+    expect(
+      (
+        await prisma.productListSchedule.findMany({
+          where: { storeId: store.storeId },
+        })
+      ).map((r) => [r.generalPriceListId, r.promotionPriceListId]),
+    ).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+    // 이력 필터의 선택칸에는 지운 리스트도 나온다
+    expect(
+      (await get<PriceChoicesResponseDto>('/prices/choices')).priceLists,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ priceListId: general, isDeleted: true }),
+        expect.objectContaining({ priceListId: promotion, isDeleted: true }),
+      ]),
+    );
+  });
+
+  it('가격이 있는 상품을 상품 리스트에서 빼면 열어 둔 가격 화면은 409', async () => {
+    const id = await add(
+      form({ items: [{ productId: latte, basePriceAmount: 4100 }] }),
+    );
+    const { updatedAt } = await detail(id);
+    await call('delete', `/products/lists/${listId}/products/${latte}`).expect(
+      200,
+    );
+    await call('put', `/prices/${id}/items`, {
+      updatedAt,
+      items: [{ productId: americano, basePriceAmount: 3100 }],
+    }).expect(409);
   });
 
   it('지운 가격 리스트에는 상품을 빼도 이력이 더 생기지 않는다', async () => {
@@ -781,6 +831,21 @@ describe('가격 정보 관리 (e2e, DB)', () => {
           {},
         ],
       });
+      // 오늘 시작 · 오늘 끝은 진행 중이다 — 상세의 상태와 같은 판정
+      const startsToday = await add(
+        promo({ startDate: day(0), endDate: day(2) }),
+      );
+      const endsToday = await add(
+        promo({ startDate: day(-2), endDate: day(0) }),
+      );
+      expect(await ids(`${P}&promotionStatuses=ONGOING`)).toEqual([
+        endsToday,
+        startsToday,
+        now,
+      ]);
+      expect(await ids(`${P}&promotionStatuses=SCHEDULED`)).toEqual([next]);
+      expect(await ids(`${P}&promotionStatuses=ENDED`)).toEqual([past]);
+      expect((await detail(endsToday)).promotionStatus).toBe('ONGOING');
       await call('get', '/prices').expect(400);
       await call('get', `/prices?${P}&promotionStatuses=NOPE`).expect(400);
     });
@@ -874,6 +939,10 @@ describe('가격 정보 관리 (e2e, DB)', () => {
         changedByName: '가격 시험',
       });
       await call('get', '/prices/histories?from=2026-02-30').expect(400);
+      await call(
+        'get',
+        '/prices/histories?from=2026-01-03&to=2026-01-02',
+      ).expect(400);
     });
   });
 });
