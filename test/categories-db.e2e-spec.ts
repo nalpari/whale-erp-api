@@ -294,6 +294,16 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
         await call('get', '/categories/lists', undefined, otherBm).expect(200)
       ).body as CategoryListsResponseDto;
       expect(lists.total).toBe(0);
+      const choices = async (token: string) =>
+        (
+          (await call('get', '/categories/lists/choices', undefined, token))
+            .body as CategoryListChoicesResponseDto
+        ).productLists.map((l) => l.productListId);
+      expect(await choices(otherBm)).toEqual([target]);
+      expect(await choices(bm)).toEqual([]);
+      // 이름은 BP 안에서만 겹치지 않으면 된다
+      const sameName = { name: '여름', productListId: target };
+      await call('post', '/categories/lists', sameName, otherBm).expect(201);
     });
   });
 
@@ -412,8 +422,53 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       await reorder(null, [c, a], 409);
       await reorder(null, [c, a, a1], 409);
       await reorder(null, [a, a, b], 400);
+      await reorder(2_000_000_000, [], 400);
       const last = await addCategory('d');
       expect((await tree()).categories.at(-1)?.categoryId).toBe(last);
+    });
+
+    it('저장 응답의 updatedAt 으로 이어 저장하고, 앞의 값으로 바꾼 순서는 409', async () => {
+      const p = await addProduct('a');
+      const [a, b] = [await addCategory('a'), await addCategory('b')];
+      const { categoryListId, updatedAt } = await tree();
+      const order = (categoryIds: number[], at: unknown) =>
+        call('put', '/categories/order', {
+          categoryListId,
+          parentCategoryId: null,
+          categoryIds,
+          updatedAt: at,
+        });
+      const next = (res: { body: unknown }) =>
+        (res.body as { updatedAt: unknown }).updatedAt;
+      let at = next(await order([b, a], updatedAt).expect(200));
+      await order([a, b], updatedAt).expect(409);
+      for (const productIds of [[p], []])
+        at = next(
+          await call('put', `/categories/${a}/products`, {
+            productIds,
+            updatedAt: at,
+          }).expect(200),
+        );
+      const body = { categoryListId, name: 'c', updatedAt: at };
+      at = next(await call('post', '/categories', body).expect(201));
+      const now = await tree();
+      expect(now.updatedAt).toBe(at);
+      expect(now.categories.map((c) => c.name)).toEqual(['b', 'a', 'c']);
+    });
+
+    it('한 분류에서 빼도 다른 분류 · 다른 트리의 배정은 남는다', async () => {
+      const p = await addProduct('a');
+      const listId = await addList('여름', await addProductList('여름', [p]));
+      const [a, b] = [await addCategory('a'), await addCategory('b')];
+      const c = await addCategory('c', { categoryListId: listId });
+      await assign(a, [p]);
+      await assign(b, [p]);
+      await assign(c, [p], 200, listId);
+      await assign(a, []);
+      const now = await tree();
+      expect(nodeIn(now, a)?.productIds).toEqual([]);
+      expect(nodeIn(now, b)?.productIds).toEqual([p]);
+      expect(nodeIn(await treeOf(listId), c)?.productIds).toEqual([p]);
     });
 
     it('배정 · 순서 · 빼기는 상품 ID 전부를 보낸다. 후보는 등록순으로 온다', async () => {
@@ -541,8 +596,13 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       const first = await detailOf(p1);
       await assign(coffee, [p2, p1]);
       expect((await detailOf(p1)).updatedAt).toBe(first.updatedAt);
+      await assign(coffee, [p2]);
+      const dropped = await detailOf(p1);
+      expect(dropped.updatedAt).not.toBe(first.updatedAt);
+      const second = await detailOf(p2);
       await call('delete', `/categories/${coffee}`).expect(204);
-      expect((await detailOf(p1)).updatedAt).not.toBe(first.updatedAt);
+      expect((await detailOf(p1)).updatedAt).toBe(dropped.updatedAt);
+      expect((await detailOf(p2)).updatedAt).not.toBe(second.updatedAt);
     });
 
     it('상품 화면에서 배정을 바꾸면 열어 둔 카테고리 화면의 저장은 409', async () => {
@@ -564,6 +624,16 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
         productForm('이름만', { categoryIds: [coffee], updatedAt }),
       ).expect(200);
       expect((await tree()).updatedAt).toBe(now.updatedAt);
+      // 빼기만 해도 낡는다
+      await call(
+        'put',
+        `/products/${p}`,
+        productForm('이름만', { updatedAt: (await detailOf(p)).updatedAt }),
+      ).expect(200);
+      await call('put', `/categories/${coffee}/products`, {
+        productIds: [p],
+        updatedAt: now.updatedAt,
+      }).expect(409);
     });
 
     it('상품을 리스트에서 빼거나 지워 배정이 풀리면 열어 둔 카테고리 화면의 저장은 409', async () => {
@@ -667,6 +737,46 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       await call('post', '/categories/lists', again).expect(409);
     });
 
+    it('목록의 미배정 수는 트리와 같다 — 표준 카테고리의 배정과 미사용 분류의 배정은 배정으로 세지 않는다', async () => {
+      const [p1, p2] = [await addProduct('a'), await addProduct('b')];
+      const menu = await addProductList('여름', [p1, p2]);
+      const listId = await addList('여름', menu);
+      const on = { categoryListId: listId };
+      const drinks = await addCategory('음료', on);
+      const ice = await addCategory('아이스', {
+        ...on,
+        parentCategoryId: drinks,
+      });
+      await assign(ice, [p1], 200, listId);
+      await assign(await addCategory('커피'), [p1, p2]);
+      const counts = async () => {
+        const { items } = (await call('get', '/categories/lists').expect(200))
+          .body as CategoryListsResponseDto;
+        const inTree = unassignedIn(await treeOf(listId)).length;
+        return [items[0].unassignedCount, inTree];
+      };
+      const turn = async (id: number, isActive: boolean) => {
+        const { updatedAt } = await treeOf(listId);
+        const body = { name: '이름', isActive, updatedAt };
+        await call('put', `/categories/${id}`, body).expect(200);
+      };
+      expect(await counts()).toEqual([1, 1]);
+      await turn(drinks, false); // 상위가 미사용
+      expect(await counts()).toEqual([2, 2]);
+      await turn(drinks, true);
+      await turn(ice, false);
+      expect(await counts()).toEqual([2, 2]);
+    });
+
+    it('지운 상품 리스트는 후보가 아니고 카테고리 리스트를 붙일 수 없다', async () => {
+      const productListId = await addProductList('여름');
+      await call('delete', `/products/lists/${productListId}`).expect(204);
+      const res = await call('get', '/categories/lists/choices');
+      expect(res.body).toEqual({ productLists: [] });
+      const named = { name: '여름', productListId };
+      await call('post', '/categories/lists', named).expect(404);
+    });
+
     it('상품 리스트에 담지 않은 상품은 배정할 수 없다', async () => {
       const [p1, p2] = [await addProduct('a'), await addProduct('b')];
       const listId = await addList('여름', await addProductList('여름', [p1]));
@@ -712,6 +822,10 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
           name: '새 리스트',
           productListId,
         }).expect(404);
+      await call('post', '/categories/lists', {
+        name: '가'.repeat(31),
+        productListId: c,
+      }).expect(400);
     });
 
     it('표준 카테고리가 아직 없는 BP 도 그 이름은 쓸 수 없다 — 쓰면 상품 등록이 막힌다', async () => {
@@ -722,14 +836,15 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
     });
 
     it('복사 — 분류 · 사용 여부 · 순서 · 배정이 따라가고, 새 상품 리스트에 없는 상품은 빠진다', async () => {
-      const [p1, p2, p3] = [
+      const [p1, p2, p3, p4] = [
         await addProduct('a'),
         await addProduct('b'),
         await addProduct('c'),
+        await addProduct('d'),
       ];
       const summer = await addList(
         '여름',
-        await addProductList('여름', [p1, p2]),
+        await addProductList('여름', [p1, p2, p4]),
       );
       const on = { categoryListId: summer };
       const drinks = await addCategory('음료', on);
@@ -738,8 +853,9 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
         ...on,
         parentCategoryId: drinks,
       });
-      await assign(ice, [p2, p1], 200, summer);
+      await assign(ice, [p4, p2, p1], 200, summer);
       await assign(food, [p2], 200, summer);
+      await addCategory('표준 분류'); // 다른 트리의 1단계는 형제가 아니다
       let { updatedAt } = await treeOf(summer);
       const off = { name: '푸드', isActive: false, updatedAt };
       const saved = await call('put', `/categories/${food}`, off).expect(200);
@@ -751,7 +867,14 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
         updatedAt,
       }).expect(200);
 
-      const fall = await addProductList('가을', [p1, p3]);
+      const path = `/categories/lists/${summer}`;
+      await call('put', path, {
+        name: '여름',
+        isActive: false,
+        updatedAt: (await treeOf(summer)).updatedAt,
+      }).expect(200);
+
+      const fall = await addProductList('가을', [p1, p3, p4]);
       const res = await call('post', `/categories/lists/${summer}/copies`, {
         name: '가을 카테고리',
         productListId: fall,
@@ -761,7 +884,7 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       expect(copy).toMatchObject({
         categoryListCode: 'CT000003',
         name: '가을 카테고리',
-        isActive: true,
+        isActive: false,
         productList: { productListId: fall },
         categories: [
           {
@@ -774,13 +897,17 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
             name: '음료',
             categoryCode: 'CL0005',
             children: [
-              { name: '아이스', categoryCode: 'CL0006', productIds: [p1] },
+              { name: '아이스', categoryCode: 'CL0006', productIds: [p4, p1] },
             ],
           },
         ],
       });
       expect(unassignedIn(copy)).toEqual([p3]);
-      expect(nodeIn(await treeOf(summer), ice)?.productIds).toEqual([p2, p1]);
+      const source = await treeOf(summer);
+      expect(nodeIn(source, ice)?.productIds).toEqual([p4, p2, p1]);
+      // 원본을 지워도 복사본은 그대로다
+      await call('delete', path).expect(204);
+      expect(await treeOf(categoryListId)).toEqual(copy);
     });
 
     it('삭제하면 분류 · 배정까지 지워지고 상품 리스트는 다시 후보가 된다. 표준 카테고리는 리스트로 다룰 수 없다', async () => {
