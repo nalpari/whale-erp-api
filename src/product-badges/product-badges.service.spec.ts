@@ -71,6 +71,7 @@ describe('createDefaultBadges', () => {
 describe('ProductBadgesService', () => {
   let prisma: {
     adminAccount: { findFirst: jest.Mock };
+    productBadgeMapping: { count: jest.Mock };
     productBadge: Record<
       'findMany' | 'findFirst' | 'count' | 'create' | 'update',
       jest.Mock
@@ -90,6 +91,7 @@ describe('ProductBadgesService', () => {
           bpCode: { isPlatform: false },
         }),
       },
+      productBadgeMapping: { count: jest.fn().mockResolvedValue(0) },
       productBadge: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -233,6 +235,18 @@ describe('ProductBadgesService', () => {
       },
       select: { updatedAt: true },
     });
+  });
+
+  it('상품에 단 뱃지는 지울 수 없다고 알리고, 지우면 409', async () => {
+    prisma.productBadge.findFirst.mockResolvedValue(row(3));
+    prisma.productBadgeMapping.count.mockResolvedValue(2);
+    await expect(service.detail(1, BP, 3)).resolves.toMatchObject({
+      isDeletable: false,
+    });
+    await expect(service.remove(1, BP, 3)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(prisma.productBadge.update).not.toHaveBeenCalled();
   });
 
   it('상태 스위치 · 삭제(지움 표시), 없으면 404', async () => {

@@ -19,6 +19,7 @@ import {
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 import { CurrentUser, UserTypes } from '../auth/auth.decorators';
 import type { AuthUser } from '../auth/auth.types';
@@ -63,6 +64,9 @@ import { OptionProductsService } from './option-products.service';
 @ApiNotFoundResponse({
   description:
     '없거나 지운 옵션 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음',
+})
+@ApiServiceUnavailableResponse({
+  description: '저장이 몰려 시간을 넘김 — 잠시 뒤 다시',
 })
 @UserTypes('admin')
 @Controller('option-products')
@@ -146,7 +150,7 @@ export class OptionProductsController {
     return this.optionProducts.create(user.id, bp, body);
   }
 
-  /** 수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. */
+  /** 수정. 비활성으로 바꾸면 즐겨찾기에서도 빠진다. 추가 가격을 바꾸면 이 옵션을 쓰는 단위 상품 가운데 가격을 따로 바꾸지 않은 줄에도 반영한다. */
   @Put(':id')
   @MenuPermission('update')
   @ApiConflictResponse({
@@ -185,6 +189,7 @@ export class OptionProductsController {
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
+  @ApiConflictResponse({ description: '쓰는 단위 상품이 있음' })
   remove(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,

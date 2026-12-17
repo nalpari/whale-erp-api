@@ -38,6 +38,8 @@ describe('OptionProductsService', () => {
       'findMany' | 'findFirst' | 'count' | 'create' | 'update',
       jest.Mock
     >;
+    productOption: Record<'findMany' | 'count' | 'updateMany', jest.Mock>;
+    product: { updateMany: jest.Mock };
     optionProductFavorite: Record<
       'findMany' | 'create' | 'update' | 'delete',
       jest.Mock
@@ -61,9 +63,20 @@ describe('OptionProductsService', () => {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         count: jest.fn().mockResolvedValue(0),
-        create: jest.fn().mockResolvedValue({ optionProductId: 31 }),
+        create: jest.fn(({ data }: { data: { optionProductCode: string } }) =>
+          Promise.resolve({
+            optionProductId: 31,
+            optionProductCode: data.optionProductCode,
+          }),
+        ),
         update: jest.fn().mockResolvedValue({ updatedAt: AT }),
       },
+      productOption: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      product: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       optionProductFavorite: {
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({}),
@@ -144,18 +157,22 @@ describe('OptionProductsService', () => {
       prisma.optionProduct.count
         .mockResolvedValueOnce(1)
         .mockResolvedValueOnce(9)
-        .mockResolvedValueOnce(8);
+        .mockResolvedValueOnce(8)
+        .mockResolvedValueOnce(6);
+      prisma.$queryRaw.mockResolvedValue([{ id: 2, count: 3 }]);
       const res = await service.list(1, BP, {
         page: 2,
         pageSize: 50,
         isActive: true,
         favoriteOnly: true,
+        unusedOnly: true,
       });
       const where = {
         bpCodeId: 7,
         isDeleted: false,
         isActive: true,
         favorites: { some: {} },
+        productOptions: { none: {} },
       };
       expect(prisma.optionProduct.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -181,12 +198,12 @@ describe('OptionProductsService', () => {
             extraPriceAmount: 500,
             isActive: true,
             isFavorite: true,
-            productCount: 0,
+            productCount: 3,
             updatedAt: AT,
           },
         ],
         total: 1,
-        counts: { all: 9, active: 8, inactive: 1, unused: 9 },
+        counts: { all: 9, active: 8, inactive: 1, unused: 6 },
       });
     });
 
@@ -263,7 +280,7 @@ describe('OptionProductsService', () => {
           createdBy: 1,
           updatedBy: 1,
         },
-        select: { optionProductId: true },
+        select: { optionProductId: true, optionProductCode: true },
       });
       expect(prisma.optionProductFavorite.create).not.toHaveBeenCalled();
     });
@@ -380,6 +397,36 @@ describe('OptionProductsService', () => {
         ]);
       },
     );
+
+    it('추가 가격을 바꾸면 따로 바꾸지 않은 상품 옵션 줄에만 반영하고 그 상품의 수정일시를 올린다', async () => {
+      prisma.optionProduct.findFirst.mockResolvedValue(
+        row(3, { extraPriceAmount: 0 }),
+      );
+      await service.update(1, BP, 3, input);
+      expect(prisma.productOption.updateMany).not.toHaveBeenCalled();
+      prisma.optionProduct.findFirst.mockResolvedValue(row(3));
+      await service.update(1, BP, 3, input);
+      const lines = { optionProductId: 3, isPriceOverridden: false };
+      expect(prisma.productOption.updateMany).toHaveBeenCalledWith({
+        where: lines,
+        data: { extraPriceAmount: 0, updatedBy: 1 },
+      });
+      expect(prisma.product.updateMany).toHaveBeenCalledWith({
+        where: {
+          productOptionSets: { some: { productOptions: { some: lines } } },
+        },
+        data: { updatedBy: 1 },
+      });
+    });
+
+    it('쓰는 단위 상품이 있으면 지우지 않고 409', async () => {
+      prisma.optionProduct.findFirst.mockResolvedValue(row(2));
+      prisma.productOption.count.mockResolvedValue(1);
+      await expect(service.remove(1, BP, 2)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(prisma.optionProduct.update).not.toHaveBeenCalled();
+    });
 
     it('삭제는 지움 표시다', async () => {
       prisma.optionProduct.findFirst.mockResolvedValue(row(2));

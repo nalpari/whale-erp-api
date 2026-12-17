@@ -43,7 +43,8 @@ responses is the [staff member list](/api/staff-members.md).
 * [Payslip list, detail and draft creation](/api/payslips.md) - GET /payslips(관리자 웹 급여명세서 목록 · 상세, 상태 건수, 본사 제공 동의 가림), POST /payslips · /payslips/bulk · GET /payslips/candidates(초안 작성) and GET /me/payslips(직원 근무 앱 — 발송된 내 명세서, 퇴직 뒤에도 3년).
 * [Inquiry and lead handling](/api/inquiries.md) - 커뮤니티 관리 문의사항 · 도입문의 처리: platform-admin-only processing · reply · internal memo, concurrent saves are caught by an UPDATE conditioned on the updatedAt the operator read, only the first inquiry reply notifies the author (ops notification + mail).
 * [Facilities](/api/facilities.md) - 관리자 웹 시설물 및 장비 관리(MN000022, /facilities): 점포에 속한 시설물·장비 목록 · 상세 · 등록 · 수정 · 논리 삭제와 문서 3종(종류마다 1개, JPG · PNG · PDF 10MB); 점포는 등록 뒤 못 바꾸고 폐점 점포는 조회만, 운영상태 · 분류 · 점검 주기는 서버가 공통코드(점포 BP 의 행)로 보고 지금 값인 미사용 코드 · 퇴직 담당자는 수정에서 그대로 둘 수 있다. 수리 이력 · 일괄 등록은 아직.
-* [Option products and product badges](/api/option-products.md) - 관리자 웹 기초정보관리 「옵션 상품 관리」(/option-products) · 「상품 뱃지 관리」(/product-badges): BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 고유, 옵션 코드 OP+6자리, 즐겨찾기 10개, 새 BP 의 기본 뱃지 다섯. 단위 상품 API 가 생기면 이을 것(쓰는 수 · 삭제 막기 · 가격 반영).
+* [Option products and product badges](/api/option-products.md) - 관리자 웹 기초정보관리 「옵션 상품 관리」(/option-products) · 「상품 뱃지 관리」(/product-badges): BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 고유, 옵션 코드 OP+6자리, 즐겨찾기 10개, 새 BP 의 기본 뱃지 다섯.
+* [Products and product lists](/api/products.md) - 관리자 웹 기초정보관리 「상품 정보 관리」(/products): 단위 상품 · 세트 구성 · 옵션 묶음 · 대상 점포 · 목록 이미지와 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리 · 점포의 기본 노출 줄은 자동으로 생긴다.
 * [Store management](/api/stores.md) - 관리자 웹 점포 정보 관리(MN000002): list · register · edit · status change · delete of 1팀 stores, 대표 이미지 upload and 엑셀 바로 받기; one-way 미운영 → 운영 → 폐점, operating needs 사업자 인증 and coordinates, the 사업자등록번호 is unique among live stores under an advisory lock, and the 국세청 check uses the same client as BP signup.
 * [Notices and FAQ management](/api/posts.md) - 공지사항 · FAQ: platform-admin-only /posts CRUD (publishing needs an audience, concurrent edits are caught by an UPDATE conditioned on the updatedAt the editor read, deletion is a flag), plus the reading side — /public-posts for guests and /support-posts for signed-in admins, filtered by audience, status and KST publish window.
 * [My profile (staff app)](/api/my-profile.md) - 직원 근무 앱 마이페이지: GET /me/profile(계정 칸 · 계정의 본사 제공 동의 · 위치정보 동의 상태), GET /me/memberships(재직 직원 기준 소속 근무지), 소속별 신고 정보(가린 주민등록번호 · 급여 계좌), 개인정보 칸의 AES-256-GCM 형식과 행 id 를 담은 AAD.
@@ -64,7 +65,7 @@ responses is the [staff member list](/api/staff-members.md).
 
 # Domain
 
-* [Team 1 physical schema](/domain/team1-physical-schema.md) - The PostgreSQL schema for 1팀's 57 tables (auth · BP · stores · facilities · base info · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
+* [Team 1 physical schema](/domain/team1-physical-schema.md) - The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 * [Team 3 physical schema](/domain/team3-physical-schema.md) - The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 
 # Not yet written

@@ -4,7 +4,7 @@ title: Admin authentication
 description: 관리자 웹 login (1팀 admin_accounts) — login · refresh · logout over admin_sessions, temporary-password login, 아이디 찾기 (masked login id), GET /auth/admin/login-info for the screen, the per-request menu-permission guard, the public 공통코드 API (platform BP only), a platform user's stores and 공통코드 of a picked BP, the store list version (`stores-version`, `me/stores`) the header store picker refreshes by, and the login info version (`me/login-info-version`) the screen re-reads login-info by.
 tags: [auth, jwt, security, session, admin, codes]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T01:12:18Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:18:52Z }
 sources:
   - id: access-messages
     resource: ../../src/auth/access-messages.ts
@@ -13,7 +13,7 @@ sources:
   - id: menu-permission-urls-spec
     resource: ../../src/auth/menu-permission-urls.spec.ts
     title: 컨트롤러 경로 ↔ 메뉴 URL 대응표
-    last_modified: 2026-12-16T01:12:18Z
+    last_modified: 2026-12-16T07:18:52Z
   - id: admin-auth-service
     resource: ../../src/auth/admin-auth.service.ts
     title: 관리자 웹 login · refresh · logout · signup-session
