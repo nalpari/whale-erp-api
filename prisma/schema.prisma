@@ -2284,7 +2284,7 @@ model PickupOrderItem {
   pickupOrderItemId Int     @id @default(autoincrement()) @map("pickup_order_item_id")
   /// 주문
   pickupOrderId     Int     @map("pickup_order_id")
-  /// 상품 — products 의 값만 둔다. 외래키는 주문 생성을 만들 때 정한다
+  /// 상품 — products 의 값만 둔다. 주문을 만들 때 있는 상품인지 확인하고, 보일 값은 복사해 둔다
   productId         Int     @map("product_id")
   /// 상품명
   productName       String  @map("product_name")
@@ -2321,6 +2321,8 @@ model PickupOrderItemOption {
   optionName              String @map("option_name")
   /// 옵션 추가 가격
   extraPriceAmount        Int    @default(0) @map("extra_price_amount")
+  /// 이 옵션이 메뉴 1개에 실제로 더한 금액. 추가 가격 × 수량이 아니다 (MNU-05)
+  addedAmount             Int             @map("added_amount")
   /// 옵션 수량
   quantity                Int    @default(1)
 
@@ -2442,6 +2444,54 @@ model PickupStoreRequest {
 
   @@unique([storeId, idempotencyKey], map: "pickup_store_requests_store_id_idempotency_key_key")
   @@map("pickup_store_requests")
+}
+
+// 픽업오더 점포 주문 설정 · 번호 발급 기록(20261217100517_team3_pickup_order_settings).
+// SQL 에만 있는 것: CHECK 6, 1팀 외래키 2(store_id), 부분 고유 인덱스 1(pickup_orders — 회원마다 결제 대기 주문 하나).
+
+/// 점포 주문 설정. 행이 없는 점포는 주문받기 OFF 다
+model PickupStoreSetting {
+  /// 점포
+  storeId               Int       @id @map("store_id")
+  /// 주문받기 ON/OFF (ORD-07)
+  isAcceptingOrders     Boolean   @default(false) @map("is_accepting_orders")
+  /// 점포의 마지막 매장 프로그램 연결 신호. 30초를 넘으면 주문 · 결제를 막는다
+  lastHeartbeatAt       DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  /// 미접수 자동 취소 시간(분) — 5~30, 5분 단위 (ORD-06)
+  autoCancelMinutes     Int       @default(15) @map("auto_cancel_minutes")
+  /// 도착 최소 시간(분) — 5~30, 5분 단위. 고객이 고를 수 있는 가장 짧은 픽업시간 (ORD-17)
+  minPickupMinutes      Int       @default(5) @map("min_pickup_minutes")
+  /// 픽업번호 번호대 시작 (ORD-16)
+  pickupNumberStart     Int       @default(900) @map("pickup_number_start")
+  /// 픽업번호 번호대 끝
+  pickupNumberEnd       Int       @default(999) @map("pickup_number_end")
+  /// 바꾼 번호대 시작 — next_pickup_number_date 영업일부터 쓴다
+  nextPickupNumberStart Int?      @map("next_pickup_number_start")
+  /// 바꾼 번호대 끝
+  nextPickupNumberEnd   Int?      @map("next_pickup_number_end")
+  /// 바꾼 번호대를 쓰기 시작하는 영업일
+  nextPickupNumberDate  DateTime? @map("next_pickup_number_date") @db.Date
+  /// 등록 시각
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 최근 수정 시각
+  updatedAt             DateTime  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("pickup_store_settings")
+}
+
+/// 점포 · 영업일별 번호 발급 기록 (S-OCNUMB). 영업일은 결제 시각의 한국 날짜다
+model PickupNumberCounter {
+  /// 점포
+  storeId           Int      @map("store_id")
+  /// 영업일
+  businessDate      DateTime @map("business_date") @db.Date
+  /// 마지막 주문 순번 — 주문번호 끝 4자리
+  lastOrderSequence Int      @map("last_order_sequence")
+  /// 마지막 픽업번호
+  lastPickupNumber  Int      @map("last_pickup_number")
+
+  @@id([storeId, businessDate])
+  @@map("pickup_number_counters")
 }
 
 // 직원 자료 일괄 저장(WHALEERP-336, 20261029134408_team3_bulk_exports). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
