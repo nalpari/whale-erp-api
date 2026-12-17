@@ -65,11 +65,11 @@ type Fields = Record<string, string | null | undefined>;
 
 const SUCCESS = '00';
 const TIMEOUT_MS = 30_000;
-const STATUSES: Record<string, InicisTransactionStatus> = {
-  '0': 'APPROVED',
-  '1': 'CANCELED',
-  '9': 'NOT_FOUND',
-};
+const STATUSES = new Map<string, InicisTransactionStatus>([
+  ['0', 'APPROVED'],
+  ['1', 'CANCELED'],
+  ['9', 'NOT_FOUND'],
+]);
 
 export class InicisClient {
   constructor(
@@ -195,7 +195,7 @@ export class InicisClient {
     const result = await this.callApi('extra', 'Extra', 'Inquiry', [], {
       ...('tid' in target ? { originalTid: target.tid } : { oid: target.oid }),
     });
-    const status = STATUSES[result.status ?? ''];
+    const status = STATUSES.get(result.status ?? '');
     if (result.resultCode !== SUCCESS || !status)
       throw new InicisError(
         `거래조회 실패: ${result.resultCode} ${result.resultMsg} status=${result.status}`,

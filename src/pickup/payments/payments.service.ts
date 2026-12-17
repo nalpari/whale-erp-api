@@ -69,6 +69,7 @@ const UNUSABLE = new Set([
   'ORDER_PAID_BY_ANOTHER',
   'PAID_AMOUNT_MISMATCH',
   'ARRIVAL_PASSED',
+  'CANCEL_REQUESTED',
   // assertPayable — 그 사이 버려졌거나, 점포가 주문을 받지 않거나, 품절됐다
   'ORDER_ABANDONED',
   'ORDER_ALREADY_PAID',
@@ -84,6 +85,7 @@ const CANCEL_RETRY_DELAYS_MS = [500, 2_000, 5_000];
  * READY(결제창) → APPROVING(승인 요청) → APPROVED · FAILED, 결과를 모르면 → NET_CANCELING(되돌리는 중) → NET_CANCELED.
  * 이니시스를 부르기 전에 상태를 커밋하므로 서버가 도중에 꺼져도 결과를 모르는 결제가 남고, settleUnconfirmed 가 이니시스에 물어 맞춘다
  * (S-OCRECN). 되돌리기 전에는 반드시 NET_CANCELING 으로 옮긴다 — 그래야 늦게 끝난 저장이 되돌린 결제를 승인으로 남기지 못한다.
+ * NET_CANCELING 이 된 결제는 취소로만 끝난다.
  */
 @Injectable()
 export class PaymentsService {
@@ -303,6 +305,12 @@ export class PaymentsService {
     if (!tid) throw new Error('승인됐는데 거래번호가 없다');
     if (found.amount === null) throw new Error('조회 응답에 거래금액이 없다');
     try {
+      // 이미 망취소 · 취소를 보냈고 그 결과만 모른다 — 뒤늦게 취소될 수 있으므로 주문으로 되살리지 않는다
+      if (payment.status === 'NET_CANCELING')
+        throw new ConflictException({
+          code: 'CANCEL_REQUESTED',
+          message: '취소를 요청한 결제입니다.',
+        });
       if (found.amount !== payment.amount)
         throw new ConflictException({
           code: 'PAID_AMOUNT_MISMATCH',

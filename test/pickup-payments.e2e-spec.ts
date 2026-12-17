@@ -58,7 +58,11 @@ describe('픽업 결제 (e2e, DB)', () => {
       );
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      // INICIS_* 가 있는 PC 에서 앱의 대사 크론이 실제 이니시스를 부르지 않게 한다
+      .overrideProvider(InicisClient)
+      .useValue(null)
+      .compile();
     app = moduleFixture.createNestApplication();
     await app.init();
     prisma = app.get(PrismaService);
@@ -563,6 +567,39 @@ describe('픽업 결제 (e2e, DB)', () => {
       calls = [];
     });
 
+    /** 승인을 요청한 뒤 서버가 꺼진 상태 — 취소는 보내지 않았다. */
+    const crashed = () =>
+      prisma.pickupPayment.updateMany({
+        where: { pickupOrderId: orderId },
+        data: { status: 'APPROVING' },
+      });
+
+    it('취소를 보낸 결제는 승인돼 있어도 주문으로 되살리지 않고 다시 취소한다', async () => {
+      replies.extra = inquiry('0');
+      expect(await settleLater()).toBe(1);
+      expect(calls).toEqual(['extra', 'refund']);
+      expect((await paymentsOf(orderId))[0].status).toBe('NET_CANCELED');
+      expect(await orderStatus(orderId)).toBe('PAYMENT_PENDING');
+    });
+
+    it('취소 응답을 놓쳐도 다음 대사가 취소로 끝낸다', async () => {
+      await crashed();
+      jest
+        .spyOn(orders, 'assertPayable')
+        .mockRejectedValueOnce(
+          new HttpException({ code: 'STORE_NOT_ACCEPTING' }, 409),
+        );
+      replies.extra = inquiry('0');
+      replies.refund = new Error('timeout');
+      expect(await settleLater()).toBe(0);
+      expect((await paymentsOf(orderId))[0].status).toBe('NET_CANCELING');
+      // 점포가 다시 주문을 받아도 취소는 취소다
+      replies.refund = { resultCode: '00' };
+      expect(await settleLater()).toBe(1);
+      expect((await paymentsOf(orderId))[0].status).toBe('NET_CANCELED');
+      expect(await orderStatus(orderId)).toBe('PAYMENT_PENDING');
+    });
+
     it('결과를 모르는 동안에는 다시 결제하지 못한다', async () => {
       expect(await statusOfHttp(start(orderId))).toBe(409);
     });
@@ -573,6 +610,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('승인돼 있고 주문이 결제 대기면 마저 처리한다', async () => {
+      await crashed();
       replies.extra = inquiry('0');
       expect(await settleLater()).toBe(1);
       expect(await orderStatus(orderId)).toBe('WAITING_ACCEPTANCE');
@@ -583,6 +621,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('승인돼 있는데 주문이 버려졌으면 돌려준다', async () => {
+      await crashed();
       replies.extra = inquiry('0');
       await orders.abandon(customerId, orderId);
       expect(await settleLater()).toBe(1);
@@ -591,6 +630,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('승인된 금액이 주문과 다르면 결제로 치지 않고 돌려준다', async () => {
+      await crashed();
       replies.extra = { ...inquiry('0'), price: '100' };
       expect(await settleLater()).toBe(1);
       expect(calls).toEqual(['extra', 'refund']);
@@ -636,7 +676,7 @@ describe('픽업 결제 (e2e, DB)', () => {
       await prisma.pickupPayment.update({
         where,
         data: {
-          status: 'NET_CANCELING',
+          status: 'APPROVING',
           failureCode: null,
           failureMessage: null,
         },
@@ -669,6 +709,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('도착 예정 시각이 지난 뒤 확인됐으면 매장에 보내지 않고 돌려준다', async () => {
+      await crashed();
       await prisma.pickupPayment.updateMany({
         where: { pickupOrderId: orderId },
         data: { authenticatedAt: new Date(Date.now() - 10 * MINUTE) },
@@ -680,6 +721,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('그 사이 점포가 주문받기를 껐으면 돌려준다', async () => {
+      await crashed();
       jest
         .spyOn(orders, 'assertPayable')
         .mockRejectedValue(
@@ -713,6 +755,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('서버 여러 대가 함께 돌아도 한 번만 처리한다', async () => {
+      await crashed();
       replies.extra = inquiry('0');
       await age();
       const settled = await Promise.all(
