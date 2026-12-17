@@ -2495,7 +2495,7 @@ model PickupNumberCounter {
   @@map("pickup_number_counters")
 }
 
-// 픽업오더 결제(20261217103500_team3_pickup_payments).
+// 픽업오더 결제(20261217130614_team3_pickup_payments).
 // SQL 에만 있는 것: CHECK 4, 1팀 외래키 1(store_id), 부분 인덱스 2(주문마다 승인 하나 · 결과를 모르는 줄).
 
 /// 신용/체크카드 · 카카오페이 · 네이버페이 · 토스페이

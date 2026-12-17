@@ -15,7 +15,7 @@ sources:
     title: InicisClient — INIpay PRO · INIAPI V1
     last_modified: 2026-12-17T02:05:00Z
   - id: payments-migration
-    resource: ../../prisma/migrations/20261217103500_team3_pickup_payments/migration.sql
+    resource: ../../prisma/migrations/20261217130614_team3_pickup_payments/migration.sql
     title: 픽업오더 결제 표
     last_modified: 2026-12-17T02:05:00Z
   - id: inicis-manual
