@@ -1,0 +1,197 @@
+import type { PickupStoreSetting } from '@prisma/client';
+import type {
+  CatalogOption,
+  CatalogProduct,
+} from '../catalog/store-catalog.service';
+
+/** 매장 프로그램의 마지막 연결 신호가 이보다 오래되면 주문 · 결제를 막는다 (ORD-07). */
+const HEARTBEAT_MS = 30_000;
+const MAX_PICKUP_MINUTES = 60;
+
+export type OrderLine = {
+  productId: number;
+  quantity: number;
+  options: { productOptionId: number; quantity: number }[];
+  /** 앱이 보인 줄 금액 — 지금 가격과 다르면 주문을 만들지 않는다 */
+  shownLineAmount: number;
+};
+
+/** 장바구니 한 줄이 걸린 까닭 (S-PYCHCK 예외). */
+export type LineIssue =
+  | 'PRODUCT_REMOVED'
+  | 'PRODUCT_UNAVAILABLE'
+  | 'SOLD_OUT'
+  | 'OPTION_UNAVAILABLE'
+  | 'OPTION_INVALID'
+  | 'PRICE_CHANGED';
+
+/** 주문에 그대로 복사할 값 (ORD-20). */
+export type PricedLine = {
+  productId: number;
+  productName: string;
+  unitPriceAmount: number;
+  /** 메뉴 1개에 더하는 옵션 금액 */
+  optionsAmount: number;
+  quantity: number;
+  lineAmount: number;
+  isTaxFree: boolean;
+  options: {
+    productOptionId: number;
+    optionSetName: string;
+    optionName: string;
+    extraPriceAmount: number;
+    quantity: number;
+    /** 메뉴 1개에 실제로 더한 금액 */
+    addedAmount: number;
+  }[];
+};
+
+/** 옵션 하나가 메뉴 1개에 더하는 금액 (MNU-05). 기본 수량이 있으면 넘긴 개수만큼, 없으면 한 번이다. */
+function addedAmountOf(option: CatalogOption, quantity: number): number {
+  const times =
+    option.defaultQuantity === null
+      ? 1
+      : Math.max(0, quantity - option.defaultQuantity);
+  return option.extraPriceAmount * times;
+}
+
+/** 장바구니 한 줄을 지금 메뉴 값으로 다시 본다. 금액을 셈할 수 없는 줄은 priced 가 null 이다. */
+export function checkLine(
+  line: OrderLine,
+  product: CatalogProduct | undefined,
+): { issues: LineIssue[]; priced: PricedLine | null } {
+  if (!product) return { issues: ['PRODUCT_REMOVED'], priced: null };
+  if (!product.isVisible)
+    return { issues: ['PRODUCT_UNAVAILABLE'], priced: null };
+
+  const picked = line.options.flatMap(({ productOptionId, quantity }) => {
+    for (const set of product.optionSets) {
+      const option = set.options.find(
+        (o) => o.productOptionId === productOptionId,
+      );
+      if (option) return [{ set, option, quantity }];
+    }
+    return [];
+  });
+  const isSoldOut =
+    product.isSoldOut || picked.some(({ option }) => option.isSoldOut);
+  const isMissing = picked.length < line.options.length;
+  const isInvalid =
+    new Set(line.options.map((o) => o.productOptionId)).size <
+      line.options.length ||
+    picked.some(
+      ({ option, quantity }) =>
+        quantity < 1 || quantity > (option.maxQuantity ?? 1),
+    ) ||
+    product.optionSets.some((set) => {
+      const count = picked.filter((p) => p.set === set).length;
+      return (set.isRequired && count === 0) || (!set.isMultiple && count > 1);
+    });
+
+  const issues: LineIssue[] = [
+    ...(isSoldOut ? (['SOLD_OUT'] as const) : []),
+    ...(isMissing ? (['OPTION_UNAVAILABLE'] as const) : []),
+    ...(isInvalid ? (['OPTION_INVALID'] as const) : []),
+  ];
+  if (isMissing || isInvalid) return { issues, priced: null };
+
+  const options = picked.map(({ set, option, quantity }) => ({
+    productOptionId: option.productOptionId,
+    optionSetName: set.name,
+    optionName: option.name,
+    extraPriceAmount: option.extraPriceAmount,
+    quantity,
+    addedAmount: addedAmountOf(option, quantity),
+  }));
+  const optionsAmount = options.reduce((sum, o) => sum + o.addedAmount, 0);
+  const lineAmount = (product.priceAmount + optionsAmount) * line.quantity;
+  if (lineAmount !== line.shownLineAmount) issues.push('PRICE_CHANGED');
+  return {
+    issues,
+    priced: {
+      productId: product.productId,
+      productName: product.name,
+      unitPriceAmount: product.priceAmount,
+      optionsAmount,
+      quantity: line.quantity,
+      lineAmount,
+      isTaxFree: product.isTaxFree,
+      options,
+    },
+  };
+}
+
+/** 주문 금액 — 부가세는 과세 메뉴 합계 ÷ 11 에서 원 미만을 버린다 (S-OCAPPR). 1차에는 할인이 없다. */
+export function amountsOf(
+  lines: Pick<PricedLine, 'lineAmount' | 'isTaxFree'>[],
+) {
+  const sum = (isTaxFree: boolean) =>
+    lines
+      .filter((line) => line.isTaxFree === isTaxFree)
+      .reduce((total, line) => total + line.lineAmount, 0);
+  const taxed = sum(false);
+  const taxFreeAmount = sum(true);
+  const vatAmount = Math.floor(taxed / 11);
+  return {
+    itemsAmount: taxed + taxFreeAmount,
+    paymentAmount: taxed + taxFreeAmount,
+    taxableAmount: taxed - vatAmount,
+    vatAmount,
+    taxFreeAmount,
+  };
+}
+
+/** 예상 픽업시간 — 도착 최소 시간부터 60분까지 5분 단위 (ORD-17). */
+export function isPickupMinutesAllowed(
+  minutes: number,
+  minPickupMinutes: number,
+): boolean {
+  return (
+    minutes % 5 === 0 &&
+    minutes >= minPickupMinutes &&
+    minutes <= MAX_PICKUP_MINUTES
+  );
+}
+
+/** 점포가 지금 새 주문을 받는지 — 주문받기 ON 이고 연결 신호가 30초 안이다 (ORD-07). */
+export function isTakingOrders(
+  setting: Pick<
+    PickupStoreSetting,
+    'isAcceptingOrders' | 'lastHeartbeatAt'
+  > | null,
+  now: Date,
+): boolean {
+  return (
+    !!setting?.isAcceptingOrders &&
+    !!setting.lastHeartbeatAt &&
+    now.getTime() - setting.lastHeartbeatAt.getTime() <= HEARTBEAT_MS
+  );
+}
+
+/** 주문번호 = YYMMDD + 점포코드에서 ST 를 뗀 6자리 + 순번 4자리 (ORD-15). */
+export function orderNumberOf(
+  businessDate: Date,
+  storeCode: string,
+  sequence: number,
+): string {
+  const yymmdd = businessDate.toISOString().slice(2, 10).replaceAll('-', '');
+  return `${yymmdd}${storeCode.slice(2)}${String(sequence).padStart(4, '0')}`;
+}
+
+/** 그 영업일에 쓰는 픽업번호 번호대 [시작, 끝] (ORD-16). */
+export function pickupNumberRangeOf(
+  setting: Pick<
+    PickupStoreSetting,
+    | 'pickupNumberStart'
+    | 'pickupNumberEnd'
+    | 'nextPickupNumberStart'
+    | 'nextPickupNumberEnd'
+    | 'nextPickupNumberDate'
+  >,
+  businessDate: Date,
+): [number, number] {
+  return setting.nextPickupNumberDate &&
+    setting.nextPickupNumberDate <= businessDate
+    ? [setting.nextPickupNumberStart!, setting.nextPickupNumberEnd!]
+    : [setting.pickupNumberStart, setting.pickupNumberEnd];
+}

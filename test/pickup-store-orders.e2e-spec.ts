@@ -135,6 +135,7 @@ describe('매장 주문 처리 (e2e, DB)', () => {
                 optionName: '샷 추가',
                 extraPriceAmount: 500,
                 quantity: 2,
+                addedAmount: 1000,
               },
             },
           },

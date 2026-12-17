@@ -1,0 +1,41 @@
+// 고객 앱이 받는 주문 생성 응답 (S-PYCHCK · S-OCAPPR). 시각은 ISO 8601(UTC, 밀리초).
+import type { LineIssue } from '../order-rules';
+
+/** 장바구니 전체가 걸린 까닭 — 줄마다 걸린 것은 lines 에 있다. */
+export type OrderIssue =
+  | 'STORE_NOT_ACCEPTING'
+  | 'PICKUP_MINUTES_UNAVAILABLE'
+  | 'CART_FULL'
+  | 'ZERO_AMOUNT';
+
+export class OrderCheckLineDto {
+  productId: number;
+  /** 비었으면 그대로 주문할 수 있는 줄 */
+  issues: LineIssue[];
+  /** 지금 가격으로 셈한 줄 금액(원). 셈할 수 없으면 null */
+  lineAmount: number | null;
+}
+
+export class OrderCheckDto {
+  isOrderable: boolean;
+  issues: OrderIssue[];
+  /** 점포의 지금 도착 최소 시간(분) */
+  minPickupMinutes: number;
+  /** 지금 가격으로 셈한 결제 금액(원). 셈할 수 없는 줄이 있으면 null */
+  paymentAmount: number | null;
+  /** 보낸 순서 그대로. 앱에 보이지 않는 점포면 비어 있다 */
+  lines: OrderCheckLineDto[];
+}
+
+export class CreatedOrderDto {
+  orderId: number;
+  paymentAmount: number;
+}
+
+export class PaidOrderDto {
+  orderId: number;
+  orderNumber: string;
+  pickupNumber: number;
+  /** 도착 예정 시각 = 결제 시각 + 고른 분 */
+  arrivalAt: string;
+}
