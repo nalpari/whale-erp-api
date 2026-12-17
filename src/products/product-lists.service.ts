@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
+import { deleteCategories, unassignProduct } from '../categories/category-tree';
 import { adminNames } from '../common/admin-names';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
@@ -295,9 +296,7 @@ export class ProductListsService {
         });
         if (!count) return current;
         await deletePriceLines(tx, productListId, productId, callerId);
-        await tx.categoryProduct.deleteMany({
-          where: { productId, category: { categoryList: { productListId } } },
-        });
+        await unassignProduct(tx, { productId, productListId }, callerId);
         return touch(tx, productListId, callerId);
       },
     );
@@ -377,12 +376,7 @@ export class ProductListsService {
         await resetSchedules(tx, bpCodeId, { productListId }, callerId);
         await tx.storeProductList.deleteMany({ where: { productListId } });
 
-        const categoryList = { categoryList: { productListId } };
-        const inList = { category: categoryList };
-        await tx.storeCategorySetting.deleteMany({ where: inList });
-        await tx.categoryProduct.deleteMany({ where: inList });
-        await tx.category.deleteMany({ where: { ...categoryList, depth: 2 } });
-        await tx.category.deleteMany({ where: categoryList });
+        await deleteCategories(tx, { categoryList: { productListId } });
         await tx.categoryList.deleteMany({ where: { productListId } });
 
         await tx.priceList.updateMany({
