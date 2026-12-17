@@ -32,7 +32,7 @@ sources:
     last_modified: 2026-10-07T00:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 66개 + 1팀 58개)
+    title: Prisma 스키마 (3팀 68개 + 1팀 58개)
     last_modified: 2026-12-17T00:29:32Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
@@ -549,7 +549,7 @@ must be absent, and no lunar holiday may appear after 2050.
 
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
-[^prisma-schema]: Prisma 스키마 (3팀 66개 + 1팀 58개)
+[^prisma-schema]: Prisma 스키마 (3팀 68개 + 1팀 58개)
 [^products-api-migration]: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
 [^base-info-products-migration]: 기초정보관리 나머지 표 22개
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설
