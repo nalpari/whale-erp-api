@@ -266,13 +266,17 @@ export class PaymentsService {
         });
         settled += 1;
       } catch (error) {
-        const { inquiryFailureCount } = await this.prisma.pickupPayment.update({
-          where: { pickupPaymentId },
+        const [failed] = await this.prisma.pickupPayment.updateManyAndReturn({
+          where: { pickupPaymentId, ...when(...UNCONFIRMED) },
           data: {
             inquiryFailureCount: { increment: 1 },
             updatedAt: new Date(),
           },
+          select: { inquiryFailureCount: true },
         });
+        // 그 사이 다른 쪽이 끝낸 결제면 실패가 아니다
+        if (!failed) continue;
+        const { inquiryFailureCount } = failed;
         // 운영 알림을 보낼 곳이 생기면 ALERT_AFTER_FAILURES 번째에 보낸다
         this.logger[
           inquiryFailureCount >= ALERT_AFTER_FAILURES ? 'error' : 'warn'
@@ -303,7 +307,6 @@ export class PaymentsService {
     }
     const tid = found.tid ?? payment.tid;
     if (!tid) throw new Error('승인됐는데 거래번호가 없다');
-    if (found.amount === null) throw new Error('조회 응답에 거래금액이 없다');
     try {
       // 이미 망취소 · 취소를 보냈고 그 결과만 모른다 — 뒤늦게 취소될 수 있으므로 주문으로 되살리지 않는다
       if (payment.status === 'NET_CANCELING')
@@ -311,6 +314,7 @@ export class PaymentsService {
           code: 'CANCEL_REQUESTED',
           message: '취소를 요청한 결제입니다.',
         });
+      if (found.amount === null) throw new Error('조회 응답에 거래금액이 없다');
       if (found.amount !== payment.amount)
         throw new ConflictException({
           code: 'PAID_AMOUNT_MISMATCH',

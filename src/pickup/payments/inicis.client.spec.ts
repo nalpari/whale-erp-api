@@ -340,6 +340,13 @@ describe('InicisClient', () => {
       expect(fetchFn).not.toHaveBeenCalled();
     });
 
+    it('다른 거래의 응답이면 던진다', async () => {
+      const { client } = make(
+        JSON.stringify({ resultCode: '00', status: '0', tid: 'OTHER' }),
+      );
+      await expect(client.inquire({ tid: 'T' })).rejects.toThrow(InicisError);
+    });
+
     it('거래금액을 읽을 수 없으면 null 이다', async () => {
       for (const price of [undefined, '', '1,000원']) {
         const { client } = make(

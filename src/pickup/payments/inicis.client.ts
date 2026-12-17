@@ -200,6 +200,8 @@ export class InicisClient {
       throw new InicisError(
         `거래조회 실패: ${result.resultCode} ${result.resultMsg} status=${result.status}`,
       );
+    if ('tid' in target && result.tid && result.tid !== target.tid)
+      throw new InicisError('거래조회 응답이 요청한 거래번호와 다르다');
     return {
       status,
       tid: result.tid || null,

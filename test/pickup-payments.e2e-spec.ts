@@ -639,6 +639,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     });
 
     it('조회 응답에 금액이 없으면 정하지 않고 다음으로 넘긴다', async () => {
+      await crashed();
       replies.extra = { ...inquiry('0'), price: null };
       expect(await settleLater()).toBe(0);
       expect(calls).toEqual(['extra']);
