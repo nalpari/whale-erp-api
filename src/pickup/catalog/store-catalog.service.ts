@@ -86,7 +86,10 @@ export class StoreCatalogService {
     return storeCode;
   }
 
-  /** 지금 그 점포에서의 메뉴 값. 지워졌거나 다른 BP 의 상품은 결과에 없다. */
+  /**
+   * 지금 그 점포에서의 메뉴 값. 지워졌거나 다른 BP 의 상품은 결과에 없다.
+   * 세트 상품은 세트 자신의 상태 · 품절만 본다 — 연결 상품은 세트의 가격 · 노출을 바꾸지 않는다 (기초정보 정책서 PL-46).
+   */
   async findProducts(
     store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
     productIds: number[],

@@ -196,6 +196,7 @@ export class OrdersService {
    * 승인된 뒤라 점포 · 품절은 다시 보지 않는다. 같은 주문으로 다시 부르면 처음 결과를 준다.
    *
    * 승인 요청 사이에 버려진 주문이면 409 PAID_ORDER_ABANDONED 다 — 돈은 빠져나갔으므로 부르는 쪽이 반드시 망취소한다.
+   * 한 주문이 두 번 승인됐는지는 여기서 가르지 않는다 — 부르는 쪽이 결제 기록으로 보고 나중 것을 망취소한다.
    * 이 함수는 승인을 확인하지 않으므로 고객 요청에서 바로 부르면 안 된다.
    *
    * @param paidAt 고객이 PG 인증을 마친 결과가 서버에 도착한 시각 — 영업일 · 도착 예정 시각의 기준이다
@@ -363,7 +364,7 @@ export class OrdersService {
       VALUES (${storeId}, ${businessDate.toISOString().slice(0, 10)}::date, 1, ${start})
       ON CONFLICT (store_id, business_date) DO UPDATE
         SET last_order_sequence = c.last_order_sequence + 1,
-            last_pickup_number = CASE WHEN c.last_pickup_number >= ${end} THEN ${start} ELSE c.last_pickup_number + 1 END
+            last_pickup_number = CASE WHEN c.last_pickup_number < ${start} OR c.last_pickup_number >= ${end} THEN ${start} ELSE c.last_pickup_number + 1 END
       RETURNING last_order_sequence AS "sequence", last_pickup_number AS "pickupNumber"`;
     return {
       orderNumber: orderNumberOf(businessDate, storeCode, issued.sequence),

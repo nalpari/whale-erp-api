@@ -123,6 +123,8 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
   };
 
   beforeEach(async () => {
+    // 준비가 도중에 실패해도 정리가 다른 행을 지우지 않게 한다 — 조건 값이 undefined 면 Prisma 가 조건을 뺀다
+    bpCodeId = storeId = adminId = 0;
     ({ bpCodeId } = await createBp(prisma, {
       data: {
         bpCode: `BP${randomInt(100_000, 999_999)}`,
@@ -1071,6 +1073,19 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
           }),
         ).toBe(isPaid ? 1 : 0);
       }
+    });
+
+    it('마지막 번호가 번호대보다 작으면 시작 번호부터 준다', async () => {
+      const paidAt = new Date();
+      await prisma.pickupNumberCounter.create({
+        data: {
+          storeId,
+          businessDate: kstToday(paidAt),
+          lastOrderSequence: 1,
+          lastPickupNumber: 50,
+        },
+      });
+      expect((await pay(n, paidAt)).pickupNumber).toBe(900);
     });
 
     it('끝 번호 다음 픽업번호는 시작 번호이고 주문번호는 이어진다', async () => {
