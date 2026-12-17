@@ -2271,6 +2271,7 @@ model PickupOrder {
   statusHistories PickupOrderStatusHistory[]
   events          PickupOrderEvent[]
   claims          PickupClaim[]
+  payments        PickupPayment[]
 
   @@unique([orderNumber], map: "pickup_orders_order_number_key")
   @@index([storeId, status, paidAt], map: "pickup_orders_store_id_status_paid_at_idx")
@@ -2492,6 +2493,87 @@ model PickupNumberCounter {
 
   @@id([storeId, businessDate])
   @@map("pickup_number_counters")
+}
+
+// 픽업오더 결제(20261217103500_team3_pickup_payments).
+// SQL 에만 있는 것: CHECK 4, 1팀 외래키 1(store_id), 부분 인덱스 2(주문마다 승인 하나 · 결과를 모르는 줄).
+
+/// 신용/체크카드 · 카카오페이 · 네이버페이 · 토스페이
+enum PickupPaymentMethod {
+  CARD
+  KAKAO_PAY
+  NAVER_PAY
+  TOSS_PAY
+
+  @@map("pickup_payment_method")
+}
+
+/// 결제창 · 승인 중 · 승인 · 실패 · 망취소 중 · 망취소
+enum PickupPaymentStatus {
+  READY
+  APPROVING
+  APPROVED
+  FAILED
+  NET_CANCELING
+  NET_CANCELED
+
+  @@map("pickup_payment_status")
+}
+
+/// 결제 시도 — 시도마다 한 줄, 실패도 남긴다 (ORD-08)
+model PickupPayment {
+  /// 결제 ID
+  pickupPaymentId     Int                 @id @default(autoincrement()) @map("pickup_payment_id")
+  /// 주문
+  pickupOrderId       Int                 @map("pickup_order_id")
+  /// 점포 — 점포별 매출을 세려고 남긴다 (ORD-21)
+  storeId             Int                 @map("store_id")
+  /// 고객이 고른 결제수단
+  method              PickupPaymentMethod
+  /// 상태
+  status              PickupPaymentStatus @default(READY)
+  /// 이니시스에 보낸 주문번호(P_OID). 시도마다 새로 만들고 주문번호와 다르다
+  pgOrderId           String              @map("pg_order_id")
+  /// 결제 금액
+  amount              Int
+  /// 인증 거래번호 — 승인 · 망취소에 쓴다
+  authTid             String?             @map("auth_tid")
+  /// 승인 거래번호 — 취소 · 조회에 쓴다
+  tid                 String?
+  /// 승인번호. 카카오페이머니처럼 카드가 아니면 없다
+  approvalNumber      String?             @map("approval_number")
+  /// 결제 카드 이름
+  cardName            String?             @map("card_name")
+  /// 이니시스가 가린 카드번호
+  cardNumber          String?             @map("card_number")
+  /// 할부 개월. 0 은 일시불
+  installmentMonths   Int?                @map("installment_months")
+  /// 매입사
+  acquirerName        String?             @map("acquirer_name")
+  /// 이니시스 간편결제 구분(P_SRC_CODE) 원본 — 고객이 결제창에서 다른 수단을 골랐는지 안다
+  easyPayCode         String?             @map("easy_pay_code")
+  /// 실패 코드 — 이니시스 값이거나 우리가 막은 까닭
+  failureCode         String?             @map("failure_code")
+  /// 실패 사유 — 고객에게 그대로 보인다 (S-PYFAIL)
+  failureMessage      String?             @map("failure_message")
+  /// 대사에서 거래조회가 연달아 실패한 횟수
+  inquiryFailureCount Int                 @default(0) @map("inquiry_failure_count")
+  /// 인증 결과가 서버에 온 시각 — 주문의 결제 시각이 된다
+  authenticatedAt     DateTime?           @map("authenticated_at") @db.Timestamptz(3)
+  /// 이니시스 승인 시각
+  approvedAt          DateTime?           @map("approved_at") @db.Timestamptz(3)
+  /// 만든 시각
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 마지막 변경 시각. 대사가 잡은 시각이기도 하다
+  updatedAt           DateTime            @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  order PickupOrder @relation(fields: [pickupOrderId], references: [pickupOrderId], onDelete: Restrict, onUpdate: NoAction, map: "pickup_payments_pickup_order_id_fkey")
+
+  @@unique([pgOrderId], map: "pickup_payments_pg_order_id_key")
+  @@unique([authTid], map: "pickup_payments_auth_tid_key")
+  @@unique([tid], map: "pickup_payments_tid_key")
+  @@index([pickupOrderId], map: "pickup_payments_pickup_order_id_idx")
+  @@map("pickup_payments")
 }
 
 // 직원 자료 일괄 저장(WHALEERP-336, 20261029134408_team3_bulk_exports). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
