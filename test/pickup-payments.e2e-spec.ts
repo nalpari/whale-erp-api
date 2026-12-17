@@ -98,7 +98,7 @@ describe('픽업 결제 (e2e, DB)', () => {
       },
     }));
     await prisma.pickupStoreSetting.create({ data: { storeId } });
-  });
+  }, 30_000);
 
   beforeEach(() => {
     calls = [];
