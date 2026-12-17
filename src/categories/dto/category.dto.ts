@@ -1,4 +1,9 @@
-import { IsBoolean, IsOptional, ValidateIf } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsBoolean,
+  IsOptional,
+  ValidateIf,
+} from 'class-validator';
 import { IsName } from '../../base-info/base-info.dto';
 import { IsUpdatedAt } from '../../common/updated-at';
 import { IsId, IsIdList } from '../../products/dto/product.dto';
@@ -83,6 +88,7 @@ export class ReorderCategoriesDto {
   parentCategoryId: number | null;
 
   /** 형제 분류 전부를 새 순서로 */
+  @ArrayMinSize(1)
   @IsIdList(CATEGORY_ID_MAX)
   categoryIds: number[];
 
@@ -94,7 +100,10 @@ export class ReorderCategoriesDto {
 /** 분류의 배정 상품 전부 — 배정 · 빼기 · 모두 빼기 · 순서 · 등록순이 모두 이것 하나다 */
 export class UpdateCategoryProductsDto {
   /** 남길 상품 전부를 노출 순서로 — 빠진 상품은 배정이 풀린다 */
-  @IsIdList(PRODUCT_ID_MAX)
+  @IsIdList(
+    PRODUCT_ID_MAX,
+    '한 분류에 배정할 수 있는 상품은 5,000개까지입니다.',
+  )
   productIds: number[];
 
   /** 트리에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409 */

@@ -21547,7 +21547,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -21634,7 +21634,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -21710,7 +21710,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -22255,7 +22255,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -22405,7 +22405,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -22492,7 +22492,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -22892,7 +22892,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -23217,7 +23217,7 @@
             "name": "updatedAt",
             "required": false,
             "in": "query",
-            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다",
             "schema": {
               "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
               "type": "string"
@@ -48380,6 +48380,7 @@
           },
           "categoryIds": {
             "description": "형제 분류 전부를 새 순서로",
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "number"

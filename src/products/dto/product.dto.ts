@@ -304,9 +304,9 @@ export class UpdateProductStoresDto extends TargetStoresDto {
   updatedAt: string;
 }
 
-/** 몸통에 updatedAt 이 없는 쓰기(상태 · 이미지 · 담기 · 빼기)가 받는 쿼리 */
+/** 몸통에 updatedAt 이 없는 쓰기(상태 · 이미지 · 담기 · 빼기 · 분류와 카테고리 리스트 삭제)가 받는 쿼리 */
 export class ScreenUpdatedAtQueryDto {
-  /** 화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다 */
+  /** 화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다 — 목록 줄의 스위치처럼 화면에 updatedAt 이 없는 곳만 뺀다 */
   @IsOptional()
   @IsUpdatedAt()
   @ApiProperty({ required: false })
