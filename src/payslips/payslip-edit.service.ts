@@ -1063,6 +1063,7 @@ export class PayslipEditService {
           split,
           prorates(neighbor.employmentType),
           `명세서 합침 · ${rangeText(neighbor.periodStartDate, neighbor.periodEndDate)} → ${rangeText(period.start, period.end)}(${from}에서)`,
+          true,
         );
       }
       if (own && others.length) {
@@ -1101,7 +1102,11 @@ export class PayslipEditService {
    * 다르면 `target` 의 참조 계약 · 형태로 맞춘다(결정 기록 8 · 10). `target` 이 null 이면 맞춤 없이 기간 계약 전부로 계산한다(섞인 이웃 장을
    * 늘릴 때). 기본급 · 주휴 · 연장은 계산값으로 돌리고, 세 수당은 미입력 칸만 참조 계약 금액으로 채우고(PAY-24 —
    * `prorateAllowances` 면 이 장 기간(`period` 가 있으면 바꾼 기간)의 재직 역일로 일할, 결정 기록 17),
-   * 합계 · 검토 사유를 새로 하고 처리 이력(수정)에 `headline` · 「출퇴근으로 다시 계산」 · 바뀐 것을 남긴다
+   * 합계 · 검토 사유를 새로 하고 처리 이력(수정)에 `headline` · 「출퇴근으로 다시 계산」 · 바뀐 것을 남긴다.
+   * `resetWithholding`(늘린 이웃 장)이면 3.3% 적용 중인 장의 원천징수 줄을 미입력으로 되돌린다 — 지급액이 바뀌었는데 옛 세액이 남아
+   * 그대로 확정 · 발송되지 않게(2026-12-17 재영 머지 블로커). 관리자가 고쳐 둔 세액도 지운다(PAY-25 「넣은 값은 그대로」의 예외).
+   * 미입력이면 확정이 422 DEDUCTION_MISSING 으로 막히고, 화면이 그 장을 열 때 새 지급액으로 셈해 채운다. 버튼을 누른 장은 화면이
+   * 다시 계산 바로 뒤에 세액을 셈해 저장하므로 되돌리지 않는다
    */
   private async recalculateSheet(
     tx: Tx,
@@ -1112,6 +1117,7 @@ export class PayslipEditService {
     split: SplitRange[] | null,
     prorateAllowances: boolean,
     headline: string | null,
+    resetWithholding = false,
   ): Promise<void> {
     const { payslipId } = current;
     const moved =
@@ -1195,6 +1201,21 @@ export class PayslipEditService {
         )
       : null;
     for (const l of await this.lines(tx, payslipId)) {
+      if (
+        resetWithholding &&
+        sheet.isWithholdingApplied &&
+        l.itemCategory === 'WITHHOLDING' &&
+        l.isEntered
+      ) {
+        const next = { adjustedAmount: null, isEntered: false };
+        await tx.payslipItem.update({
+          where: { payslipItemId: l.payslipItemId },
+          data: next,
+        });
+        changes.push(`${l.itemName} ${won(amountOf(l))} → ${won(null)}`);
+        lines.push({ ...l, ...next });
+        continue;
+      }
       const code = calculatedCodeOf(l);
       if (code === null) {
         const allowance = l.isEntered

@@ -3724,6 +3724,107 @@ describe('PayslipEditService', () => {
           );
         });
 
+        describe('늘린 이웃 장의 3.3% 세액(재영 머지 블로커 2026-12-17)', () => {
+          // 이 장(정직원 10/10 ~ 20, 40)의 앞 구간 10/10 ~ 14 가 파트로 바뀌어 앞 파트 장(39, 10/1 ~ 9)을 10/14 까지 늘린다
+          const LOCAL_TAX = master(29, 'LOCAL_BUSINESS_INCOME_TAX');
+          const neighborLines = () => [
+            line(201, 'EARNING', '기본급', BASE, {
+              calculatedAmount: 1_000_000,
+              isEntered: true,
+            }),
+            line(228, 'WITHHOLDING', '사업소득세(3%)', BIZ_TAX, {
+              adjustedAmount: 30_000,
+              isEntered: true,
+            }),
+            line(229, 'WITHHOLDING', '지방소득세(0.3%)', LOCAL_TAX, {
+              adjustedAmount: 3_000,
+              isEntered: true,
+            }),
+          ];
+          const arrange = (neighborWithholding: boolean) => {
+            prisma.payslip.findFirst.mockResolvedValue(
+              located({
+                contractId: 8,
+                employmentType: 'FULL_TIME',
+                isWithholdingApplied: false,
+                periodStartDate: d('2026-10-10'),
+                periodEndDate: d('2026-10-20'),
+              }),
+            );
+            segmentsOf.mockResolvedValue([
+              {
+                start: '2026-10-10',
+                end: '2026-10-14',
+                employmentType: 'PART_TIME',
+                contractId: 7,
+                contractIds: [7],
+              },
+              {
+                start: '2026-10-15',
+                end: '2026-10-20',
+                employmentType: 'FULL_TIME',
+                contractId: 8,
+                contractIds: [8],
+              },
+            ]);
+            prisma.payslip.findMany.mockResolvedValue([
+              {
+                ...sibling(39, 'PART_TIME', '2026-10-01', '2026-10-09'),
+                isWithholdingApplied: neighborWithholding,
+              },
+              sibling(40, 'FULL_TIME', '2026-10-10', '2026-10-20'),
+            ]);
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { payslipId?: number } }) =>
+                Promise.resolve(
+                  where.payslipId === 39 ? neighborLines() : lines(),
+                ),
+            );
+          };
+          const taxUpdates = () =>
+            (
+              prisma.payslipItem.update.mock.calls as [
+                { where: { payslipItemId: number }; data: object },
+              ][]
+            )
+              .map(([a]) => a)
+              .filter((a) => [228, 229, 128].includes(a.where.payslipItemId));
+          const summaryOf = (payslipId: number) =>
+            (
+              prisma.payslipLog.create.mock.calls as [
+                { data: { payslipId: number; summary: string } },
+              ][]
+            )
+              .map(([a]) => a.data)
+              .find((a) => a.payslipId === payslipId)?.summary;
+
+          it('3.3% 적용 중인 이웃 장은 원천징수 두 줄을 미입력으로 되돌리고 이력에 남긴다 — 이 장의 줄은 그대로', async () => {
+            arrange(true);
+            await recalculate();
+            expect(taxUpdates()).toEqual([
+              {
+                where: { payslipItemId: 228 },
+                data: { adjustedAmount: null, isEntered: false },
+              },
+              {
+                where: { payslipItemId: 229 },
+                data: { adjustedAmount: null, isEntered: false },
+              },
+            ]);
+            expect(summaryOf(39)).toMatch(
+              /출퇴근으로 다시 계산.* · 사업소득세\(3%\) 30,000원 → 미입력 · 지방소득세\(0\.3%\) 3,000원 → 미입력/,
+            );
+            expect(summaryOf(40)).not.toMatch(/→ 미입력/);
+          });
+
+          it('3.3% 를 끈 이웃 장은 원천징수 줄을 건드리지 않는다', async () => {
+            arrange(false);
+            await recalculate();
+            expect(taxUpdates()).toEqual([]);
+            expect(summaryOf(39)).not.toMatch(/→ 미입력/);
+          });
+        });
+
         it('하루라도 비면 맞닿지 않는다 — 같은 정직원 장이 10/16 ~ 31 이면 10/10 ~ 14 는 합치지 않고 새 초안', async () => {
           prisma.payslip.findMany.mockResolvedValue([
             sibling(40, 'PART_TIME', '2026-10-01', '2026-10-14'),
