@@ -11,6 +11,9 @@ import {
   flaggedDetail,
   missingDetail,
   NO_ATTENDANCE_DETAIL,
+  MIXED_EMPLOYMENT_DETAIL,
+  splitDetail,
+  withSplitRanges,
 } from './payslip-attendance-reasons';
 
 // 2026-09 — 9/1 화요일. 계약은 월 · 수 · 금.
@@ -54,7 +57,7 @@ describe('출퇴근 검토 대기 사유 (WHALEERP-229)', () => {
     ).toBeNull();
   });
 
-  it('고용형태가 섞이면 「기간 중 계약 변경」 문구가 직접 입력을 요구한다 — 맞게 계산된 것으로 읽히지 않게', () => {
+  it('고용형태가 섞인 채 나누지 않은 장은 「기간 중 계약 변경」 문구가 다시 계산으로 나누라고 알린다(PAY-25) — 맞게 계산된 것으로 읽히지 않게', () => {
     expect(
       employmentMixed([
         { employmentType: 'FULL_TIME' },
@@ -71,11 +74,27 @@ describe('출퇴근 검토 대기 사유 (WHALEERP-229)', () => {
     expect(reviewReasonsOf([], [1, 2], true)).toEqual([
       expect.objectContaining({
         reviewReason: 'CONTRACT_CHANGED',
-        detail: expect.stringContaining('직접 입력해 주세요') as unknown,
+        detail:
+          '급여 기간 중 정직원 계약과 파트타이머 계약이 함께 있습니다. 「출퇴근으로 다시 계산」을 누르면 고용 형태별로 명세서를 나눕니다.',
       }),
     ]);
     expect(reviewReasonsOf([], [1, 2])[0].detail).toContain(
       '나누어 계산했습니다',
+    );
+  });
+
+  it('나눈 장은 계약이 하나여도 「기간 중 계약 변경」에 같은 달 장들을 적고, 그 장 계약이 둘 이상이면 계약 수 문장을 붙인다(PAY-25)', () => {
+    const split = [
+      { start: '2026-12-01', end: '2026-12-06', employmentType: 'PART_TIME' },
+      { start: '2026-12-07', end: '2026-12-31', employmentType: 'FULL_TIME' },
+    ] as const;
+    const text =
+      '급여 기간 중 고용 형태가 바뀌어 명세서를 나눴습니다(파트타이머 12/1 ~ 12/6 · 정직원 12/7 ~ 12/31). 공제는 [합계로 나눠 넣기]에 그달 합계를 넣어 나눠 주세요.';
+    expect(reviewReasonsOf([], [1], false, split)).toEqual([
+      { reviewReason: 'CONTRACT_CHANGED', detail: text },
+    ]);
+    expect(reviewReasonsOf([], [1, 2], false, split)[0].detail).toBe(
+      `${text} 이 명세서 기간에 적용된 근로계약이 2건이어서, 날짜별로 해당 계약을 기준으로 나누어 계산했습니다.`,
     );
   });
 
@@ -347,6 +366,63 @@ describe('출퇴근 검토 대기 사유 (WHALEERP-229)', () => {
     ]);
   });
 
+  it('앞 경계(기간 앞 날이 다른 고용 형태, PAY-25)면 앞 날은 보지 않는다 — 퇴근 미등록 · 확인 필요 기록 모두 기간 첫날부터', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        recordedAt: new Date('2026-09-29T00:00:00Z'),
+        _count: { attendanceRecordsAsCheckIn: 0 },
+      },
+      {
+        recordedAt: new Date('2026-10-02T00:00:00Z'),
+        _count: { attendanceRecordsAsCheckIn: 1 },
+      },
+    ]);
+    const count = jest.fn().mockResolvedValue(0);
+    const db = {
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            startDate: new Date('2026-10-01T00:00:00Z'),
+            status: 'SIGNED',
+            endDate: new Date('2026-10-02T00:00:00Z'),
+            contractStatusHistories: [],
+            contractWorkDays: [{ weekday: 'FRI' }],
+          },
+        ]),
+      },
+      staffMember: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ retiredDate: null }),
+      },
+      attendanceRecord: { findMany, count },
+    };
+    const basis = {
+      staffMemberId: 7,
+      contractIds: [1],
+      periodStartDate: new Date('2026-10-01T00:00:00Z'),
+      periodEndDate: new Date('2026-10-31T00:00:00Z'),
+      leadingBoundary: true,
+    };
+    expect(
+      await attendanceReviewReasons(
+        db as never,
+        basis,
+        new Date('2026-11-05T00:00:00Z'),
+      ),
+    ).toEqual([]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          recordedAt: {
+            gte: new Date('2026-09-30T15:00:00Z'),
+            lt: new Date('2026-10-31T15:00:00Z'),
+          },
+        }) as unknown,
+      }),
+    );
+    // 앞 날 건수는 따로 세지 않는다
+    expect(count).toHaveBeenCalledTimes(1);
+  });
+
   describe('missingDays', () => {
     const base = {
       periodStart: '2026-09-01',
@@ -466,5 +542,27 @@ describe('출퇴근 검토 대기 사유 (WHALEERP-229)', () => {
       expect(afterContractEndDays([MWF, ended], ['2026-09-25'])).toBeNull();
       expect(afterContractEndDays([ended], ['2026-09-18'])).toBeNull();
     });
+  });
+});
+
+describe('withSplitRanges — 나눈 장 사유의 기간 목록만 바꾼다(PAY-25)', () => {
+  const ranges = [
+    {
+      start: '2026-12-01',
+      end: '2026-12-09',
+      employmentType: 'PART_TIME' as const,
+    },
+    {
+      start: '2026-12-10',
+      end: '2026-12-31',
+      employmentType: 'FULL_TIME' as const,
+    },
+  ];
+  it('계약 수 문장은 그대로 두고 기간 목록만 새로', () => {
+    const old = splitDetail([ranges[0]], 2);
+    expect(withSplitRanges(old, ranges)).toBe(splitDetail(ranges, 2));
+  });
+  it('나눈 장 사유가 아니면 null', () => {
+    expect(withSplitRanges(MIXED_EMPLOYMENT_DETAIL, ranges)).toBeNull();
   });
 });

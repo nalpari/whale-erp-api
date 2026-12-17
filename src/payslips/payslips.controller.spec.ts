@@ -30,7 +30,8 @@ describe('PayslipsController · MyPayslipsController', () => {
     | 'previousValues'
     | 'save'
     | 'confirm'
-    | 'cancelConfirmation',
+    | 'cancelConfirmation'
+    | 'splitDeductions',
     jest.Mock
   >;
   let sends: Record<'send' | 'resend' | 'sendMany', jest.Mock>;
@@ -62,6 +63,7 @@ describe('PayslipsController · MyPayslipsController', () => {
       save: jest.fn(),
       confirm: jest.fn(),
       cancelConfirmation: jest.fn(),
+      splitDeductions: jest.fn(),
     };
     const module = await Test.createTestingModule({
       controllers: [PayslipsController, MyPayslipsController],
@@ -240,6 +242,7 @@ describe('PayslipsController · MyPayslipsController', () => {
       'save',
       'confirm',
       'cancelConfirmation',
+      'splitDeductions',
     ])
       expect(
         Reflect.getMetadata(
@@ -280,6 +283,26 @@ describe('PayslipsController · MyPayslipsController', () => {
     await expect(admin.previousValues(adminUser, bp, '40')).resolves.toEqual({
       previous: null,
     });
+  });
+
+  it('[합계로 나눠 넣기](PAY-25): ID 형식 오류는 서비스를 부르지 않고 404, 아니면 로그인한 관리자 · 본문 · 대상 BP 로 서비스를 부른다', async () => {
+    const body = {
+      dryRun: true,
+      sheets: [
+        { payslipId: 40, updatedAt: '2026-10-19T01:00:00.000Z' },
+        { payslipId: 41, updatedAt: '2026-10-19T01:00:00.000Z' },
+      ],
+      totals: [{ payslipItemMasterId: 12, amount: 150_000 }],
+    };
+    await expect(
+      admin.splitDeductions(adminUser, bp, 'abc', body),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(edit.splitDeductions).not.toHaveBeenCalled();
+    edit.splitDeductions.mockResolvedValue({ dryRun: true });
+    await expect(
+      admin.splitDeductions(adminUser, bp, '40', body),
+    ).resolves.toEqual({ dryRun: true });
+    expect(edit.splitDeductions).toHaveBeenCalledWith(9, 40, body, bp);
   });
 
   it('상여 종류(WHALEERP-796): ID 형식 오류는 서비스를 부르지 않고 404, 아니면 로그인한 관리자 · 대상 BP 로 서비스를 부른다', async () => {
