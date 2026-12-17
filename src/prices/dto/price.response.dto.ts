@@ -41,7 +41,7 @@ export class PriceListHeadDto {
 export class PriceListItemDto extends PriceListHeadDto {
   /** 상품 리스트에 담은 상품 수 */
   productCount: number;
-  /** 이 리스트를 고른 점포 수 — 폐점한 점포도 센다 */
+  /** 이 리스트를 건 점포 수 — 기본 줄과 기간 줄(지난 기간 포함)을 점포당 한 번, 폐점한 점포도 센다. 지운 점포는 뺀다 */
   storeCount: number;
 }
 
@@ -133,7 +133,7 @@ export class PriceListDetailResponseDto extends PriceListHeadDto {
   referencePriceListId: number | null;
   /** 가격 · 기간을 고칠 수 있는가 — 기간이 끝난 프로모션이면 false. 삭제는 된다 */
   isEditable: boolean;
-  /** 이 리스트를 고른 점포 */
+  /** 이 리스트를 건 점포 — 기본 줄과 기간 줄(지난 기간 포함)을 점포당 한 번, 폐점 포함 · 지운 점포 제외, 이름순 */
   stores: PriceStoreDto[];
   /** 상품 리스트에 담은 상품 전부 — 먼저 등록한 상품이 위 */
   items: PriceItemDto[];
@@ -174,7 +174,7 @@ export class PriceHistoryDto {
   priceKind: PriceKind;
   /** 표준가격 변경이면 null */
   priceList: PriceHistoryListDto | null;
-  /** 부가서비스 칸 — null 은 적용 가격(표준가격) */
+  /** 부가서비스 칸 — null 은 적용 가격(STANDARD 면 표준가격, 그 밖에는 그 가격 리스트의 적용 가격) */
   @ApiProperty({
     enum: SALES_SERVICES,
     enumName: 'SalesService',
@@ -183,7 +183,7 @@ export class PriceHistoryDto {
   serviceCode: SalesService | null;
   /** 이전 가격 — null 은 빈 칸 */
   beforeAmount: number | null;
-  /** 바꾼 가격 — null 은 빈 칸으로 바꾼 것 */
+  /** 바꾼 가격 — null 은 빈 칸으로 바꾸었거나, 상품을 상품 리스트에서 빼 가격 줄이 지워진 것 */
   afterAmount: number | null;
   changedByName: string | null;
 }

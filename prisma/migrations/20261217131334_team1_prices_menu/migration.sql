@@ -18,7 +18,7 @@ BEGIN
   IF (SELECT count(*) FROM "menus" WHERE "menu_code" = 'MN000018' AND "url" = '/prices' AND "status" = 'ACTIVE' AND NOT "is_deleted") <> 1 THEN
     RAISE EXCEPTION '메뉴 「가격 정보 관리」(/prices)를 켜지 못했다';
   END IF;
-  -- 같거나 한쪽이 다른 쪽 아래인 사용 중 url 이면 관리자 웹의 접두어 판정이 한 메뉴의 권한으로 다른 화면을 연다.
+  -- 같거나 그 아래인 사용 중 url 이면 관리자 웹의 접두어 판정이 한 메뉴의 권한으로 다른 화면을 연다.
   IF EXISTS (SELECT 1 FROM "menus" WHERE "menu_code" <> 'MN000018' AND NOT "is_deleted" AND "status" = 'ACTIVE'
               AND ("url" = '/prices' OR "url" LIKE '/prices/%')) THEN
     RAISE EXCEPTION '/prices 와 겹치는 사용 중 메뉴 url 이 있다';

@@ -4,7 +4,7 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T04:34:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T05:04:00Z }
 sources:
   - id: products-service
     resource: ../../src/products/products.service.ts
@@ -17,7 +17,7 @@ sources:
   - id: product-parts
     resource: ../../src/products/product-parts.ts
     title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 상품 잠그고 읽기 · 미배정 · 점포 고르기 · 가격 줄 지우기
-    last_modified: 2026-12-17T04:34:00Z
+    last_modified: 2026-12-17T05:04:00Z
   - id: product-rules
     resource: ../../src/products/product-rules.ts
     title: 구성 검사 · 추가 가격을 따로 바꿨는지 · 프로모션 상태
@@ -135,7 +135,7 @@ deleted and remade.
 # Not there yet
 
 [Price lists](/api/prices.md) have their own API. The per-store product screen has none yet, so a store shows only the standard list. The delete and unmap paths
-above already handle those rows; the e2e inserts them by hand.
+above already handle price lines and per-store rows; the products e2e inserts them by hand.
 
 # Rollout
 

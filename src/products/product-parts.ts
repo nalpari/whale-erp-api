@@ -234,7 +234,10 @@ export async function resolveStores(
   return { added, dropped, isEmptied };
 }
 
-/** 상품 리스트에서 상품을 뺄 때 그 리스트의 가격 줄을 지우고, 있던 가격마다 이력을 남긴다(PL-37). */
+/**
+ * 상품 리스트에서 상품을 뺄 때 그 상품 리스트의 살아 있는 가격 리스트에서 가격 줄을 지우고, 있던 가격마다 이력을 남긴다(PL-37).
+ * 지운 가격 리스트의 줄은 건드리지 않는다 — 상품 자체를 지울 때(PL-14)는 그쪽이 productId 로 모두 지운다.
+ */
 export async function deletePriceLines(
   tx: Tx,
   productListId: number,
