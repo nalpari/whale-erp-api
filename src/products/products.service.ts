@@ -10,6 +10,7 @@ import {
   baseInfoWrite,
   lockBaseInfo,
 } from '../base-info/base-info-caller';
+import { unassignProduct } from '../categories/category-tree';
 import { adminNames } from '../common/admin-names';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
@@ -555,7 +556,7 @@ export class ProductsService {
         await tx.productComponent.deleteMany({ where });
         await tx.productStoreMapping.deleteMany({ where });
         await tx.productBadgeMapping.deleteMany({ where });
-        await tx.categoryProduct.deleteMany({ where });
+        await unassignProduct(tx, where, callerId);
         await tx.priceListItemServicePrice.deleteMany({
           where: { priceListItem: where },
         });

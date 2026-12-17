@@ -54,6 +54,12 @@ export async function saveCategories(
     before.map((c) => c.categoryId),
     categoryIds,
   );
+  if (!dropped.length && !added.length) return;
+  // 카테고리 화면은 분류의 배정 상품을 통째로 보낸다 — 열어 둔 화면이 이 변경을 되돌리지 않게 트리의 수정일시를 올린다
+  await tx.categoryList.updateMany({
+    where: standard.categoryList,
+    data: { updatedBy: by },
+  });
   if (dropped.length)
     await tx.categoryProduct.deleteMany({
       where: { productId, categoryId: { in: dropped } },

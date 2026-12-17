@@ -1,5 +1,10 @@
 # Directory Update Log
 
+## 2026-12-17
+* **Creation**: [Categories](/api/categories.md) — 기초정보관리 카테고리 정보 관리 API(`/categories`, `/categories/lists`): 표준 카테고리 · 카테고리 리스트의 분류 트리, 순서, 상품 배정, 리스트 등록 · 복사 · 삭제. 마이그레이션 `20261217103515_team1_categories_menu`(MN000019 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.
+* **Update**: [Products and product lists](/api/products.md) — 상품 저장이 표준 카테고리 배정을 바꾸면 표준 트리의 `updatedAt` 도 올린다(열어 둔 카테고리 화면은 409). 반대로 카테고리 화면의 배정 변경은 그 상품의 `updatedAt` 을 올린다.
+* **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) — MN000019 가 켜진 것.
+
 ## 2026-12-16
 * **Update**: [Products and product lists](/api/products.md) · [Option products and product badges](/api/option-products.md) — PR 리뷰 반영: 상태 · 이미지 · 담기 · 빼기가 `?updatedAt=` 을 선택으로 받아 낡았으면 409, 상품 · 옵션 · 뱃지 쓰기가 시간을 넘기면 로그와 503(`baseInfoWrite`), 상품 하나의 옵션 묶음 200개 · 1,000줄 상한과 JSON 본문 500KB, 상품 상세 가격 리스트의 `productListId`, enum `PromotionStatus`. 정책 번호와 빠진 예외(본사 · 전체 점포) 정정. 상품소개(`description`)는 선택 입력, 50자까지(전 필수 200자, DB CHECK 도 같이).
 * **Creation**: [Products and product lists](/api/products.md) — 기초정보관리 상품 정보 관리 API: 단위 상품(`/products`)과 상품 리스트(`/products/lists`). 마이그레이션 `20261217091151_team1_products_api`(채번 표, 기존 BP 의 표준 상품 리스트 · 표준 카테고리, 점포의 기본 노출 줄, MN000017 켜기). **배포 순서**: front 화면 → `pnpm db:deploy` → 곧바로 api 컨테이너 교체.

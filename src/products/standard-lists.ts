@@ -7,23 +7,41 @@ type Tx = Pick<
   '$executeRaw' | '$queryRaw' | 'productList' | 'categoryList'
 >;
 
+/** 코드 접두와 숫자 자리 — PD 단위 상품 · CT 카테고리 리스트 · SC 표준 카테고리의 분류 · CL 카테고리 리스트의 분류 */
+const CODE_DIGITS = { PD: 6, CT: 6, SC: 4, CL: 4 } as const;
+type CodePrefix = keyof typeof CODE_DIGITS;
+
 /**
- * 다음 상품 코드(PD) · 카테고리 리스트 코드(CT). 이 표들은 행을 지우므로 「가장 큰 코드 + 1」이 아니라
- * base_info_code_counters 에서 센다 — 지운 코드가 다시 나오지 않는다. 그 행이 잠기므로 동시에 불러도 겹치지 않는다.
+ * 이어진 새 코드 count 개(1 이상). 이 표들은 행을 지우므로 「가장 큰 코드 + 1」이 아니라 base_info_code_counters 에서 센다 — 지운
+ * 코드가 다시 나오지 않는다. 그 행이 잠기므로 동시에 불러도 겹치지 않는다.
  */
+export async function nextBaseInfoCodes(
+  tx: Pick<Tx, '$queryRaw'>,
+  bpCodeId: number,
+  prefix: CodePrefix,
+  count: number,
+): Promise<string[]> {
+  const [{ last }] = await tx.$queryRaw<{ last: number }[]>`
+    INSERT INTO "base_info_code_counters" AS c ("bp_code_id", "code_prefix", "last_number")
+    VALUES (${bpCodeId}, ${prefix}, ${count}::int)
+    ON CONFLICT ("bp_code_id", "code_prefix") DO UPDATE SET "last_number" = c."last_number" + EXCLUDED."last_number"
+    RETURNING c."last_number" AS "last"`;
+  const digits = CODE_DIGITS[prefix];
+  if (String(last).length > digits)
+    throw new ConflictException('코드를 더 만들 수 없습니다.');
+  return Array.from(
+    { length: count },
+    (_, i) => `${prefix}${String(last - count + 1 + i).padStart(digits, '0')}`,
+  );
+}
+
 export async function nextBaseInfoCode(
   tx: Pick<Tx, '$queryRaw'>,
   bpCodeId: number,
-  prefix: 'PD' | 'CT',
+  prefix: CodePrefix,
 ): Promise<string> {
-  const [{ last }] = await tx.$queryRaw<{ last: number }[]>`
-    INSERT INTO "base_info_code_counters" AS c ("bp_code_id", "code_prefix", "last_number")
-    VALUES (${bpCodeId}, ${prefix}, 1)
-    ON CONFLICT ("bp_code_id", "code_prefix") DO UPDATE SET "last_number" = c."last_number" + 1
-    RETURNING c."last_number" AS "last"`;
-  if (last > 999_999)
-    throw new ConflictException('코드를 더 만들 수 없습니다.');
-  return `${prefix}${String(last).padStart(6, '0')}`;
+  const [code] = await nextBaseInfoCodes(tx, bpCodeId, prefix, 1);
+  return code;
 }
 
 /**

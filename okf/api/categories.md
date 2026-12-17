@@ -1,0 +1,94 @@
+---
+type: API
+title: Categories
+description: 관리자 웹 기초정보관리 「카테고리 정보 관리」(MN000019, /categories) — 표준 카테고리와 카테고리 리스트(/categories/lists)의 2단계 분류 트리와 상품 배정. 저장은 모두 트리의 updatedAt 으로 낡은 화면을 가르고, 배정은 남길 상품 전부를 순서대로 보낸다. 상품 수정 화면과 서로의 배정을 덮어쓰지 않는다.
+tags: [admin, base-info, categories, products, team1]
+status: draft
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:55:00Z }
+sources:
+  - id: categories-service
+    resource: ../../src/categories/categories.service.ts
+    title: CategoriesService — 분류 추가 · 수정 · 순서 · 배정 · 삭제
+    last_modified: 2026-12-17T01:55:00Z
+  - id: category-lists-service
+    resource: ../../src/categories/category-lists.service.ts
+    title: CategoryListsService — 트리 조회 · 카테고리 리스트 목록 · 후보 · 등록 · 복사 · 수정 · 삭제
+    last_modified: 2026-12-17T01:55:00Z
+  - id: category-tree
+    resource: ../../src/categories/category-tree.ts
+    title: 트리 쓰기의 공통 앞부분 · 수정일시 올리기 · 분류 지우는 순서
+    last_modified: 2026-12-17T01:55:00Z
+  - id: categories-controller
+    resource: ../../src/categories/categories.controller.ts
+    title: /categories 경로와 메뉴 권한
+    last_modified: 2026-12-17T01:55:00Z
+  - id: category-lists-controller
+    resource: ../../src/categories/category-lists.controller.ts
+    title: /categories/lists 경로와 메뉴 권한
+    last_modified: 2026-12-17T01:55:00Z
+  - id: migration
+    resource: ../../prisma/migrations/20261217103515_team1_categories_menu/migration.sql
+    title: 메뉴 「카테고리 정보 관리」 켜기
+    last_modified: 2026-12-17T01:55:00Z
+---
+
+# Where the rules come from
+
+Front's 기초정보 정책서 5장 (PL-20 – 27), the 1팀 logical ERD and the demo screens `master/categories` · `categories-list`.
+The tables came earlier ([Team 1 physical schema](/domain/team1-physical-schema.md)); products and product lists are
+[their own API](/api/products.md).
+
+# Routes
+
+Both tabs are one menu, `/categories`. The BP is the target BP of `X-Bp-Code-Id`; a platform account without it gets a 400.
+
+| Route | Right | Notes |
+|---|---|---|
+| `GET /categories/lists/standard` | read | the 표준 카테고리 tree |
+| `GET /categories/lists/:id` | read | one 카테고리 리스트, the same shape |
+| `GET /categories/lists` | read | every 카테고리 리스트 for the picker and the tab count, newest first, unpaged |
+| `GET /categories/lists/choices` | read | 상품 리스트 with no 카테고리 리스트 yet |
+| `POST /categories/lists` | create | name and 상품 리스트; starts 사용, without 분류 |
+| `POST /categories/lists/:id/copies` | create | the same body |
+| `PUT · DELETE /categories/lists/:id` | update · delete | name and 상태; the 상품 리스트 never changes |
+| `POST /categories` | create | a 분류 in the tree `categoryListId`, under `parentCategoryId` or at the top |
+| `PUT /categories/order` | update | every sibling, in the new order |
+| `PUT · DELETE /categories/:id` | update · delete | name and 상태 |
+| `PUT /categories/:id/products` | update | every product to keep, in order |
+
+The tree answer holds the 분류 with their `productIds` in order and, once, every product that may be assigned
+(`products`, in registration order, with `isUnassigned`). 표준 카테고리 offers every product of the BP (PL-24), a 카테고리
+리스트 only the ones in its 상품 리스트 (PL-25).
+
+# Not guessable
+
+- **`updatedAt` is the tree's, never a 분류's.** Any change to a 분류 or an assignment moves it, so after one save the screen
+  must use the `updatedAt` it got back. It is required in every body; the two DELETEs take it as an optional `?updatedAt=`.
+- **One route does 배정, 빼기, 모두 빼기, 순서 and 등록순.** It takes the whole list, which is only safe because of that
+  `updatedAt`: without it a stale screen would drop what another admin just assigned.
+- **The product form and this screen guard each other.** The form sends a product's whole `categoryIds`, so assigning or
+  unassigning in the 표준 카테고리 (deleting a 분류 included) bumps those products' `updatedAt`, and a product save that
+  changes categories bumps the standard tree's. Reordering bumps no product. A 카테고리 리스트 is not on the product form,
+  so it bumps none. Deleting a product, or taking it out of a 상품 리스트, also bumps every tree that loses an assignment
+  (`unassignProduct`).
+- **Bumping products takes the `option-products` lock** after `products`: an option price change rewrites many product rows
+  under that lock alone, and two such updates in different row orders deadlock.
+- **A 1단계 holds products or 2단계, not both.** PL-20 lets a product sit at either level, but the ERD and demo (2026-12-15) forbid
+  mixing: adding a 2단계 under a 1단계 with products is 409, as is assigning to a 1단계 that has 2단계.
+- **A 미사용 분류 takes assignments** (PL-21) — only the product form refuses it — but they do not count: a product assigned only
+  to 미사용 분류, or to 2단계 under a 미사용 1단계, is 미배정. This holds for 카테고리 리스트 too (ERD), though the demo script
+  counts any assignment there.
+- **The 표준 카테고리 is 404 on the list routes**, so nobody renames, switches off, copies or deletes it (PL-23). Its 분류 use the
+  same routes as any other's. A BP without one (made by older code) gets it on first read, and before any 카테고리 리스트 is
+  made — a list named 「표준 카테고리」 would otherwise block it, and product registration with it.
+- **List names are unique in the BP as typed**, and 「표준 카테고리」 is taken. 분류 names may repeat.
+- **A copy** keeps structure, 순서, 사용 여부 and the list's own 상태, takes new CT · CL codes, and drops assignments of products
+  not in the new 상품 리스트. Per-store 분류 settings are not copied.
+- **SC · CL codes have four digits and are never reissued**, across all of a BP's lists; a copy spends one per 분류. After 9,999 the
+  answer is 409.
+- **Deleting is real** (PL-27): a 분류 goes with its 2단계, assignments and the stores' 분류 사용 settings.
+
+# Rollout
+
+The migration only turns MN000019 on, with all rights for PM000001 · BM000001. Put the screen out first — 관리자 웹 draws
+every menu it gets — then `pnpm db:deploy`, then replace the api container. Other role groups get the menu from 권한 관리.

@@ -22472,6 +22472,794 @@
           "Products"
         ]
       }
+    },
+    "/categories/lists": {
+      "get": {
+        "operationId": "CategoryListsController_list",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryListsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "카테고리 리스트 전부 — 탭의 건수와 리스트 선택칸. 최근 등록이 위, 쪽을 나누지 않는다.",
+        "tags": [
+          "CategoryLists"
+        ]
+      },
+      "post": {
+        "operationId": "CategoryListsController_create",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCategoryListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "이미 있는 리스트명 · 이미 카테고리 리스트가 있는 상품 리스트"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "등록 — 분류 없이 사용 상태로 만든다.",
+        "tags": [
+          "CategoryLists"
+        ]
+      }
+    },
+    "/categories/lists/choices": {
+      "get": {
+        "operationId": "CategoryListsController_choices",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryListChoicesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "등록 · 복사 창의 상품 리스트 후보 — 카테고리 리스트가 아직 없는 것만.",
+        "tags": [
+          "CategoryLists"
+        ]
+      }
+    },
+    "/categories/lists/standard": {
+      "get": {
+        "operationId": "CategoryListsController_standard",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryTreeResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "표준 카테고리 — 분류 트리와 모든 단위 상품.",
+        "tags": [
+          "CategoryLists"
+        ]
+      }
+    },
+    "/categories/lists/{id}": {
+      "get": {
+        "operationId": "CategoryListsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryTreeResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "카테고리 리스트 하나 — 분류 트리와 그 상품 리스트에 담은 상품.",
+        "tags": [
+          "CategoryLists"
+        ]
+      },
+      "put": {
+        "operationId": "CategoryListsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveCategoryResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "이미 있는 리스트명 · 그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "리스트명 · 상태 수정. 상품 리스트는 바꿀 수 없다.",
+        "tags": [
+          "CategoryLists"
+        ]
+      },
+      "delete": {
+        "operationId": "CategoryListsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "삭제 — 분류와 배정까지 실제로 지운다. 상품 리스트와 상품은 남는다.",
+        "tags": [
+          "CategoryLists"
+        ]
+      }
+    },
+    "/categories/lists/{id}/copies": {
+      "post": {
+        "operationId": "CategoryListsController_copy",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCategoryListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "이미 있는 리스트명 · 이미 카테고리 리스트가 있는 상품 리스트 · 분류 코드를 다 씀"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트로. 새 상품 리스트에 담지 않은 상품의 배정은 빠진다.",
+        "tags": [
+          "CategoryLists"
+        ]
+      }
+    },
+    "/categories": {
+      "post": {
+        "operationId": "CategoriesController_create",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCategoryResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 상위 분류로 고를 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 분류 · 없는 카테고리 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "상위 분류에 직접 배정한 상품이 있음 · 분류 코드를 다 씀 · 그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "분류 추가 — 사용 상태로 형제 맨 아래에 붙는다.",
+        "tags": [
+          "Categories"
+        ]
+      }
+    },
+    "/categories/order": {
+      "put": {
+        "operationId": "CategoriesController_reorder",
+        "parameters": [
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderCategoriesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveCategoryResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 상위 분류로 고를 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 분류 · 없는 카테고리 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "형제 분류의 구성이 다름 · 그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "형제 분류의 순서. 1단계를 옮기면 하위 분류가 함께 간다.",
+        "tags": [
+          "Categories"
+        ]
+      }
+    },
+    "/categories/{id}": {
+      "put": {
+        "operationId": "CategoriesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveCategoryResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 상위 분류로 고를 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 분류 · 없는 카테고리 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "분류명 · 상태 수정.",
+        "tags": [
+          "Categories"
+        ]
+      },
+      "delete": {
+        "operationId": "CategoriesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "in": "query",
+            "description": "화면이 가진 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 목록 줄의 스위치처럼 이어 저장하지 않는 곳은 뺀다",
+            "schema": {
+              "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "입력 형식 · 상위 분류로 고를 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 분류 · 없는 카테고리 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "삭제 — 하위 분류와 배정까지 실제로 지운다. 상품은 남는다.",
+        "tags": [
+          "Categories"
+        ]
+      }
+    },
+    "/categories/{id}/products": {
+      "put": {
+        "operationId": "CategoriesController_updateProducts",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryProductsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveCategoryResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 상위 분류로 고를 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 분류 · 없는 카테고리 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "2단계가 있는 1단계에 배정 · 그 사이 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "배정 상품 — 남길 전부를 순서대로 보낸다. 배정 · 빼기 · 모두 빼기 · 순서 · 등록순이 모두 이 경로다.",
+        "tags": [
+          "Categories"
+        ]
+      }
     }
   },
   "info": {
@@ -46620,6 +47408,480 @@
         "required": [
           "updatedAt",
           "image"
+        ]
+      },
+      "CategoryProductListRefDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productListId",
+          "name"
+        ]
+      },
+      "CategoryListItemDto": {
+        "type": "object",
+        "properties": {
+          "categoryListId": {
+            "type": "number"
+          },
+          "categoryListCode": {
+            "type": "string",
+            "description": "리스트 코드 CT+6자리"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "productList": {
+            "$ref": "#/components/schemas/CategoryProductListRefDto"
+          },
+          "categoryCount": {
+            "type": "number",
+            "description": "분류 수 — 1단계와 2단계를 모두 센다"
+          },
+          "unassignedCount": {
+            "type": "number",
+            "description": "미배정 상품 수 — 상품 리스트에 담겼지만 쓰는 분류에 하나도 배정되지 않은 상품"
+          }
+        },
+        "required": [
+          "categoryListId",
+          "categoryListCode",
+          "name",
+          "isActive",
+          "productList",
+          "categoryCount",
+          "unassignedCount"
+        ]
+      },
+      "CategoryListsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "최근 등록이 위 — 쪽을 나누지 않는다. 표준 카테고리는 나오지 않는다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryListItemDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "CategoryListChoiceDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "productIds": {
+            "description": "담은 상품 — 복사할 때 배정에서 빠질 상품 수를 화면이 센다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "productListId",
+          "name",
+          "isActive",
+          "productIds"
+        ]
+      },
+      "CategoryListChoicesResponseDto": {
+        "type": "object",
+        "properties": {
+          "productLists": {
+            "description": "카테고리 리스트가 아직 없는 상품 리스트 — 이름순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryListChoiceDto"
+            }
+          }
+        },
+        "required": [
+          "productLists"
+        ]
+      },
+      "CategoryChildDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "number"
+          },
+          "categoryCode": {
+            "type": "string",
+            "description": "분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "productIds": {
+            "description": "이 분류에 직접 배정한 상품 — 노출 순서대로",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "categoryId",
+          "categoryCode",
+          "name",
+          "isActive",
+          "productIds"
+        ]
+      },
+      "CategoryNodeDto": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "description": "2단계 분류 — 노출 순서대로",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryChildDto"
+            }
+          },
+          "categoryId": {
+            "type": "number"
+          },
+          "categoryCode": {
+            "type": "string",
+            "description": "분류 코드 — 표준 카테고리 SC+4자리, 카테고리 리스트 CL+4자리"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "productIds": {
+            "description": "이 분류에 직접 배정한 상품 — 노출 순서대로",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "children",
+          "categoryId",
+          "categoryCode",
+          "name",
+          "isActive",
+          "productIds"
+        ]
+      },
+      "CategoryPoolProductDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isUnassigned": {
+            "type": "boolean",
+            "description": "미배정 — 배정이 없거나, 배정된 분류가 모두 미사용(상위 1단계가 미사용이어도)"
+          }
+        },
+        "required": [
+          "productId",
+          "productCode",
+          "name",
+          "isActive",
+          "isUnassigned"
+        ]
+      },
+      "CategoryTreeResponseDto": {
+        "type": "object",
+        "properties": {
+          "categoryListId": {
+            "type": "number"
+          },
+          "categoryListCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "productList": {
+            "nullable": true,
+            "description": "붙은 상품 리스트 — 표준 카테고리는 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoryProductListRefDto"
+              }
+            ]
+          },
+          "categories": {
+            "description": "1단계 분류 — 노출 순서대로",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryNodeDto"
+            }
+          },
+          "products": {
+            "description": "상품 등록순 — [등록순으로]는 이 순서로 productIds 를 보낸다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryPoolProductDto"
+            }
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "이 트리의 모든 저장에 그대로 돌려보낸다 — 분류 하나만 바꿔도 이 값이 바뀐다"
+          },
+          "updatedByName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "categoryListId",
+          "categoryListCode",
+          "name",
+          "isActive",
+          "productList",
+          "categories",
+          "products",
+          "updatedAt",
+          "updatedByName"
+        ]
+      },
+      "CreateCategoryListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "리스트명 1~30자 — BP 안에서 겹치면 409",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "productListId": {
+            "type": "number",
+            "description": "붙일 상품 리스트 — 카테고리 리스트가 아직 없는 것만. 등록한 뒤 바꿀 수 없다"
+          }
+        },
+        "required": [
+          "name",
+          "productListId"
+        ]
+      },
+      "CreateCategoryListResponseDto": {
+        "type": "object",
+        "properties": {
+          "categoryListId": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "이 트리의 새 updatedAt — 다음 저장에 쓴다"
+          }
+        },
+        "required": [
+          "categoryListId",
+          "updatedAt"
+        ]
+      },
+      "UpdateCategoryListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "리스트명 1~30자 — BP 안에서 겹치면 409",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "트리에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "true 사용 · false 미사용"
+          }
+        },
+        "required": [
+          "name",
+          "updatedAt",
+          "isActive"
+        ]
+      },
+      "SaveCategoryResponseDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "이 트리의 새 updatedAt — 다음 저장에 쓴다"
+          }
+        },
+        "required": [
+          "updatedAt"
+        ]
+      },
+      "CreateCategoryDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "분류명 1~30자",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "트리에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "categoryListId": {
+            "type": "number",
+            "description": "표준 카테고리나 카테고리 리스트의 ID"
+          },
+          "parentCategoryId": {
+            "type": "number",
+            "nullable": true,
+            "description": "상위 1단계 분류 — 비우면 1단계로 만든다. 상품을 직접 배정한 1단계에는 만들 수 없다(409)"
+          }
+        },
+        "required": [
+          "name",
+          "updatedAt",
+          "categoryListId"
+        ]
+      },
+      "CreateCategoryResponseDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "이 트리의 새 updatedAt — 다음 저장에 쓴다"
+          },
+          "categoryId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "updatedAt",
+          "categoryId"
+        ]
+      },
+      "ReorderCategoriesDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "description": "트리에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "categoryListId": {
+            "type": "number",
+            "description": "표준 카테고리나 카테고리 리스트의 ID"
+          },
+          "parentCategoryId": {
+            "type": "number",
+            "nullable": true,
+            "description": "2단계를 옮겼으면 그 상위 1단계 분류, 1단계를 옮겼으면 null"
+          },
+          "categoryIds": {
+            "description": "형제 분류 전부를 새 순서로",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "updatedAt",
+          "categoryListId",
+          "parentCategoryId",
+          "categoryIds"
+        ]
+      },
+      "UpdateCategoryDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "분류명 1~30자",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "트리에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "true 사용 · false 미사용"
+          }
+        },
+        "required": [
+          "name",
+          "updatedAt",
+          "isActive"
+        ]
+      },
+      "UpdateCategoryProductsDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "description": "트리에서 받은 updatedAt 그대로 — 그 사이 다른 관리자가 고쳤으면 409",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "productIds": {
+            "description": "남길 상품 전부를 노출 순서로 — 빠진 상품은 배정이 풀린다",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "updatedAt",
+          "productIds"
         ]
       }
     }

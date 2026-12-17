@@ -13,7 +13,7 @@ sources:
   - id: menu-permission-urls-spec
     resource: ../../src/auth/menu-permission-urls.spec.ts
     title: 컨트롤러 경로 ↔ 메뉴 URL 대응표
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-17T01:55:00Z
   - id: admin-auth-service
     resource: ../../src/auth/admin-auth.service.ts
     title: 관리자 웹 login · refresh · logout · signup-session
