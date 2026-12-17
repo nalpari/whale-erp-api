@@ -3837,7 +3837,7 @@ model Product {
   /// 일본어 이름 — 선택, 100자까지
   nameJa              String?        @map("name_ja")
   /// 설명 — 1~200자, 필수
-  description         String
+  description         String?
   /// 과세 구분 — 과세(가격에 VAT 포함) · 면세 · 비과세
   taxType             ProductTaxType @default(TAXABLE) @map("tax_type")
   /// 표준가격 — 0 이상 원 단위 정수, 9자리까지. 0 은 무료. 가격 적용 순서의 마지막(PL-34)

@@ -69,19 +69,25 @@ const IsQuantity = () =>
     Max(99, { message: QUANTITY_MESSAGE }),
   );
 /** 다국어 이름 — 비우거나 빼면 null 로 저장한다. */
-const IsTranslatedName = () =>
+const IsOptionalText = (
+  max: number,
+  notTextMessage: string,
+  tooLongMessage: string,
+) =>
   applyDecorators(
-    IsName(
-      TRANSLATED_NAME_MAX,
-      '다국어 이름은 글자로 보내 주세요.',
-      '다국어 이름은 100자까지입니다.',
-    ),
+    IsName(max, notTextMessage, tooLongMessage),
     Transform(({ value }: { value: unknown }) => {
       const name = toName({ value });
       return name === '' ? null : name;
     }),
     IsOptional(),
-    ApiProperty({ required: false, nullable: true, maxLength: 100 }),
+    ApiProperty({ required: false, nullable: true, maxLength: max }),
+  );
+const IsTranslatedName = () =>
+  IsOptionalText(
+    TRANSLATED_NAME_MAX,
+    '다국어 이름은 글자로 보내 주세요.',
+    '다국어 이름은 100자까지입니다.',
   );
 
 /** 단위 상품 목록 검색. keyword 는 상품명 · 상품 코드에서 찾는다. */
@@ -241,9 +247,13 @@ export class SaveProductDto extends TargetStoresDto {
   @IsTranslatedName()
   nameZhHant?: string | null;
 
-  /** 설명 1~200자 */
-  @IsName(200, '설명을 입력해 주세요.', '설명은 200자까지입니다.')
-  description: string;
+  /** 상품소개 — 선택, 50자까지. 빈 값은 null 로 저장한다 */
+  @IsOptionalText(
+    50,
+    '상품소개는 글자로 보내 주세요.',
+    '상품소개는 50자까지입니다.',
+  )
+  description?: string | null;
 
   @IsEnum(ProductTaxType)
   @ApiProperty({ enum: ProductTaxType, enumName: 'ProductTaxType' })

@@ -592,7 +592,7 @@ function fieldsOf(dto: SaveProductDto) {
     nameJa: dto.nameJa ?? null,
     nameZhHans: dto.nameZhHans ?? null,
     nameZhHant: dto.nameZhHant ?? null,
-    description: dto.description,
+    description: dto.description ?? null,
     taxType: dto.taxType,
     standardPriceAmount: dto.standardPriceAmount,
     isAllStores: dto.isAllStores,

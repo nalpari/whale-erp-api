@@ -390,10 +390,10 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       );
     });
 
-    it('입력 검사 — 빈 이름 · 설명 · 음수 가격 · 뱃지 4개 · 모르는 칸은 400', async () => {
+    it('입력 검사 — 빈 이름 · 상품소개 51자 · 음수 가격 · 뱃지 4개 · 모르는 칸은 400', async () => {
       const ValidationMessages = [
         [{ name: ' ' }, '상품명을 입력해 주세요.'],
-        [{ description: '' }, '설명을 입력해 주세요.'],
+        [{ description: '가'.repeat(51) }, '상품소개는 50자까지입니다.'],
         [{ standardPriceAmount: -1 }, '표준가격은 0 이상'],
         [{ productType: 'SET' }, '세트에 넣을 상품을 1개 이상'],
         [{ optionSets: [optionSet(' ', [])] }, '옵션 묶음 이름을 입력해'],
@@ -406,6 +406,11 @@ describe('상품 정보 관리 (e2e, DB)', () => {
             await call('post', '/products', form('검사', over)).expect(400),
           ),
         ).toContain(message);
+      await add('소개 최대', { description: '가'.repeat(50) });
+      for (const description of ['', null, undefined]) {
+        const { productId } = await add(`소개 ${description}`, { description });
+        expect((await detail(productId)).description).toBeNull();
+      }
     });
 
     it('다국어 이름은 언어마다 제자리에 저장한다', async () => {

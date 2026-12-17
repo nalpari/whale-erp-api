@@ -46079,7 +46079,9 @@
             "nullable": true
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "상품소개 — 없으면 null"
           },
           "standardPriceAmount": {
             "type": "number"
@@ -46368,9 +46370,10 @@
           },
           "description": {
             "type": "string",
-            "description": "설명 1~200자",
+            "nullable": true,
+            "description": "상품소개 — 선택, 50자까지. 빈 값은 null 로 저장한다",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 50
           },
           "taxType": {
             "allOf": [
@@ -46426,7 +46429,6 @@
         "required": [
           "productType",
           "name",
-          "description",
           "taxType",
           "standardPriceAmount",
           "categoryIds",
@@ -46503,9 +46505,10 @@
           },
           "description": {
             "type": "string",
-            "description": "설명 1~200자",
+            "nullable": true,
+            "description": "상품소개 — 선택, 50자까지. 빈 값은 null 로 저장한다",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 50
           },
           "taxType": {
             "allOf": [
@@ -46566,7 +46569,6 @@
         "required": [
           "productType",
           "name",
-          "description",
           "taxType",
           "updatedAt",
           "standardPriceAmount",

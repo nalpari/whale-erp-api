@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:18:52Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:28:06Z }
 sources:
   - id: product-badges-drop-class-migration
     resource: ../../prisma/migrations/20261216150714_team1_product_badges_drop_class/migration.sql
@@ -13,7 +13,7 @@ sources:
   - id: products-api-migration
     resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
     title: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-16T08:28:06Z
   - id: base-info-products-migration
     resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
     title: 기초정보관리 나머지 표 22개(CHECK 44 · 부분 고유 4 · EXCLUDE 1 · NULLS NOT DISTINCT 고유 1)
@@ -150,7 +150,7 @@ the store business hours overnight migration and nine from the option products a
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
-later widened in place, not added
+later widened and one narrowed in place, not added
 (the `schema.prisma` header still counts the initial DDL's
 37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration][^base-info-products-migration][^products-api-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
 the same trap as 3팀's, whose CHECKs live only in their DDL migration.
@@ -356,7 +356,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   - `store_master_data_settings` holds only who saved last; whether to keep it is an open question in the ERD.
 - **기초정보 채번 표** — `20261216155351_team1_products_api` adds `base_info_code_counters` (PK `bp_code_id` × `code_prefix`, the last
   number used; two SQL-only CHECKs and a SQL-only foreign key), makes the standard rows for existing BPs and open stores, and turns
-  on MN000017 상품 정보 관리 with all rights for PM000001 · BM000001. Not in front's logical ERD yet. SC and CL codes are
+  on MN000017 상품 정보 관리 with all rights for PM000001 · BM000001. It also narrows `products_description_length` in place, from 200 to 50 characters, and makes the column nullable (상품소개 is optional, front request). Not in front's logical ERD yet. SC and CL codes are
   four digits (`categories_category_code_format`), PD and CT six.[^products-api-migration]
 - **One lock now guards every business number** — with the database unique gone, uniqueness is the
   duplicate check run inside the write transaction under

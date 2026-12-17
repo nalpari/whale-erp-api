@@ -215,7 +215,8 @@ export class ProductDetailResponseDto {
   nameJa: string | null;
   nameZhHans: string | null;
   nameZhHant: string | null;
-  description: string;
+  /** 상품소개 — 없으면 null */
+  description: string | null;
   @ApiProperty({ enum: ProductTaxType, enumName: 'ProductTaxType' })
   taxType: ProductTaxType;
   standardPriceAmount: number;

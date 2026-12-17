@@ -4,7 +4,7 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:18:52Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:28:06Z }
 sources:
   - id: products-service
     resource: ../../src/products/products.service.ts
@@ -49,7 +49,7 @@ sources:
   - id: migration
     resource: ../../prisma/migrations/20261216155351_team1_products_api/migration.sql
     title: 채번 표 · 기존 BP 와 점포의 표준 행 · 메뉴 켜기
-    last_modified: 2026-12-16T08:18:52Z
+    last_modified: 2026-12-16T08:28:06Z
 ---
 
 # Where the rules come from

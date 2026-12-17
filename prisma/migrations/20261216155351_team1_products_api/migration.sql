@@ -5,6 +5,8 @@
 -- 2. 기존 BP 의 표준 상품 리스트 · 표준 카테고리, 기존 점포의 기본 노출 줄 — 새 BP · 새 점포는 앱이 같은 값으로 넣는다
 --    (src/products/standard-lists.ts).
 -- 3. 메뉴 「상품 정보 관리」(MN000017, /products)를 켜고 플랫폼 마스터 · BP 마스터에게 모든 권한을 준다.
+-- 4. 상품소개(products.description)를 선택 입력으로 바꾸고 200자에서 50자로 좁힌다(2026-12-16 관리자 웹 요청). 상품을 넣는 API 가 이 배포에서 처음
+--    나가므로 50자를 넘는 행은 없다 — 있으면 이 마이그레이션이 멈춘다.
 
 CREATE TABLE "base_info_code_counters" (
     "bp_code_id" INTEGER NOT NULL,
@@ -48,6 +50,11 @@ SELECT rg."role_group_id", m."menu_id", true, true, true, true
 ON CONFLICT ("role_group_id", "menu_id") DO UPDATE
    SET "is_readable" = true, "is_creatable" = true, "is_updatable" = true, "is_deletable" = true,
        "is_deleted" = false, "updated_at" = CURRENT_TIMESTAMP;
+
+ALTER TABLE "products" ALTER COLUMN "description" DROP NOT NULL;
+ALTER TABLE "products" DROP CONSTRAINT "products_description_length";
+ALTER TABLE "products" ADD CONSTRAINT "products_description_length" CHECK (char_length("description") BETWEEN 1 AND 50);
+COMMENT ON COLUMN "products"."description" IS '상품소개 — 선택, 50자까지';
 
 COMMENT ON COLUMN "option_products"."is_deleted" IS '삭제 여부 — 쓰는 단위 상품(product_options)이 있으면 삭제할 수 없다(앱 검사)';
 COMMENT ON COLUMN "product_badges"."is_deleted" IS '삭제 여부 — 단 상품(product_badge_mappings)이 있으면 삭제할 수 없다(앱 검사)';
