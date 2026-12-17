@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId } from '../base-info/base-info-caller';
@@ -23,6 +23,8 @@ export class PriceHistoriesService {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const { page, pageSize, keyword, from, to, priceKinds, priceListId } =
       query;
+    if (from && to && from > to)
+      throw new BadRequestException('변경일 끝은 시작일 이후로 선택해 주세요.');
     const where: Prisma.PriceChangeHistoryWhereInput = {
       product: { bpCodeId },
       priceListId,

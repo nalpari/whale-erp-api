@@ -23,19 +23,22 @@ export const PRICE_KINDS = Object.keys(PRICE_KIND_LABELS) as PriceKind[];
 /** 저장된 상품 한 줄 */
 export interface PriceLine {
   basePriceAmount: number | null;
-  services: Map<string, number>;
+  services: Map<SalesService, number>;
 }
 /** 화면이 보낸 상품 한 줄 — null 은 빈 칸이다 */
 export interface PriceInput {
   productId: number;
   basePriceAmount: number | null;
   /** 값이 있는 부가서비스 칸 전부. 보내지 않으면 부가서비스 칸은 그대로 둔다 */
-  servicePrices?: { serviceCode: string; priceAmount: number }[];
+  servicePrices?: { serviceCode: SalesService; priceAmount: number }[];
 }
+/** 써야 할 가격 줄 — 부가서비스 칸은 cells 로 따로 쓴다 */
+export type PriceLineInput = Pick<PriceInput, 'productId' | 'basePriceAmount'>;
+
 /** 바뀐 칸 하나 — 변경 이력 한 행이 된다. serviceCode 가 null 이면 적용 가격 */
 export interface PriceCell {
   productId: number;
-  serviceCode: string | null;
+  serviceCode: SalesService | null;
   beforeAmount: number | null;
   afterAmount: number | null;
 }
@@ -44,12 +47,12 @@ export interface PriceCell {
 export function planPriceChanges(
   before: Map<number, PriceLine>,
   items: PriceInput[],
-): { lines: PriceInput[]; cells: PriceCell[] } {
-  const lines: PriceInput[] = [];
+): { lines: PriceLineInput[]; cells: PriceCell[] } {
+  const lines: PriceLineInput[] = [];
   const cells: PriceCell[] = [];
   for (const { productId, basePriceAmount, servicePrices } of items) {
     const old = before.get(productId);
-    const had = old?.services ?? new Map<string, number>();
+    const had = old?.services ?? new Map<SalesService, number>();
     const wanted = servicePrices
       ? new Map(servicePrices.map((s) => [s.serviceCode, s.priceAmount]))
       : had;

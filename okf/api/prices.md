@@ -4,20 +4,20 @@ title: Prices
 description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 지움 표시이고 고른 점포의 선택을 푼다.
 tags: [admin, base-info, prices, promotions, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T04:42:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T05:04:00Z }
 sources:
   - id: prices-service
     resource: ../../src/prices/prices.service.ts
     title: PricesService — 목록 · 선택칸 · 가격 표 · 상세 · 등록 · 가격 저장 · 기간 · 삭제
-    last_modified: 2026-12-17T04:42:00Z
+    last_modified: 2026-12-17T05:04:00Z
   - id: price-histories-service
     resource: ../../src/prices/price-histories.service.ts
     title: PriceHistoriesService — 가격 변경 이력 조회
-    last_modified: 2026-12-17T04:34:00Z
+    last_modified: 2026-12-17T05:04:00Z
   - id: price-rules
     resource: ../../src/prices/price-rules.ts
     title: 바뀐 칸 고르기 · 판매하는 부가서비스 · 이력의 가격 종류
-    last_modified: 2026-12-17T04:34:00Z
+    last_modified: 2026-12-17T05:04:00Z
   - id: price-dto
     resource: ../../src/prices/dto/price.dto.ts
     title: 요청 형식과 상품 1,000개 상한
@@ -29,7 +29,7 @@ sources:
   - id: migration
     resource: ../../prisma/migrations/20261217131334_team1_prices_menu/migration.sql
     title: 메뉴 「가격 정보 관리」 켜기
-    last_modified: 2026-12-17T04:34:00Z
+    last_modified: 2026-12-17T05:04:00Z
 ---
 
 # Where the rules come from
@@ -73,6 +73,9 @@ Three tabs, one menu, `/prices`. The BP is the target BP of `X-Bp-Code-Id`; a pl
   list of the same 상품 리스트, and a product without a price there uses its 표준가격. The api does no discount arithmetic.
 - **An ended 프로모션 cannot be edited** (409), but can be deleted. Its state is computed from the Korean date. Saving a past
   종료일 is allowed, as in the demo, and locks the list at once.
+- **A history search with `from` after `to` is a 400**, not an empty page.
+- **Send `?updatedAt=` when deleting from the detail screen.** It is optional only so the call works without a loaded screen;
+  without it a delete does not see another admin's save.
 - **Overlapping 프로모션 and repeated names are allowed** — the overlap is open question Q8, and the ERD asks for no unique name.
 - **There is no rename.** Neither the demo nor the 정책서 has one; name, type and 상품 리스트 stay as registered.
 - **Deleting clears what points at the list** — the stores' choice on every schedule line, and other 프로모션's 기준가격 (their

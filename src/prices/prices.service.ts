@@ -587,7 +587,7 @@ async function saveLines(
           basePriceAmount: l.basePriceAmount,
           services: new Map(
             l.priceListItemServicePrices.map((s) => [
-              s.serviceCode,
+              s.serviceCode as SalesService,
               s.priceAmount,
             ]),
           ),
@@ -598,14 +598,16 @@ async function saveLines(
   );
   if (!lines.length) return false;
 
+  // 한 번의 저장은 줄의 최종수정과 이력에서 같은 시각이다
+  const changedAt = new Date();
   // 상품이 많아도 문장 하나로 — 줄마다 upsert 하면 쓰기 시간 제한을 넘길 수 있다
   const rows = await tx.$queryRaw<{ id: number; productId: number }[]>`
-    INSERT INTO "price_list_items" ("price_list_id", "product_id", "base_price_amount", "created_by", "updated_by")
-    SELECT ${priceListId}::int, x."productId", x."basePriceAmount", ${callerId}::int, ${callerId}::int
+    INSERT INTO "price_list_items" ("price_list_id", "product_id", "base_price_amount", "created_by", "updated_by", "created_at", "updated_at")
+    SELECT ${priceListId}::int, x."productId", x."basePriceAmount", ${callerId}::int, ${callerId}::int, ${changedAt}, ${changedAt}
       FROM jsonb_to_recordset(${JSON.stringify(lines)}::jsonb) AS x("productId" int, "basePriceAmount" int)
     ON CONFLICT ("price_list_id", "product_id") DO UPDATE
        SET "base_price_amount" = EXCLUDED."base_price_amount",
-           "updated_by" = EXCLUDED."updated_by", "updated_at" = CURRENT_TIMESTAMP
+           "updated_by" = EXCLUDED."updated_by", "updated_at" = EXCLUDED."updated_at"
     RETURNING "price_list_item_id" AS "id", "product_id" AS "productId"`;
   const lineIds = new Map(rows.map((r) => [r.productId, r.id]));
 
@@ -637,8 +639,6 @@ async function saveLines(
     ),
   });
 
-  // 한 번의 저장은 이력에서 같은 시각이다
-  const changedAt = new Date();
   await tx.priceChangeHistory.createMany({
     data: cells.map((c) => ({
       ...c,
