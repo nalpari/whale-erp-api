@@ -2371,7 +2371,7 @@ model PickupOrderEvent {
   storeId            Int                  @map("store_id")
   /// 새 주문 · 주문 변경
   kind               PickupOrderEventKind
-  /// 그때의 주문 상태
+  /// 그때의 DB 주문 상태. 환불이 끝난 이벤트도 매장취소 · 고객취소다 — 매장에는 이 값이 아니라 order.status 를 보낸다
   status             PickupOrderStatus
   /// 처음 수신 확인한 시각
   acknowledgedAt     DateTime?            @map("acknowledged_at") @db.Timestamptz(3)

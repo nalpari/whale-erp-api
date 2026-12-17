@@ -35,7 +35,8 @@ sources:
 - 30일이 지난 `pickup_store_requests` · `pickup_order_events` 삭제.
 - controller 의 요청 검사: 사유 1~50자(앞뒤 공백 제거) · 줄바꿈 없음, 키는 UUID(아니면 400), 주문 ID 가 2147483647 을 넘으면 404.
   서비스는 검사하지 않는다. 길이 · 키 · 주문 ID 는 DB 오류(500)가 되지만, 줄바꿈 · 공백만 있는 사유는 DB 도 막지 않는다.
-- 환불 완료 이벤트의 상태를 담을 곳. `pickup_order_status` 에는 환불이 없다.
+- SSE 를 만들 때 이벤트의 `status` 는 이벤트 행이 아니라 함께 보내는 `order.status`(`toStoreOrder`)를 쓴다. 행에는 DB 상태만 남아, 환불이
+  끝난 이벤트도 `STORE_CANCELED` 로 적혀 있다 — 그대로 보내면 매장이 또 취소된 것으로 본다.
 
 주문을 만드는 쪽은 [Pickup order creation](/api/pickup-orders.md) 이다.
 

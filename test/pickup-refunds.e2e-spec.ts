@@ -512,14 +512,35 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
       expect(await runDue()).toBe(1);
     });
 
-    it('이니시스에 없는 거래면 취소를 보내지 않고 실패로 남긴다', async () => {
+    it('조회에 거래가 없으면 취소를 보내지 않고, 환불됐는지 모르는 것으로 남긴다', async () => {
       replies.refund = new Error('timeout');
       await refunds.processDue();
       calls = [];
       replies = { extra: inquiry('9') };
       expect(await runDue()).toBe(0);
       expect(calls).toEqual(['extra']);
-      expect((await refundOf(id)).failureCode).toBe('NOT_FOUND');
+      expect(await refundOf(id)).toMatchObject({
+        failureCode: 'UNKNOWN',
+        failureMessage: '이니시스 거래조회에 거래가 없다',
+      });
+    });
+
+    it('오래 멈췄다 깨어난 시도는 이어받은 시도를 덮어쓰지 않는다', async () => {
+      const taken = new Date(Date.now() + 5 * MINUTE);
+      replies.refund = async () => {
+        // 5분이 지나 다른 서버가 이어받았다
+        await prisma.pickupRefund.update({
+          where: { pickupOrderId: id },
+          data: { attemptCount: 2, nextAttemptAt: taken },
+        });
+        return new Error('timeout');
+      };
+      expect(await refunds.processDue()).toBe(0);
+      expect(await refundOf(id)).toMatchObject({
+        attemptCount: 2,
+        nextAttemptAt: taken,
+        failureCode: null,
+      });
     });
 
     it('이니시스를 부르는 동안에는 다른 차례가 잡지 않는다', async () => {

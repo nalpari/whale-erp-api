@@ -132,15 +132,16 @@ export class RefundsService {
     if (attemptCount > 0) {
       const { status } = await client.inquire({ tid });
       if (status === 'CANCELED') return new Date();
+      // 앞 시도의 결과를 모르는 채라 「환불되지 않았다」고 할 수 없다
       if (status === 'NOT_FOUND')
-        throw new RefundRejected('NOT_FOUND', '이니시스에 없는 거래다');
+        throw new Error('이니시스 거래조회에 거래가 없다');
     }
     const result = await client.refund(tid, claim.reason);
     if (!result.ok) throw new RefundRejected(result.code, result.message);
     return result.canceledAt;
   }
 
-  /** 환불 완료 — 매장 프로그램이 「환불」로 바꾸도록 주문 변경 이벤트를 남긴다 (ORD-01). */
+  /** 환불 완료 — 매장 프로그램이 「환불」로 바꾸도록 주문 변경 이벤트를 남긴다 (ORD-01). 행의 status 는 취소 그대로다. */
   private async complete(
     { pickupRefundId, pickupOrderId, storeId }: RefundRow,
     completedAt: Date,
@@ -187,8 +188,9 @@ export class RefundsService {
     const isRejected = error instanceof RefundRejected;
     const code = isRejected ? error.code : 'UNKNOWN';
     const message = isRejected ? error.message : describeError(error);
-    await this.prisma.pickupRefund.updateMany({
-      where: { pickupRefundId, status: 'REQUESTED' },
+    const { count } = await this.prisma.pickupRefund.updateMany({
+      // 이니시스를 부르다 5분 넘게 멈췄으면 다른 서버가 이어받았다 — 그 시도를 덮어쓰지 않는다
+      where: { pickupRefundId, status: 'REQUESTED', attemptCount: attempt },
       data: {
         status: nextAttemptAt ? 'REQUESTED' : 'FAILED',
         nextAttemptAt,
@@ -198,6 +200,7 @@ export class RefundsService {
         updatedAt: now,
       },
     });
+    if (count === 0) return;
     // 고객 이름 · 연락처는 넣지 않는다 (S-RFRTRY). 운영 알림을 보낼 곳이 생기면 끝내 실패 때 보낸다
     const text = `환불 ${pickupRefundId} ${attempt}번째 실패 — 주문번호 ${order.orderNumber} · 점포 ${storeId} · ${amount}원 · ${code} ${message}`;
     if (nextAttemptAt) this.logger.warn(text);
