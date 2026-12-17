@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { diff } from '../products/product-parts';
 import { nextBaseInfoCode } from '../products/standard-lists';
 import { CATEGORY_LIST_NOT_FOUND } from './category-lists.service';
 import {
@@ -149,10 +150,10 @@ export class CategoriesService {
         );
       await assertInPool(tx, list, productIds);
 
-      const wanted = new Set(productIds);
-      const had = new Set(category.categoryProducts.map((p) => p.productId));
-      const dropped = [...had].filter((id) => !wanted.has(id));
-      const added = productIds.filter((id) => !had.has(id));
+      const { added, dropped } = diff(
+        category.categoryProducts.map((p) => p.productId),
+        productIds,
+      );
       if (dropped.length)
         await tx.categoryProduct.deleteMany({
           where: { categoryId, productId: { in: dropped } },

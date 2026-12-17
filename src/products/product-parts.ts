@@ -22,6 +22,16 @@ export const PRODUCT_NOT_FOUND = '상품을 찾을 수 없습니다';
 const CHANGED_MEANWHILE =
   '다른 관리자가 먼저 수정했습니다. 최신 정보를 불러온 뒤 다시 저장해 주세요.';
 
+/** 남길 ID 전부를 받아 저장할 때 — 더할 것과 뺄 것. */
+export function diff(before: number[], after: number[]) {
+  const had = new Set(before);
+  const wanted = new Set(after);
+  return {
+    added: after.filter((id) => !had.has(id)),
+    dropped: before.filter((id) => !wanted.has(id)),
+  };
+}
+
 /**
  * 쓰기 안에서 상품을 잠그고 읽는다(readProduct). 옵션 상품의 가격 변경은 products 잠금 없이 상품의 updatedAt 을 올리므로,
  * 행을 잠그지 않으면 그 변경을 못 본 채 새 updatedAt 을 돌려줄 수 있다.

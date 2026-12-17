@@ -4,7 +4,7 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:55:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:45:00Z }
 sources:
   - id: products-service
     resource: ../../src/products/products.service.ts
@@ -13,11 +13,11 @@ sources:
   - id: product-save
     resource: ../../src/products/product-save.ts
     title: 상품 저장의 아래 줄 — 카테고리 · 뱃지 · 점포 · 세트 구성 · 옵션 묶음
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-17T02:45:00Z
   - id: product-parts
     resource: ../../src/products/product-parts.ts
     title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 상품 잠그고 읽기 · 미배정 · 점포 고르기 · 가격 줄 지우기
-    last_modified: 2026-12-16T08:18:52Z
+    last_modified: 2026-12-17T02:45:00Z
   - id: product-rules
     resource: ../../src/products/product-rules.ts
     title: 구성 검사 · 추가 가격을 따로 바꿨는지 · 프로모션 상태
@@ -33,7 +33,7 @@ sources:
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-17T02:45:00Z
   - id: products-controller
     resource: ../../src/products/products.controller.ts
     title: /products 경로와 메뉴 권한
@@ -88,7 +88,8 @@ deleted and remade.
 # Not guessable
 
 - **The standard 상품 리스트 and 표준 카테고리 always exist.** `ensureStandardLists` makes them where a BP is made
-  ([signup](/api/admin-signup.md), [BP masters](/api/bp-masters.md)) and again, if missing, on product and store creation.
+  ([signup](/api/admin-signup.md), [BP masters](/api/bp-masters.md)) and again, if missing, on product,
+  store and 카테고리 리스트 creation and on the first read of the 표준 카테고리.
   The standard list is 404 on every list route: nobody renames, switches off or deletes it (정책서 3장, PL-38).
 - **Every store but the 본사 has one `DEFAULT` schedule line** from creation, on the standard list (a store already closed when
   `20261217091151` ran has none). Unmapping a list from a store, or
@@ -140,8 +141,8 @@ above already handle those rows; the e2e inserts them by hand.
 
 Screens first — the migration turns MN000017 on and 관리자 웹 draws every menu it gets. Then `pnpm db:deploy` and replace the
 api container at once: the new code without the migration fails signup, BP registration and store creation, and the old code after
-it creates BPs and stores without the standard rows. `ensureStandardLists` heals such a BP at its next product or store
-creation; a store made in that gap keeps no `DEFAULT` line and needs the SQL below. Run it only after every BP has its
+it creates BPs and stores without the standard rows. `ensureStandardLists` heals such a BP at its next product,
+store or 카테고리 리스트 creation, or when the category screen opens; a store made in that gap keeps no `DEFAULT` line and needs the SQL below. Run it only after every BP has its
 standard list — it skips the stores of a BP without one, with no error:
 
 ```sql

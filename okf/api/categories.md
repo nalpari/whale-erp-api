@@ -1,23 +1,23 @@
 ---
 type: API
 title: Categories
-description: 관리자 웹 기초정보관리 「카테고리 정보 관리」(MN000019, /categories) — 표준 카테고리와 카테고리 리스트(/categories/lists)의 2단계 분류 트리와 상품 배정. 저장은 모두 트리의 updatedAt 으로 낡은 화면을 가르고, 배정은 남길 상품 전부를 순서대로 보낸다. 상품 수정 화면과 서로의 배정을 덮어쓰지 않는다.
+description: 관리자 웹 기초정보관리 「카테고리 정보 관리」(MN000019, /categories) — 표준 카테고리와 카테고리 리스트(/categories/lists)의 2단계 분류 트리와 상품 배정. 있는 트리를 고치는 저장은 트리의 updatedAt 으로 낡은 화면을 가르고(리스트 등록 · 복사는 받지 않는다), 배정은 남길 상품 전부를 순서대로 보낸다. 상품 수정 화면과 서로의 배정을 덮어쓰지 않는다.
 tags: [admin, base-info, categories, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:55:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:45:00Z }
 sources:
   - id: categories-service
     resource: ../../src/categories/categories.service.ts
     title: CategoriesService — 분류 추가 · 수정 · 순서 · 배정 · 삭제
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-17T02:45:00Z
   - id: category-lists-service
     resource: ../../src/categories/category-lists.service.ts
     title: CategoryListsService — 트리 조회 · 카테고리 리스트 목록 · 후보 · 등록 · 복사 · 수정 · 삭제
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-17T02:45:00Z
   - id: category-tree
     resource: ../../src/categories/category-tree.ts
     title: 트리 쓰기의 공통 앞부분 · 수정일시 올리기 · 분류 지우는 순서
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-17T02:45:00Z
   - id: categories-controller
     resource: ../../src/categories/categories.controller.ts
     title: /categories 경로와 메뉴 권한
@@ -63,7 +63,8 @@ The tree answer holds the 분류 with their `productIds` in order and, once, eve
 # Not guessable
 
 - **`updatedAt` is the tree's, never a 분류's.** Any change to a 분류 or an assignment moves it, so after one save the screen
-  must use the `updatedAt` it got back. It is required in every body; the two DELETEs take it as an optional `?updatedAt=`.
+  must use the `updatedAt` it got back. It is required in every body that changes an existing tree; the two DELETEs take it as an
+  optional `?updatedAt=`. Creating and copying a list take none — a copy reads the source as it is now.
 - **One route does 배정, 빼기, 모두 빼기, 순서 and 등록순.** It takes the whole list, which is only safe because of that
   `updatedAt`: without it a stale screen would drop what another admin just assigned.
 - **The product form and this screen guard each other.** The form sends a product's whole `categoryIds`, so assigning or
@@ -73,8 +74,8 @@ The tree answer holds the 분류 with their `productIds` in order and, once, eve
   (`unassignProduct`).
 - **Bumping products takes the `option-products` lock** after `products`: an option price change rewrites many product rows
   under that lock alone, and two such updates in different row orders deadlock.
-- **A 1단계 holds products or 2단계, not both.** PL-20 lets a product sit at either level, but the ERD and demo (2026-12-15) forbid
-  mixing: adding a 2단계 under a 1단계 with products is 409, as is assigning to a 1단계 that has 2단계.
+- **A 1단계 holds products or 2단계, not both.** PL-20 lets a product sit at either level, but the ERD forbids mixing: no assignment
+  to a 1단계 that has 2단계 (2026-11-27, marked 「1팀 확인 필요」 there) and no 2단계 under a 1단계 with products (2026-12-15). Both are 409.
 - **A 미사용 분류 takes assignments** (PL-21) — only the product form refuses it — but they do not count: a product assigned only
   to 미사용 분류, or to 2단계 under a 미사용 1단계, is 미배정. This holds for 카테고리 리스트 too (ERD), though the demo script
   counts any assignment there.

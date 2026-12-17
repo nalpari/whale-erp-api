@@ -10,7 +10,7 @@ import type {
   SaveProductOptionSetDto,
   TargetStoresDto,
 } from './dto/product.dto';
-import { resolveStores } from './product-parts';
+import { diff, resolveStores } from './product-parts';
 import { isDefaultOption, isPriceOverridden } from './product-rules';
 
 type Tx = Prisma.TransactionClient;
@@ -513,11 +513,4 @@ function sameValues<T extends object>(before: T, data: Partial<T>): boolean {
   return (Object.keys(data) as (keyof T)[]).every(
     (key) => before[key] === data[key],
   );
-}
-
-function diff(before: number[], after: number[]) {
-  return {
-    added: after.filter((id) => !before.includes(id)),
-    dropped: before.filter((id) => !after.includes(id)),
-  };
 }

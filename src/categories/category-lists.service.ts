@@ -413,30 +413,27 @@ async function copyCategories(
   });
   if (!rows.length) return;
   const codes = await nextBaseInfoCodes(tx, bpCodeId, 'CL', rows.length);
+  const sources = rows.map((row, i) => ({ ...row, categoryCode: codes[i] }));
   const newIds = new Map<number, number>();
   // 1단계를 먼저 넣어야 2단계가 새 상위 ID 를 가리킬 수 있다
   for (const depth of [1, 2]) {
-    const batch = rows
-      .map((row, i) => ({ row, categoryCode: codes[i] }))
-      .filter(({ row }) => row.depth === depth);
+    const batch = sources.filter((s) => s.depth === depth);
     const inserted = await tx.category.createManyAndReturn({
-      data: batch.map(({ row, categoryCode }) => ({
+      data: batch.map((s) => ({
         categoryListId,
-        parentCategoryId:
-          row.parentCategoryId && newIds.get(row.parentCategoryId)!,
+        parentCategoryId: s.parentCategoryId && newIds.get(s.parentCategoryId)!,
         depth,
-        categoryCode,
-        name: row.name,
-        isActive: row.isActive,
-        displayOrder: row.displayOrder,
+        categoryCode: s.categoryCode,
+        name: s.name,
+        isActive: s.isActive,
+        displayOrder: s.displayOrder,
         createdBy: callerId,
         updatedBy: callerId,
       })),
       select: { categoryId: true, categoryCode: true },
     });
     const idOf = new Map(inserted.map((c) => [c.categoryCode, c.categoryId]));
-    for (const { row, categoryCode } of batch)
-      newIds.set(row.categoryId, idOf.get(categoryCode)!);
+    for (const s of batch) newIds.set(s.categoryId, idOf.get(s.categoryCode)!);
   }
   const assigned = await tx.categoryProduct.findMany({
     where: {
