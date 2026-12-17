@@ -4,6 +4,7 @@ import type { PickupRemakeFaultType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstDayStart, kstToday } from '../../staff-members/kst-date';
 import { RefundsService } from '../refunds/refunds.service';
+import { StoreAcceptanceService } from '../store-acceptance/store-acceptance.service';
 import type {
   ActiveStoreOrderListDto,
   StoreOrderDto,
@@ -60,6 +61,7 @@ export class StoreOrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly refunds: RefundsService,
+    private readonly acceptance: StoreAcceptanceService,
   ) {}
 
   /** 처리할 주문 — 남은 주문 전체(날짜 무관)와 오늘 결제한 픽업완료, 결제 오래된순 (S-SYEVNT). */
@@ -246,6 +248,8 @@ export class StoreOrdersService {
           changedAt: now,
         },
       });
+    if (command.action === 'ACCEPT')
+      await this.acceptance.resetStreak(tx, storeId);
     await tx.pickupOrderEvent.create({
       data: {
         pickupOrderId,

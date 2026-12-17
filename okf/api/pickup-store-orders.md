@@ -4,12 +4,12 @@ title: Pickup store orders
 description: 픽업오더 주문 표 8개와 매장 요청 처리(접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 취소 · 재제조) 서비스 — 경로는 아직 없다.
 tags: [pickup, orders, idempotency]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:04:59Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:36:31Z }
 sources:
   - id: store-orders-service
     resource: ../../src/pickup/store-orders/store-orders.service.ts
     title: StoreOrdersService — 처리할 주문 조회와 매장 요청 처리
-    last_modified: 2026-12-17T07:04:59Z
+    last_modified: 2026-12-17T07:36:31Z
   - id: store-order-rules
     resource: ../../src/pickup/store-orders/store-order-rules.ts
     title: 받는 상태 · 기한 · 거절 코드
@@ -31,7 +31,7 @@ sources:
 
 아직 없는 것(뒤 작업):
 
-- 접수할 때 점포의 연속 미접수 횟수를 0 으로 되돌리기, 고객 알림, SSE 전송 · 수신 확인, 미접수 자동 취소.
+- 고객 알림, SSE 전송 · 수신 확인.
 - 30일이 지난 `pickup_store_requests` · `pickup_order_events` 삭제.
 - controller 의 요청 검사: 사유 1~50자(앞뒤 공백 제거) · 줄바꿈 없음, 키는 UUID(아니면 400), 주문 ID 가 2147483647 을 넘으면 404.
   서비스는 검사하지 않는다. 길이 · 키 · 주문 ID 는 DB 오류(500)가 되지만, 줄바꿈 · 공백만 있는 사유는 DB 도 막지 않는다.

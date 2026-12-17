@@ -56,6 +56,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소, 점포 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
+* [Pickup order acceptance and auto-cancel](/api/pickup-store-acceptance.md) - 픽업오더 주문받기 ON/OFF, 매장 PC 연결 신호와 자동 OFF · 복귀, 미접수 자동 취소. 경로와 설정 변경은 아직 없다.
 * [Pickup store orders](/api/pickup-store-orders.md) - 픽업오더 주문 표 8개와 매장 요청 처리 서비스(중복 방지 키 · 조건부 변경 · 거절 코드). 경로는 아직 없다.
 
 # Design

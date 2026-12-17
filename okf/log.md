@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-17
+* **Creation**: [Pickup order acceptance and auto-cancel](/api/pickup-store-acceptance.md) — 주문받기 · 연결 신호 · 미접수 자동 취소와 매장 PC 표(`20261217163154_team3_pickup_store_devices`).
 * **Update**: [Pickup store orders](/api/pickup-store-orders.md) · [Pickup order creation](/api/pickup-orders.md) · [Pickup payments (KG Inicis)](/api/pickup-payments.md) — 취소가 환불을 남기는 것과 고객 취소를 반영.
 * **Creation**: [Pickup cancellation and refunds](/api/pickup-refunds.md) — 고객 취소와 환불 표(`20261217150610_team3_pickup_refunds`), 이니시스 결제 취소와 재시도.
 * **Creation**: [Prices](/api/prices.md) — 기초정보관리 가격 정보 관리 API(`/prices`): 일반 · 프로모션 가격 리스트의 목록 · 등록 · 가격 저장 · 기간 · 삭제와 가격 변경 이력. API 전용 enum `SalesService` · `PriceKind`. 마이그레이션 `20261217131334_team1_prices_menu`(MN000018 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.
