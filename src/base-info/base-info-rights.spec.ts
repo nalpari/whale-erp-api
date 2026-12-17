@@ -3,6 +3,7 @@ import { CategoriesController } from '../categories/categories.controller';
 import { CategoryListsController } from '../categories/category-lists.controller';
 import { OptionProductsController } from '../option-products/option-products.controller';
 import { ProductBadgesController } from '../product-badges/product-badges.controller';
+import { PricesController } from '../prices/prices.controller';
 import { ProductListsController } from '../products/product-lists.controller';
 import { ProductsController } from '../products/products.controller';
 
@@ -83,6 +84,19 @@ describe('기초정보 경로의 메뉴 권한', () => {
       create,
       copy: create,
       update,
+      remove,
+    }));
+
+  it('가격 리스트 — 기간 · 가격 저장은 수정 권한', () =>
+    expect(rightsOf(PricesController)).toEqual({
+      list: read,
+      choices: read,
+      table: read,
+      histories: read,
+      detail: read,
+      create,
+      saveItems: update,
+      savePeriod: update,
       remove,
     }));
 
