@@ -154,6 +154,8 @@ function archiveFixture(
           endDate: null,
           wageAmount: null,
           sentAt: null,
+          // 명세서 4대보험 판정이 같은 계약 목록을 구간 나누기로 거른다(WHALEERP-821) — 효력 끝 칸
+          contractStatusHistories: [],
           contractDocuments: [
             {
               kind: 'PAPER_EMPLOYMENT_CONTRACT',

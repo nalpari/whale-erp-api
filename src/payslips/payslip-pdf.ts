@@ -12,6 +12,7 @@ import {
   won,
 } from './payslip-pdf-sheet';
 import { amountOf as lineAmountOf, isItemCodeShown } from './payslip-shared';
+import { EMPLOYMENT_LABEL, isSplitPeriod, splitLabel } from './payslip-split';
 
 // 직원 앱 「명세서 내보내기」(PAY-2)의 PDF. 관리자 웹 [급여명세서 미리보기](whale-erp-front payslip-review.tsx PayslipPreview)와 같은 차례 · 표 ·
 // 색이다 — 사장님이 미리보기로 본 명세서와 직원이 받는 PDF 가 같아야 해서다(2026-12-11 통합테스트 사용자 지정, 전엔 이름 · 금액 두 칸 목록이었다).
@@ -106,7 +107,12 @@ export function payslipPdfModel(
     : null;
   const [year, month] = p.periodStartDate.split('-').map(Number);
   return {
-    title: `${staffName} · ${year}년 ${month}월 급여명세서`,
+    // 나눈 장은 제목에 형태 · 기간(PAY-25) — 「유하람 · 2026년 12월 · 파트타이머(12/1 ~ 12/6) 급여명세서」
+    title: `${staffName} · ${year}년 ${
+      isSplitPeriod(p.periodStartDate, p.periodEndDate)
+        ? splitLabel(p.periodStartDate, p.periodEndDate, p.employmentType)
+        : `${month}월`
+    } 급여명세서`,
     sub: `${p.storeName} · 산정 기간 ${p.periodStartDate} ~ ${p.periodEndDate}`,
     work,
     earnings: lines(items.filter((i) => i.itemCategory === 'EARNING')),
@@ -127,17 +133,26 @@ export function payslipPdfModel(
 
 /**
  * 내려받을 파일 이름. name 은 `급여명세서_2026-07_유하람.pdf`(filename*), ascii 는 한글을 못 읽는 곳의 대신 이름(filename).
- * 파일 이름에 쓸 수 없는 글자(경로 · 따옴표 · 제어 문자)는 밑줄로 바꾼다.
+ * 고용 형태가 바뀌어 나눈 장은 형태를 넣어 `급여명세서_2026-12_파트타이머_유하람.pdf`(PAY-25 계약 형식) — 형태가 다른 장끼리만 이름이
+ * 갈린다. 같은 형태 장이 둘이면(파트 → 정직원 → 파트의 두 파트 장) name 은 같고 ascii(명세서 ID)만 갈린다. 파일 이름에 쓸 수 없는 글자(경로 · 따옴표 · 제어 문자)는 밑줄로 바꾼다.
  */
 export function payslipPdfFileName(
-  p: Pick<MyPayslipDetailResponseDto, 'payslipId' | 'periodStartDate'>,
+  p: {
+    payslipId: number;
+    periodStartDate: string;
+    periodEndDate: string;
+    employmentType: string;
+  },
   staffName: string,
 ): { name: string; ascii: string } {
   const month = p.periodStartDate.slice(0, 7);
   // eslint-disable-next-line no-control-regex
   const safe = staffName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  const type = isSplitPeriod(p.periodStartDate, p.periodEndDate)
+    ? `${(EMPLOYMENT_LABEL as Record<string, string>)[p.employmentType] ?? p.employmentType}_`
+    : '';
   return {
-    name: `급여명세서_${month}_${safe || p.payslipId}.pdf`,
+    name: `급여명세서_${month}_${type}${safe || p.payslipId}.pdf`,
     ascii: `payslip_${month}_${p.payslipId}.pdf`,
   };
 }

@@ -10,12 +10,16 @@ import {
   calculatePay,
   contractOn,
   ContractTerms,
+  employedDaysIn,
   hoursText,
   mondayOf,
+  monthDaysOf,
   PayBasis,
   PayInput,
   PayResult,
+  roundDiv,
 } from './pay-calculation';
+import { employmentBoundaries } from './payslip-split';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -53,11 +57,18 @@ export interface PayslipBasis {
   periodStartDate: Date;
   periodEndDate: Date;
   isPremiumApplied: boolean;
+  /** 고용 형태 경계(`employmentBoundaries`) — 부르는 쪽이 이미 읽었으면 넘긴다. 없으면 calculatePayslip 이 읽는다 */
+  boundaries?: {
+    leadingBoundary: boolean;
+    trailingBoundary: boolean;
+    leadingFrom?: string | null;
+  };
 }
 
 /**
  * 명세서 하나의 기본급 · 주휴수당 · 연장근로수당(WHALEERP-227). 급여 기간에 걸친 근로계약의 시급 · 월 기본시간 · 월간
- * 연장 · 요일별 근무(날마다 그날 효력이 있는 계약, 2026-10-26)와 그 직원 레코드의 입사일 · 퇴직일 · 출퇴근 기록으로 셈한다.
+ * 연장 · 요일별 근무(날마다 그날 효력이 있는 계약, 2026-10-26)와 그 직원 레코드의 입사일 · 퇴직일 · 출퇴근 기록으로 셈한다. 기간 앞 날 ·
+ * 뒤 날이 다른 고용 형태면(나눈 장 · 1일 · 말일 경계, PAY-25 · WHALEERP-821) 그 경계를 넘겨 주휴 · 주 40시간을 판정하지 않는다.
  *
  * 하루 근무는 그날(한국) 출근한 기록과 그 짝 퇴근 사이의 분 합에서 휴게를 뺀 것이다. 휴게는 그날 근무스케줄의 휴게 분,
  * 근무스케줄이 없으면 그날 계약의 그 요일 휴게다. 퇴근이 없는 출근은 0 분이지만 출근한 날로는 센다(주휴 개근). 확인 필요 사유가
@@ -67,7 +78,12 @@ export async function calculatePayslip(
   db: Db,
   basis: PayslipBasis,
 ): Promise<PayResult> {
-  return calculatePay(await payInputOf(db, basis));
+  const input = await payInputOf(db, basis);
+  // 고용 형태 경계(PAY-25) — 앞 날 · 뒤 날이 다른 형태면 주휴 · 주 40시간을 그 장 날만으로
+  return calculatePay({
+    ...input,
+    ...(basis.boundaries ?? (await employmentBoundaries(db, basis))),
+  });
 }
 
 /** 계산 입력 — 근로계약 · 그 직원 레코드의 출퇴근 기록 · 근무스케줄 휴게를 읽어 PayInput 으로 */
@@ -297,4 +313,53 @@ export const contractAllowanceOf = (
     >
   )[itemCode];
   return field ? (contract?.[field] ?? null) : null;
+};
+
+/**
+ * 세 수당 일할 정보(PAY-24, WHALEERP-821 결정 기록 17) — 장 기간 안 재직 역일과 그 달 역일. 같은 달에 같은 고용 형태 장이 둘 이상일
+ * 때만 쓴다(아니면 null 로 월 금액 그대로)
+ */
+export interface AllowanceProration {
+  employedDays: number;
+  monthDays: number;
+}
+
+/**
+ * 장 기간의 세 수당 일할 정보 — 재직 역일은 직원 레코드 입사일 · 퇴직일로만 자른다(정직원 기본급 일할과 같은 판정 `isEmployedOn`,
+ * 계약 효력으로 자르지 않음), 분모는 그 달 역일(`monthDaysOf`)
+ */
+export async function allowanceProrationOf(
+  db: Db,
+  staffMemberId: number,
+  periodStartDate: Date,
+  periodEndDate: Date,
+): Promise<AllowanceProration> {
+  const staff = await db.staffMember.findUniqueOrThrow({
+    where: { staffMemberId },
+    select: { hiredDate: true, retiredDate: true },
+  });
+  const start = ymd(periodStartDate);
+  return {
+    employedDays: employedDaysIn(
+      start,
+      ymd(periodEndDate),
+      staff.hiredDate && ymd(staff.hiredDate),
+      staff.retiredDate && ymd(staff.retiredDate),
+    ),
+    monthDays: monthDaysOf(start),
+  };
+}
+
+/**
+ * 그 항목에 채울 금액 — 참조 계약 금액(`contractAllowanceOf`), 일할 정보가 있으면 roundDiv(월 금액 × 재직 역일, 그 달 역일)(원 단위
+ * HALF_UP, 정직원 기본급 일할과 같은 끝수 · 항목마다 따로 반올림, PAY-24 · 결정 기록 17). 계약 칸이 비면 null(미입력), 0 이면 0
+ */
+export const allowanceAmountOf = (
+  itemCode: string,
+  contract: ContractAllowances | null,
+  proration: AllowanceProration | null,
+): number | null => {
+  const monthly = contractAllowanceOf(itemCode, contract);
+  if (monthly === null || proration === null) return monthly;
+  return roundDiv(monthly * proration.employedDays, proration.monthDays);
 };
