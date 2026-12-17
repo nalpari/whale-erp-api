@@ -3,6 +3,7 @@
 ## 2026-12-17
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 재영님 머지 블로커(2026-12-17): 다시 계산이 이웃 파트타이머 장을 늘려 함께 다시 계산할 때 그 장이 3.3% 적용 중이면 원천징수 두 줄을 미입력으로 되돌림(`recalculateSheet` 의 `resetWithholding`, 이력 「… → 미입력」). 옛 세액으로 확정 · 발송되던 틈을 막는다 — 미입력이면 확정 422 `DEDUCTION_MISSING`. DTO · openapi · 마이그레이션 변경 없음.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-821 최신 main 병합: PDF 가 관리자 미리보기 모양으로 바뀌어, 나눈 장 제목을 「이름 · 2026년 12월 · 파트타이머(12/1 ~ 12/6) 급여명세서」로 맞춤(나누지 않은 장은 main 그대로). 마이그레이션 이름을 main 마지막 뒤인 `20261217095935_team3_payslip_needs_split_detail` 로 바꿈(공용 DB 에 올린 적 없음, 내용 그대로).
+* **Creation**: [Pickup payments (KG Inicis)](/api/pickup-payments.md) — 결제 시도 표(`20261217103500_team3_pickup_payments`)와 이니시스 결제창 · 승인 · 망취소 · 대사. 경로와 환불은 아직 없다.
 
 ## 2026-12-16
 * **Update**: [Products and product lists](/api/products.md) · [Option products and product badges](/api/option-products.md) — PR 리뷰 반영: 상태 · 이미지 · 담기 · 빼기가 `?updatedAt=` 을 선택으로 받아 낡았으면 409, 상품 · 옵션 · 뱃지 쓰기가 시간을 넘기면 로그와 503(`baseInfoWrite`), 상품 하나의 옵션 묶음 200개 · 1,000줄 상한과 JSON 본문 500KB, 상품 상세 가격 리스트의 `productListId`, enum `PromotionStatus`. 정책 번호와 빠진 예외(본사 · 전체 점포) 정정. 상품소개(`description`)는 선택 입력, 50자까지(전 필수 200자, DB CHECK 도 같이).

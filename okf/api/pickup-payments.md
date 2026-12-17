@@ -1,0 +1,74 @@
+---
+type: Service
+title: Pickup payments (KG Inicis)
+description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 경로와 환불은 아직 없다.
+tags: [pickup, payments, inicis]
+status: draft
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:05:00Z }
+sources:
+  - id: payments-service
+    resource: ../../src/pickup/payments/payments.service.ts
+    title: PaymentsService — 결제 시도 · 인증 결과 처리 · 대사
+    last_modified: 2026-12-17T02:05:00Z
+  - id: inicis-client
+    resource: ../../src/pickup/payments/inicis.client.ts
+    title: InicisClient — INIpay PRO · INIAPI V1
+    last_modified: 2026-12-17T02:05:00Z
+  - id: payments-migration
+    resource: ../../prisma/migrations/20261217103500_team3_pickup_payments/migration.sql
+    title: 픽업오더 결제 표
+    last_modified: 2026-12-17T02:05:00Z
+  - id: inicis-manual
+    resource: https://manual.inicis.com/pay/pro.html
+    title: KG이니시스 INIpay PRO 매뉴얼
+  - id: inicis-community
+    resource: https://github.com/kginicis-ts/INICIS_Stdpay/issues
+    title: KG이니시스 기술지원 공식 질문 게시판
+---
+
+# 흐름
+
+`start` 가 결제 시도(READY)를 만들고 결제창 값을 준다 → 고객이 결제창을 마치면 `handleAuthResult` 가 우리 기록과 맞춰 본다 →
+`APPROVING` 을 커밋하고 승인을 요청한다 → 주문 접수대기와 `APPROVED` 를 한 트랜잭션에 남긴다.[^payments-service]
+
+# 결과를 모를 때
+
+승인 응답을 놓쳤는데 실패로 다루면 돈만 빠져나간 주문이 남는다.
+
+- **응답을 못 받았거나 저장하지 못하면 바로 망취소한다.** 먼저 `NET_CANCELING` 으로 옮긴다. 커밋 중인 저장이 있으면 행 잠금을 기다리므로
+  저장이 끝난 결제를 되돌리지 않고, 늦게 끝난 저장은 되돌린 결제를 승인으로 남기지 못한다.
+- **망취소 결과도 모르면 `NET_CANCELING` 으로 남는다.** 매시 10분 `settleUnconfirmed` 가 5분 넘은 `APPROVING` · `NET_CANCELING` 을 거래조회로
+  맞춘다. 5분은 결제창을 연 때가 아니라 이니시스에 요청한 때부터다. 승인돼 있고 금액이 맞으면 주문을 마저 처리하고, 금액이 다르거나 주문이
+  버려졌거나 다른 결제로 끝났으면 보통 취소로 돌려준다(망취소는 10분까지만 된다).
+- 결과를 모르는 결제가 남은 주문은 다시 결제하지 못한다(409). 다만 고객이 새 주문을 만들어 결제하는 것은 막지 않아, 대사가 돌 때까지 두 번
+  빠져나간 상태일 수 있다.
+- **인증 거래번호는 한 번만 쓴다**(고유 인덱스). 다른 주문에 다시 쓰면 그 번호로 나간 망취소가 앞 결제를 되돌릴 수 있다.
+- 결제창 두 개가 함께 승인되면 주문 행을 잠근 뒤 먼저 저장된 것만 남기고 다른 하나는 망취소한다.
+
+# 이니시스에서 알아 둘 것
+
+- **결제창 해시는 SHA-512 바이트를 Base64 로 적은 값이다.** 16진수 글자를 Base64 로 바꾸면 틀린다. 기술지원이 공개한 검산 값을 단위 테스트에
+  넣었다.[^inicis-community]
+- **인증 거래번호와 승인 거래번호가 다르다.** 승인 · 망취소는 인증 거래번호, 취소 · 조회는 승인 거래번호다.
+- **센터 이름(`P_IDCNAME`)은 고객 브라우저를 거쳐 온다.** 매뉴얼에 적힌 값(fc · ks, 스테이징 stg)만 주소에 쓴다.
+- **취소 API 에 중복 방지 키가 없다.** 응답을 못 받은 취소는 거래조회로 먼저 확인한다.
+- **「주문번호 중복방지」 계약은 실제 결제를 열기 전에 꼭 있어야 한다.** 없으면 승인 응답을 통째로 놓친 결제를 주문번호로 찾을 수 없어 사람이
+  가맹점관리자에서 확인해야 한다. 계약한 뒤 `INICIS_ORDER_ID_INQUIRY=true` 로 켠다.
+- 승인 응답의 모양(JSON · key=value)이 매뉴얼에 없어 둘 다 읽는다.[^inicis-manual]
+- 테스트 상점아이디로도 실제로 결제되고 그날 자정 전에 자동 취소된다. 최소 결제 금액은 1,000원이다.
+
+# 아직 없는 것
+
+- controller. `P_NEXT_URL` 은 이니시스가 고객 브라우저로 부르므로 인증 없이 열고, 모르는 칸이 와도 막지 않아야 한다.
+- 취소된 주문의 환불과 재시도, 결제 대기 유효 시간, 대사 3회 실패 · 망취소 때의 알림.
+- 결제창 값 가운데 iOS 앱으로 돌아올 `app_scheme` 과 창 닫기 주소 `P_CLOSE_URL` — 앱을 만들 때 더한다.
+- 간편결제 화면을 바로 여는 코드(`d_easypay`) — 공개 문서에 없어 계약 뒤 받는다. 그 전에는 결제창에서 고객이 고른다.
+- 면세 금액(`P_TAX` · `P_TAXFREE`) — 「부가세 업체정함」 계약이 있어야 보낼 수 있다.
+- **실제 이니시스와 통신해 보지 않았다.** 상점아이디 · 키를 받으면 스테이징에서 먼저 확인한다 — 승인 응답의 모양, 망취소한 거래를 조회하면
+  취소(1) · 거래없음(9) · 오류 중 무엇이 오는지(오류면 대사가 끝내지 못한다), 다른 주문번호로 보낸 망취소를 거절하는지.
+
+[^payments-service]: PaymentsService
+[^inicis-client]: InicisClient
+[^payments-migration]: 픽업오더 결제 표
+[^inicis-manual]: KG이니시스 INIpay PRO 매뉴얼
+[^inicis-community]: KG이니시스 기술지원 공식 질문 게시판
