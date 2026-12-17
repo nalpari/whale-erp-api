@@ -26,6 +26,8 @@ import {
 /** 장바구니 최대 줄 수 (S-MDCART). */
 const MAX_LINES = 20;
 const DEFAULT_MIN_PICKUP_MINUTES = 5;
+/** 이니시스 결제창의 최소 결제 금액(원). */
+const MIN_PAYMENT_AMOUNT = 1000;
 
 /** 주문자 — 고객 표가 생기기 전이라 부르는 쪽이 이름 · 휴대전화번호를 준다. */
 export type OrderCustomer = { customerId: number; name: string; phone: string };
@@ -192,7 +194,7 @@ export class OrdersService {
   }
 
   /**
-   * 결제가 승인된 주문을 접수대기로 넘긴다 (S-OCAPPR) — 번호 발급 · 이력 · 새 주문 이벤트를 한 트랜잭션에 남긴다.
+   * 결제가 승인된 주문을 접수대기로 넘긴다 (S-OCAPPR) — 번호 발급 · 이력 · 새 주문 이벤트를 부르는 쪽의 트랜잭션에 남긴다.
    * 승인된 뒤라 점포 · 품절은 다시 보지 않는다. 같은 주문으로 다시 부르면 처음 결과를 준다.
    *
    * 승인 요청 사이에 버려진 주문이면 409 PAID_ORDER_ABANDONED 다 — 돈은 빠져나갔으므로 부르는 쪽이 반드시 망취소한다.
@@ -202,66 +204,65 @@ export class OrdersService {
    * @param paidAt 고객이 PG 인증을 마친 결과가 서버에 도착한 시각 — 영업일 · 도착 예정 시각의 기준이다
    */
   async completePayment(
+    tx: Prisma.TransactionClient,
     customerId: number,
     orderId: number,
     paidAt: Date,
   ): Promise<PaidOrderDto> {
-    return this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<
-        unknown[]
-      >`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${orderId} AND customer_id = ${customerId} FOR UPDATE`;
-      if (!locked.length) throw notFound();
-      const order = await tx.pickupOrder.findUniqueOrThrow({
-        where: { pickupOrderId: orderId },
-      });
-      if (order.status === 'PAYMENT_FAILED')
-        throw conflict(
-          'PAID_ORDER_ABANDONED',
-          '다른 곳에서 결제를 다시 시작해 이 결제는 취소됩니다.',
-        );
-      if (order.status !== 'PAYMENT_PENDING') return toPaidOrder(order);
-
-      const { storeId } = order;
-      const setting = await tx.pickupStoreSetting.findUniqueOrThrow({
-        where: { storeId },
-      });
-      const numbers = await this.issueNumbers(tx, setting, paidAt);
-      const now = new Date();
-      const status = 'WAITING_ACCEPTANCE';
-      await tx.pickupOrderStatusHistory.create({
-        data: {
-          pickupOrderId: orderId,
-          fromStatus: order.status,
-          toStatus: status,
-          actor: 'SYSTEM',
-          changedAt: now,
-        },
-      });
-      await tx.pickupOrderEvent.create({
-        data: {
-          pickupOrderId: orderId,
-          storeId,
-          kind: 'ORDER_CREATED',
-          status,
-          createdAt: now,
-        },
-      });
-      const after = (from: Date, minutes: number) =>
-        new Date(from.getTime() + minutes * 60_000);
-      return toPaidOrder(
-        await tx.pickupOrder.update({
-          where: { pickupOrderId: orderId },
-          data: {
-            status,
-            ...numbers,
-            paidAt,
-            arrivalAt: after(paidAt, order.pickupMinutes),
-            autoCancelAt: after(now, setting.autoCancelMinutes),
-            updatedAt: nextUpdatedAt(order.updatedAt, now),
-          },
-        }),
-      );
+    const locked = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${orderId} AND customer_id = ${customerId} FOR UPDATE`;
+    if (!locked.length) throw notFound();
+    const order = await tx.pickupOrder.findUniqueOrThrow({
+      where: { pickupOrderId: orderId },
     });
+    if (order.status === 'PAYMENT_FAILED')
+      throw conflict(
+        'PAID_ORDER_ABANDONED',
+        '다른 곳에서 결제를 다시 시작해 이 결제는 취소됩니다.',
+      );
+    if (order.status !== 'PAYMENT_PENDING') return toPaidOrder(order);
+
+    const { storeId } = order;
+    const setting = await tx.pickupStoreSetting.findUniqueOrThrow({
+      where: { storeId },
+    });
+    const numbers = await this.issueNumbers(tx, setting, paidAt);
+    const now = new Date();
+    const status = 'WAITING_ACCEPTANCE';
+    await tx.pickupOrderStatusHistory.create({
+      data: {
+        pickupOrderId: orderId,
+        fromStatus: order.status,
+        toStatus: status,
+        actor: 'SYSTEM',
+        changedAt: now,
+      },
+    });
+    await tx.pickupOrderEvent.create({
+      data: {
+        pickupOrderId: orderId,
+        storeId,
+        kind: 'ORDER_CREATED',
+        status,
+        createdAt: now,
+      },
+    });
+    const after = (from: Date, minutes: number) =>
+      new Date(from.getTime() + minutes * 60_000);
+    return toPaidOrder(
+      await tx.pickupOrder.update({
+        where: { pickupOrderId: orderId },
+        data: {
+          status,
+          ...numbers,
+          paidAt,
+          arrivalAt: after(paidAt, order.pickupMinutes),
+          autoCancelAt: after(now, setting.autoCancelMinutes),
+          updatedAt: nextUpdatedAt(order.updatedAt, now),
+        },
+      }),
+    );
   }
 
   private async inspect(
@@ -305,6 +306,8 @@ export class OrdersService {
       issues.push('PICKUP_MINUTES_UNAVAILABLE');
     if (request.lines.length > MAX_LINES) issues.push('CART_FULL');
     if (paymentAmount === 0) issues.push('ZERO_AMOUNT');
+    else if (paymentAmount !== null && paymentAmount < MIN_PAYMENT_AMOUNT)
+      issues.push('BELOW_MINIMUM_AMOUNT');
 
     return {
       store,
@@ -374,7 +377,7 @@ export class OrdersService {
 }
 
 /** 결제가 끝난 주문에는 번호 · 도착 예정 시각이 늘 있다(CHECK pickup_orders_paid_check). */
-function toPaidOrder(order: {
+export function toPaidOrder(order: {
   pickupOrderId: number;
   orderNumber: string | null;
   pickupNumber: number | null;
