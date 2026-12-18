@@ -34,6 +34,7 @@ import type {
 import { scheduleError, type Choice } from './schedule-rules';
 import {
   buildStoreProductRow,
+  isHqLiveCategory,
   productRowInclude,
   type RowContext,
 } from './store-product-rows';
@@ -418,6 +419,7 @@ export class StoreProductsService {
       where: categoryListWhere(bpCodeId, list),
       select: {
         name: true,
+        isActive: true,
         categories: {
           where: { depth: 1 },
           orderBy: BY_ORDER,
@@ -429,17 +431,22 @@ export class StoreProductsService {
       },
     });
     type Node = Prisma.CategoryGetPayload<{ select: typeof node }>;
+    const listActive = { isActive: categoryList?.isActive ?? false };
     const itemOf = (
       c: Node,
-      parentCategoryId: number | null,
+      parent: Node | null,
       productCount: number | null,
     ): StoreCategoryDto => ({
       categoryId: c.categoryId,
-      parentCategoryId,
-      depth: parentCategoryId === null ? 1 : 2,
+      parentCategoryId: parent?.categoryId ?? null,
+      depth: parent ? 2 : 1,
       name: c.name,
       productCount,
-      isHqActive: c.isActive,
+      isHqActive: isHqLiveCategory({
+        isActive: c.isActive,
+        categoryList: listActive,
+        parentCategory: parent,
+      }),
       isUsed: c.storeCategorySettings[0]?.isUsed ?? true,
     });
     return {
@@ -457,9 +464,7 @@ export class StoreProductsService {
             null,
             children.length ? null : parent._count.categoryProducts,
           ),
-          ...children.map((c) =>
-            itemOf(c, parent.categoryId, c._count.categoryProducts),
-          ),
+          ...children.map((c) => itemOf(c, parent, c._count.categoryProducts)),
         ],
       ),
     };
@@ -472,10 +477,10 @@ export class StoreProductsService {
     storeId: number,
     dto: SaveStoreCategoriesDto,
   ): Promise<void> {
+    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
     const categories = dto.categories ?? [];
     if (dto.isCategoryUsed === undefined && !categories.length)
       throw new BadRequestException(NOTHING_TO_SAVE);
-    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
     if (store.storeStatusCode === CLOSED)
       throw new ConflictException(CLOSED_READ_ONLY);
     const { list } = await this.appliedList(
@@ -491,10 +496,15 @@ export class StoreProductsService {
             categoryId: { in: categories.map((c) => c.categoryId) },
             categoryList: categoryListWhere(bpCodeId, list),
           },
-          select: { categoryId: true, isActive: true },
+          select: {
+            categoryId: true,
+            isActive: true,
+            categoryList: { select: { isActive: true } },
+            parentCategory: { select: { isActive: true } },
+          },
         });
         const isActiveOf = new Map(
-          found.map((c) => [c.categoryId, c.isActive]),
+          found.map((c) => [c.categoryId, isHqLiveCategory(c)]),
         );
         if (categories.some((c) => !isActiveOf.has(c.categoryId)))
           throw new BadRequestException(CATEGORY_NOT_FOUND);

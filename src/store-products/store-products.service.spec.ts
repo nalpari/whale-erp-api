@@ -600,9 +600,34 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
       },
     ]);
     prisma.productList.findFirst.mockResolvedValue(list());
+    const on = { isActive: true };
     tx.category.findMany.mockResolvedValue([
-      { categoryId: 31, isActive: true },
-      { categoryId: 32, isActive: false },
+      {
+        categoryId: 31,
+        isActive: true,
+        categoryList: on,
+        parentCategory: null,
+      },
+      {
+        categoryId: 32,
+        isActive: false,
+        categoryList: on,
+        parentCategory: null,
+      },
+      // 자기는 켜져 있어도 상위가 꺼졌다
+      {
+        categoryId: 33,
+        isActive: true,
+        categoryList: on,
+        parentCategory: { isActive: false },
+      },
+      // 카테고리 리스트가 꺼졌다
+      {
+        categoryId: 34,
+        isActive: true,
+        categoryList: { isActive: false },
+        parentCategory: null,
+      },
     ]);
     tx.storeProductList.updateMany.mockResolvedValue({ count: 1 });
   });
@@ -626,6 +651,7 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
     it('노출 순서 — 1단계 다음 그 아래 2단계, 2단계가 있는 1단계의 상품 수는 null, 설정이 없으면 사용', async () => {
       prisma.categoryList.findFirst.mockResolvedValue({
         name: '겨울 카테고리',
+        isActive: true,
         categories: [
           category(10, {
             children: [
@@ -683,6 +709,31 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
       expect(prisma.categoryList.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({ where: { bpCodeId: 7, productListId: 6 } }),
       );
+    });
+
+    it('본사 사용은 상품 노출과 같다 — 상위가 꺼지면 하위도, 카테고리 리스트가 꺼지면 모두 false', async () => {
+      const tree = (isActive: boolean) => ({
+        name: '겨울 카테고리',
+        isActive,
+        categories: [
+          category(10, { isActive: false, children: [category(11)] }),
+          category(20, { children: [] }),
+        ],
+      });
+      prisma.categoryList.findFirst.mockResolvedValue(tree(true));
+      const hq = async () =>
+        (await read()).items.map((i) => [i.categoryId, i.isHqActive]);
+      await expect(hq()).resolves.toEqual([
+        [10, false],
+        [11, false],
+        [20, true],
+      ]);
+      prisma.categoryList.findFirst.mockResolvedValue(tree(false));
+      await expect(hq()).resolves.toEqual([
+        [10, false],
+        [11, false],
+        [20, false],
+      ]);
     });
 
     it('표준은 표준 카테고리 · isCategoryUsed null, 카테고리 리스트가 없으면 빈 목록', async () => {
@@ -754,6 +805,29 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
         message: '본사에서 미사용으로 둔 분류입니다.',
       });
       expect(tx.storeCategorySetting.createMany).not.toHaveBeenCalled();
+    });
+
+    it.each([33, 34])(
+      '상위 · 카테고리 리스트가 꺼진 분류 %i 도 켜면 400, 끄기는 된다',
+      async (categoryId) => {
+        await expect(
+          save({ categories: [{ categoryId, isUsed: true }] }),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: '본사에서 미사용으로 둔 분류입니다.',
+        });
+        await expect(
+          save({ categories: [{ categoryId, isUsed: false }] }),
+        ).resolves.toBeUndefined();
+      },
+    );
+
+    it('관리 범위 밖 점포는 본문이 비어도 404', async () => {
+      scope.getManageableStores.mockResolvedValue({
+        roleTypeCode: 'BM',
+        stores: [],
+      });
+      await expect(save({})).rejects.toMatchObject({ status: 404 });
     });
 
     it('표준 상품 리스트에 isCategoryUsed 를 보내면 400', async () => {

@@ -91,6 +91,19 @@ export type RowProduct = Prisma.ProductGetPayload<{
   include: ReturnType<typeof productRowInclude>;
 }>;
 
+/** 본사 기준으로 살아 있는 분류 — 분류 · 카테고리 리스트 · 상위가 모두 활성. 상품 노출 · 점포 분류 화면이 같이 쓴다 */
+export function isHqLiveCategory(c: {
+  isActive: boolean;
+  categoryList: { isActive: boolean };
+  parentCategory: { isActive: boolean } | null;
+}): boolean {
+  return (
+    c.isActive &&
+    c.categoryList.isActive &&
+    (c.parentCategory?.isActive ?? true)
+  );
+}
+
 export type RowContext = {
   list: { isStandard: boolean; isActive: boolean; isDeleted: boolean };
   /** 점포-상품 리스트 매핑 — 표준 상품 리스트는 null */
@@ -133,12 +146,7 @@ export function buildStoreProductRow(
   const promotionAmount = ctx.promotion && amountOf(ctx.promotion.priceListId);
 
   const categories = product.categoryProducts.map((c) => c.category);
-  const hqLive = categories.filter(
-    (c) =>
-      c.isActive &&
-      c.categoryList.isActive &&
-      (!c.parentCategory || c.parentCategory.isActive),
-  );
+  const hqLive = categories.filter(isHqLiveCategory);
   const own = settingOf(null);
   const { isStandard } = ctx.list;
   const visibility = visibilityOf({
