@@ -13,6 +13,7 @@ import { addDays, kstToday } from '../src/staff-members/kst-date';
 import type {
   CopyStoreApplyResponseDto,
   StoreApplyResponseDto,
+  StoreProductRowsResponseDto,
   StoreProductStoresResponseDto,
 } from '../src/store-products/dto/store-product.response.dto';
 import { createBp, deleteBaseInfo, deleteBps } from './hq-bp';
@@ -377,5 +378,75 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       ],
       updatedAt: again.updatedAt,
     }).expect(400);
+  });
+
+  it('같은 리스트를 두 기간에 걸면 가격이 기준일을 따른다', async () => {
+    const priceOf = async (name: string, basePriceAmount: number) => {
+      const { priceListId } = await prisma.priceList.create({
+        data: {
+          bpCodeId,
+          productListId: summer,
+          priceListType: 'GENERAL',
+          name,
+          createdBy: by,
+        },
+      });
+      await prisma.priceListItem.create({
+        data: {
+          priceListId,
+          productId: latte,
+          basePriceAmount,
+          createdBy: by,
+        },
+      });
+      return priceListId;
+    };
+    const [first, second] = [
+      await priceOf('첫 기간', 2500),
+      await priceOf('둘째 기간', 2000),
+    ];
+    const { choices, updatedAt } = await applyOf(mapped);
+    const standard = choices.find((c) => c.isStandard)!.productListId;
+    const period = (from: number, to: number, generalPriceListId: number) => ({
+      productListId: summer,
+      startDate: day(from),
+      endDate: day(to),
+      generalPriceListId,
+    });
+    await call('put', `/store-products/${mapped}`, {
+      base: { productListId: standard },
+      periods: [period(1, 5, first), period(10, 15, second)],
+      updatedAt,
+    }).expect(200);
+
+    const on = async (productListId: number, priceDate?: string) => {
+      const res = await call(
+        'get',
+        `/store-products/${mapped}/products?productListId=${productListId}${
+          priceDate ? `&priceDate=${priceDate}` : ''
+        }`,
+      ).expect(200);
+      const rows = res.body as StoreProductRowsResponseDto;
+      const row = rows.items.find((i) => i.productId === latte)!;
+      return [
+        rows.priceDate,
+        rows.priceSchedule?.generalPriceListName,
+        row.priceAmount,
+      ];
+    };
+    // 빼면 첫 기간의 시작일
+    expect(await on(summer)).toEqual([day(1), '첫 기간', 2500]);
+    expect(await on(summer, day(5))).toEqual([day(5), '첫 기간', 2500]);
+    expect(await on(summer, day(15))).toEqual([day(15), '둘째 기간', 2000]);
+    // 걸려 있지 않은 날은 표준가격
+    expect(await on(summer, day(7))).toEqual([day(7), undefined, 3000]);
+    // 기본 리스트는 오늘, 다른 기간에 덮인 날은 걸려 있지 않다
+    expect(await on(standard)).toEqual([day(0), null, 3000]);
+    expect(await on(standard, day(10))).toEqual([day(10), undefined, 3000]);
+    const path = `/store-products/${mapped}`;
+    await call(
+      'get',
+      `${path}/products?productListId=${summer}&priceDate=2026-02-30`,
+    ).expect(400);
   });
 });

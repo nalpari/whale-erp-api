@@ -4,16 +4,16 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T09:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T08:16:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-18T09:00:00Z
+    last_modified: 2026-12-18T08:16:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
-    title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)
-    last_modified: 2026-12-18T09:00:00Z
+    title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 고르기(priceScheduleOn)
+    last_modified: 2026-12-18T08:16:00Z
   - id: copy-rules
     resource: ../../src/store-products/copy-rules.ts
     title: 복사할 점포 적용 줄 고르기(매핑 안 된 기간 줄 빼기 · 기본 줄 표준으로)
@@ -29,11 +29,11 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-18T09:00:00Z
+    last_modified: 2026-12-18T08:16:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 여덟과 메뉴 권한
-    last_modified: 2026-12-18T09:00:00Z
+    last_modified: 2026-12-18T08:16:00Z
   - id: migration
     resource: ../../prisma/migrations/20261218023525_team1_store_products_menu/migration.sql
     title: 메뉴 「점포 상품 관리」와 PM000001 · BM000001 권한
@@ -41,7 +41,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-18T09:00:00Z
+    last_modified: 2026-12-18T08:16:00Z
 ---
 
 # Routes
@@ -55,7 +55,7 @@ menu. Rules marked "가맹 역할도 된다" below apply once that is done.
 | `GET /store-products/stores` | read | scope | stores in the caller's scope, 본사 excluded, 폐점 included, 직영 first then name, then id. Declared before `:storeId` |
 | `GET /store-products/:storeId` | read | scope | 점포 적용 — the base (DEFAULT) row, period rows by start date, and `choices` (standard first, then mapped active lists by name), `updatedAt` |
 | `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store or a stale `updatedAt` |
-| `GET /store-products/:storeId/products?productListId=` | read | scope | that list's products with price, visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
+| `GET /store-products/:storeId/products?productListId=&priceDate=` | read | scope | that list's products with price on 가격 기준일 (below), visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
 | `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | sold-out and per-channel on-sale, up to 1,000 lines; 409 for 폐점 |
 | `GET /store-products/:storeId/categories?productListId=` | read | scope | the list's category tree (standard → 표준 카테고리) and this store's use |
 | `PUT /store-products/:storeId/categories` | update | 가맹 역할도 된다 | category use and the list-level 「카테고리 사용」 |
@@ -71,8 +71,27 @@ schedule row names it. The one exception is old data without a DEFAULT row: then
 The products, categories and sales routes all go through that one check (`appliedList`), so a list that is mapped
 (`store_product_lists`) but not scheduled is 400 there.
 
-Prices follow the first row that names the list (DEFAULT first, else the earliest period): promotion → general → standard
-price, 0 meaning free. The CHECK `price_lists_price_list_type_fields` guarantees a promotion has dates and a general list has none, so
+# 가격 기준일 (`priceDate`)
+
+One list can be scheduled in several periods with different price lists, so the products route prices **one day**
+(user decision 2026-12-18; before that it used the first row naming the list, hiding the other periods' prices).
+`priceScheduleOn` picks the row:
+
+- The period containing the day (both ends included) beats the base row. If old data has overlapping periods, the later start
+  wins, then the larger id. This repeats `scheduleOn` (`src/base-info/store-schedule.ts`), which 픽업 uses and which queries
+  the database for one day — **change both together**.
+- Without `priceDate` the server uses today (KST) when the list is the store's base, otherwise the start of the list's first
+  period, even a past one. The response's `priceDate` is the day actually used. A malformed or impossible date is 400.
+- `priceSchedule` is that row (role, dates, price list names). It is **null when the list is not in use that day** — another
+  period covers it, or it falls between its own periods. The products are still returned, at the standard price
+  (`priceSource: STANDARD`) with no promotion (user decision 2026-12-18), so a standard price alone does not mean the list applies.
+- `promotion` is given only when `priceDate` is inside the promotion's own period, while `promotion.status` is judged by
+  **today**: a future `priceDate` can return a `SCHEDULED` promotion. `priceSchedule.promotionPriceListName` is the row's
+  choice and stays even outside the promotion's period.
+- Sold-out, channels, visibility and options do not depend on the date. The categories route takes no `priceDate` (400).
+- Only the saved 점포 적용 counts, not an unsaved draft on the screen.
+
+The general price is the general list's amount, else the standard price; 0 means free. The CHECK `price_lists_price_list_type_fields` guarantees a promotion has dates and a general list has none, so
 the general list's period never matters.
 
 # Saving 점포 적용
@@ -150,6 +169,8 @@ The unit specs sit beside each file. `test/store-products-db.e2e-spec.ts` runs t
 run on an in-memory PGlite socket server (`pglite-server --port=… --extensions=@electric-sql/pglite/contrib/btree_gist:btree_gist`).
 - Set the timezone with `SET TimeZone TO 'UTC'` on that server. It has one shared backend, so `ALTER DATABASE … SET timezone` does
   not reach the app's session, and the boot check refuses with 'Etc/GMT-9'.
+- Give the server `--max-connections=20`. The products query loads its relations in parallel, and with 4 connections it hangs or
+  fails with `ConnectionClosed`.
 - Run `prisma migrate deploy` with `?sslmode=disable` in the URL. Without it the CLI reports P1001.
 
 Two things the e2e cannot show:

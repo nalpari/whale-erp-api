@@ -89,3 +89,46 @@ export function scheduleError(
       return '기간 상품 리스트끼리 기간이 겹칩니다.';
   return null;
 }
+
+type DatedSchedule = Pick<
+  SavedSchedule,
+  'listRole' | 'productListId' | 'startDate' | 'endDate'
+> & { productListScheduleId: number };
+
+/**
+ * 가격 기준일에 이 상품 리스트가 걸려 있는가와 그 줄. 그 날을 품은 기간 줄이 기본 줄보다 먼저고, 겹치면 늦게 시작한 줄이다
+ * (픽업의 base-info/store-schedule scheduleOn 과 같은 규칙 — 그쪽이 바뀌면 같이 바꾼다). 기본 줄이 없는 옛 데이터는 표준을
+ * 기본으로 본다(isApplied 인데 schedule 은 null). 기준일을 빼면 기본 리스트는 오늘, 기간 리스트는 첫 기간의 시작일.
+ * 이 점포에 적용된 리스트만 넘긴다.
+ */
+export function priceScheduleOn<T extends DatedSchedule>(
+  schedules: T[],
+  list: { productListId: number; isStandard: boolean },
+  today: string,
+  priceDate?: string,
+): {
+  priceDate: string;
+  isApplied: boolean;
+  schedule: T | null;
+} {
+  const isThis = (s: T) => s.productListId === list.productListId;
+  const base = schedules.find((s) => s.listRole === 'DEFAULT');
+  const isBase = base ? isThis(base) : list.isStandard;
+  const periods = schedules
+    .filter((s) => s.listRole === 'PERIOD')
+    .sort(
+      (a, b) =>
+        a.startDate!.localeCompare(b.startDate!) ||
+        a.productListScheduleId - b.productListScheduleId,
+    );
+  const date = priceDate ?? (isBase ? today : periods.find(isThis)!.startDate!);
+  const period = periods.findLast(
+    (s) => s.startDate! <= date && date <= s.endDate!,
+  );
+  const isApplied = period ? isThis(period) : isBase;
+  return {
+    priceDate: date,
+    isApplied,
+    schedule: (isApplied && (period ?? base)) || null,
+  };
+}

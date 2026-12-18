@@ -35,7 +35,7 @@ import type {
   StoreProductStoresResponseDto,
 } from './dto/store-product.response.dto';
 import { copySchedules, type CopyRow } from './copy-rules';
-import { scheduleError, type Choice } from './schedule-rules';
+import { priceScheduleOn, scheduleError, type Choice } from './schedule-rules';
 import {
   buildStoreProductRow,
   isHqLiveCategory,
@@ -73,6 +73,7 @@ const BY_ORDER = [
 const PRICE_LIST_SELECT = {
   select: {
     priceListId: true,
+    name: true,
     isDeleted: true,
     startDate: true,
     endDate: true,
@@ -232,27 +233,38 @@ export class StoreProductsService {
 
   /**
    * 점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품, 가격 · 노출 · 품절 · 판매 채널 · 옵션 줄.
-   * 가격은 그 리스트가 걸린 첫 줄(기본 먼저, 없으면 시작일이 가장 이른 기간 줄)의 가격 리스트로 셈한다.
+   * 가격은 가격 기준일에 걸린 줄의 가격 리스트로 셈하고(priceScheduleOn), 그 날 이 리스트가 걸려 있지 않으면 표준가격이다.
    */
   async products(
     callerId: number,
     bp: TargetBpContext,
     storeId: number,
     productListId: number,
+    requestedDate?: string,
   ): Promise<StoreProductRowsResponseDto> {
     const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
-    const { list, schedule } = await this.appliedList(
+    const { list, schedules } = await this.appliedList(
       bpCodeId,
       storeId,
       productListId,
     );
-    const general = schedule?.generalPriceList;
-    const promotion = schedule?.promotionPriceList;
-    const generalPriceListId =
-      general && !general.isDeleted ? general.priceListId : null;
     const today = dateOnly(kstToday());
+    const { priceDate, isApplied, schedule } = priceScheduleOn(
+      schedules.map((s) => ({
+        ...s,
+        startDate: dateOnly(s.startDate),
+        endDate: dateOnly(s.endDate),
+      })),
+      list,
+      today,
+      requestedDate,
+    );
+    const general = livePriceList(schedule?.generalPriceList);
+    const promotion = livePriceList(schedule?.promotionPriceList);
+    const generalPriceListId = general?.priceListId ?? null;
     const promotionCtx: RowContext['promotion'] =
-      promotion && !promotion.isDeleted
+      // 기준일이 프로모션 기간 안일 때만. 상태(status)는 오늘 기준
+      promotion && promotionStatusOf(promotion, priceDate) === 'ONGOING'
         ? {
             priceListId: promotion.priceListId,
             // 프로모션은 DB CHECK(price_lists_price_list_type_fields)로 기간이 늘 있다
@@ -282,6 +294,16 @@ export class StoreProductsService {
     return {
       productListId,
       isStandard: list.isStandard,
+      priceDate,
+      priceSchedule: isApplied
+        ? {
+            listRole: schedule?.listRole ?? 'DEFAULT',
+            startDate: schedule?.startDate ?? null,
+            endDate: schedule?.endDate ?? null,
+            generalPriceListName: general?.name ?? null,
+            promotionPriceListName: promotion?.name ?? null,
+          }
+        : null,
       serviceCodes: SALES_SERVICES,
       items: products.map((product) => buildStoreProductRow(product, ctx)),
     };
@@ -726,8 +748,8 @@ export class StoreProductsService {
   }
 
   /**
-   * 이 점포에 적용된 상품 리스트(그 점포 스케줄 줄의 리스트)와 그 리스트가 걸린 첫 줄 — 기본 먼저, 없으면 시작일이 가장 이른
-   * 기간 줄. 기본 줄이 없는 옛 데이터는 표준 상품 리스트가 적용된 것으로 본다(점포 적용 조회와 같다). 아니면 400.
+   * 이 점포에 적용된 상품 리스트(그 점포 스케줄 줄의 리스트)와 그 점포의 스케줄 줄 전부. 기본 줄이 없는 옛 데이터는 표준 상품
+   * 리스트가 적용된 것으로 본다(점포 적용 조회와 같다). 아니면 400.
    */
   private async appliedList(
     bpCodeId: number,
@@ -737,15 +759,12 @@ export class StoreProductsService {
     const [schedules, list] = await Promise.all([
       this.prisma.productListSchedule.findMany({
         where: { storeId },
-        // 기본 줄이 먼저(enum 순서), 기간 줄은 시작일순
-        orderBy: [
-          { listRole: 'asc' },
-          { startDate: 'asc' },
-          { productListScheduleId: 'asc' },
-        ],
         select: {
+          productListScheduleId: true,
           listRole: true,
           productListId: true,
+          startDate: true,
+          endDate: true,
           generalPriceList: PRICE_LIST_SELECT,
           promotionPriceList: PRICE_LIST_SELECT,
         },
@@ -764,12 +783,14 @@ export class StoreProductsService {
         },
       }),
     ]);
-    const schedule = schedules.find((s) => s.productListId === productListId);
     const isFallback =
       !schedules.some((s) => s.listRole === 'DEFAULT') && !!list?.isStandard;
-    if (!list || (!schedule && !isFallback))
+    const isScheduled = schedules.some(
+      (s) => s.productListId === productListId,
+    );
+    if (!list || (!isScheduled && !isFallback))
       throw new BadRequestException(NOT_APPLIED);
-    return { list, schedule };
+    return { list, schedules };
   }
 
   /** 탭 BP 의 관리 범위 안 점포(본사 아님)와 호출자의 권한 유형 — 아니면 404. */
@@ -1035,6 +1056,13 @@ async function copySales(
   );
   if (services.length)
     await tx.storeProductServiceSetting.createMany({ data: services });
+}
+
+/** 지운 가격 리스트는 쓰지 않는다 */
+function livePriceList<T extends { isDeleted: boolean }>(
+  list: T | null | undefined,
+): T | null {
+  return list && !list.isDeleted ? list : null;
 }
 
 /** 그 상품 리스트의 카테고리 리스트 — 표준 상품 리스트는 BP 의 표준 카테고리 */

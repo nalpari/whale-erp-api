@@ -1,5 +1,7 @@
 import type { AdminScopeService } from '../admin-scope/admin-scope.service';
+import { dateOnly } from '../common/date-only';
 import type { PrismaService } from '../prisma/prisma.service';
+import { kstToday } from '../staff-members/kst-date';
 import type {
   SaveStoreApplyDto,
   StoreProductSettingInputDto,
@@ -230,6 +232,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
   });
   const priceList = (priceListId: number, over = {}) => ({
     priceListId,
+    name: `가격${priceListId}`,
     isDeleted: false,
     startDate: null,
     endDate: null,
@@ -256,8 +259,8 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
   });
 
   describe('products', () => {
-    const rows = (productListId = 6) =>
-      service.products(1, bp, 3, productListId);
+    const rows = (productListId = 6, priceDate?: string) =>
+      service.products(1, bp, 3, productListId, priceDate);
 
     it('그 점포 스케줄 줄의 리스트가 아니면 400', async () => {
       prisma.productListSchedule.findMany.mockResolvedValue([
@@ -290,6 +293,14 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
           'PICK_UP_ORDER',
           'QR_ORDER',
         ],
+        priceDate: dateOnly(kstToday()),
+        priceSchedule: {
+          listRole: 'DEFAULT',
+          startDate: null,
+          endDate: null,
+          generalPriceListName: null,
+          promotionPriceListName: null,
+        },
         items: [],
       });
       // 표준이면 BP 의 모든 단위 상품
@@ -309,7 +320,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       );
     });
 
-    it('그 리스트의 첫 줄(DEFAULT 먼저)의 가격 리스트로 셈하고, 리스트 상품만 읽는다', async () => {
+    it('기준일에 걸린 줄의 가격 리스트로 셈하고, 리스트 상품만 읽는다', async () => {
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
           listRole: 'DEFAULT',
@@ -323,7 +334,17 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
         {
           listRole: 'PERIOD',
           productListId: 6,
+          startDate: new Date('2027-01-01T00:00:00Z'),
+          endDate: new Date('2027-01-31T00:00:00Z'),
           generalPriceList: priceList(21),
+          promotionPriceList: null,
+        },
+        {
+          listRole: 'PERIOD',
+          productListId: 8,
+          startDate: new Date('2027-02-01T00:00:00Z'),
+          endDate: new Date('2027-02-28T00:00:00Z'),
+          generalPriceList: null,
           promotionPriceList: null,
         },
       ]);
@@ -345,7 +366,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
           productOptionSets: [],
         },
       ]);
-      const result = await rows();
+      const result = await rows(6, '2026-12-31');
       const query = productQuery();
       expect(query.where).toEqual({
         bpCodeId: 7,
@@ -362,6 +383,41 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
           startDate: '2026-12-01',
           endDate: '2026-12-31',
         },
+      });
+      expect(result).toMatchObject({
+        priceDate: '2026-12-31',
+        priceSchedule: {
+          listRole: 'DEFAULT',
+          startDate: null,
+          endDate: null,
+          generalPriceListName: '가격11',
+          promotionPriceListName: '가격12',
+        },
+      });
+
+      // 프로모션 기간 밖 — 줄은 같고 프로모션만 빠진다
+      const outside = await rows(6, '2026-11-30');
+      expect(outside.priceSchedule?.promotionPriceListName).toBe('가격12');
+      expect(outside.items[0]).toMatchObject({
+        priceAmount: 2500,
+        promotion: null,
+      });
+
+      // 같은 리스트의 기간 줄
+      expect((await rows(6, '2027-01-01')).priceSchedule).toEqual({
+        listRole: 'PERIOD',
+        startDate: '2027-01-01',
+        endDate: '2027-01-31',
+        generalPriceListName: '가격21',
+        promotionPriceListName: null,
+      });
+
+      // 다른 기간 리스트가 걸린 날 — 상품 줄은 나가고 표준가격이다
+      expect(await rows(6, '2027-02-01')).toMatchObject({
+        priceSchedule: null,
+        items: [
+          { priceAmount: 3000, priceSource: 'STANDARD', promotion: null },
+        ],
       });
     });
 

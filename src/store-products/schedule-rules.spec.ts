@@ -3,6 +3,7 @@ import {
   type Choice,
   type SavedSchedule,
   type ScheduleInput,
+  priceScheduleOn,
 } from './schedule-rules';
 
 describe('scheduleError', () => {
@@ -222,5 +223,113 @@ describe('scheduleError', () => {
         ]),
       ).toBe('종료일은 시작일 이후로 골라 주세요.');
     });
+  });
+});
+
+describe('priceScheduleOn', () => {
+  const today = '2026-12-18';
+  const base = (productListId: number) => ({
+    productListScheduleId: 1,
+    listRole: 'DEFAULT' as const,
+    productListId,
+    startDate: null,
+    endDate: null,
+  });
+  const period = (
+    productListScheduleId: number,
+    productListId: number,
+    startDate: string,
+    endDate: string,
+  ) => ({
+    productListScheduleId,
+    listRole: 'PERIOD' as const,
+    productListId,
+    startDate,
+    endDate,
+  });
+  const standard = { productListId: 5, isStandard: true };
+  const summer = { productListId: 6, isStandard: false };
+  // 여름이 두 번, 사이에 겨울
+  const rows = [
+    base(5),
+    period(2, 6, '2026-12-01', '2026-12-05'),
+    period(3, 7, '2026-12-10', '2026-12-20'),
+    period(4, 6, '2026-12-25', '2026-12-31'),
+  ];
+
+  it.each([
+    ['2026-11-30', null],
+    ['2026-12-01', 2],
+    ['2026-12-05', 2],
+    ['2026-12-06', null],
+    ['2026-12-25', 4],
+    ['2026-12-31', 4],
+  ])('같은 리스트 기간 둘 — %s 에는 줄 %s', (date, id) => {
+    const on = priceScheduleOn(rows, summer, today, date);
+    expect(on.priceDate).toBe(date);
+    expect(on.isApplied).toBe(id !== null);
+    expect(on.schedule?.productListScheduleId ?? null).toBe(id);
+  });
+
+  it('기본 리스트는 기간이 없는 날에만, 다른 기간에 덮이면 걸려 있지 않다', () => {
+    expect(priceScheduleOn(rows, standard, today, '2026-12-07')).toMatchObject({
+      isApplied: true,
+      schedule: { productListScheduleId: 1 },
+    });
+    expect(priceScheduleOn(rows, standard, today, '2026-12-10')).toMatchObject({
+      isApplied: false,
+      schedule: null,
+    });
+  });
+
+  it('기본이면서 기간에도 걸린 리스트는 기간 줄이 먼저다', () => {
+    const on = priceScheduleOn(
+      [base(6), period(2, 6, '2026-12-01', '2026-12-31')],
+      summer,
+      today,
+    );
+    expect(on).toMatchObject({
+      priceDate: today,
+      schedule: { productListScheduleId: 2 },
+    });
+  });
+
+  it('기본 줄이 없는 옛 데이터 — 표준이 기본이고 줄은 없다', () => {
+    expect(priceScheduleOn([], standard, today)).toEqual({
+      priceDate: today,
+      isApplied: true,
+      schedule: null,
+    });
+    // 표준이 아닌 리스트는 기본이 되지 않는다
+    expect(
+      priceScheduleOn(rows.slice(1), summer, today, '2026-12-07'),
+    ).toMatchObject({ isApplied: false, schedule: null });
+  });
+
+  it('겹친 기간은 늦게 시작한 것, 시작일이 같으면 나중 줄 — 픽업(scheduleOn)과 같다', () => {
+    const overlapped = [
+      base(5),
+      period(9, 6, '2026-12-01', '2026-12-31'),
+      period(3, 7, '2026-12-10', '2026-12-20'),
+      period(4, 6, '2026-12-10', '2026-12-12'),
+    ];
+    const idOn = (date: string) =>
+      priceScheduleOn(overlapped, summer, today, date).schedule
+        ?.productListScheduleId;
+    expect(idOn('2026-12-11')).toBe(4);
+    expect(idOn('2026-12-15')).toBeUndefined();
+    expect(idOn('2026-12-21')).toBe(9);
+  });
+
+  it('기본 날짜 — 기본 리스트는 오늘, 기간 리스트는 지난 기간이어도 첫 기간의 시작일', () => {
+    expect(priceScheduleOn(rows, standard, today).priceDate).toBe(today);
+    expect(priceScheduleOn(rows, summer, today).priceDate).toBe('2026-12-01');
+    expect(
+      priceScheduleOn(
+        [base(5), period(2, 6, '2027-01-01', '2027-01-31')],
+        summer,
+        today,
+      ).priceDate,
+    ).toBe('2027-01-01');
   });
 });

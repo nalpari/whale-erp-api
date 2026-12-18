@@ -32,6 +32,7 @@ import {
   SaveStoreApplyDto,
   SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
+  StoreCategoriesQueryDto,
   StoreProductRowsQueryDto,
 } from './dto/store-product.dto';
 import {
@@ -107,20 +108,21 @@ export class StoreProductsController {
     return this.storeProducts.saveApply(user.id, bp, storeIdOf(rawId), body);
   }
 
-  /** 점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품(가격 · 노출 · 품절 · 판매 채널 · 옵션 줄). 아니면 400 */
+  /** 점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품(가격 · 노출 · 품절 · 판매 채널 · 옵션 줄). 가격은 priceDate 에 걸린 줄로. 적용에 없는 리스트는 400 */
   @Get(':storeId/products')
   @MenuPermission('read')
   products(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('storeId') rawId: string,
-    @Query() { productListId }: StoreProductRowsQueryDto,
+    @Query() { productListId, priceDate }: StoreProductRowsQueryDto,
   ): Promise<StoreProductRowsResponseDto> {
     return this.storeProducts.products(
       user.id,
       bp,
       storeIdOf(rawId),
       productListId,
+      priceDate,
     );
   }
 
@@ -146,7 +148,7 @@ export class StoreProductsController {
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('storeId') rawId: string,
-    @Query() { productListId }: StoreProductRowsQueryDto,
+    @Query() { productListId }: StoreCategoriesQueryDto,
   ): Promise<StoreCategoriesResponseDto> {
     return this.storeProducts.categories(
       user.id,

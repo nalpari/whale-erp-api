@@ -4,6 +4,8 @@ import {
   CopyStoreApplyDto,
   SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
+  StoreCategoriesQueryDto,
+  StoreProductRowsQueryDto,
 } from './store-product.dto';
 
 const errorsOf = (body: object) =>
@@ -61,6 +63,30 @@ describe('SaveStoreCategoriesDto', () => {
         categories: [{ categoryId: 1, isUsed: true }],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('StoreProductRowsQueryDto', () => {
+  const errors = (query: object) =>
+    validateSync(plainToInstance(StoreProductRowsQueryDto, query));
+
+  it('priceDate 는 빼도 되고, 형식이 다르거나 없는 날짜는 거른다', () => {
+    expect(errors({ productListId: '6' })).toEqual([]);
+    expect(errors({ productListId: '6', priceDate: '2026-12-05' })).toEqual([]);
+    for (const priceDate of ['', '20261205', '2026-02-30'])
+      expect(errors({ productListId: '6', priceDate })).not.toEqual([]);
+  });
+
+  it('분류 조회는 priceDate 를 받지 않는다', () => {
+    expect(
+      validateSync(
+        plainToInstance(StoreCategoriesQueryDto, {
+          productListId: '6',
+          priceDate: '2026-12-05',
+        }),
+        { whitelist: true, forbidNonWhitelisted: true },
+      ),
+    ).not.toEqual([]);
   });
 });
 

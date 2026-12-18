@@ -2,6 +2,7 @@
 
 ## 2026-12-18
 * **Creation**: [Store products](/api/store-products.md) — 기초정보관리 점포 상품 관리 API(`/store-products` 여덟 경로): 점포 목록, 점포 적용 조회 · 저장(저장값과 같은 줄 · 지난 기간 줄은 선택지 검사를 건너뜀), 상품 줄 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사(대상 50곳 — 재 보지 않은 값, 판매 설정은 대상에 적용되는 상품만 — 사용자 결정). 숨김 사유는 API 전용 enum `StoreProductHiddenReason`. 마이그레이션 `20261218023525_team1_store_products_menu`(메뉴 추가, PM000001 · BM000001 만 권한 — 표 변경 없음). e2e `test/store-products-db.e2e-spec.ts`. **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.
+* **Update**: [Store products](/api/store-products.md) — 상품 줄 조회에 가격 기준일(`priceDate`, 응답 `priceDate` · `priceSchedule`). 가격은 그 날 걸린 점포 적용 줄로, 걸려 있지 않으면 표준가격 · 프로모션 없음(사용자 결정). 프로모션은 기준일이 프로모션 기간 안일 때만. DB 변경 없음.
 * **Update**: [Prices](/api/prices.md) — 점포가 어느 리스트를 쓰는지는 이제 [Store products](/api/store-products.md) 의 API 가 있다.
 
 ## 2026-12-17

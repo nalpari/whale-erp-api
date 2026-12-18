@@ -79,11 +79,19 @@ export class SaveStoreApplyDto {
   updatedAt: string | null;
 }
 
-/** 점포 상품 줄 조회 — 그 점포 점포 적용(스케줄 줄)에 있는 상품 리스트 */
-export class StoreProductRowsQueryDto {
+/** 카테고리 분류 조회 — 그 점포 점포 적용(스케줄 줄)에 있는 상품 리스트 */
+export class StoreCategoriesQueryDto {
   @Type(() => Number)
   @IsId()
   productListId: number;
+}
+
+/** 점포 상품 줄 조회 — 그 점포 점포 적용(스케줄 줄)에 있는 상품 리스트와 가격 기준일 */
+export class StoreProductRowsQueryDto extends StoreCategoriesQueryDto {
+  /** 가격 기준일 YYYY-MM-DD(한국 날짜) — 빼면 기본 상품 리스트는 오늘, 기간 상품 리스트는 첫 기간의 시작일 */
+  @IsOptional()
+  @IsDateOnly(DATE_MESSAGE)
+  priceDate?: string;
 }
 
 /** 판매 채널 하나의 판매 여부 */

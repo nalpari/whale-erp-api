@@ -111,9 +111,12 @@ describe('StoreProductsController', () => {
 
   it('상품 줄 · 판매 설정에 호출자 · BP · 경로 id · 쿼리 · 본문을 넘긴다', async () => {
     const body = { items: [{ productId: 1 }] };
-    await controller.products(user, bp, '15', { productListId: 6 });
+    await controller.products(user, bp, '15', {
+      productListId: 6,
+      priceDate: '2026-12-05',
+    });
     await controller.saveSettings(user, bp, '15', body);
-    expect(service.products).toHaveBeenCalledWith(9, bp, 15, 6);
+    expect(service.products).toHaveBeenCalledWith(9, bp, 15, 6, '2026-12-05');
     expect(service.saveSettings).toHaveBeenCalledWith(9, bp, 15, body);
   });
 

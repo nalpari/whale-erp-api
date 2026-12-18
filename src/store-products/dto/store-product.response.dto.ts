@@ -115,11 +115,11 @@ export class StoreProductRowDto {
   name: string;
   /** 「1단계 › 2단계」 */
   categoryPaths: string[];
-  /** 일반 가격 리스트 줄의 기본 가격, 비면 표준가격 */
+  /** 가격 기준일의 일반 가격 리스트 줄 기본 가격, 비거나 그 날 이 리스트가 걸려 있지 않으면 표준가격 */
   priceAmount: number;
   @ApiProperty({ enum: ['GENERAL', 'STANDARD'] })
   priceSource: 'GENERAL' | 'STANDARD';
-  /** 프로모션 가격 리스트에 그 상품 가격이 있을 때만 */
+  /** 가격 기준일이 프로모션 기간 안이고 그 프로모션에 이 상품 가격이 있을 때만. status 는 오늘 기준 */
   promotion: StoreProductPromotionDto | null;
   @ApiProperty({ enum: ['VISIBLE', 'PARTIAL', 'HIDDEN'] })
   visibility: 'VISIBLE' | 'PARTIAL' | 'HIDDEN';
@@ -136,9 +136,26 @@ export class StoreProductRowDto {
   options: StoreProductOptionRowDto[];
 }
 
+/** 가격 기준일에 걸린 점포 적용 줄 */
+export class StoreProductPriceScheduleDto {
+  @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
+  listRole: ProductListRole;
+  /** YYYY-MM-DD — 기본 줄은 null */
+  startDate: string | null;
+  endDate: string | null;
+  /** null 이면 표준가격 */
+  generalPriceListName: string | null;
+  /** 줄에 고른 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다 */
+  promotionPriceListName: string | null;
+}
+
 export class StoreProductRowsResponseDto {
   productListId: number;
   isStandard: boolean;
+  /** 실제로 쓴 가격 기준일 YYYY-MM-DD */
+  priceDate: string;
+  /** 그 날 이 상품 리스트가 걸려 있지 않으면 null — 가격은 표준가격, 프로모션 없음 */
+  priceSchedule: StoreProductPriceScheduleDto | null;
   /** 판매 채널 — GET /enums/SalesService 값 전부 */
   serviceCodes: string[];
   /** 상품 코드순 */

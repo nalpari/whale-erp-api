@@ -24183,6 +24183,15 @@
             }
           },
           {
+            "name": "priceDate",
+            "required": false,
+            "in": "query",
+            "description": "가격 기준일 YYYY-MM-DD(한국 날짜) — 빼면 기본 상품 리스트는 오늘, 기간 상품 리스트는 첫 기간의 시작일",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "productListId",
             "required": true,
             "in": "query",
@@ -24229,7 +24238,7 @@
             "bearer": []
           }
         ],
-        "summary": "점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품(가격 · 노출 · 품절 · 판매 채널 · 옵션 줄). 아니면 400",
+        "summary": "점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품(가격 · 노출 · 품절 · 판매 채널 · 옵션 줄). 가격은 priceDate 에 걸린 줄로. 적용에 없는 리스트는 400",
         "tags": [
           "StoreProducts"
         ]
@@ -50705,6 +50714,44 @@
           "updatedAt"
         ]
       },
+      "StoreProductPriceScheduleDto": {
+        "type": "object",
+        "properties": {
+          "listRole": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductListRole"
+              }
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD — 기본 줄은 null"
+          },
+          "endDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "generalPriceListName": {
+            "type": "string",
+            "nullable": true,
+            "description": "null 이면 표준가격"
+          },
+          "promotionPriceListName": {
+            "type": "string",
+            "nullable": true,
+            "description": "줄에 고른 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다"
+          }
+        },
+        "required": [
+          "listRole",
+          "startDate",
+          "endDate",
+          "generalPriceListName",
+          "promotionPriceListName"
+        ]
+      },
       "StoreProductHiddenReason": {
         "type": "string",
         "enum": [
@@ -50849,11 +50896,11 @@
           },
           "priceAmount": {
             "type": "number",
-            "description": "일반 가격 리스트 줄의 기본 가격, 비면 표준가격"
+            "description": "가격 기준일의 일반 가격 리스트 줄 기본 가격, 비거나 그 날 이 리스트가 걸려 있지 않으면 표준가격"
           },
           "promotion": {
             "nullable": true,
-            "description": "프로모션 가격 리스트에 그 상품 가격이 있을 때만",
+            "description": "가격 기준일이 프로모션 기간 안이고 그 프로모션에 이 상품 가격이 있을 때만. status 는 오늘 기준",
             "type": "object",
             "allOf": [
               {
@@ -50903,6 +50950,20 @@
           "isStandard": {
             "type": "boolean"
           },
+          "priceDate": {
+            "type": "string",
+            "description": "실제로 쓴 가격 기준일 YYYY-MM-DD"
+          },
+          "priceSchedule": {
+            "nullable": true,
+            "description": "그 날 이 상품 리스트가 걸려 있지 않으면 null — 가격은 표준가격, 프로모션 없음",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreProductPriceScheduleDto"
+              }
+            ]
+          },
           "serviceCodes": {
             "description": "판매 채널 — GET /enums/SalesService 값 전부",
             "type": "array",
@@ -50921,6 +50982,8 @@
         "required": [
           "productListId",
           "isStandard",
+          "priceDate",
+          "priceSchedule",
           "serviceCodes",
           "items"
         ]
