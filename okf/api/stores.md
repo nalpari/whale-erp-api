@@ -1,15 +1,15 @@
 ---
 type: API
 title: Store management
-description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
+description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · SNS URL · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 점포 공지 1건 (`PUT · DELETE /stores/:id/notice`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-11T00:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T20:53:17Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
-    title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-12-10T07:00:00Z
+    title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · putNotice · removeNotice · excelCount · excelFile · excelScopeKey)
+    last_modified: 2026-12-16T20:53:17Z
   - id: store-operation-info
     resource: ../../src/stores/store-operation-info.ts
     title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행 · 24시간 · 익일 마감 · 전날 겹침), breakTimesOf, 이력 문구
@@ -22,6 +22,10 @@ sources:
     resource: ../../prisma/migrations/20261210153925_team1_store_business_hours_overnight/migration.sql
     title: store_business_hours.is_open_24_hours · closes_next_day 와 CHECK(익일 마감의 끝 < 시작, 두 칸의 짝)
     last_modified: 2026-12-10T07:00:00Z
+  - id: store-sns-url-notice-migration
+    resource: ../../prisma/migrations/20261217055127_team1_store_sns_url_notice/migration.sql
+    title: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
+    last_modified: 2026-12-16T20:53:17Z
   - id: hq-store
     resource: ../../src/stores/hq-store.ts
     title: 본사 점포 — createHqStore · saveHqProfile · syncHqStatus · hqStatusOf(운영 조건 = missingForHqOperation, 주소 · 연락처 제외)
@@ -45,7 +49,7 @@ sources:
   - id: stores-controller
     resource: ../../src/stores/stores.controller.ts
     title: /stores routes and the menu permission per action (`/stores`, MN000002 today)
-    last_modified: 2026-12-02T01:32:00Z
+    last_modified: 2026-12-16T20:53:17Z
   - id: store-excel
     resource: ../../src/stores/store-excel.ts
     title: 점포 목록 엑셀 — 화면 [표] 보기와 같은 열 · 서식(정책은 공통 엑셀)
@@ -64,8 +68,8 @@ sources:
     last_modified: 2026-10-15T06:37:12Z
   - id: save-store-dto
     resource: ../../src/stores/dto/save-store.dto.ts
-    title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto · ReorderStoreSubImagesDto
-    last_modified: 2026-12-11T00:30:00Z
+    title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto · ReorderStoreSubImagesDto · SaveStoreNoticeDto
+    last_modified: 2026-12-16T20:53:17Z
   - id: list-stores-query
     resource: ../../src/stores/dto/list-stores-query.dto.ts
     title: ListStoresQueryDto · StoreExcelQueryDto · StoreHistoryPageDto
@@ -73,7 +77,7 @@ sources:
   - id: store-response
     resource: ../../src/stores/dto/store.response.dto.ts
     title: 목록 · 상세 · 이력 · 이미지 · 서브 이미지 · 운영정보 · 인증 결과 · 수정 결과 응답
-    last_modified: 2026-12-11T00:30:00Z
+    last_modified: 2026-12-16T20:53:17Z
   - id: stores-module
     resource: ../../src/stores/stores.module.ts
     title: StoresModule — StorageModule, NtsModule verifier provider, StoreClosingsModule
@@ -85,7 +89,7 @@ sources:
   - id: stores-db-e2e
     resource: ../../test/stores-db.e2e-spec.ts
     title: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만
-    last_modified: 2026-12-11T00:30:00Z
+    last_modified: 2026-12-16T20:53:17Z
   - id: stores-e2e
     resource: ../../test/stores.e2e-spec.ts
     title: DB 없는 e2e — 쿼리 · 본문 변환, 가드 연동, 뺀 bpCodeId 쿼리의 400
@@ -472,6 +476,10 @@ the 대표 is `MAIN` with no order, and every older row became `MAIN`. The detai
 Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, front request).
 
 - `introduction` — up to 500 characters, line breaks kept (`stores.introduction`, CHECK too).
+- `snsUrl` — one address, `http://` or `https://`, up to 2048 characters, not an operating need (2026-12-16,
+  S-STRINF). Left out means **cleared** like the rest of the form, so a 관리자 웹 that does not send it yet wipes
+  a saved one on every 수정. The DTO pattern also refuses control characters: the CHECK
+  (`stores_sns_url_format`) says `[:space:]`, which by locale covers more than JS `\s`, and the difference would be a 500.
 - `businessHours` — either empty or **all seven days** `MON`…`SUN` once each, as
   `{ dayOfWeek, isRegularHoliday, openTime, closeTime, isOpen24Hours?, closesNextDay? }`. Times are
   10-minute `HH:MM` (00:00~23:50); open and close go together, and close must be after open on the same
@@ -513,6 +521,25 @@ Part of the same `PUT` (and `POST`), so left out means cleared (2026-12-02, fron
 - Hours and amenities are rewritten only when they differ, and each changed item is one history row —
   「점포 소개」, 「영업시간」 (`월 09:00~18:00 / … / 금 18:00~익일 02:00 / 토 24시간 / 일 정기휴무`), 「브레이크 타임」 (`평일 15:00~16:00 / 주말 -`),
   「편의시설」 (`주차 · 무선 인터넷`).
+
+# 점포 공지
+
+One notice per store (2026-12-16, S-STRINF), in three columns of `stores`, not a table. It is saved apart
+from the store form: `PUT /stores/:id/notice` `{ content, startDate, endDate }` creates or replaces and returns
+it, `DELETE` is 204 even when there is none, and the detail carries `notice` (null when there is none).[^store-sns-url-notice-migration]
+
+- All three are required — 1–200 characters after trimming, line breaks kept; an end on the start day is fine,
+  before it is 400. CRLF is turned into LF **before** counting: a form post rewrites line breaks, and a text
+  that was 200 on the screen would otherwise be refused.
+- Each wrong input yields **one** message — 관리자 웹 joins the `message` array, so two failed decorators
+  would read as a doubled sentence.
+- **게시 예정 · 중 · 종료 is not stored**, and the detail returns the notice whatever its dates. Anything that shows
+  stores to customers must filter by the Korean date itself.
+- Same permission (**update**) and refusals as the images (폐점 · BP 미사용 409, out of scope 404), and like them it does
+  not touch `stores.updated_at` · `updated_by` — an open 수정 screen stays valid, and 최종수정 does not move. It is written in raw
+  SQL for that reason: a Prisma `update` always moves `@updatedAt`.
+- Read again under the row lock, so the 「점포 공지」 history row (`2026-12-16 ~ 2026-12-31`, then the text on the next
+  line) has the true previous value. An identical save writes nothing.
 
 # 사업자등록번호
 
@@ -608,9 +635,9 @@ same way, `0507-****-1334`), the others as before.
 
 Every changed item becomes one `store_change_histories` row with the Korean label
 the demo shows (점포명, 점포 연락처, 주소, 위도 · 경도, 위치 적용 여부, 점포상태, 층별 정보,
-상호명, 대표자 연락처, 사업자주소, 업태, 종목, 사업자등록번호, 대표자명, 개업일자, 점포 소개, 영업시간,
+상호명, 대표자 연락처, 사업자주소, 업태, 종목, 사업자등록번호, 대표자명, 개업일자, 점포 소개, SNS URL, 영업시간,
 브레이크 타임, 편의시설), plus 등록, 삭제, 대표 이미지 and 서브 이미지 (written by the image routes, with the
-old and new file names).
+old and new file names) and 점포 공지 (its own route).
 `retain_end_date` is the Korean date plus five years, and the history list shows
 only rows still inside it.
 
@@ -672,6 +699,7 @@ and running out of it is a 503 「잠시 뒤 다시 등록」, not a 500.
 [^store-closings-service]: StoreClosingsService — 폐점 확인 · 저장(점포 폐점 · 회원 탈퇴 · BP 탈퇴가 같이 씀), retryOnDeadlock
 [^store-closing-response]: 폐점 확인 · 결과 응답(점포별 점포명 · 점포코드 + 합계)
 [^store-format]: 상태 전환 · 운영 조건 · 진행 중 근로계약 · 이력 보존 기한 · 라벨
+[^store-sns-url-notice-migration]: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
 [^store-business-verifier]: STORE_BUSINESS_VERIFIER — 국세청 진위확인 slot
 [^nts-store-business-verifier]: NtsStoreBusinessVerifier — 점포 값을 국세청 클라이언트 모양으로
 [^stores-db-e2e]: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만

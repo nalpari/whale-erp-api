@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-17
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 SNS URL · 점포 공지(spec-store S-STRINF, 2026-12-16 확정, `20261217055127_team1_store_sns_url_notice`): `POST · PUT /stores` 에 선택 칸 `snsUrl`(빼면 지운다), `PUT · DELETE /stores/:id/notice`(점포당 1건, 수정 권한, 세 칸 필수), 상세에 `snsUrl` · `notice`. 이력 항목 「SNS URL」 · 「점포 공지」. 공지는 이미지처럼 `stores.updated_at` 을 올리지 않는다. 1팀 SQL 전용 제약 135. **배포 순서**: `pnpm db:deploy` → api → front.
+
 ## 2026-12-16
 * **Update**: [Option products and product badges](/api/option-products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 상품 뱃지의 분류(마케팅 · 속성)를 없앴다(`20261216150714_team1_product_badges_drop_class`, `badgeClass` 조회 · 입력 · 응답과 enum `ProductBadgeClass` 삭제). 기본 뱃지는 NEW · BEST · 추천 · ICED · HOT, 기존 BP 는 고치지 않은 EVENT 만 「추천」으로. 명칭 중복 409 에 `code: PRODUCT_BADGE_NAME_DUPLICATE`. 관리자 웹과 함께 배포한다.
 * **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Naming conventions](/conventions/naming.md) — 사용자 결정 2건: 활성화한 적 없는 상품을 지우면 가격 이력도 함께 지우고, 지운 상품 · 카테고리 코드는 다시 쓰지 않는다(마지막 번호를 둘 곳은 API 작업에서 만든다).
