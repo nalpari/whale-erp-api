@@ -1,0 +1,381 @@
+import { randomInt } from 'node:crypto';
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AppModule } from './../src/app.module';
+import { AdminLoginResponseDto } from '../src/auth/dto/admin-login.response.dto';
+import { hashPassword } from '../src/auth/password';
+import { dateOnly } from '../src/common/date-only';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { addDays, kstToday } from '../src/staff-members/kst-date';
+import type {
+  CopyStoreApplyResponseDto,
+  StoreApplyResponseDto,
+  StoreProductStoresResponseDto,
+} from '../src/store-products/dto/store-product.response.dto';
+import { createBp, deleteBaseInfo, deleteBps } from './hq-bp';
+
+const PASSWORD = 'Whale-admin-1';
+const day = (offset: number) => dateOnly(addDays(kstToday(), offset));
+
+/** 점포 상품 관리(/store-products) — 점포 적용 · 판매 설정 · 분류 사용 · 다른 점포에 복사를 실제 DB 로. */
+describe('점포 상품 관리 (e2e, DB)', () => {
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+  let bpCodeId: number;
+  let hqStoreId: number;
+  let bm: string;
+  let fm: string;
+  let by: number;
+  let source: number;
+  let mapped: number;
+  let unmapped: number;
+  let closed: number;
+  let americano: number;
+  let latte: number;
+  let summer: number;
+  let standardCategory: number;
+  const accountIds: number[] = [];
+  const bpIds: number[] = [];
+
+  const loginAs = async (roleTypeCode: string) => {
+    const { roleGroupId } = await prisma.roleGroup.findFirstOrThrow({
+      where: { roleCode: `${roleTypeCode}000001` },
+    });
+    const loginId = `sp${randomInt(10_000_000, 99_999_999)}`;
+    const { adminAccountId } = await prisma.adminAccount.create({
+      data: {
+        loginId,
+        bpCodeId,
+        name: '점포 상품 시험',
+        email: `${loginId}@test.invalid`,
+        passwordHash: await hashPassword(PASSWORD),
+        roleTypeCode,
+        roleGroupId,
+        joinPathCode: 'SIGNUP',
+        isAllStores: true,
+        accountStatusCode: 'ACTIVE',
+      },
+      select: { adminAccountId: true },
+    });
+    accountIds.push(adminAccountId);
+    const res = await request(app.getHttpServer())
+      .post('/auth/admin/login')
+      .send({ loginId, password: PASSWORD })
+      .expect(200);
+    return (res.body as AdminLoginResponseDto).accessToken;
+  };
+  const call = (
+    method: 'get' | 'post' | 'put',
+    path: string,
+    body?: object,
+    token = bm,
+  ) => {
+    const req = request(app.getHttpServer())
+      [method](path)
+      .set('Authorization', `Bearer ${token}`);
+    return body ? req.send(body) : req;
+  };
+  const addStore = async (name: string) => {
+    const body = { storeTypeCode: 'DIRECT', name };
+    const res = await call('post', '/stores', body).expect(201);
+    return (res.body as { storeId: number }).storeId;
+  };
+  const addProduct = async (name: string) => {
+    const res = await call('post', '/products', {
+      productType: 'SINGLE',
+      name,
+      taxType: 'TAXABLE',
+      standardPriceAmount: 3000,
+      categoryIds: [],
+      badgeIds: [],
+      isAllStores: true,
+      storeIds: [],
+      components: [],
+      optionSets: [],
+    }).expect(201);
+    return (res.body as { productId: number }).productId;
+  };
+  const applyOf = async (storeId: number) =>
+    (await call('get', `/store-products/${storeId}`).expect(200))
+      .body as StoreApplyResponseDto;
+  const settingsOf = (storeId: number) =>
+    prisma.storeProductSetting.findMany({
+      where: { storeId },
+      orderBy: { productId: 'asc' },
+      select: {
+        productId: true,
+        isSoldOut: true,
+        storeProductServiceSettings: {
+          select: { serviceCode: true, isOnSale: true },
+          orderBy: { serviceCode: 'asc' },
+        },
+      },
+    });
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+    prisma = app.get(PrismaService);
+    const bp = await createBp(prisma, {
+      data: {
+        bpCode: `BP${randomInt(100_000, 999_999)}`,
+        accountStatusCode: 'ACTIVE',
+      },
+    });
+    bpIds.push(bp.bpCodeId);
+    ({ bpCodeId, hqStoreId } = bp);
+    bm = await loginAs('BM');
+    [by] = accountIds;
+    fm = await loginAs('FM');
+
+    americano = await addProduct('아메리카노');
+    latte = await addProduct('라떼');
+    source = await addStore('원본점');
+    mapped = await addStore('매핑점');
+    unmapped = await addStore('안매핑점');
+    closed = await addStore('폐점');
+    await prisma.store.update({
+      where: { storeId: closed },
+      data: { storeStatusCode: 'CLOSED', closedDate: new Date() },
+    });
+
+    // 여름 리스트(라떼만) — 원본 · 매핑점에만 매핑
+    ({ productListId: summer } = await prisma.productList.create({
+      data: { bpCodeId, name: '여름', isActive: true, createdBy: by },
+    }));
+    await prisma.productListItem.create({
+      data: { productListId: summer, productId: latte, createdBy: by },
+    });
+    await prisma.storeProductList.createMany({
+      data: [source, mapped].map((storeId) => ({
+        storeId,
+        productListId: summer,
+        createdBy: by,
+      })),
+    });
+    const standardList = await prisma.categoryList.findFirstOrThrow({
+      where: { bpCodeId, isStandard: true },
+    });
+    ({ categoryId: standardCategory } = await prisma.category.create({
+      data: {
+        categoryListId: standardList.categoryListId,
+        depth: 1,
+        categoryCode: 'SC9001',
+        name: '커피',
+        displayOrder: 1,
+        createdBy: by,
+      },
+    }));
+  });
+
+  afterAll(async () => {
+    if (prisma && bpIds.length) {
+      await deleteBaseInfo(prisma, bpIds);
+      const store = { bpCodeId: { in: bpIds }, isHq: false };
+      await prisma.storeMasterDataSetting.deleteMany({ where: { store } });
+      await prisma.storeChangeHistory.deleteMany({ where: { store } });
+      await prisma.storeBusinessProfile.deleteMany({ where: { store } });
+      await prisma.store.deleteMany({ where: store });
+    }
+    if (prisma && accountIds.length) {
+      const where = { adminAccountId: { in: accountIds } };
+      await prisma.adminLoginLog.deleteMany({ where });
+      await prisma.adminSession.deleteMany({ where });
+      await prisma.adminAccount.deleteMany({ where });
+    }
+    if (prisma && bpIds.length) await deleteBps(prisma, bpIds);
+    await app?.close();
+  });
+
+  it('점포 목록 — 본사 제외 · 폐점 포함, 이름순', async () => {
+    const { items } = (await call('get', '/store-products/stores').expect(200))
+      .body as StoreProductStoresResponseDto;
+    const ids = items.map((s) => s.storeId);
+    expect(ids).not.toContain(hqStoreId);
+    // 이름순(DB 정렬) — 매 · 안 · 원 · 폐
+    expect(ids).toEqual([mapped, unmapped, source, closed]);
+  });
+
+  it('원본 점포에 점포 적용 · 판매 설정 · 분류 사용을 저장한다', async () => {
+    // 분류는 표준이 적용된 동안(점포 등록 때 받은 표준 기본 줄) 저장한다
+    const standard = (await applyOf(source)).choices.find((c) => c.isStandard)!;
+    const saved = await call('put', `/store-products/${source}/categories`, {
+      productListId: standard.productListId,
+      categories: [{ categoryId: standardCategory, isUsed: false }],
+    });
+    expect([saved.status, saved.body]).toEqual([204, {}]);
+    const { updatedAt } = await applyOf(source);
+    await call('put', `/store-products/${source}`, {
+      base: { productListId: summer },
+      periods: [],
+      updatedAt,
+    }).expect(200);
+    await call('put', `/store-products/${source}/settings`, {
+      items: [
+        { productId: americano, isSoldOut: true },
+        {
+          productId: latte,
+          services: [{ serviceCode: 'POS', isOnSale: false }],
+        },
+      ],
+    }).expect(204);
+    // 두 번째 저장은 있는 행을 고친다(createMany 로 다시 넣지 않는다)
+    await call('put', `/store-products/${source}/settings`, {
+      items: [{ productId: americano, isSoldOut: false }],
+    }).expect(204);
+    expect(await settingsOf(source)).toEqual([
+      {
+        productId: americano,
+        isSoldOut: false,
+        storeProductServiceSettings: [],
+      },
+      {
+        productId: latte,
+        isSoldOut: false,
+        storeProductServiceSettings: [{ serviceCode: 'POS', isOnSale: false }],
+      },
+    ]);
+    expect(
+      await prisma.storeCategorySetting.findMany({
+        where: { storeId: source },
+        select: { categoryId: true, isUsed: true },
+      }),
+    ).toEqual([{ categoryId: standardCategory, isUsed: false }]);
+  });
+
+  it('저장된 줄의 리스트가 지금 꺼져 있어도 그대로 다시 저장된다', async () => {
+    await prisma.productList.update({
+      where: { productListId: summer },
+      data: { isActive: false },
+    });
+    try {
+      const { updatedAt } = await applyOf(source);
+      await call('put', `/store-products/${source}`, {
+        base: { productListId: summer },
+        periods: [],
+        updatedAt,
+      }).expect(200);
+    } finally {
+      await prisma.productList.update({
+        where: { productListId: summer },
+        data: { isActive: true },
+      });
+    }
+  });
+
+  it('가맹 마스터는 메뉴 권한이 없어 403', async () => {
+    await call(
+      'post',
+      `/store-products/${source}/copy`,
+      {
+        targetStoreIds: [mapped],
+        includeCategory: false,
+        includeSales: false,
+        updatedAt: null,
+      },
+      fm,
+    ).expect(403);
+  });
+
+  it('폐점 · 본사 · 원본 자신은 400, 버전이 다르면 409', async () => {
+    const { updatedAt } = await applyOf(source);
+    const body = (targetStoreIds: number[], at = updatedAt) => ({
+      targetStoreIds,
+      includeCategory: true,
+      includeSales: true,
+      updatedAt: at,
+    });
+    for (const targets of [[closed], [hqStoreId], [source], [mapped, mapped]])
+      await call(
+        'post',
+        `/store-products/${source}/copy`,
+        body(targets),
+      ).expect(400);
+    await call(
+      'post',
+      `/store-products/${source}/copy`,
+      body([mapped], '2000-01-01T00:00:00.000Z'),
+    ).expect(409);
+  });
+
+  it('복사 — 매핑점은 ALL, 안매핑점은 표준으로 바뀌어 PARTIAL, 판매 · 분류 설정을 덮는다', async () => {
+    // 대상에만 있던 설정은 지워진다
+    await call('put', `/store-products/${unmapped}/settings`, {
+      items: [{ productId: americano, isSoldOut: true }],
+    }).expect(204);
+    const { updatedAt } = await applyOf(source);
+    const res = await call('post', `/store-products/${source}/copy`, {
+      targetStoreIds: [mapped, unmapped],
+      includeCategory: true,
+      includeSales: true,
+      updatedAt,
+    }).expect(200);
+    expect(res.body as CopyStoreApplyResponseDto).toEqual({
+      results: [
+        { storeId: mapped, storeName: '매핑점', result: 'ALL', skipped: [] },
+        {
+          storeId: unmapped,
+          storeName: '안매핑점',
+          result: 'PARTIAL',
+          skipped: [
+            {
+              productListName: '여름',
+              listRole: 'DEFAULT',
+              startDate: null,
+              endDate: null,
+            },
+          ],
+        },
+      ],
+    });
+    expect((await applyOf(mapped)).base.productListId).toBe(summer);
+    const unmappedApply = await applyOf(unmapped);
+    expect(unmappedApply.base.productListId).not.toBe(summer);
+    expect(unmappedApply.updatedAt).not.toBeNull();
+
+    // 매핑점에는 여름(라떼)만 적용 — 아메리카노 설정은 옮기지 않는다
+    expect(await settingsOf(mapped)).toEqual([
+      {
+        productId: latte,
+        isSoldOut: false,
+        storeProductServiceSettings: [{ serviceCode: 'POS', isOnSale: false }],
+      },
+    ]);
+    // 안매핑점은 표준이 적용돼 원본 설정을 모두 받는다(대상에만 있던 품절은 원본 값으로)
+    expect(await settingsOf(unmapped)).toEqual(await settingsOf(source));
+
+    for (const storeId of [mapped, unmapped])
+      expect(
+        await prisma.storeCategorySetting.findMany({
+          where: { storeId },
+          select: { categoryId: true, isUsed: true },
+        }),
+      ).toEqual([{ categoryId: standardCategory, isUsed: false }]);
+  });
+
+  it('지난 기간 줄은 리스트가 꺼져 있어도 저장되고, 겹침은 그대로 400', async () => {
+    const { updatedAt } = await applyOf(mapped);
+    const past = { startDate: day(-30), endDate: day(-20) };
+    await call('put', `/store-products/${mapped}`, {
+      base: { productListId: summer },
+      periods: [{ ...past, productListId: summer }],
+      updatedAt,
+    }).expect(200);
+    const again = await applyOf(mapped);
+    await call('put', `/store-products/${mapped}`, {
+      base: { productListId: summer },
+      periods: [
+        { ...past, productListId: summer },
+        { productListId: summer, startDate: day(-25), endDate: day(5) },
+      ],
+      updatedAt: again.updatedAt,
+    }).expect(400);
+  });
+});
