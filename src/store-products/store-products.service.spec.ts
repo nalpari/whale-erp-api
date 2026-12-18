@@ -1132,17 +1132,37 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
         where: { storeId: { in: [4] }, productListId: 6 },
         data: { isCategoryUsed: false },
       });
-      // 점포 5 에는 겨울 리스트가 없어 표준 분류만
+      // 점포 5 에는 겨울 리스트가 없어 표준 분류만 — 분류 범위가 같은 대상끼리 한 번씩 지운다
+      expect(tx.storeCategorySetting.deleteMany).toHaveBeenCalledTimes(2);
       expect(tx.storeCategorySetting.deleteMany).toHaveBeenCalledWith({
-        where: {
-          OR: [
-            { storeId: 4, categoryId: { in: [100, 600] } },
-            { storeId: 5, categoryId: { in: [100] } },
-          ],
-        },
+        where: { storeId: { in: [4] }, categoryId: { in: [100, 600] } },
+      });
+      expect(tx.storeCategorySetting.deleteMany).toHaveBeenCalledWith({
+        where: { storeId: { in: [5] }, categoryId: { in: [100] } },
       });
       expect(tx.storeCategorySetting.createMany).toHaveBeenCalledWith({
         data: [{ storeId: 4, categoryId: 600, isUsed: false, updatedBy: 1 }],
+      });
+    });
+
+    it('대상이 많아도 분류 범위가 같으면 지우기는 한 번 — 바인드 변수가 대상 × 분류로 늘지 않는다', async () => {
+      const ids = Array.from({ length: 50 }, (_, i) => i + 10);
+      managed('BM', [3, ...ids]);
+      prisma.store.findMany.mockResolvedValue(ids.map((id) => target(id)));
+      tx.storeProductList.findMany.mockResolvedValue([]);
+      tx.category.findMany.mockResolvedValue(
+        Array.from({ length: 165 }, (_, i) => ({
+          categoryId: 1000 + i,
+          categoryList: { productListId: null },
+        })),
+      );
+      await copy({ targetStoreIds: ids, includeCategory: true });
+      expect(tx.storeCategorySetting.deleteMany).toHaveBeenCalledTimes(1);
+      expect(tx.storeCategorySetting.deleteMany).toHaveBeenCalledWith({
+        where: {
+          storeId: { in: ids },
+          categoryId: { in: Array.from({ length: 165 }, (_, i) => 1000 + i) },
+        },
       });
     });
 

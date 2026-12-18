@@ -1,6 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
+  CopyStoreApplyDto,
   SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
 } from './store-product.dto';
@@ -60,5 +61,23 @@ describe('SaveStoreCategoriesDto', () => {
         categories: [{ categoryId: 1, isUsed: true }],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('CopyStoreApplyDto', () => {
+  const errors = (targetStoreIds: number[]) =>
+    validateSync(
+      plainToInstance(CopyStoreApplyDto, {
+        targetStoreIds,
+        includeCategory: true,
+        includeSales: true,
+        updatedAt: null,
+      }),
+    );
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+  it('대상은 50 곳까지', () => {
+    expect(errors(ids(50))).toEqual([]);
+    expect(errors(ids(51))).not.toEqual([]);
   });
 });

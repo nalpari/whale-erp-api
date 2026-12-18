@@ -26,8 +26,11 @@ export const PERIOD_MAX = 200;
 export const SETTINGS_MAX = 1_000;
 /** 분류 사용 저장 한 번에 보내는 분류 — 한 카테고리 리스트의 분류 전부를 넉넉히 */
 export const CATEGORY_SETTINGS_MAX = 1_000;
-/** 한 번에 복사할 대상 점포 — 한 트랜잭션(15초) 안에 끝나게 */
-export const COPY_TARGET_MAX = 200;
+/**
+ * 한 번에 복사할 대상 점포 — 판매 복사면 원본 설정 × 대상 행을 한 트랜잭션(15초)에 넣는다.
+ * shortcut: 대상 50 은 재 보지 않은 값, 실데이터에서 15초 안쪽인지 재면 올린다
+ */
+export const COPY_TARGET_MAX = 50;
 
 /** 점포 적용 한 줄. 기본 줄은 날짜를 보내지 않는다 — 보내도 쓰지 않는다 */
 export class ScheduleInputDto {

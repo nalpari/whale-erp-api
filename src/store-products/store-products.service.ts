@@ -843,6 +843,7 @@ async function copyCategories(
   // 리스트 단위 「카테고리 사용」 — 리스트마다 원본 값으로(대상 수와 상관없이 리스트 수만큼)
   for (const productListId of keptListIds) {
     const isCategoryUsed = sourceUsedOf.get(productListId);
+    // 원본에 매핑이 없거나 비활성인 리스트 — 대상 값을 그대로 둔다
     if (isCategoryUsed === undefined) continue;
     const storeIds = plans
       .filter(({ targetId }) => keptOf.get(targetId)!.has(productListId))
@@ -885,14 +886,21 @@ async function copyCategories(
   }));
   const live = scopes.filter((s) => s.categoryIds.length);
   if (!live.length) return;
-  await tx.storeCategorySetting.deleteMany({
-    where: {
-      OR: live.map(({ targetId, categoryIds }) => ({
-        storeId: targetId,
-        categoryId: { in: categoryIds },
-      })),
-    },
-  });
+  // 분류 범위가 같은 대상끼리 묶어 지운다(대개 한 묶음) — 대상마다 OR 로 실으면 바인드 변수가 대상 × 분류로 늘어 한도를 넘는다
+  const groups = new Map<
+    string,
+    { storeIds: number[]; categoryIds: number[] }
+  >();
+  for (const { targetId, categoryIds } of live) {
+    const key = categoryIds.join(',');
+    const group = groups.get(key) ?? { storeIds: [], categoryIds };
+    group.storeIds.push(targetId);
+    groups.set(key, group);
+  }
+  for (const { storeIds, categoryIds } of groups.values())
+    await tx.storeCategorySetting.deleteMany({
+      where: { storeId: { in: storeIds }, categoryId: { in: categoryIds } },
+    });
   const usedOf = new Map(sourceSettings.map((s) => [s.categoryId, s.isUsed]));
   const data = live.flatMap(({ targetId, categoryIds }) =>
     categoryIds
