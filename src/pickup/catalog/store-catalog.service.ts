@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { scheduleOn } from '../../base-info/store-schedule';
+import { priceOf, visibilityOf } from '../../base-info/store-visibility';
 import { kstToday } from '../../staff-members/kst-date';
 
 /** 공통코드 SERVICE — 부가서비스별 가격 · 판매 상태에서 픽업오더의 값을 고른다. */
@@ -97,7 +99,13 @@ export class StoreCatalogService {
   ): Promise<Map<number, CatalogProduct>> {
     const { storeId, bpCodeId } = store;
     const today = kstToday(now);
-    const schedule = await this.findSchedule(storeId, today);
+    const schedule = await scheduleOn(this.prisma, storeId, today, {
+      productList: {
+        include: { storeProductLists: { where: { storeId } } },
+      },
+      generalPriceList: true,
+      promotionPriceList: true,
+    });
     const list = schedule?.productList;
     const isStandard = list?.isStandard ?? false;
     const priceListIds = [
@@ -118,11 +126,11 @@ export class StoreCatalogService {
         productListItems: {
           where: { productListId: list?.productListId ?? 0 },
         },
+        // 본사 조건만 걸고, 점포 조건(미사용 분류)은 아래에서 앱이 거른다
         categoryProducts: {
           where: {
             category: {
               isActive: true,
-              storeCategorySettings: { none: { storeId, isUsed: false } },
               categoryList: {
                 bpCodeId,
                 isActive: true,
@@ -132,13 +140,22 @@ export class StoreCatalogService {
               },
               OR: [
                 { parentCategoryId: null },
-                {
-                  parentCategory: {
-                    isActive: true,
-                    storeCategorySettings: { none: { storeId, isUsed: false } },
+                { parentCategory: { isActive: true } },
+              ],
+            },
+          },
+          include: {
+            category: {
+              include: {
+                storeCategorySettings: { where: { storeId, isUsed: false } },
+                parentCategory: {
+                  include: {
+                    storeCategorySettings: {
+                      where: { storeId, isUsed: false },
+                    },
                   },
                 },
-              ],
+              },
             },
           },
         },
@@ -192,9 +209,11 @@ export class StoreCatalogService {
         const isMapped = isStandard
           ? product.isAllStores || product.productStoreMappings.length > 0
           : !!mapping && product.productListItems.length > 0;
-        const isCategorized =
-          (!isStandard && mapping?.isCategoryUsed === false) ||
-          product.categoryProducts.length > 0;
+        const liveCategoryCount = product.categoryProducts.filter(
+          ({ category }) =>
+            category.storeCategorySettings.length === 0 &&
+            !category.parentCategory?.storeCategorySettings.length,
+        ).length;
         // 비어 있으면 다음 순위 가격, 0 은 무료다 (PL-33)
         const prices = priceListIds.map((id) => {
           const item = product.priceListItems.find((i) => i.priceListId === id);
@@ -209,16 +228,18 @@ export class StoreCatalogService {
             productId: product.productId,
             name: product.name,
             isTaxFree: product.taxType !== 'TAXABLE',
-            priceAmount:
-              prices.find((price) => price != null) ??
-              product.standardPriceAmount,
+            priceAmount: priceOf(prices, product.standardPriceAmount),
             isVisible:
-              product.isActive &&
-              !!list?.isActive &&
-              !list.isDeleted &&
-              isMapped &&
-              isCategorized &&
-              own.isOnSale,
+              visibilityOf({
+                isProductActive: product.isActive,
+                list: list ?? null,
+                isTargetStore: isMapped,
+                isCategoryUsed: isStandard || mapping?.isCategoryUsed !== false,
+                liveCategoryCount,
+                hqLiveCategoryCount: product.categoryProducts.length,
+                offServices: own.isOnSale ? [] : [SERVICE_CODE],
+                serviceCount: 1,
+              }).state !== 'HIDDEN',
             isSoldOut: own.isSoldOut,
             optionSets: product.productOptionSets.map((set) => ({
               name: set.name,
@@ -238,36 +259,6 @@ export class StoreCatalogService {
           },
         ];
       }),
-    );
-  }
-
-  /**
-   * 오늘 노출되는 상품 리스트 — 기간 안인 기간 리스트, 없으면 기본 리스트 (SMN-01).
-   * 기간이 겹칠 때의 규칙은 1팀 미정(문의 Q9)이라 늦게 시작한 것을 쓴다.
-   */
-  private async findSchedule(storeId: number, today: Date) {
-    const include = {
-      productList: {
-        include: { storeProductLists: { where: { storeId } } },
-      },
-      generalPriceList: true,
-      promotionPriceList: true,
-    };
-    return (
-      (await this.prisma.productListSchedule.findFirst({
-        where: {
-          storeId,
-          listRole: 'PERIOD',
-          startDate: { lte: today },
-          endDate: { gte: today },
-        },
-        orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
-        include,
-      })) ??
-      (await this.prisma.productListSchedule.findFirst({
-        where: { storeId, listRole: 'DEFAULT' },
-        include,
-      }))
     );
   }
 }
