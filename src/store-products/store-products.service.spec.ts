@@ -11,7 +11,11 @@ describe('StoreProductsService.saveApply', () => {
     $executeRaw: jest.fn(),
     productList: { findFirst: jest.fn(), findMany: jest.fn() },
     storeMasterDataSetting: { findUnique: jest.fn(), upsert: jest.fn() },
-    productListSchedule: { deleteMany: jest.fn(), createMany: jest.fn() },
+    productListSchedule: {
+      findMany: jest.fn(),
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+    },
   };
   const prisma = {
     adminAccount: { findFirst: jest.fn() },
@@ -61,6 +65,7 @@ describe('StoreProductsService.saveApply', () => {
     tx.storeMasterDataSetting.upsert.mockResolvedValue({
       updatedAt: new Date('2026-12-18T02:00:00.000Z'),
     });
+    tx.productListSchedule.findMany.mockResolvedValue([]);
   });
 
   it.each(['FM', 'FA'])('가맹 역할 %s 는 403', async (role) => {
@@ -111,6 +116,35 @@ describe('StoreProductsService.saveApply', () => {
     await expect(
       save(dto({ base: { productListId: 99 } })),
     ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('저장된 줄과 같은 줄은 지금 고를 수 없는 리스트여도 저장된다', async () => {
+    tx.productListSchedule.findMany.mockResolvedValue([
+      {
+        listRole: 'PERIOD',
+        productListId: 99,
+        startDate: new Date('2027-01-01T00:00:00.000Z'),
+        endDate: new Date('2027-01-31T00:00:00.000Z'),
+        generalPriceListId: null,
+        promotionPriceListId: null,
+      },
+    ]);
+    await expect(
+      save(
+        dto({
+          periods: [
+            {
+              productListId: 99,
+              startDate: '2027-01-01',
+              endDate: '2027-01-31',
+            },
+          ],
+        }),
+      ),
+    ).resolves.toEqual({ updatedAt: '2026-12-18T02:00:00.000Z' });
+    expect(tx.productListSchedule.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { storeId: 3 } }),
+    );
   });
 
   it('정상 저장 — 줄을 모두 지우고 다시 넣고 새 버전을 준다', async () => {

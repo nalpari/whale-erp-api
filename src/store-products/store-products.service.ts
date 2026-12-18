@@ -168,12 +168,30 @@ export class StoreProductsService {
     const today = dateOnly(kstToday());
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const standardId = await ensureStandardLists(tx, bpCodeId);
-      const choices = await choicesOf(tx, bpCodeId, storeId, standardId);
+      const [choices, saved] = await Promise.all([
+        choicesOf(tx, bpCodeId, storeId, standardId),
+        tx.productListSchedule.findMany({
+          where: { storeId },
+          select: {
+            listRole: true,
+            productListId: true,
+            startDate: true,
+            endDate: true,
+            generalPriceListId: true,
+            promotionPriceListId: true,
+          },
+        }),
+      ]);
       const error = scheduleError(
         dto.base,
         dto.periods,
         choices.map(ruleChoiceOf),
         today,
+        saved.map((row) => ({
+          ...row,
+          startDate: dateOnly(row.startDate),
+          endDate: dateOnly(row.endDate),
+        })),
       );
       if (error) throw new BadRequestException(error);
       const setting = await tx.storeMasterDataSetting.findUnique({

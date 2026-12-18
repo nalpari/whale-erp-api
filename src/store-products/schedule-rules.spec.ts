@@ -1,6 +1,7 @@
 import {
   scheduleError,
   type Choice,
+  type SavedSchedule,
   type ScheduleInput,
 } from './schedule-rules';
 
@@ -108,5 +109,118 @@ describe('scheduleError', () => {
         { productListId: 3, startDate: '2027-01-01', endDate: '2027-01-31' },
       ]),
     ).toBeNull();
+  });
+
+  describe('저장값 · 지난 기간은 선택지 검사를 건너뛴다', () => {
+    // 끝난 프로모션 31(12-17 끝) · 지금은 고를 수 없는 리스트 9 · 지운 일반 가격 99
+    const saved: SavedSchedule[] = [
+      {
+        listRole: 'DEFAULT',
+        productListId: 1,
+        startDate: null,
+        endDate: null,
+        generalPriceListId: null,
+        promotionPriceListId: null,
+      },
+      {
+        listRole: 'PERIOD',
+        productListId: 2,
+        startDate: '2026-12-01',
+        endDate: '2026-12-20',
+        generalPriceListId: 20,
+        promotionPriceListId: 31,
+      },
+      {
+        listRole: 'PERIOD',
+        productListId: 9,
+        startDate: '2027-02-01',
+        endDate: '2027-02-28',
+        generalPriceListId: 99,
+        promotionPriceListId: null,
+      },
+    ];
+    const keep = (b: ScheduleInput | null, periods: ScheduleInput[]) =>
+      scheduleError(b, periods, choices, today, saved);
+
+    it('(a) 끝난 프로모션을 그대로 둔 줄 + 새 기간 줄 → 통과', () => {
+      expect(
+        keep(base, [
+          period('2026-12-01', '2026-12-20', {
+            generalPriceListId: 20,
+            promotionPriceListId: 31,
+          }),
+          { productListId: 3, startDate: '2027-01-01', endDate: '2027-01-31' },
+        ]),
+      ).toBeNull();
+    });
+
+    it('그대로 둔 줄이 지금 고를 수 없는 리스트 · 지운 일반 가격이어도 통과', () => {
+      expect(
+        keep(base, [
+          {
+            productListId: 9,
+            startDate: '2027-02-01',
+            endDate: '2027-02-28',
+            generalPriceListId: 99,
+          },
+        ]),
+      ).toBeNull();
+    });
+
+    it('(b) 같은 줄의 프로모션을 끝난 다른 것으로 바꾸면 400', () => {
+      const choicesWithOther: Choice[] = choices.map((c) =>
+        c.productListId === 2
+          ? {
+              ...c,
+              promotions: [
+                ...c.promotions,
+                { id: 32, startDate: '2026-11-01', endDate: '2026-12-10' },
+              ],
+            }
+          : c,
+      );
+      expect(
+        scheduleError(
+          base,
+          [
+            period('2026-12-01', '2026-12-20', {
+              generalPriceListId: 20,
+              promotionPriceListId: 32,
+            }),
+          ],
+          choicesWithOther,
+          today,
+          saved,
+        ),
+      ).toBe('고를 수 없는 프로모션 가격 리스트입니다.');
+    });
+
+    it('(c) 지난 기간 줄은 저장값이 아니고 리스트가 비활성이어도 통과', () => {
+      expect(
+        keep(base, [
+          { productListId: 9, startDate: '2026-11-01', endDate: '2026-12-17' },
+        ]),
+      ).toBeNull();
+    });
+
+    it('기본 줄은 값이 같아야만 건너뛴다 — 기간 줄과 같은 값이어도 역할이 다르면 검사', () => {
+      expect(keep({ productListId: 9, generalPriceListId: 99 }, [])).toBe(
+        '이 점포에서 고를 수 없는 상품 리스트입니다.',
+      );
+    });
+
+    it('건너뛴 줄도 날짜 앞뒤 · 기간 겹침은 검사한다', () => {
+      expect(
+        keep(base, [
+          { productListId: 9, startDate: '2026-11-01', endDate: '2026-12-17' },
+          { productListId: 3, startDate: '2026-12-10', endDate: '2026-12-31' },
+        ]),
+      ).toBe('기간 상품 리스트끼리 기간이 겹칩니다.');
+      expect(
+        keep(base, [
+          { productListId: 9, startDate: '2026-12-17', endDate: '2026-11-01' },
+        ]),
+      ).toBe('종료일은 시작일 이후로 골라 주세요.');
+    });
   });
 });
