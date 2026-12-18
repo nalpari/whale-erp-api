@@ -23,6 +23,7 @@ import type { TargetBpContext } from '../auth/menu-permission.guard';
 import type { MenuCaller } from '../menu-permissions/menu-permissions.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { HQ_TRADE_NAME_SELECT, tradeNameOf } from '../bp-codes/hq-profile';
+import { ensureStandardLists } from '../products/standard-lists';
 import { claimStoreCode, STORE_CODE_TX } from './next-store-code';
 import { kstToday, parseDateOnly } from '../staff-members/kst-date';
 import {
@@ -588,6 +589,8 @@ export class StoreManagementService implements OnModuleInit {
       .$transaction(async (tx) => {
         if (identity) await this.lockNumber(tx, identity, null, bpCodeId);
 
+        // 모든 BP 가 줄을 서는 점포코드 잠금보다 먼저 — 이 BP 의 상품 저장을 기다리느라 다른 BP 의 등록을 막지 않는다.
+        const productListId = await ensureStandardLists(tx, bpCodeId);
         // 본사 점포 생성(createHqStore)과 같은 잠금 · 채번을 쓴다.
         const storeCode = await claimStoreCode(tx);
 
@@ -603,6 +606,11 @@ export class StoreManagementService implements OnModuleInit {
           select: { storeId: true, storeCode: true },
         });
         const { storeId } = store;
+
+        // 따로 정하기 전까지 표준 상품 리스트를 보인다(PL-6 · PL-43).
+        await tx.productListSchedule.create({
+          data: { storeId, productListId, listRole: 'DEFAULT', createdBy: by },
+        });
 
         const profile = profileFields(dto, identity);
         if (Object.values(profile).some((v) => v !== null))
@@ -1852,7 +1860,7 @@ async function writeAmenities(
  * DB 상한이 없고, 255자는 화면 · 내려받기 이름을 위한 상한이다.
  * 남는 것이 없으면 image.{확장자}.
  */
-function imageFileName(raw: string, kind: StoreImageFileType): string {
+export function imageFileName(raw: string, kind: string): string {
   // eslint-disable-next-line no-control-regex
   const name = [...raw.replace(/[\u0000-\u001f\u007f]/g, '').trim()]
     .slice(0, 255)

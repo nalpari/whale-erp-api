@@ -4,7 +4,7 @@ title: Whale ERP API
 description: NestJS 11 HTTP service over PostgreSQL via Prisma; every route needs a bearer token.
 tags: [nestjs, api, typescript]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-11-09T12:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:55:00Z }
 sources:
   - id: package-json
     resource: ../../package.json
@@ -13,11 +13,11 @@ sources:
   - id: main-ts
     resource: ../../src/main.ts
     title: Application entrypoint
-    last_modified: 2026-10-13T05:12:04Z
+    last_modified: 2026-12-16T08:20:33Z
   - id: app-module
     resource: ../../src/app.module.ts
     title: Root module (ConfigModule registration; BulkExportsModule before AuthModule, which reaches StaffMembersModule, so /staff-members/bulk-exports is not taken by /staff-members/:id)
-    last_modified: 2026-11-09T12:00:00Z
+    last_modified: 2026-12-17T01:55:00Z
   - id: code-groups-controller
     resource: ../../src/code-groups/code-groups.controller.ts
     title: 플랫폼 공통코드 관리 routes (/code-groups) — menu guard by the path (`/code-groups`, MN000216 today) + platformOnly, POST create · PUT update · DELETE items
@@ -237,7 +237,8 @@ before writing a migration.
 # Runtime
 
 The entrypoint creates the Nest application from `AppModule` and listens on
-`process.env.PORT`, falling back to `8000`.[^main-ts] Outside production it serves
+`process.env.PORT`, falling back to `8000`.[^main-ts] JSON bodies are capped at 500KB (Express's
+default is 100KB) for product saves with many option lines ([products](/api/products.md)). Outside production it serves
 Swagger at `/docs`; the document is built by `src/openapi/document.ts`, the one
 function `pnpm openapi:export` also calls, so the committed `openapi/openapi.json`
 matches what the server shows.

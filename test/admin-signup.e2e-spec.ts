@@ -250,6 +250,9 @@ describe('BP 회원가입 (e2e, DB)', () => {
       businessProfile: { bizTradeName: '㈜한강상회' },
     });
     expect(hqStores[0].storeCode).toMatch(/^ST[0-9]{6}$/);
+    const standard = { bpCodeId: account.bpCodeId, isStandard: true };
+    expect(await prisma.productList.count({ where: standard })).toBe(1);
+    expect(await prisma.categoryList.count({ where: standard })).toBe(1);
     expect(account.bpCode.bpCode).toMatch(/^BP[0-9]{6}$/);
     expect(account.bpCode.bpCode).not.toBe('BP000000');
     await expect(verifyPassword(PASSWORD, account.passwordHash)).resolves.toBe(

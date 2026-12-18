@@ -1,6 +1,10 @@
 // 매장 프로그램이 보는 주문 — docs/plans/2026-12-11-store-order-api-draft.yaml 의 StoreOrder. 시각은 모두 ISO 8601(UTC, 밀리초).
 import { ApiProperty } from '@nestjs/swagger';
-import { $Enums, type PickupRemakeFaultType } from '@prisma/client';
+import {
+  $Enums,
+  type PickupPaymentMethod,
+  type PickupRemakeFaultType,
+} from '@prisma/client';
 
 /** 매장 프로그램에 주는 상태 — 결제 대기 · 결제 실패 주문은 주지 않는다 (ORD-01). */
 export const STORE_ORDER_STATUSES = [
@@ -10,6 +14,7 @@ export const STORE_ORDER_STATUSES = [
   'PICKED_UP',
   'STORE_CANCELED',
   'CUSTOMER_CANCELED',
+  'REFUNDED',
 ] as const;
 export type StoreOrderStatus = (typeof STORE_ORDER_STATUSES)[number];
 
@@ -55,6 +60,14 @@ export class StoreOrderAmountsDto {
   vatAmount: number;
   /** 면세 금액 */
   taxFreeAmount: number;
+}
+
+export class StoreOrderPaymentDto {
+  @ApiProperty({
+    enum: $Enums.PickupPaymentMethod,
+    enumName: 'PickupPaymentMethod',
+  })
+  method: PickupPaymentMethod;
 }
 
 export class StoreOrderCancellationDto {
@@ -105,6 +118,9 @@ export class StoreOrderDto {
   customer: StoreOrderCustomerDto;
   items: StoreOrderItemDto[];
   amounts: StoreOrderAmountsDto;
+  payment: StoreOrderPaymentDto;
+  /** 환불 완료 시각 — 상태가 REFUNDED 일 때만 */
+  refundedAt: string | null;
   /** 취소된 주문만 */
   cancellation: StoreOrderCancellationDto | null;
   /** 재제조 기록. 오래된순 */

@@ -122,6 +122,7 @@ describe('MyPayslipsService', () => {
     periodStartDate: '2026-09-01',
     periodEndDate: '2026-09-30',
     employmentType: 'PART_TIME',
+    isSplit: false,
     status: 'SENT',
     correcting: false,
     grossPayAmount: 1_000_000,
@@ -216,6 +217,33 @@ describe('MyPayslipsService', () => {
         summary({ payslipId: 4, payslipLogs: [] }),
       ]);
       expect(ids(await service.list(3, {}, NOW))).toEqual([3, 1, 4, 2]);
+    });
+
+    it('같은 달 같은 날(한국 날짜) 받은 나눈 두 장은 기간이 늦은 장이 위, 한 장만 나중에 다시 보내면 그 장이 위 — 나눈 장은 isSplit(PAY-25)', async () => {
+      const pt = summary({
+        payslipId: 10,
+        periodStartDate: d('2026-09-01'),
+        periodEndDate: d('2026-09-06'),
+        payslipLogs: [sent(10, '2026-10-05T01:00:00Z')],
+      });
+      const ft = summary({
+        payslipId: 9,
+        periodStartDate: d('2026-09-07'),
+        periodEndDate: d('2026-09-30'),
+        employmentType: 'FULL_TIME',
+        // 같은 한국 날짜 · 더 이른 시각
+        payslipLogs: [sent(9, '2026-10-05T00:30:00Z')],
+      });
+      prisma.payslip.findMany.mockResolvedValue([pt, ft]);
+      const result = await service.list(3, {}, NOW);
+      expect(ids(result)).toEqual([9, 10]);
+      expect(result.items.map((p) => p.isSplit)).toEqual([true, true]);
+
+      prisma.payslip.findMany.mockResolvedValue([
+        { ...pt, payslipLogs: [sent(11, '2026-10-08T01:00:00Z')] },
+        ft,
+      ]);
+      expect(ids(await service.list(3, {}, NOW))).toEqual([10, 9]);
     });
 
     it('이번 달 합계는 한국 시간 이번 달에 받은 것 모두 — 근무지 · 필터와 관계없다', async () => {

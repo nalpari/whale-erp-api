@@ -7,7 +7,7 @@ export class OptionProductItemDto {
   extraPriceAmount: number;
   isActive: boolean;
   isFavorite: boolean;
-  /** 쓰는 단위 상품 수 — 단위 상품 API 가 아직 없어 지금은 늘 0 */
+  /** 쓰는 단위 상품 수 */
   productCount: number;
   updatedAt: Date;
 }
@@ -17,7 +17,7 @@ export class OptionProductCountsDto {
   all: number;
   active: number;
   inactive: number;
-  /** 어느 상품에도 안 쓰는 옵션 — 단위 상품 API 가 아직 없어 지금은 all 과 같다 */
+  /** 어느 상품에도 안 쓰는 옵션 */
   unused: number;
 }
 
@@ -40,9 +40,9 @@ export class OptionProductDetailResponseDto extends OptionProductItemDto {
   createdAt: Date;
   /** 즐겨찾기 순서 1~10 — 즐겨찾기가 아니면 null */
   favoriteOrder: number | null;
-  /** 쓰는 단위 상품 — 단위 상품 API 가 아직 없어 지금은 늘 빈 목록 */
+  /** 쓰는 단위 상품 — 옵션 묶음마다 한 줄이라 같은 상품이 여러 번 나올 수 있다 */
   usages: OptionProductUsageDto[];
-  /** 지울 수 있는가 — 쓰는 단위 상품이 있으면 false. 지금은 늘 true */
+  /** 지울 수 있는가 — 쓰는 단위 상품이 있으면 false */
   isDeletable: boolean;
 }
 

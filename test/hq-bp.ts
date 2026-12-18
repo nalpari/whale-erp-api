@@ -8,13 +8,41 @@ import type { BpCode, Prisma } from '@prisma/client';
  * (stores · store_business_profiles · store_change_histories 의 FK 가 모두 RESTRICT).
  */
 
-type Client = Pick<
+type Client = BaseInfoClient &
+  Pick<
+    Prisma.TransactionClient,
+    | 'bpCode'
+    | 'store'
+    | 'storeBusinessProfile'
+    | 'storeChangeHistory'
+    | 'productBadge'
+  >;
+
+type BaseInfoClient = Pick<
   Prisma.TransactionClient,
-  | 'bpCode'
   | 'store'
-  | 'storeBusinessProfile'
-  | 'storeChangeHistory'
-  | 'productBadge'
+  | 'product'
+  | 'productImageFile'
+  | 'productBadgeMapping'
+  | 'productComponent'
+  | 'productOptionSet'
+  | 'productOption'
+  | 'productStoreMapping'
+  | 'productListItem'
+  | 'productList'
+  | 'categoryProduct'
+  | 'category'
+  | 'categoryList'
+  | 'priceListItem'
+  | 'priceListItemServicePrice'
+  | 'priceList'
+  | 'priceChangeHistory'
+  | 'storeProductList'
+  | 'productListSchedule'
+  | 'storeProductSetting'
+  | 'storeProductServiceSetting'
+  | 'storeCategorySetting'
+  | 'baseInfoCodeCounter'
 >;
 
 /** 옛 bp_codes 의 상호명 · 사업자정보 칸 — 지금은 본사 점포 사업자정보(biz_trade_name 등)로 간다. */
@@ -152,6 +180,52 @@ async function resolveBpIds(
 }
 
 /**
+ * BP 의 기초정보를 지운다 — 가입 · 플랫폼 BP 등록이 넣는 표준 상품 리스트 · 표준 카테고리와 점포 등록이 넣는 기본 노출 줄도
+ * 여기 든다. 외래키가 모두 RESTRICT 라 바깥부터 지운다. 점포 · 계정을 지우기 전에 부른다.
+ */
+export async function deleteBaseInfo(
+  client: BaseInfoClient,
+  bpIds: number[],
+): Promise<void> {
+  const bp = { bpCodeId: { in: bpIds } };
+  const product = { product: bp };
+  const list = { productList: bp };
+  const category = { category: { categoryList: bp } };
+  const setting = { storeProductSetting: product };
+  await client.storeProductServiceSetting.deleteMany({ where: setting });
+  await client.storeProductSetting.deleteMany({ where: product });
+  await client.storeCategorySetting.deleteMany({ where: category });
+  await client.categoryProduct.deleteMany({ where: category });
+  const tree = { categoryList: bp };
+  await client.category.deleteMany({ where: { ...tree, depth: 2 } });
+  await client.category.deleteMany({ where: tree });
+  await client.categoryList.deleteMany({ where: bp });
+  await client.productListSchedule.deleteMany({ where: list });
+  await client.storeProductList.deleteMany({ where: list });
+  await client.priceChangeHistory.deleteMany({ where: product });
+  await client.priceListItemServicePrice.deleteMany({
+    where: { priceListItem: product },
+  });
+  await client.priceListItem.deleteMany({ where: product });
+  await client.priceList.deleteMany({
+    where: { ...bp, referencePriceListId: { not: null } },
+  });
+  await client.priceList.deleteMany({ where: bp });
+  await client.productListItem.deleteMany({ where: list });
+  await client.productList.deleteMany({ where: bp });
+  await client.productOption.deleteMany({
+    where: { productOptionSet: product },
+  });
+  await client.productOptionSet.deleteMany({ where: product });
+  await client.productComponent.deleteMany({ where: product });
+  await client.productStoreMapping.deleteMany({ where: product });
+  await client.productBadgeMapping.deleteMany({ where: product });
+  await client.productImageFile.deleteMany({ where: product });
+  await client.product.deleteMany({ where: bp });
+  await client.baseInfoCodeCounter.deleteMany({ where: bp });
+}
+
+/**
  * BP 들의 본사 점포(is_hq, 삭제 포함)와 그 이력 · 사업자정보를 지운다 — bp_codes 행은 남긴다. 시험이 BP 를
  * 지우기 전에 본사를 따로 치워야 할 때 쓴다.
  */
@@ -161,6 +235,7 @@ export async function deleteHqStores(
 ): Promise<number[]> {
   const ids = await resolveBpIds(client, target);
   if (ids.length === 0) return ids;
+  await deleteBaseInfo(client, ids);
   const hq = await client.store.findMany({
     where: { bpCodeId: { in: ids }, isHq: true },
     select: { storeId: true },

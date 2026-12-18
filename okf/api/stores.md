@@ -4,12 +4,12 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · SNS URL · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 점포 공지 1건 (`PUT · DELETE /stores/:id/notice`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T20:53:17Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:24:00Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
     title: StoreManagementService (list · detail · histories · transitionCheck · create · update · remove · verifyBusiness · putImage · removeImage · addSubImage · reorderSubImages · removeSubImage · putNotice · removeNotice · excelCount · excelFile · excelScopeKey)
-    last_modified: 2026-12-16T20:53:17Z
+    last_modified: 2026-12-18T01:24:00Z
   - id: store-operation-info
     resource: ../../src/stores/store-operation-info.ts
     title: 영업시간 · 브레이크 타임 · 편의시설 — planBusinessHours(검증 · 요일 행 · 24시간 · 익일 마감 · 전날 겹침), breakTimesOf, 이력 문구
@@ -23,7 +23,7 @@ sources:
     title: store_business_hours.is_open_24_hours · closes_next_day 와 CHECK(익일 마감의 끝 < 시작, 두 칸의 짝)
     last_modified: 2026-12-10T07:00:00Z
   - id: store-sns-url-notice-migration
-    resource: ../../prisma/migrations/20261217055127_team1_store_sns_url_notice/migration.sql
+    resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
     title: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
     last_modified: 2026-12-16T20:53:17Z
   - id: hq-store
@@ -85,11 +85,11 @@ sources:
   - id: api-enums
     resource: ../../src/enums/api-enums.ts
     title: API 전용 enum — StoreOperationRequirement · StoreBusinessVerificationResult · StoreScopeType(DIRECT · FRANCHISE · HQ, GET /enums 로 제공, 한글은 store-scope-type.ts)
-    last_modified: 2026-11-17T08:19:43Z
+    last_modified: 2026-12-16T08:20:33Z
   - id: stores-db-e2e
     resource: ../../test/stores-db.e2e-spec.ts
     title: 실제 DB e2e — 동시성은 E2E_REAL_POSTGRES=1 에서만
-    last_modified: 2026-12-16T20:53:17Z
+    last_modified: 2026-12-18T01:24:00Z
   - id: stores-e2e
     resource: ../../test/stores.e2e-spec.ts
     title: DB 없는 e2e — 쿼리 · 본문 변환, 가드 연동, 뺀 bpCodeId 쿼리의 400
@@ -650,6 +650,9 @@ that lock, the transaction gets more room than Prisma's default (wait 5s, run 15
 and running out of it is a 503 「잠시 뒤 다시 등록」, not a 500.
 
 # Traps
+
+- **Registering a store also gives it a `DEFAULT` product-list line** on the BP's standard list, under the BP's `products` lock
+  taken before the store-code lock ([products](/api/products.md)).
 
 - `GET /stores` was the 근무지 dropdown until 2026-10-14. That moved to
   `/stores/options`, then on 2026-10-30 to `/contracts/store-options`

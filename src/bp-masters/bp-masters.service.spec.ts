@@ -69,6 +69,7 @@ describe('BpMastersService', () => {
     codeGroup: { findMany: jest.Mock };
     codeItem: { findMany: jest.Mock; createMany: jest.Mock };
     productBadge: { createMany: jest.Mock };
+    productList: { findFirst: jest.Mock };
     temporaryPassword: {
       create: jest.Mock;
       updateMany: jest.Mock;
@@ -231,6 +232,10 @@ describe('BpMastersService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       productBadge: { createMany: jest.fn().mockResolvedValue({ count: 5 }) },
+      // 만드는 것은 standard-lists.spec 이 본다 — 여기서는 이미 있다고 답한다
+      productList: {
+        findFirst: jest.fn().mockResolvedValue({ productListId: 1 }),
+      },
       temporaryPassword: {
         create: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),
         findFirst: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),

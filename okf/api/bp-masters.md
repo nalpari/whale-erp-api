@@ -4,12 +4,12 @@ title: BP masters
 description: 관리자 웹 「BP 마스터 계정 관리」(MN000203, /bp-masters) — the platform's list · register · edit · status change · password reset · delete of customer BPs together with their one BP 마스터 account; history merged from two tables, 미사용 cascading to every account of the BP, and deletion only for an unused 오등록.
 tags: [admin, bp, account, permission, mail, excel]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T00:45:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:18:52Z }
 sources:
   - id: bp-masters-service
     resource: ../../src/bp-masters/bp-masters.service.ts
     title: BpMastersService (list · detail · histories · verifyBusiness · create · update · changeStatus · resetPassword · remove · excelCount · excelFile · assertExcelCaller)
-    last_modified: 2026-12-16T00:45:00Z
+    last_modified: 2026-12-16T07:18:52Z
   - id: bp-masters-controller
     resource: ../../src/bp-masters/bp-masters.controller.ts
     title: /bp-masters routes — path-form @MenuPermission with platformOnly, route order before :id
@@ -41,7 +41,7 @@ sources:
   - id: bp-masters-e2e
     resource: ../../test/bp-masters.e2e-spec.ts
     title: e2e on a real database — 403 for BP accounts, concurrent register, code copy, history paging, cascade, delete, withdrawn BP (histories 409 · detail withdrawal)
-    last_modified: 2026-10-28T01:57:16Z
+    last_modified: 2026-12-16T08:20:33Z
   - id: bp-master-excel-source
     resource: ../../src/bp-masters/bp-master-excel.source.ts
     title: BpMasterExcelSource — 공통 엑셀에 주는 건수 · 파일(/bp-masters)
@@ -84,7 +84,8 @@ account with a stray permission row still gets 403.[^bp-masters-controller] The 
   `nextBpCode` under the same advisory lock as signup[^next-bp-code]), the master
   (`BM000001`, `isAllStores = true`, `PLATFORM_REGISTERED`, no 약관 yet), the 플랫폼제공
   공통코드 rows for the new BP (`copyProvidedItems`, exactly as signup does), the five default
-  [product badges](/api/option-products.md) (`createDefaultBadges`), and a 1-hour
+  [product badges](/api/option-products.md) (`createDefaultBadges`), the standard 상품 리스트 and 표준 카테고리
+  (`ensureStandardLists`, [products](/api/products.md)), and a 1-hour
   초기 비밀번호, plus the BP's 본사 점포 (`createHqStore` — 상호명, 사업자정보 and, if sent,
   coordinates; [Store management](/api/stores.md)). With a verified number and coordinates the
   본사 starts 운영, otherwise 미운영. Creating the 본사 queues on the store-code lock, so the transaction runs on store registration's limits (`STORE_CODE_TX`) and a timeout (P2028) is a 503, as 점포 등록's is. The account starts with the locked hash `'!'` and 「미발송」 on; the mail

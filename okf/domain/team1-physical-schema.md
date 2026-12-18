@@ -1,19 +1,31 @@
 ---
 type: Reference
 title: Team 1 physical schema
-description: The PostgreSQL schema for 1팀's 57 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
+description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T20:53:17Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:24:00Z }
 sources:
   - id: store-sns-url-notice-migration
-    resource: ../../prisma/migrations/20261217055127_team1_store_sns_url_notice/migration.sql
+    resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
     title: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
     last_modified: 2026-12-16T20:53:17Z
   - id: product-badges-drop-class-migration
     resource: ../../prisma/migrations/20261216150714_team1_product_badges_drop_class/migration.sql
     title: 상품 뱃지 분류 칸 · enum 삭제, 고치지 않은 기본 뱃지 EVENT → 추천
     last_modified: 2026-12-16T06:11:38Z
+  - id: products-api-migration
+    resource: ../../prisma/migrations/20261217091151_team1_products_api/migration.sql
+    title: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
+    last_modified: 2026-12-16T08:28:06Z
+  - id: categories-menu-migration
+    resource: ../../prisma/migrations/20261217103515_team1_categories_menu/migration.sql
+    title: 메뉴 「카테고리 정보 관리」 켜기
+    last_modified: 2026-12-17T01:55:00Z
+  - id: prices-menu-migration
+    resource: ../../prisma/migrations/20261217131334_team1_prices_menu/migration.sql
+    title: 메뉴 「가격 정보 관리」 켜기
+    last_modified: 2026-12-17T04:34:00Z
   - id: base-info-products-migration
     resource: ../../prisma/migrations/20261216140127_team1_base_info_products/migration.sql
     title: 기초정보관리 나머지 표 22개(CHECK 44 · 부분 고유 4 · EXCLUDE 1 · NULLS NOT DISTINCT 고유 1)
@@ -32,8 +44,8 @@ sources:
     last_modified: 2026-10-07T00:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 66개 + 1팀 57개)
-    last_modified: 2026-12-16T20:53:17Z
+    title: Prisma 스키마 (3팀 70개 + 1팀 58개)
+    last_modified: 2026-12-18T01:24:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -109,7 +121,7 @@ sources:
 27 models are in `prisma/schema.prisma` from the start — 28 since the excel download log
 (`20261028140448`, below), 30 since the facilities (`20261111153316`, below), 32 since the store
 operation info (`20261202001826`, below), 35 since the option products and badges
-(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below) — and three
+(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261217091151`, below) — and three
 migrations carry the first 27 —
 `20261006000000_team1_initial` for the DDL, `20261006000100_team1_initial_data`
 for the 245 constant rows, and `20261006000200_team1_public_holidays` for the 1346
@@ -142,17 +154,17 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-135 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+137 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
 the 본사 점포 migration, six from the store operation info, two from the terms version management and two from
-the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and four from the store SNS URL · notice, less the four of the initial DDL's
+the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters and four from the store SNS URL · notice, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
-later widened in place, not added
+later widened and one narrowed in place, not added
 (the `schema.prisma` header still counts the initial DDL's
-37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration][^base-info-products-migration][^store-sns-url-notice-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
+37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration][^base-info-products-migration][^products-api-migration][^store-sns-url-notice-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
 the same trap as 3팀's, whose CHECKs live only in their DDL migration.
 
 - **CHECK constraints** (32) — code formats (`^BP[0-9]{6}$`, `^MN[0-9]{6}$`,
@@ -289,7 +301,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   rule across rows — the previous day's next-day close not past today's open — is the app's
   (`planBusinessHours`). Checked on PGlite: every migration applies, the stores e2e passes, and inserts of each bad
   combination hit the named CHECK.[^store-business-hours-overnight-migration]
-- **점포 SNS URL · 점포 공지** — `20261217055127_team1_store_sns_url_notice` (2026-12-16, S-STRINF). Adds
+- **점포 SNS URL · 점포 공지** — `20261218102353_team1_store_sns_url_notice` (2026-12-16, S-STRINF). Adds
   `stores.sns_url`, `notice_content`, `notice_start_date` and `notice_end_date`, all nullable, with four SQL-only CHECKs named as in
   front's ERD generator: `stores_sns_url_format`, `stores_notice_content_length` (1–200),
   `stores_notice_dates_with_content` (`num_nulls(…) IN (0, 3)` — the three go together) and
@@ -311,21 +323,21 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   is_deleted` — which the app's duplicate check must repeat exactly (`src/base-info/name-key.ts`). Foreign keys into
   `bp_codes` and `admin_accounts` are SQL-only too. `product_badges.created_by` is nullable: the five default badges
   (inserted here for every undeleted customer BP, 탈퇴 included) have no author. It also turns the parent menu MN000016
-  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off, and adds
+  기초정보관리 **on** — an inactive parent hides its children — leaving its four older children off (MN000017, MN000019 and MN000018 came on later, in `20261217091151`, `20261217103515_team1_categories_menu` and `20261217131334_team1_prices_menu`), and adds
   「옵션 상품 관리」 · 「상품 뱃지 관리」 with all rights for PM000001 · BM000001 only.[^option-products-badges-migration]
   `20261216150714_team1_product_badges_drop_class` then dropped `product_badges.badge_class` and the enum
   `product_badge_class` (no constraint depended on them, so the counts stay) and renamed the untouched default badge EVENT
   to 추천.[^product-badges-drop-class-migration]
 - **기초정보관리 — 상품 · 상품 리스트 · 카테고리 · 가격 · 점포 적용** — `20261216140127_team1_base_info_products`, 22 tables from 1팀's
-  logical ERD (not yet in its generated DDL), models appended by hand at the end of `schema.prisma`. **Tables only**: no API, no
-  menu and no rows. Fifty SQL-only constraints: 44 CHECKs, four partial uniques (one live image per
+  logical ERD (not yet in its generated DDL), models appended by hand at the end of `schema.prisma`. The migration is tables only; the
+  [product](/api/products.md), [category](/api/categories.md) and [price](/api/prices.md) APIs write all but the per-store settings. Fifty SQL-only constraints: 44 CHECKs, four partial uniques (one live image per
   product, one standard 상품 리스트 and one 표준 카테고리 per BP, one `DEFAULT` line per store), one deferred `EXCLUDE` (one
   default option per SET, checked at commit so the default can move in any save order) and one `NULLS NOT DISTINCT` unique (`store_product_settings`: store · product ·
   option, where NULL is the product's own line). Foreign keys into `bp_codes` and `admin_accounts` are SQL-only;
   `stores` and the tables among themselves are Prisma relations, all `RESTRICT`. What the API work must know:
-  - **The standard rows do not exist yet.** The ERD wants a standard 상품 리스트 and 표준 카테고리 from BP creation and a
-    `DEFAULT` `product_list_schedules` line from store creation. The migration that comes with that code must also
-    fill in the existing BPs and stores; `created_by` is nullable on those three tables for this, and only there (CHECK).
+  - **The standard rows are made by code and migration, not by anyone.** A BP gets its standard 상품 리스트 and 표준 카테고리 when it
+    is created and a store other than the 본사 its `DEFAULT` `product_list_schedules` line ([products](/api/products.md)); `20261217091151` filled in
+    the BPs and open stores that existed. `created_by` is nullable on those three tables for this, and only there (CHECK).
   - **Deleting a never-activated product (PL-14) deletes its `price_change_histories` too** (user decision 2026-12-16) — nothing
     was ever sold. It is the one exception to PL-37, which otherwise never deletes the history; the rows point at the product
     with `RESTRICT`, so they go first, in the same transaction.
@@ -340,9 +352,8 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
     or the deleted list's prices keep applying. Saving price lines must touch the parent's `updated_at` · `updated_by` by hand —
     `@updatedAt` does not follow children.
   - **A code is never reissued, not even a deleted one** (user decision 2026-12-16, as for option products). `products`,
-    `category_lists` and `categories` lose the row, so "largest code + 1" would reissue the last one: the API work must add a
-    place that keeps the last number per BP and prefix (PD · CT · SC · CL) with its own migration — **no table here holds it** —
-    and number under the BP lock. 분류 코드 unique across a BP's lists rests on that too; the database holds it per list.
+    `category_lists` and `categories` lose the row, so "largest code + 1" would reissue the last one: number from `base_info_code_counters` (below)
+    under the BP lock. 분류 코드 unique across a BP's lists rests on that too; the database holds it per list.
   - `store_product_settings` cannot be `upsert`ed through Prisma (its unique is SQL-only): use raw `ON CONFLICT (store_id,
     product_id, product_option_id)`. Name the product's own line with `productOptionId: null`; `undefined` drops the filter and
     updates every option line too.
@@ -361,6 +372,10 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   - Two limits are not in the ERD: translated names up to 100 characters, and amounts up to 999,999,999 (the demo's input
     width, as `option_products` already does).
   - `store_master_data_settings` holds only who saved last; whether to keep it is an open question in the ERD.
+- **기초정보 채번 표** — `20261217091151_team1_products_api` adds `base_info_code_counters` (PK `bp_code_id` × `code_prefix`, the last
+  number used; two SQL-only CHECKs and a SQL-only foreign key), makes the standard rows for existing BPs and open stores, and turns
+  on MN000017 상품 정보 관리 with all rights for PM000001 · BM000001. It also narrows `products_description_length` in place, from 200 to 50 characters, and makes the column nullable (상품소개 is optional, front request). Not in front's logical ERD yet. SC and CL codes are
+  four digits (`categories_category_code_format`), PD and CT six.[^products-api-migration]
 - **One lock now guards every business number** — with the database unique gone, uniqueness is the
   duplicate check run inside the write transaction under
   `pg_advisory_xact_lock(hashtext('stores:biz:<번호>'))`. Every path that writes a number takes the
@@ -552,7 +567,8 @@ must be absent, and no lunar holiday may appear after 2050.
 
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
-[^prisma-schema]: Prisma 스키마 (3팀 66개 + 1팀 57개)
+[^prisma-schema]: Prisma 스키마 (3팀 70개 + 1팀 58개)
+[^products-api-migration]: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
 [^base-info-products-migration]: 기초정보관리 나머지 표 22개
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설
 [^terms-version-management-migration]: 이용약관 관리 — 재동의 여부 칸 · 버전 모양 · 제목 길이 CHECK · 메뉴

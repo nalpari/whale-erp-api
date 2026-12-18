@@ -260,6 +260,25 @@ export const DB_ENUMS: EnumSource = {
     ['STORE_CANCELED', '매장취소'],
     ['CUSTOMER_CANCELED', '고객취소'],
   ],
+  PickupPaymentMethod: [
+    ['CARD', '신용/체크카드'],
+    ['KAKAO_PAY', '카카오페이'],
+    ['NAVER_PAY', '네이버페이'],
+    ['TOSS_PAY', '토스페이'],
+  ],
+  PickupPaymentStatus: [
+    ['READY', '결제창'],
+    ['APPROVING', '승인 중'],
+    ['APPROVED', '승인'],
+    ['FAILED', '실패'],
+    ['NET_CANCELING', '망취소 중'],
+    ['NET_CANCELED', '망취소'],
+  ],
+  PickupRefundStatus: [
+    ['REQUESTED', '처리 중'],
+    ['COMPLETED', '완료'],
+    ['FAILED', '끝내 실패'],
+  ],
   PickupRemakeFaultType: [
     ['STORE_FAULT', '매장 과실'],
     ['CUSTOMER_MISTAKE', '고객 실수'],

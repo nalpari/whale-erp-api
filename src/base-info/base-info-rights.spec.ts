@@ -1,6 +1,11 @@
 import { MENU_PERMISSION } from '../auth/menu-permission.guard';
+import { CategoriesController } from '../categories/categories.controller';
+import { CategoryListsController } from '../categories/category-lists.controller';
 import { OptionProductsController } from '../option-products/option-products.controller';
 import { ProductBadgesController } from '../product-badges/product-badges.controller';
+import { PricesController } from '../prices/prices.controller';
+import { ProductListsController } from '../products/product-lists.controller';
+import { ProductsController } from '../products/products.controller';
 
 const rightsOf = (controller: { prototype: object }) =>
   Object.fromEntries(
@@ -31,6 +36,67 @@ describe('기초정보 경로의 메뉴 권한', () => {
       reorderFavorites: update,
       addFavorite: update,
       removeFavorite: update,
+      remove,
+    }));
+
+  it('단위 상품 — 이미지 · 대상 점포는 수정 권한', () =>
+    expect(rightsOf(ProductsController)).toEqual({
+      list: read,
+      choices: read,
+      detail: read,
+      create,
+      update,
+      changeActive: update,
+      updateStores: update,
+      putImage: update,
+      removeImage: update,
+      remove,
+    }));
+
+  it('상품 리스트 — 상품을 담고 빼는 것은 리스트 수정이다', () =>
+    expect(rightsOf(ProductListsController)).toEqual({
+      list: read,
+      detail: read,
+      create,
+      update,
+      changeActive: update,
+      addProduct: update,
+      removeProduct: update,
+      updateStores: update,
+      remove,
+    }));
+
+  it('분류 — 순서와 상품 배정은 수정 권한', () =>
+    expect(rightsOf(CategoriesController)).toEqual({
+      create,
+      reorder: update,
+      update,
+      updateProducts: update,
+      remove,
+    }));
+
+  it('카테고리 리스트 — 복사는 등록 권한', () =>
+    expect(rightsOf(CategoryListsController)).toEqual({
+      list: read,
+      choices: read,
+      standard: read,
+      detail: read,
+      create,
+      copy: create,
+      update,
+      remove,
+    }));
+
+  it('가격 리스트 — 기간 · 가격 저장은 수정 권한', () =>
+    expect(rightsOf(PricesController)).toEqual({
+      list: read,
+      choices: read,
+      table: read,
+      histories: read,
+      detail: read,
+      create,
+      saveItems: update,
+      savePeriod: update,
       remove,
     }));
 

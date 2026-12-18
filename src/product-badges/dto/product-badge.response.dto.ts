@@ -15,7 +15,7 @@ export class ProductBadgeListResponseDto {
 
 export class ProductBadgeDetailResponseDto extends ProductBadgeItemDto {
   createdAt: Date;
-  /** 지울 수 있는가 — 뱃지를 단 상품이 있으면 false. 단위 상품 API 가 아직 없어 지금은 늘 true */
+  /** 지울 수 있는가 — 뱃지를 단 상품이 있으면 false */
   isDeletable: boolean;
 }
 
