@@ -1,9 +1,12 @@
 # Directory Update Log
 
 ## 2026-12-18
+* **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff 사본도 같은 고침이 필요하다.
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고(처음 이름 `20261217055127_…` — 12-17 줄도 새 이름으로 고침), SQL 전용 제약 수를 135 → 137 로 맞춤(그사이 main 이 2개를 더함).
 * **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-828: 4대보험 가입 판정(`payslipInsuranceMany`)이 계약을 급여 기간마다가 아니라 한 번에 읽고 장마다 메모리에서 거른다(`isValidContractIn`) — 모든 장의 기간이 같으면(한 장 · 나누지 않은 한 달) 메모리 거르기와 퇴직일 칸을 건너뛰어 한 장 호출의 조회 수를 늘리지 않는다, 목록의 `insuredPayslipIds` 는 4대보험 공제 줄이 미입력인 장만 읽는다. 판정 결과 · 응답 · openapi · 마이그레이션 변경 없음.
 
 ## 2026-12-17
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 SNS URL · 점포 공지(spec-store S-STRINF, 2026-12-16 확정, `20261218102353_team1_store_sns_url_notice`): `POST · PUT /stores` 에 선택 칸 `snsUrl`(빼면 지운다), `PUT · DELETE /stores/:id/notice`(점포당 1건, 수정 권한, 세 칸 필수), 상세에 `snsUrl` · `notice`. 이력 항목 「SNS URL」 · 「점포 공지」. 공지는 이미지처럼 `stores.updated_at` 을 올리지 않는다. 1팀 SQL 전용 제약 135. **배포 순서**: `pnpm db:deploy` → api → front.
 * **Update**: [Pickup store orders](/api/pickup-store-orders.md) · [Pickup order creation](/api/pickup-orders.md) · [Pickup payments (KG Inicis)](/api/pickup-payments.md) — 취소가 환불을 남기는 것과 고객 취소를 반영.
 * **Creation**: [Pickup cancellation and refunds](/api/pickup-refunds.md) — 고객 취소와 환불 표(`20261217150610_team3_pickup_refunds`), 이니시스 결제 취소와 재시도.
 * **Creation**: [Prices](/api/prices.md) — 기초정보관리 가격 정보 관리 API(`/prices`): 일반 · 프로모션 가격 리스트의 목록 · 등록 · 가격 저장 · 기간 · 삭제와 가격 변경 이력. API 전용 enum `SalesService` · `PriceKind`. 마이그레이션 `20261217131334_team1_prices_menu`(MN000018 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.

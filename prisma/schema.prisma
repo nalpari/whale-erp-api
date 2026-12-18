@@ -3356,6 +3356,14 @@ model Store {
   isHq              Boolean   @default(false) @map("is_hq")
   /// 점포 소개 — 선택, 500자(CHECK, SQL 전용), 줄바꿈 보존 — 20261202001826
   introduction      String?
+  /// SNS URL — 선택, http:// · https:// 로 시작(CHECK, SQL 전용)
+  snsUrl            String?   @map("sns_url")
+  /// 점포 공지 내용 — 점포마다 1건, 1~200자, 줄바꿈 보존. 시작일 · 종료일과 함께 있거나 함께 비어 있다(CHECK 3, SQL 전용)
+  noticeContent     String?   @map("notice_content")
+  /// 점포 공지 시작일 — 게시 상태는 저장하지 않고 날짜로 셈한다
+  noticeStartDate   DateTime? @map("notice_start_date") @db.Date
+  /// 점포 공지 종료일 — 시작일과 같은 날 가능
+  noticeEndDate     DateTime? @map("notice_end_date") @db.Date
   /// 등록 일시
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자
