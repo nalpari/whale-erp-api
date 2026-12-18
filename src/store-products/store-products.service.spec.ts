@@ -948,6 +948,7 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
     },
+    productListItem: { findMany: jest.fn() },
   };
   const prisma = {
     adminAccount: { findFirst: jest.fn() },
@@ -1016,6 +1017,7 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
     tx.storeCategorySetting.findMany.mockResolvedValue([]);
     tx.storeProductSetting.findMany.mockResolvedValue([]);
     tx.storeProductSetting.createManyAndReturn.mockResolvedValue([]);
+    tx.productListItem.findMany.mockResolvedValue([]);
   });
 
   describe('stores', () => {
@@ -1200,7 +1202,67 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       });
     });
 
-    it('판매 상태 · 품절 — 대상의 설정을 지우고 원본 설정 · 채널로 다시 만든다', async () => {
+    it('판매 상태 · 품절 — 복사 뒤 대상에 적용되는 리스트의 상품 설정만 옮긴다', async () => {
+      // 기본 = 봄(7, 두 대상 모두 매핑) · 기간 = 겨울(6, 점포 4 에만 매핑) — 표준은 없다
+      tx.productListSchedule.findMany.mockResolvedValue([
+        {
+          listRole: 'DEFAULT',
+          productListId: 7,
+          startDate: null,
+          endDate: null,
+          generalPriceListId: null,
+          promotionPriceListId: null,
+          productList: { name: '봄' },
+        },
+        {
+          listRole: 'PERIOD',
+          productListId: 6,
+          startDate: new Date('2026-12-20T00:00:00Z'),
+          endDate: new Date('2026-12-31T00:00:00Z'),
+          generalPriceListId: null,
+          promotionPriceListId: null,
+          productList: { name: '겨울' },
+        },
+      ]);
+      tx.storeProductList.findMany.mockResolvedValue([
+        { storeId: 4, productListId: 7, isCategoryUsed: true },
+        { storeId: 5, productListId: 7, isCategoryUsed: true },
+        { storeId: 4, productListId: 6, isCategoryUsed: true },
+      ]);
+      tx.productListItem.findMany.mockResolvedValue([
+        { productListId: 7, productId: 10 },
+        { productListId: 6, productId: 11 },
+      ]);
+      const setting = (productId: number) => ({
+        productId,
+        productOptionId: null,
+        isSoldOut: true,
+        storeProductServiceSettings: [],
+      });
+      tx.storeProductSetting.findMany.mockResolvedValue([
+        setting(10),
+        setting(11),
+        setting(12),
+      ]);
+      await copy({ includeSales: true });
+      expect(tx.productListItem.findMany).toHaveBeenCalledWith({
+        where: { productListId: { in: [7, 6] } },
+        select: { productListId: true, productId: true },
+      });
+      const [[{ data }]] = tx.storeProductSetting.createManyAndReturn.mock
+        .calls as [[{ data: { storeId: number; productId: number }[] }]];
+      expect(data.map((r) => [r.storeId, r.productId])).toEqual([
+        [4, 10],
+        [4, 11],
+        [5, 10],
+      ]);
+      // 대상 설정은 모두 지운다 — 옮기지 않은 상품은 판매 · 품절 아님
+      expect(tx.storeProductSetting.deleteMany).toHaveBeenCalledWith({
+        where: { storeId: { in: [4, 5] } },
+      });
+    });
+
+    it('판매 상태 · 품절 — 대상에 표준이 적용되면 원본 설정을 모두 옮긴다', async () => {
       tx.storeProductSetting.findMany.mockResolvedValue([
         {
           productId: 10,

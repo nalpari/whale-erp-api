@@ -702,7 +702,7 @@ export class StoreProductsService {
           updatedBy,
         });
       if (dto.includeSales)
-        await copySales(tx, { storeId, targetIds, updatedBy });
+        await copySales(tx, { storeId, plans, standardId, updatedBy });
 
       // 대상마다 점포 적용 버전을 올린다 — 열어 둔 대상 화면의 저장은 409
       await tx.storeMasterDataSetting.createMany({
@@ -934,42 +934,81 @@ async function copyCategories(
 }
 
 /**
- * 판매 상태 · 품절 복사 — 대상의 설정을 모두 지우고(= 판매 · 품절 아님) 원본 설정 · 채널로 다시 만든다. 설정은 점포-상품
- * 단위라 대상에 적용되지 않는 리스트의 상품 설정도 그대로 옮긴다 — 나중에 그 리스트를 적용하면 원본과 같다.
+ * 판매 상태 · 품절 복사 — 대상의 설정을 모두 지우고(= 판매 · 품절 아님) 복사 뒤 대상에 적용되는 상품 리스트(복사한 줄의 리스트,
+ * 표준이면 BP 의 모든 상품)의 상품만 원본 설정 · 채널로 다시 만든다(2026-12-18 사용자 결정).
  */
 async function copySales(
   tx: Prisma.TransactionClient,
-  input: { storeId: number; targetIds: number[]; updatedBy: number },
+  input: {
+    storeId: number;
+    plans: { targetId: number; rows: CopyRow[] }[];
+    standardId: number;
+    updatedBy: number;
+  },
 ): Promise<void> {
-  const { storeId, targetIds, updatedBy } = input;
-  const source = await tx.storeProductSetting.findMany({
-    where: { storeId },
-    select: {
-      productId: true,
-      productOptionId: true,
-      isSoldOut: true,
-      storeProductServiceSettings: {
-        select: { serviceCode: true, isOnSale: true },
+  const { storeId, plans, standardId, updatedBy } = input;
+  const targetIds = plans.map((p) => p.targetId);
+  const listIdsOf = new Map(
+    plans.map(({ targetId, rows }) => [
+      targetId,
+      new Set(rows.map((r) => r.productListId)),
+    ]),
+  );
+  const otherListIds = [
+    ...new Set(plans.flatMap(({ rows }) => rows.map((r) => r.productListId))),
+  ].filter((id) => id !== standardId);
+  const [source, items] = await Promise.all([
+    tx.storeProductSetting.findMany({
+      where: { storeId },
+      select: {
+        productId: true,
+        productOptionId: true,
+        isSoldOut: true,
+        storeProductServiceSettings: {
+          select: { serviceCode: true, isOnSale: true },
+        },
       },
-    },
-  });
+    }),
+    otherListIds.length
+      ? tx.productListItem.findMany({
+          where: { productListId: { in: otherListIds } },
+          select: { productListId: true, productId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const listsOfProduct = new Map<number, number[]>();
+  for (const { productId, productListId } of items)
+    listsOfProduct.set(productId, [
+      ...(listsOfProduct.get(productId) ?? []),
+      productListId,
+    ]);
+  const appliesTo = (targetId: number, productId: number) => {
+    const lists = listIdsOf.get(targetId)!;
+    return (
+      lists.has(standardId) ||
+      (listsOfProduct.get(productId) ?? []).some((id) => lists.has(id))
+    );
+  };
   await tx.storeProductServiceSetting.deleteMany({
     where: { storeProductSetting: { storeId: { in: targetIds } } },
   });
   await tx.storeProductSetting.deleteMany({
     where: { storeId: { in: targetIds } },
   });
-  if (!source.length) return;
-  const created = await tx.storeProductSetting.createManyAndReturn({
-    data: targetIds.flatMap((targetId) =>
-      source.map((s) => ({
+  const data = targetIds.flatMap((targetId) =>
+    source
+      .filter((s) => appliesTo(targetId, s.productId))
+      .map((s) => ({
         storeId: targetId,
         productId: s.productId,
         productOptionId: s.productOptionId,
         isSoldOut: s.isSoldOut,
         updatedBy,
       })),
-    ),
+  );
+  if (!data.length) return;
+  const created = await tx.storeProductSetting.createManyAndReturn({
+    data,
     select: {
       storeProductSettingId: true,
       storeId: true,
@@ -985,7 +1024,7 @@ async function copySales(
       s.storeProductServiceSettings,
     ]),
   );
-  const data = created.flatMap((row) =>
+  const services = created.flatMap((row) =>
     (servicesOf.get(keyOf(row.productId, row.productOptionId)) ?? []).map(
       (s) => ({
         storeProductSettingId: row.storeProductSettingId,
@@ -994,7 +1033,8 @@ async function copySales(
       }),
     ),
   );
-  if (data.length) await tx.storeProductServiceSetting.createMany({ data });
+  if (services.length)
+    await tx.storeProductServiceSetting.createMany({ data: services });
 }
 
 /** 그 상품 리스트의 카테고리 리스트 — 표준 상품 리스트는 BP 의 표준 카테고리 */
