@@ -1,0 +1,38 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { SaveStoreProductSettingsDto } from './store-product.dto';
+
+const errorsOf = (body: object) =>
+  validateSync(plainToInstance(SaveStoreProductSettingsDto, body));
+
+describe('SaveStoreProductSettingsDto', () => {
+  it('한 줄에 같은 판매 채널을 두 번 보내면 거른다', () => {
+    const services = [
+      { serviceCode: 'POS', isOnSale: true },
+      { serviceCode: 'POS', isOnSale: false },
+    ];
+    expect(errorsOf({ items: [{ productId: 1, services }] })).not.toEqual([]);
+  });
+
+  it('SalesService 값이 아닌 채널 · 빈 목록 · 1,000줄 넘김은 거른다', () => {
+    expect(
+      errorsOf({
+        items: [
+          { productId: 1, services: [{ serviceCode: 'BAD', isOnSale: true }] },
+        ],
+      }),
+    ).not.toEqual([]);
+    expect(errorsOf({ items: [] })).not.toEqual([]);
+    expect(
+      errorsOf({
+        items: Array.from({ length: 1001 }, (_, i) => ({ productId: i + 1 })),
+      }),
+    ).not.toEqual([]);
+  });
+
+  it('옵션 · 품절 · 채널은 빼도 된다', () => {
+    expect(
+      errorsOf({ items: [{ productId: 1, productOptionId: null }] }),
+    ).toEqual([]);
+  });
+});

@@ -48,6 +48,7 @@ const CLOSED = 'CLOSED';
 const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다.';
 const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
 const OPTION_NOT_FOUND = '그 상품의 옵션이 아닙니다.';
+const DUPLICATE_ROW = '같은 상품 · 옵션 줄을 두 번 보냈습니다.';
 const PRICE_LIST_SELECT = {
   select: {
     priceListId: true,
@@ -247,6 +248,7 @@ export class StoreProductsService {
       promotion && !promotion.isDeleted
         ? {
             priceListId: promotion.priceListId,
+            // 프로모션은 DB CHECK(price_lists_price_list_type_fields)로 기간이 늘 있다
             startDate: dateOnly(promotion.startDate!),
             endDate: dateOnly(promotion.endDate!),
             status: promotionStatusOf(promotion, today)!,
@@ -288,20 +290,33 @@ export class StoreProductsService {
     const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
     if (store.storeStatusCode === CLOSED)
       throw new ConflictException(CLOSED_READ_ONLY);
+    const keyOf = (productId: number, productOptionId?: number | null) =>
+      `${productId}:${productOptionId ?? ''}`;
+    // 같은 줄이 두 번 오면 어느 값을 쓸지 정할 수 없다 — 받지 않는다
+    if (
+      new Set(dto.items.map((i) => keyOf(i.productId, i.productOptionId)))
+        .size !== dto.items.length
+    )
+      throw new BadRequestException(DUPLICATE_ROW);
+    const updatedBy = callerId;
     await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const productIds = [...new Set(dto.items.map((i) => i.productId))];
-      const optionIds = [
-        ...new Set(dto.items.flatMap((i) => i.productOptionId ?? [])),
-      ];
+      const optionIds = dto.items.flatMap((i) => i.productOptionId ?? []);
       const products = await tx.product.findMany({
         where: { bpCodeId, productId: { in: productIds } },
         select: { productId: true },
       });
       if (products.length !== productIds.length)
         throw new BadRequestException(PRODUCT_NOT_FOUND);
+      // 줄 조회에 보이는 옵션만(productRowInclude 와 같은 조건) — 화면에 없는 옵션 설정을 만들지 않는다
       const options = optionIds.length
         ? await tx.productOption.findMany({
-            where: { productOptionId: { in: optionIds } },
+            where: {
+              productOptionId: { in: optionIds },
+              isActive: true,
+              optionProduct: { isDeleted: false },
+              productOptionSet: { isActive: true, productComponentId: null },
+            },
             select: {
               productOptionId: true,
               productOptionSet: { select: { productId: true } },
@@ -320,48 +335,83 @@ export class StoreProductsService {
       )
         throw new BadRequestException(OPTION_NOT_FOUND);
 
-      const updatedBy = callerId;
-      const select = { storeProductSettingId: true } as const;
-      for (const item of dto.items) {
-        const productOptionId = item.productOptionId ?? null;
-        // 상품 줄은 productOptionId 가 NULL 이라 고유 키가 없다 — 찾아서 고치거나 만든다(잠금 안이라 겹치지 않는다)
-        const found = await tx.storeProductSetting.findFirst({
-          where: { storeId, productId: item.productId, productOptionId },
+      // 줄 수와 상관없이 몇 번의 쿼리로 — 줄마다 묻으면 1,000줄이 잠금을 쥔 채 시간을 넘긴다
+      const select = {
+        storeProductSettingId: true,
+        productId: true,
+        productOptionId: true,
+      } as const;
+      const existing = await tx.storeProductSetting.findMany({
+        where: { storeId, productId: { in: productIds } },
+        select,
+      });
+      const idOf = new Map(
+        existing.map((r) => [
+          keyOf(r.productId, r.productOptionId),
+          r.storeProductSettingId,
+        ]),
+      );
+      const missing = dto.items.filter(
+        (i) => !idOf.has(keyOf(i.productId, i.productOptionId)),
+      );
+      if (missing.length) {
+        const created = await tx.storeProductSetting.createManyAndReturn({
+          data: missing.map((i) => ({
+            storeId,
+            productId: i.productId,
+            productOptionId: i.productOptionId ?? null,
+            isSoldOut: i.isSoldOut ?? false,
+            updatedBy,
+          })),
           select,
         });
-        const { storeProductSettingId } = found
-          ? await tx.storeProductSetting.update({
-              where: { storeProductSettingId: found.storeProductSettingId },
-              data: {
-                ...(item.isSoldOut !== undefined && {
-                  isSoldOut: item.isSoldOut,
-                }),
-                updatedBy,
-              },
-              select,
-            })
-          : await tx.storeProductSetting.create({
-              data: {
-                storeId,
-                productId: item.productId,
-                productOptionId,
-                isSoldOut: item.isSoldOut ?? false,
-                updatedBy,
-              },
-              select,
-            });
-        for (const { serviceCode, isOnSale } of item.services ?? [])
-          await tx.storeProductServiceSetting.upsert({
-            where: {
-              storeProductSettingId_serviceCode: {
-                storeProductSettingId,
-                serviceCode,
-              },
-            },
-            create: { storeProductSettingId, serviceCode, isOnSale, updatedBy },
-            update: { isOnSale, updatedBy },
+        for (const r of created)
+          idOf.set(
+            keyOf(r.productId, r.productOptionId),
+            r.storeProductSettingId,
+          );
+      }
+      const isNew = new Set(missing);
+      const idOfItem = (i: (typeof dto.items)[number]) =>
+        idOf.get(keyOf(i.productId, i.productOptionId))!;
+
+      // 품절 — 보낸 줄만, 값별로 한 번씩. 새 줄은 만들 때 정했다
+      for (const isSoldOut of [true, false]) {
+        const ids = dto.items
+          .filter((i) => !isNew.has(i) && i.isSoldOut === isSoldOut)
+          .map(idOfItem);
+        if (ids.length)
+          await tx.storeProductSetting.updateMany({
+            where: { storeProductSettingId: { in: ids } },
+            data: { isSoldOut, updatedBy },
           });
       }
+
+      // 판매 채널 — 없는 칸은 만들고, 있는 칸은 (채널, 값)별로 한 번씩 고친다
+      const services = dto.items.flatMap((i) =>
+        (i.services ?? []).map((s) => ({
+          storeProductSettingId: idOfItem(i),
+          ...s,
+        })),
+      );
+      if (!services.length) return;
+      await tx.storeProductServiceSetting.createMany({
+        data: services.map((s) => ({ ...s, updatedBy })),
+        skipDuplicates: true,
+      });
+      for (const serviceCode of new Set(services.map((s) => s.serviceCode)))
+        for (const isOnSale of [true, false]) {
+          const ids = services
+            .filter(
+              (s) => s.serviceCode === serviceCode && s.isOnSale === isOnSale,
+            )
+            .map((s) => s.storeProductSettingId);
+          if (ids.length)
+            await tx.storeProductServiceSetting.updateMany({
+              where: { serviceCode, storeProductSettingId: { in: ids } },
+              data: { isOnSale, updatedBy },
+            });
+        }
     });
   }
 

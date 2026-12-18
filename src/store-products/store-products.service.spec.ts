@@ -156,11 +156,14 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
     product: { findMany: jest.fn() },
     productOption: { findMany: jest.fn() },
     storeProductSetting: {
-      findFirst: jest.fn(),
-      update: jest.fn(),
-      create: jest.fn(),
+      findMany: jest.fn(),
+      createManyAndReturn: jest.fn(),
+      updateMany: jest.fn(),
     },
-    storeProductServiceSetting: { upsert: jest.fn() },
+    storeProductServiceSetting: {
+      createMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
   };
   const prisma = {
     adminAccount: { findFirst: jest.fn() },
@@ -353,13 +356,8 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       tx.productOption.findMany.mockResolvedValue([
         { productOptionId: 7, productOptionSet: { productId: 10 } },
       ]);
-      tx.storeProductSetting.findFirst.mockResolvedValue(null);
-      tx.storeProductSetting.create.mockResolvedValue({
-        storeProductSettingId: 50,
-      });
-      tx.storeProductSetting.update.mockResolvedValue({
-        storeProductSettingId: 40,
-      });
+      tx.storeProductSetting.findMany.mockResolvedValue([]);
+      tx.storeProductSetting.createManyAndReturn.mockResolvedValue([]);
     });
 
     it('폐점 점포는 409', async () => {
@@ -382,80 +380,157 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       );
     });
 
-    it('그 상품의 옵션이 아니면 400', async () => {
+    it('그 상품의 옵션이 아니면 400 — 줄 조회에 보이는 옵션만 찾는다', async () => {
       tx.productOption.findMany.mockResolvedValue([
         { productOptionId: 7, productOptionSet: { productId: 99 } },
       ]);
       await expect(
         save([{ productId: 10, productOptionId: 7 }]),
       ).rejects.toMatchObject({ status: 400 });
-      expect(tx.storeProductSetting.create).not.toHaveBeenCalled();
+      expect(tx.productOption.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            productOptionId: { in: [7] },
+            isActive: true,
+            optionProduct: { isDeleted: false },
+            productOptionSet: { isActive: true, productComponentId: null },
+          },
+        }),
+      );
+      expect(tx.storeProductSetting.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('같은 (상품, 옵션)을 두 번 보내면 400 — 빈 옵션끼리도', async () => {
+      await expect(
+        save([{ productId: 10 }, { productId: 10, productOptionId: null }]),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: '같은 상품 · 옵션 줄을 두 번 보냈습니다.',
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it.each(['FM', 'FA'])(
-      '가맹 역할 %s 도 저장한다 — 행이 없으면 만들고 품절 기본 false',
+      '가맹 역할 %s 도 저장한다 — 없는 줄은 한 번에 만들고 품절 기본 false',
       async (role) => {
         given(role);
+        tx.storeProductSetting.createManyAndReturn.mockResolvedValue([
+          { storeProductSettingId: 50, productId: 10, productOptionId: null },
+          { storeProductSettingId: 51, productId: 10, productOptionId: 7 },
+        ]);
         await save([
           {
             productId: 10,
             services: [{ serviceCode: 'POS', isOnSale: false }],
           },
+          { productId: 10, productOptionId: 7, isSoldOut: true },
         ]);
-        expect(tx.storeProductSetting.findFirst).toHaveBeenCalledWith(
+        expect(tx.storeProductSetting.findMany).toHaveBeenCalledWith(
           expect.objectContaining({
-            where: { storeId: 3, productId: 10, productOptionId: null },
+            where: { storeId: 3, productId: { in: [10] } },
           }),
         );
-        expect(tx.storeProductSetting.create).toHaveBeenCalledWith(
+        expect(tx.storeProductSetting.createManyAndReturn).toHaveBeenCalledWith(
           expect.objectContaining({
-            data: {
-              storeId: 3,
-              productId: 10,
-              productOptionId: null,
-              isSoldOut: false,
-              updatedBy: 1,
-            },
+            data: [
+              {
+                storeId: 3,
+                productId: 10,
+                productOptionId: null,
+                isSoldOut: false,
+                updatedBy: 1,
+              },
+              {
+                storeId: 3,
+                productId: 10,
+                productOptionId: 7,
+                isSoldOut: true,
+                updatedBy: 1,
+              },
+            ],
           }),
         );
-        expect(tx.storeProductServiceSetting.upsert).toHaveBeenCalledWith({
-          where: {
-            storeProductSettingId_serviceCode: {
+        // 새 줄의 품절은 만들 때 정했다 — 다시 고치지 않는다
+        expect(tx.storeProductSetting.updateMany).not.toHaveBeenCalled();
+        expect(tx.storeProductServiceSetting.createMany).toHaveBeenCalledWith({
+          data: [
+            {
               storeProductSettingId: 50,
               serviceCode: 'POS',
+              isOnSale: false,
+              updatedBy: 1,
             },
-          },
-          create: {
-            storeProductSettingId: 50,
-            serviceCode: 'POS',
-            isOnSale: false,
-            updatedBy: 1,
-          },
-          update: { isOnSale: false, updatedBy: 1 },
+          ],
+          skipDuplicates: true,
+        });
+        expect(tx.storeProductServiceSetting.updateMany).toHaveBeenCalledWith({
+          where: { serviceCode: 'POS', storeProductSettingId: { in: [50] } },
+          data: { isOnSale: false, updatedBy: 1 },
         });
       },
     );
 
-    it('행이 있으면 고친다 — isSoldOut 이 오지 않으면 그대로 둔다', async () => {
-      tx.storeProductSetting.findFirst.mockResolvedValue({
-        storeProductSettingId: 40,
-      });
-      await save([
-        { productId: 10, productOptionId: 7 },
-        { productId: 10, isSoldOut: true },
+    it('있는 줄은 짝지어 값별로 한 번씩 고친다 — 빠진 칸은 그대로', async () => {
+      tx.storeProductSetting.findMany.mockResolvedValue([
+        { storeProductSettingId: 40, productId: 10, productOptionId: null },
+        { storeProductSettingId: 41, productId: 10, productOptionId: 7 },
+        { storeProductSettingId: 42, productId: 11, productOptionId: null },
       ]);
-      expect(tx.storeProductSetting.update).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          where: { storeProductSettingId: 40 },
-          data: { updatedBy: 1 },
-        }),
+      tx.product.findMany.mockResolvedValue([
+        { productId: 10 },
+        { productId: 11 },
+      ]);
+      await save([
+        { productId: 10, isSoldOut: true },
+        {
+          productId: 10,
+          productOptionId: 7,
+          services: [
+            { serviceCode: 'POS', isOnSale: true },
+            { serviceCode: 'KIOSK', isOnSale: false },
+          ],
+        },
+        { productId: 11, isSoldOut: false },
+      ]);
+      expect(tx.storeProductSetting.createManyAndReturn).not.toHaveBeenCalled();
+      expect(tx.storeProductSetting.updateMany).toHaveBeenCalledTimes(2);
+      expect(tx.storeProductSetting.updateMany).toHaveBeenCalledWith({
+        where: { storeProductSettingId: { in: [40] } },
+        data: { isSoldOut: true, updatedBy: 1 },
+      });
+      expect(tx.storeProductSetting.updateMany).toHaveBeenCalledWith({
+        where: { storeProductSettingId: { in: [42] } },
+        data: { isSoldOut: false, updatedBy: 1 },
+      });
+      expect(tx.storeProductServiceSetting.updateMany).toHaveBeenCalledTimes(2);
+      expect(tx.storeProductServiceSetting.updateMany).toHaveBeenCalledWith({
+        where: { serviceCode: 'KIOSK', storeProductSettingId: { in: [41] } },
+        data: { isOnSale: false, updatedBy: 1 },
+      });
+    });
+
+    it('줄 수와 상관없이 쿼리 수가 같다', async () => {
+      const ids = Array.from({ length: 1000 }, (_, i) => i + 1);
+      tx.product.findMany.mockResolvedValue(
+        ids.map((productId) => ({ productId })),
       );
-      expect(tx.storeProductSetting.update).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ data: { isSoldOut: true, updatedBy: 1 } }),
+      tx.storeProductSetting.findMany.mockResolvedValue(
+        ids.map((productId) => ({
+          storeProductSettingId: productId,
+          productId,
+          productOptionId: null,
+        })),
       );
-      expect(tx.storeProductSetting.create).not.toHaveBeenCalled();
+      await save(
+        ids.map((productId) => ({
+          productId,
+          isSoldOut: productId % 2 === 0,
+          services: [{ serviceCode: 'POS', isOnSale: false }],
+        })),
+      );
+      expect(tx.storeProductSetting.updateMany).toHaveBeenCalledTimes(2);
+      expect(tx.storeProductServiceSetting.createMany).toHaveBeenCalledTimes(1);
+      expect(tx.storeProductServiceSetting.updateMany).toHaveBeenCalledTimes(1);
     });
   });
 });

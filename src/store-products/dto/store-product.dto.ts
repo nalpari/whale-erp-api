@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -106,6 +107,9 @@ export class StoreProductSettingInputDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(SALES_SERVICES.length)
+  @ArrayUnique((s: StoreProductServiceInputDto) => s.serviceCode, {
+    message: '같은 판매 채널을 두 번 보냈습니다.',
+  })
   @ValidateNested({ each: true })
   @Type(() => StoreProductServiceInputDto)
   services?: StoreProductServiceInputDto[];
