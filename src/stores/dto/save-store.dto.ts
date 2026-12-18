@@ -444,7 +444,7 @@ function noticeContentError(value: unknown): string | null {
 
 /** 점포 공지 저장 — 점포마다 1건, 세 칸 모두 필수. 종료일이 시작일보다 앞서는지는 서비스가 본다. */
 export class SaveStoreNoticeDto {
-  /** 내용 — 200자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다) */
+  /** 내용 — 200자. 줄바꿈은 남기되 CRLF · CR 은 LF 로 맞추고, 앞뒤 공백을 뺀다 */
   @ApiProperty({ minLength: 1, maxLength: NOTICE_CONTENT_MAX })
   @Transform(noticeText)
   @ValidateBy({

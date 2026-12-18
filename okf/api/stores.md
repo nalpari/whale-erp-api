@@ -4,7 +4,7 @@ title: Store management
 description: 관리자 웹 「점포 정보 관리」(MN000002) — list, register, edit, status change and delete of 1팀 stores with their floors, 사업자정보, 운영정보 (소개 · SNS URL · 영업시간 · 브레이크 타임 · 편의시설), 대표 이미지 (`PUT · DELETE /stores/:id/image`), 서브 이미지 9장 (`/stores/:id/sub-images`), 점포 공지 1건 (`PUT · DELETE /stores/:id/notice`), 엑셀 (`GET /stores/excel`, 공통 [엑셀](/api/excel-exports.md) 규칙) and change history; one-way status, operating needs 사업자 인증, coordinates, 주소 and 연락처, and the 국세청 check uses the same client as BP signup. Platform accounts work in the BP picked in the header (`X-Bp-Code-Id`).
 tags: [admin, store, permission, storage]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:24:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T02:12:28Z }
 sources:
   - id: store-management-service
     resource: ../../src/stores/store-management.service.ts
@@ -69,7 +69,7 @@ sources:
   - id: save-store-dto
     resource: ../../src/stores/dto/save-store.dto.ts
     title: CreateStoreDto · UpdateStoreDto · VerifyStoreBusinessDto · ReorderStoreSubImagesDto · SaveStoreNoticeDto
-    last_modified: 2026-12-16T20:53:17Z
+    last_modified: 2026-12-18T02:12:28Z
   - id: list-stores-query
     resource: ../../src/stores/dto/list-stores-query.dto.ts
     title: ListStoresQueryDto · StoreExcelQueryDto · StoreHistoryPageDto

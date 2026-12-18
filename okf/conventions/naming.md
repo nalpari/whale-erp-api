@@ -4,13 +4,13 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:53:56Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T02:12:28Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
     resource: ../../docs/raw/2026-09-30-네이밍-규칙.md
     title: 네이밍 규칙 원자료 (3팀 기획 세션, 2026-12-18 고침)
-    last_modified: 2026-12-18T01:53:56Z
+    last_modified: 2026-12-18T02:12:28Z
 ---
 
 # Status

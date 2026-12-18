@@ -1,8 +1,8 @@
 # Directory Update Log
 
 ## 2026-12-18
-* **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff · pickup 사본도 같은 고침이 필요하다.
-* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고, SQL 전용 제약 수를 137 로 맞춤.
+* **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff 사본도 같은 고침이 필요하다.
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고(처음 이름 `20261217055127_…` — 12-17 줄도 새 이름으로 고침), SQL 전용 제약 수를 135 → 137 로 맞춤(그사이 main 이 2개를 더함).
 
 ## 2026-12-17
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 SNS URL · 점포 공지(spec-store S-STRINF, 2026-12-16 확정, `20261218102353_team1_store_sns_url_notice`): `POST · PUT /stores` 에 선택 칸 `snsUrl`(빼면 지운다), `PUT · DELETE /stores/:id/notice`(점포당 1건, 수정 권한, 세 칸 필수), 상세에 `snsUrl` · `notice`. 이력 항목 「SNS URL」 · 「점포 공지」. 공지는 이미지처럼 `stores.updated_at` 을 올리지 않는다. 1팀 SQL 전용 제약 135. **배포 순서**: `pnpm db:deploy` → api → front.

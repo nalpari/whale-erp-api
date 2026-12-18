@@ -38183,7 +38183,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "description": "내용 — 200자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다)",
+            "description": "내용 — 200자. 줄바꿈은 남기되 CRLF · CR 은 LF 로 맞추고, 앞뒤 공백을 뺀다",
             "minLength": 1,
             "maxLength": 200
           },
