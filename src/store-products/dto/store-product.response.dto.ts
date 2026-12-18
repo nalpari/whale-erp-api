@@ -1,6 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { ProductListRole } from '@prisma/client';
 import {
+  HIDDEN_REASONS,
+  type HiddenReason,
+} from '../../base-info/store-visibility';
+import {
   PROMOTION_STATUSES,
   type PromotionStatus,
 } from '../../products/product-rules';
@@ -73,4 +77,70 @@ export class StoreApplyResponseDto {
 
 export class SaveStoreApplyResponseDto {
   updatedAt: string;
+}
+
+export class StoreProductServiceDto {
+  /** GET /enums/SalesService 값 */
+  serviceCode: string;
+  /** false 면 그 채널 판매 중지 */
+  isOnSale: boolean;
+}
+
+export class StoreProductPromotionDto {
+  /** 0 은 무료 */
+  amount: number;
+  @ApiProperty({ enum: PROMOTION_STATUSES, enumName: 'PromotionStatus' })
+  status: PromotionStatus;
+  /** YYYY-MM-DD */
+  startDate: string;
+  endDate: string;
+}
+
+export class StoreProductOptionRowDto {
+  productOptionId: number;
+  optionSetName: string;
+  /** 옵션 상품 이름 */
+  name: string;
+  maxQuantity: number | null;
+  defaultQuantity: number | null;
+  /** 옵션 상품이 비활성이면 false — 화면에 표시만 한다 */
+  isOptionProductActive: boolean;
+  isSoldOut: boolean;
+  services: StoreProductServiceDto[];
+}
+
+export class StoreProductRowDto {
+  productId: number;
+  productCode: string;
+  name: string;
+  /** 「1단계 › 2단계」 */
+  categoryPaths: string[];
+  /** 일반 가격 리스트 줄의 기본 가격, 비면 표준가격 */
+  priceAmount: number;
+  @ApiProperty({ enum: ['GENERAL', 'STANDARD'] })
+  priceSource: 'GENERAL' | 'STANDARD';
+  /** 프로모션 가격 리스트에 그 상품 가격이 있을 때만 */
+  promotion: StoreProductPromotionDto | null;
+  @ApiProperty({ enum: ['VISIBLE', 'PARTIAL', 'HIDDEN'] })
+  visibility: 'VISIBLE' | 'PARTIAL' | 'HIDDEN';
+  @ApiProperty({
+    enum: HIDDEN_REASONS,
+    enumName: 'StoreProductHiddenReason',
+    isArray: true,
+  })
+  hiddenReasons: HiddenReason[];
+  /** 설정이 없으면 false */
+  isSoldOut: boolean;
+  /** serviceCodes 순서, 설정이 없으면 판매 */
+  services: StoreProductServiceDto[];
+  options: StoreProductOptionRowDto[];
+}
+
+export class StoreProductRowsResponseDto {
+  productListId: number;
+  isStandard: boolean;
+  /** 판매 채널 — GET /enums/SalesService 값 전부 */
+  serviceCodes: string[];
+  /** 상품 코드순 */
+  items: StoreProductRowDto[];
 }

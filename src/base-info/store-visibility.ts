@@ -1,9 +1,15 @@
-export type HiddenReason =
-  | 'PRODUCT_INACTIVE'
-  | 'LIST_INACTIVE'
-  | 'NOT_TARGET_STORE'
-  | 'UNCATEGORIZED'
-  | 'CATEGORY_OFF_AT_STORE';
+/** 점포에 보이지 않는 이유 — GET /enums/StoreProductHiddenReason 의 한글 */
+export const HIDDEN_REASON_LABELS = {
+  PRODUCT_INACTIVE: '상품 비활성',
+  LIST_INACTIVE: '상품 리스트 비활성',
+  NOT_TARGET_STORE: '대상 점포 아님',
+  UNCATEGORIZED: '카테고리 미배정',
+  CATEGORY_OFF_AT_STORE: '점포 분류 미사용',
+} as const;
+export type HiddenReason = keyof typeof HIDDEN_REASON_LABELS;
+export const HIDDEN_REASONS = Object.keys(
+  HIDDEN_REASON_LABELS,
+) as HiddenReason[];
 
 export type VisibilityInput = {
   isProductActive: boolean;

@@ -2,18 +2,24 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
+  IsBoolean,
+  IsIn,
   IsOptional,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { IsDateOnly } from '../../common/is-date-only';
 import { IsUpdatedAt } from '../../common/updated-at';
+import { SALES_SERVICES, type SalesService } from '../../prices/price-rules';
 import { IsId } from '../../products/dto/product.dto';
 
 const DATE_MESSAGE = '날짜는 YYYY-MM-DD 로 보내 주세요.';
 /** 한 점포의 기간 상품 리스트 — 화면에서 손으로 넣는 줄이라 넉넉히 둔다 */
 export const PERIOD_MAX = 200;
+/** 판매 설정 한 번에 보내는 줄 — 상품 줄과 옵션 줄을 합쳐 */
+export const SETTINGS_MAX = 1_000;
 
 /** 점포 적용 한 줄. 기본 줄은 날짜를 보내지 않는다 — 보내도 쓰지 않는다 */
 export class ScheduleInputDto {
@@ -60,4 +66,57 @@ export class SaveStoreApplyDto {
   @IsUpdatedAt()
   @ApiProperty({ type: String, nullable: true })
   updatedAt: string | null;
+}
+
+/** 점포 상품 줄 조회 — 그 점포 점포 적용(스케줄 줄)에 있는 상품 리스트 */
+export class StoreProductRowsQueryDto {
+  @Type(() => Number)
+  @IsId()
+  productListId: number;
+}
+
+/** 판매 채널 하나의 판매 여부 */
+export class StoreProductServiceInputDto {
+  @IsIn(SALES_SERVICES)
+  @ApiProperty({ enum: SALES_SERVICES, enumName: 'SalesService' })
+  serviceCode: SalesService;
+
+  /** false 면 그 채널 판매 중지 */
+  @IsBoolean()
+  isOnSale: boolean;
+}
+
+/** 상품 줄(productOptionId 없음) 또는 그 상품의 옵션 줄 하나의 설정 — 보낸 칸만 바꾼다 */
+export class StoreProductSettingInputDto {
+  @IsId()
+  productId: number;
+
+  /** 옵션 줄이면 그 상품의 옵션 ID(옵션 상품 ID 아님), 상품 줄이면 비운다 */
+  @IsOptional()
+  @IsId()
+  @ApiProperty({ type: Number, nullable: true, required: false })
+  productOptionId?: number | null;
+
+  /** 품절 — 빼면 그대로(처음이면 false) */
+  @IsOptional()
+  @IsBoolean()
+  isSoldOut?: boolean;
+
+  /** 바꿀 채널만 — 빠진 채널은 그대로(처음이면 판매) */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SALES_SERVICES.length)
+  @ValidateNested({ each: true })
+  @Type(() => StoreProductServiceInputDto)
+  services?: StoreProductServiceInputDto[];
+}
+
+/** 품절 · 판매 채널 저장 */
+export class SaveStoreProductSettingsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(SETTINGS_MAX)
+  @ValidateNested({ each: true })
+  @Type(() => StoreProductSettingInputDto)
+  items: StoreProductSettingInputDto[];
 }

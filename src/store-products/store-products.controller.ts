@@ -2,15 +2,19 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   Param,
   Put,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
@@ -22,10 +26,15 @@ import {
   type TargetBpContext,
 } from '../auth/menu-permission.guard';
 import { parseRouteId } from '../common/route-id';
-import { SaveStoreApplyDto } from './dto/store-product.dto';
+import {
+  SaveStoreApplyDto,
+  SaveStoreProductSettingsDto,
+  StoreProductRowsQueryDto,
+} from './dto/store-product.dto';
 import {
   SaveStoreApplyResponseDto,
   StoreApplyResponseDto,
+  StoreProductRowsResponseDto,
 } from './dto/store-product.response.dto';
 import {
   STORE_NOT_FOUND,
@@ -80,6 +89,38 @@ export class StoreProductsController {
     @Body() body: SaveStoreApplyDto,
   ): Promise<SaveStoreApplyResponseDto> {
     return this.storeProducts.saveApply(user.id, bp, storeIdOf(rawId), body);
+  }
+
+  /** 점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품(가격 · 노출 · 품절 · 판매 채널 · 옵션 줄). 아니면 400 */
+  @Get(':storeId/products')
+  @MenuPermission('read')
+  products(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Query() { productListId }: StoreProductRowsQueryDto,
+  ): Promise<StoreProductRowsResponseDto> {
+    return this.storeProducts.products(
+      user.id,
+      bp,
+      storeIdOf(rawId),
+      productListId,
+    );
+  }
+
+  /** 품절 · 판매 채널 저장 — 가맹 역할도 된다. 다른 BP 의 상품 · 그 상품의 옵션이 아님 400, 폐점 점포 409 */
+  @Put(':storeId/settings')
+  @MenuPermission('update')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: '저장함' })
+  @ApiConflictResponse({ description: '폐점 점포' })
+  saveSettings(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Body() body: SaveStoreProductSettingsDto,
+  ): Promise<void> {
+    return this.storeProducts.saveSettings(user.id, bp, storeIdOf(rawId), body);
   }
 }
 

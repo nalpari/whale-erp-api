@@ -15,15 +15,25 @@ import { PrismaService } from '../prisma/prisma.service';
 import { promotionStatusOf } from '../products/product-rules';
 import { ensureStandardLists } from '../products/standard-lists';
 import { kstToday, parseDateOnly } from '../staff-members/kst-date';
-import type { SaveStoreApplyDto } from './dto/store-product.dto';
+import { SALES_SERVICES } from '../prices/price-rules';
+import type {
+  SaveStoreApplyDto,
+  SaveStoreProductSettingsDto,
+} from './dto/store-product.dto';
 import type {
   ApplyChoiceDto,
   SaveStoreApplyResponseDto,
   ScheduleRowDto,
   StoreApplyResponseDto,
+  StoreProductRowsResponseDto,
   StoreProductStoreDto,
 } from './dto/store-product.response.dto';
 import { scheduleError, type Choice } from './schedule-rules';
+import {
+  buildStoreProductRow,
+  productRowInclude,
+  type RowContext,
+} from './store-product-rows';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
@@ -35,6 +45,17 @@ const CHANGED_MEANWHILE =
 /** 점포 적용(상품 리스트 · 가격 리스트 고르기)과 복사는 BP 역할만 — 가맹 역할(FM · FA)은 품절 · 판매 채널 · 분류 사용만 */
 const BP_ROLES = ['PM', 'PA', 'BM', 'BA'];
 const CLOSED = 'CLOSED';
+const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다.';
+const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
+const OPTION_NOT_FOUND = '그 상품의 옵션이 아닙니다.';
+const PRICE_LIST_SELECT = {
+  select: {
+    priceListId: true,
+    isDeleted: true,
+    startDate: true,
+    endDate: true,
+  },
+} as const;
 
 const STORE_SELECT = {
   storeId: true,
@@ -166,6 +187,181 @@ export class StoreProductsService {
         select: { updatedAt: true },
       });
       return { updatedAt: updatedAt.toISOString() };
+    });
+  }
+
+  /**
+   * 점포 상품 줄 — 그 점포 점포 적용에 있는 상품 리스트의 상품, 가격 · 노출 · 품절 · 판매 채널 · 옵션 줄.
+   * 가격은 그 리스트가 걸린 첫 줄(기본 먼저, 없으면 시작일이 가장 이른 기간 줄)의 가격 리스트로 셈한다.
+   */
+  async products(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    productListId: number,
+  ): Promise<StoreProductRowsResponseDto> {
+    const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
+    const [schedules, list] = await Promise.all([
+      this.prisma.productListSchedule.findMany({
+        where: { storeId },
+        // 기본 줄이 먼저(enum 순서), 기간 줄은 시작일순
+        orderBy: [
+          { listRole: 'asc' },
+          { startDate: 'asc' },
+          { productListScheduleId: 'asc' },
+        ],
+        select: {
+          listRole: true,
+          productListId: true,
+          generalPriceList: PRICE_LIST_SELECT,
+          promotionPriceList: PRICE_LIST_SELECT,
+        },
+      }),
+      this.prisma.productList.findFirst({
+        where: { productListId, bpCodeId },
+        select: {
+          productListId: true,
+          isStandard: true,
+          isActive: true,
+          isDeleted: true,
+          storeProductLists: {
+            where: { storeId },
+            select: { isCategoryUsed: true },
+          },
+        },
+      }),
+    ]);
+    const schedule = schedules.find((s) => s.productListId === productListId);
+    // 기본 줄이 없는 옛 데이터는 표준 상품 리스트가 적용된 것으로 본다 — 점포 적용 조회와 같다
+    const isFallback =
+      !schedules.some((s) => s.listRole === 'DEFAULT') && !!list?.isStandard;
+    if (!list || (!schedule && !isFallback))
+      throw new BadRequestException(NOT_APPLIED);
+
+    const general = schedule?.generalPriceList;
+    const promotion = schedule?.promotionPriceList;
+    const generalPriceListId =
+      general && !general.isDeleted ? general.priceListId : null;
+    const today = dateOnly(kstToday());
+    const promotionCtx: RowContext['promotion'] =
+      promotion && !promotion.isDeleted
+        ? {
+            priceListId: promotion.priceListId,
+            startDate: dateOnly(promotion.startDate!),
+            endDate: dateOnly(promotion.endDate!),
+            status: promotionStatusOf(promotion, today)!,
+          }
+        : null;
+    const priceListIds = [generalPriceListId, promotionCtx?.priceListId].filter(
+      (id): id is number => id != null,
+    );
+
+    const products = await this.prisma.product.findMany({
+      where: list.isStandard
+        ? { bpCodeId }
+        : { bpCodeId, productListItems: { some: { productListId } } },
+      orderBy: [{ productCode: 'asc' }, { productId: 'asc' }],
+      include: productRowInclude(bpCodeId, storeId, list, priceListIds),
+    });
+    const ctx: RowContext = {
+      list,
+      mapping: list.isStandard ? null : (list.storeProductLists[0] ?? null),
+      serviceCodes: SALES_SERVICES,
+      generalPriceListId,
+      promotion: promotionCtx,
+    };
+    return {
+      productListId,
+      isStandard: list.isStandard,
+      serviceCodes: SALES_SERVICES,
+      items: products.map((product) => buildStoreProductRow(product, ctx)),
+    };
+  }
+
+  /** 품절 · 판매 채널 저장 — 가맹 역할도 된다. 폐점 점포는 409. 보낸 칸만 바꾼다. */
+  async saveSettings(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    dto: SaveStoreProductSettingsDto,
+  ): Promise<void> {
+    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
+    if (store.storeStatusCode === CLOSED)
+      throw new ConflictException(CLOSED_READ_ONLY);
+    await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      const productIds = [...new Set(dto.items.map((i) => i.productId))];
+      const optionIds = [
+        ...new Set(dto.items.flatMap((i) => i.productOptionId ?? [])),
+      ];
+      const products = await tx.product.findMany({
+        where: { bpCodeId, productId: { in: productIds } },
+        select: { productId: true },
+      });
+      if (products.length !== productIds.length)
+        throw new BadRequestException(PRODUCT_NOT_FOUND);
+      const options = optionIds.length
+        ? await tx.productOption.findMany({
+            where: { productOptionId: { in: optionIds } },
+            select: {
+              productOptionId: true,
+              productOptionSet: { select: { productId: true } },
+            },
+          })
+        : [];
+      const ownerOf = new Map(
+        options.map((o) => [o.productOptionId, o.productOptionSet.productId]),
+      );
+      if (
+        dto.items.some(
+          (i) =>
+            i.productOptionId != null &&
+            ownerOf.get(i.productOptionId) !== i.productId,
+        )
+      )
+        throw new BadRequestException(OPTION_NOT_FOUND);
+
+      const updatedBy = callerId;
+      const select = { storeProductSettingId: true } as const;
+      for (const item of dto.items) {
+        const productOptionId = item.productOptionId ?? null;
+        // 상품 줄은 productOptionId 가 NULL 이라 고유 키가 없다 — 찾아서 고치거나 만든다(잠금 안이라 겹치지 않는다)
+        const found = await tx.storeProductSetting.findFirst({
+          where: { storeId, productId: item.productId, productOptionId },
+          select,
+        });
+        const { storeProductSettingId } = found
+          ? await tx.storeProductSetting.update({
+              where: { storeProductSettingId: found.storeProductSettingId },
+              data: {
+                ...(item.isSoldOut !== undefined && {
+                  isSoldOut: item.isSoldOut,
+                }),
+                updatedBy,
+              },
+              select,
+            })
+          : await tx.storeProductSetting.create({
+              data: {
+                storeId,
+                productId: item.productId,
+                productOptionId,
+                isSoldOut: item.isSoldOut ?? false,
+                updatedBy,
+              },
+              select,
+            });
+        for (const { serviceCode, isOnSale } of item.services ?? [])
+          await tx.storeProductServiceSetting.upsert({
+            where: {
+              storeProductSettingId_serviceCode: {
+                storeProductSettingId,
+                serviceCode,
+              },
+            },
+            create: { storeProductSettingId, serviceCode, isOnSale, updatedBy },
+            update: { isOnSale, updatedBy },
+          });
+      }
     });
   }
 
