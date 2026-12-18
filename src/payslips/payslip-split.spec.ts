@@ -635,6 +635,7 @@ const dbContract = (
   endDate: null,
   status: 'SIGNED',
   contractStatusHistories: [],
+  staffMember: { retiredDate: null },
   isHealthPensionInsured: false,
   isEmploymentInjuryInsured: false,
   ...over,

@@ -34,6 +34,7 @@ type Row = {
   isHealthPensionInsured: boolean;
   isEmploymentInjuryInsured: boolean;
   contractStatusHistories: { changedAt: Date }[];
+  staffMember: { retiredDate: Date | null };
   contractWorkDays: {
     weekday: string;
     startTime: Date;
@@ -57,6 +58,7 @@ const part = (contractId: number, over: Partial<Row> = {}): Row => ({
   isHealthPensionInsured: false,
   isEmploymentInjuryInsured: false,
   contractStatusHistories: [],
+  staffMember: { retiredDate: null },
   contractWorkDays: WEEKDAYS.map((weekday) => ({
     weekday,
     startTime: time('10:00'),

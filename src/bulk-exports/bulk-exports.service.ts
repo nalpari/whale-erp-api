@@ -476,7 +476,7 @@ export class BulkExportsService {
       this.prisma,
       payslips.map((p) => p.storeId),
     );
-    // 명세서 PDF 의 4대보험 줄 — 직원 앱 내보내기와 같다(WHALEERP-756). 급여 기간마다 한 번 읽는다
+    // 명세서 PDF 의 4대보험 줄 — 직원 앱 내보내기와 같다(WHALEERP-756). 계약은 아카이브 전체를 한 번에 읽는다(WHALEERP-828)
     const insuranceOf = await payslipInsuranceMany(this.prisma, payslips);
     for (const p of plan.payslips) {
       const row = payslipById.get(p.payslipId)!;

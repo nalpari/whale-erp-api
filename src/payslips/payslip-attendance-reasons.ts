@@ -401,7 +401,8 @@ export function reviewReasonsOf(
  * 넣는다(api #150 리뷰). 종료된 계약의 효력 끝은 종료일과 종료 처리한 날(체결 완료 → 종료 이력의 시각) 가운데 이른 쪽이다 — 대체로
  * 닫힌 체결 완료는 원래 종료일이 남아 있어, 종료일만 보면 닫힌 뒤에도 매달 명세서 초안 · 계약 변경 검토 사유가 생긴다(api #152
  * 리뷰). 「체결 완료였다」는 종료 줄의 from 으로 본다 — 체결 이력 없이 넣은 옛 계약도 빠지지 않게. 종료일이 비면 체결 완료는 기간의
- * 정함이 없다. 초안 · 「출퇴근으로 다시 계산」 · 근태 요약이 같이 쓴다.
+ * 정함이 없다. 초안 · 「출퇴근으로 다시 계산」 · 근태 요약이 같이 쓴다. 같은 조건을 메모리에서 보는 `isValidContractIn` 이 있다 —
+ * 조건을 바꾸면 함께 바꾼다.
  *
  * 급여 기간 시작 전에 퇴직한 레코드의 계약은 넣지 않는다 — 퇴직 확정은 퇴직일 다음 날 한국 0시에 서명 완료를 닫아(WHALEERP-820)
  * 말일에 퇴직하면 닫은 시각이 다음 달 1일이 되고, 기간 정함 없는 계약이 다음 달 효력 계약으로 잡혀 금액 없는 초안이 생겼다.
@@ -430,6 +431,41 @@ export const validContractWhere = (periodStart: Date, periodEnd: Date) =>
       },
     ],
   }) satisfies Prisma.ContractWhereInput;
+
+/**
+ * `isValidContractIn` 이 `CONTRACT_END_SELECT`(상태 · 종료일 · 마지막 체결 완료 → 종료 이력)에 더해 보는 칸 — 시작일 · 퇴직일.
+ * 이것만으로는 모자라고 `CONTRACT_END_SELECT` 와 함께 select 한다
+ */
+export const VALID_CONTRACT_SELECT = {
+  startDate: true,
+  staffMember: { select: { retiredDate: true } },
+} as const satisfies Prisma.ContractSelect;
+
+/**
+ * 읽어 온 계약이 그 급여 기간에 효력이 있었는가 — `validContractWhere(periodStart, periodEnd)` 와 같은 조건을 메모리에서 본다.
+ * 여러 장의 계약을 넓은 기간으로 한 번에 읽은 뒤 장마다 거를 때 쓴다(WHALEERP-828). 조건을 바꾸면 `validContractWhere` 와 함께
+ * 바꾼다 — 어긋나면 여러 장을 넓게 읽는 목록 · 일괄 저장의 가입 판정이 한 장만 읽는 상세 · 확정과 갈리거나(더 느슨할 때), 가입 판정
+ * 전체가 계산 · 「기간 중 계약 변경」이 보는 계약과 갈린다(더 엄격할 때). 「체결 완료 → 종료 이력이 하나라도 기간 첫날 한국 0시
+ * 이후」는 마지막 이력(`CONTRACT_END_SELECT` 가 고른 한 줄)이 그 시각 이후인 것과 같다. 기간은 날짜 칸 모양(UTC 자정)이어야 한다 —
+ * 시각이 섞이면 날짜로 잘라 비교하는 SQL 과 갈린다
+ */
+export function isValidContractIn(
+  c: Prisma.ContractGetPayload<{
+    select: typeof CONTRACT_END_SELECT & typeof VALID_CONTRACT_SELECT;
+  }>,
+  periodStart: Date,
+  periodEnd: Date,
+): boolean {
+  if (!c.startDate || c.startDate > periodEnd) return false;
+  const retired = c.staffMember.retiredDate;
+  if (retired && retired < periodStart) return false;
+  if (c.endDate && c.endDate < periodStart) return false;
+  if (c.status === 'SIGNED') return true;
+  const closedAt = c.contractStatusHistories[0]?.changedAt;
+  return (
+    c.status === 'ENDED' && !!closedAt && closedAt >= kstDayStart(periodStart)
+  );
+}
 
 /** 계약의 효력 끝을 정하는 칸 — `effectiveEnd` 와 함께 쓴다 */
 export const CONTRACT_END_SELECT = {
