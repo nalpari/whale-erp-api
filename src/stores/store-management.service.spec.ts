@@ -3587,6 +3587,23 @@ describe('StoreManagementService', () => {
         );
       });
 
+      it('점포 등록 · 수정은 공지 칸을 쓰지 않는다 — 공지는 :id/notice 만 바꾼다', async () => {
+        prisma.store.findFirst.mockResolvedValue(storeRow(savedNotice));
+        await service.update(BM, OWN_BP, 11, updateDto());
+        tx.$queryRaw.mockResolvedValue([{ storeCode: 'ST000049' }]);
+        await service.create(BM, OWN_BP, {
+          ...updateDto(),
+          storeTypeCode: 'DIRECT',
+        } as unknown as CreateStoreDto);
+        for (const data of [
+          prisma.store.updateMany.mock.calls[0][0].data,
+          prisma.store.create.mock.calls[0][0].data,
+        ]) {
+          for (const key of Object.keys(savedNotice))
+            expect(data).not.toHaveProperty(key);
+        }
+      });
+
       it('상세는 SNS URL 과 공지를 주고, 공지 날짜는 YYYY-MM-DD 다', async () => {
         await expect(service.detail(BM, OWN_BP, 11)).resolves.toMatchObject({
           snsUrl: null,
