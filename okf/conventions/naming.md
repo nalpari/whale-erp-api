@@ -4,13 +4,13 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:39:57Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:53:56Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
     resource: ../../docs/raw/2026-09-30-네이밍-규칙.md
-    title: 네이밍 규칙 원자료 (3팀 기획 세션, 2026-11-11 고침)
-    last_modified: 2026-11-11T07:30:00Z
+    title: 네이밍 규칙 원자료 (3팀 기획 세션, 2026-12-18 고침)
+    last_modified: 2026-12-18T01:53:56Z
 ---
 
 # Status
@@ -46,7 +46,7 @@ JSON and TypeScript, `kebab-case` in URLs and filenames. Prisma's `@map` /
 without leaking it into responses.
 
 **No abbreviations.** Not `emp`, `ctr`, `att`. The only exceptions are `id`, `url`,
-`bp`, `hq`, `faq`, `todo`, `rrn` (주민등록번호), `biz` (사업자), `ceo` (대표자), and `admin` (관리자).
+`bp`, `hq`, `faq`, `todo`, `rrn` (주민등록번호), `biz` (사업자), `ceo` (대표자), `admin` (관리자), and `sns` (SNS — 점포 SNS URL, 2026-12-18).
 
 A new concept gets its Korean 표준 표기 into the glossary first, then a row here.
 
@@ -443,11 +443,6 @@ match another.
 common abbreviation and the user chose to keep it (2026-11-11); whether to add it to the list is
 for the 기획 세션 to confirm.
 
-`stores.sns_url` (API `snsUrl`, CHECK `stores_sns_url_format`, 점포 SNS URL — spec-store S-STRINF) keeps `sns`,
-which is outside the closed abbreviation list too — the screen and the spec say 「SNS URL」 and the user chose
-to keep it rather than spell it out (2026-12-18, PR #373); whether to add it to the list, and a row for 「SNS URL」
-in the table above, is for the 기획 세션 to confirm.
-
 ## 설정 · 시스템관리
 
 | 표준 표기 | 영문 식별자 | 비고 |
@@ -483,4 +478,4 @@ Because the file keeps its name, a concept that has not been re-ingested looks
 current from the file listing alone. Compare the source's 「고침」 lines with
 `okf/log.md` rather than trusting that the filename is the latest.
 
-[^naming-raw]: 네이밍 규칙 원자료 (3팀 기획 세션, 2026-11-11 고침)
+[^naming-raw]: 네이밍 규칙 원자료 (3팀 기획 세션, 2026-12-18 고침)

@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-18
-* **Update**: [Naming conventions](/conventions/naming.md) — 점포 SNS URL 의 `sns` 는 줄임말 예외 목록 밖이지만 사용자 결정으로 유지(`vat` 와 같은 처리, PR #373). 목록에 넣을지는 기획 세션 확인.
+* **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff · pickup 사본도 같은 고침이 필요하다.
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고, SQL 전용 제약 수를 137 로 맞춤.
 
 ## 2026-12-17
