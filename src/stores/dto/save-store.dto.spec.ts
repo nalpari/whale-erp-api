@@ -1,6 +1,10 @@
 import { plainToInstance } from 'class-transformer';
 import { type ValidationError, validateSync } from 'class-validator';
-import { SaveStoreDto, StoreBusinessInputDto } from './save-store.dto';
+import {
+  SaveStoreDto,
+  SaveStoreNoticeDto,
+  StoreBusinessInputDto,
+} from './save-store.dto';
 
 // 점포 연락처는 지역번호 · 휴대전화 · 050X 평생번호(12자리)를 받는다. DB CHECK(stores_phone_format)와 같은
 // 범위여야 검증을 통과한 값이 DB 에서 500 으로 막히지 않는다.
@@ -94,6 +98,42 @@ describe('SaveStoreDto 운영정보', () => {
     ).toBeNull();
   });
 
+  it.each([
+    'http://a.kr',
+    'https://www.instagram.com/mori_coffee/?hl=ko',
+    'HTTPS://blog.naver.com/모리커피',
+    `https://${'a'.repeat(2040)}`,
+    null,
+    '',
+    '  ',
+  ])('SNS URL %s 은 받는다', (snsUrl) => {
+    expect(errorsOf({ snsUrl })).toEqual([]);
+  });
+
+  it.each([
+    'instagram.com/mori',
+    'ftp://a.kr',
+    'https://',
+    'https://a.kr/첫 글',
+    'https://a.kr/\u0000',
+    'https://a.kr/\u0085',
+    'javascript:alert(1)//https://a.kr',
+  ])('SNS URL %j 은 400', (snsUrl) => {
+    expect(errorsOf({ snsUrl })).toEqual([
+      'SNS URL은 http:// 또는 https://로 시작하는 주소로 입력해 주세요.',
+    ]);
+  });
+
+  it('SNS URL 은 앞뒤 공백을 빼고, 비우면 null, 2048자까지다', () => {
+    const urlOf = (snsUrl: string) =>
+      plainToInstance(SaveStoreDto, { name: '점포', snsUrl }).snsUrl;
+    expect(urlOf('  https://a.kr ')).toBe('https://a.kr');
+    expect(urlOf(' ')).toBeNull();
+    expect(errorsOf({ snsUrl: `https://${'a'.repeat(2041)}` })).toEqual([
+      'SNS URL은 2048자까지입니다.',
+    ]);
+  });
+
   it('영업시간 시각은 10분 단위 HH:MM', () => {
     const day = (openTime: unknown) => ({
       businessHours: [
@@ -147,5 +187,60 @@ describe('SaveStoreDto 운영정보', () => {
       '편의시설이 겹칩니다.',
     ]);
     expect(errorsOf({ amenities: ['SPA'] })).toHaveLength(1);
+  });
+});
+
+describe('SaveStoreNoticeDto', () => {
+  const NOTICE = {
+    content: '연말 휴무 안내',
+    startDate: '2026-12-16',
+    endDate: '2026-12-31',
+  };
+  const errorsOf = (body: Record<string, unknown>) =>
+    validateSync(plainToInstance(SaveStoreNoticeDto, { ...NOTICE, ...body }), {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }).flatMap((e) => Object.values(e.constraints ?? {}));
+  const contentOf = (content: string) =>
+    plainToInstance(SaveStoreNoticeDto, { ...NOTICE, content }).content;
+
+  it('세 칸을 모두 받는다', () => {
+    expect(errorsOf({})).toEqual([]);
+  });
+
+  // 화면은 message 배열을 이어 보이므로 어긋난 것마다 문구가 하나여야 한다.
+  it.each([
+    { startDate: undefined },
+    { endDate: null },
+    { startDate: undefined, endDate: undefined },
+    { startDate: '2026-02-30' },
+    { endDate: '2026-12-31T00:00:00Z' },
+    { startDate: 20261216 },
+  ])('날짜가 없거나 틀리면(%j) 문구 하나로 400', (body) => {
+    expect(errorsOf(body)).toEqual(['공지 시작일과 종료일을 입력해 주세요.']);
+  });
+
+  it.each([undefined, null, '', ' \r\n ', 3])(
+    '내용이 비면(%j) 문구 하나로 400',
+    (content) => {
+      expect(errorsOf({ content })).toEqual(['공지 내용을 입력해 주세요.']);
+    },
+  );
+
+  it('내용은 200자까지, NUL 은 400', () => {
+    expect(errorsOf({ content: 'a'.repeat(200) })).toEqual([]);
+    expect(errorsOf({ content: 'a'.repeat(201) })).toEqual([
+      '공지 내용은 200자까지입니다.',
+    ]);
+    expect(errorsOf({ content: 'a\u0000' })).toEqual([
+      '쓸 수 없는 문자가 있습니다.',
+    ]);
+  });
+
+  it('줄바꿈은 남기되 CRLF 는 LF 로 맞춰 화면과 같은 글자 수로 센다', () => {
+    expect(contentOf('  첫 줄\r\n둘째 줄\r셋째 줄 ')).toBe(
+      '첫 줄\n둘째 줄\n셋째 줄',
+    );
+    expect(errorsOf({ content: `${'a\r\n'.repeat(99)}aa` })).toEqual([]);
   });
 });

@@ -849,6 +849,78 @@ describe('점포 정보 관리 (e2e, DB)', () => {
     expect((await detail(storeId)).amenities).toHaveLength(3);
   });
 
+  // SNS URL · 점포 공지(2026-12-16) — date 칸이 하루 밀리지 않는지, 새 CHECK 네 개가 걸리는지 본다.
+  it('SNS URL 과 점포 공지를 저장 · 교체 · 삭제하고, updatedAt 은 그대로다', async () => {
+    const { storeId } = await create('공지 점포');
+    await call('put', `/stores/${storeId}`)
+      .send({ ...formOf(await detail(storeId)), snsUrl: 'HTTPS://a.kr/모리' })
+      .expect(200);
+    const before = await detail(storeId);
+    expect(before).toMatchObject({ snsUrl: 'HTTPS://a.kr/모리', notice: null });
+
+    const path = `/stores/${storeId}/notice`;
+    const notice = {
+      content: '가'.repeat(99) + '\n' + '😀'.repeat(50),
+      startDate: '2026-12-16',
+      endDate: '2026-12-16',
+    };
+    await call('delete', path).expect(204);
+    const saved = await call('put', path).send(notice).expect(200);
+    expect(saved.body).toEqual(notice);
+    const after = await detail(storeId);
+    expect(after.notice).toEqual(notice);
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(after.updatedByName).toBe(before.updatedByName);
+    // 어댑터의 변환을 거치지 않고 DB 에 든 글자 그대로
+    expect(
+      await prisma.$queryRaw`SELECT notice_start_date::text AS s, notice_end_date::text AS e FROM stores WHERE store_id = ${storeId}`,
+    ).toEqual([{ s: '2026-12-16', e: '2026-12-16' }]);
+
+    const next = { ...notice, content: '교체', endDate: '2026-12-31' };
+    await call('put', path).send(next).expect(200);
+    await call('put', path).send(next).expect(200);
+    await call('put', path)
+      .send({ ...next, endDate: '2026-12-15' })
+      .expect(400);
+    await call('put', path, noMenuToken).send(next).expect(403);
+    await call('put', path, baToken).send(next).expect(404);
+    await call('delete', path).expect(204);
+    await call('delete', path).expect(204);
+    expect((await detail(storeId)).notice).toBeNull();
+    const histories = await prisma.storeChangeHistory.findMany({
+      where: { storeId, field: { in: ['SNS URL', '점포 공지'] } },
+      orderBy: { changeId: 'asc' },
+      select: { beforeValue: true, afterValue: true },
+    });
+    const first = `2026-12-16 ~ 2026-12-16\n${notice.content}`;
+    const second = '2026-12-16 ~ 2026-12-31\n교체';
+    expect(histories.map((h) => [h.beforeValue, h.afterValue])).toEqual([
+      [null, 'HTTPS://a.kr/모리'],
+      [null, first],
+      [first, second],
+      [second, null],
+    ]);
+
+    for (const [set, check] of [
+      [`sns_url = 'ftp://a.kr'`, 'stores_sns_url_format'],
+      [`sns_url = 'https://a b'`, 'stores_sns_url_format'],
+      [`notice_content = '내용만'`, 'stores_notice_dates_with_content'],
+      [
+        `notice_content = repeat('a', 201), notice_start_date = '2026-12-16', notice_end_date = '2026-12-16'`,
+        'stores_notice_content_length',
+      ],
+      [
+        `notice_content = 'a', notice_start_date = '2026-12-16', notice_end_date = '2026-12-15'`,
+        'stores_notice_end_date_after_start',
+      ],
+    ])
+      await expect(
+        prisma.$executeRawUnsafe(
+          `UPDATE stores SET ${set} WHERE store_id = ${storeId}`,
+        ),
+      ).rejects.toThrow(check);
+  });
+
   // 24시간 영업 · 익일 마감(2026-12-10) — 새 CHECK(익일 마감의 끝 < 시작, 24시간이면 시각 없음)가 실제 DB 에서 통과하는지 본다.
   it('24시간 영업 · 익일 마감을 저장하고 상세 · 이력으로 돌려받는다', async () => {
     const { storeId } = await create('심야 점포');

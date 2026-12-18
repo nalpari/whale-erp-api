@@ -62,6 +62,8 @@ describe('StoresController', () => {
     addSubImage: jest.fn(),
     reorderSubImages: jest.fn(),
     removeSubImage: jest.fn(),
+    putNotice: jest.fn(),
+    removeNotice: jest.fn(),
   };
   const excelExports = {
     request: jest.fn().mockResolvedValue({
@@ -251,6 +253,24 @@ describe('StoresController', () => {
       expect(management.removeSubImage).not.toHaveBeenCalled();
     },
   );
+
+  it('점포 공지 저장 · 삭제는 수정 권한으로, 저장은 200 · 삭제는 204', async () => {
+    const body = {
+      content: '안내',
+      startDate: '2026-12-16',
+      endDate: '2026-12-31',
+    };
+    await controller.putNotice(USER, BP, '11', body);
+    expect(management.putNotice).toHaveBeenCalledWith(5, BP, 11, body);
+    await controller.removeNotice(USER, BP, '11');
+    expect(management.removeNotice).toHaveBeenCalledWith(5, BP, 11);
+    expect(methodMeta(HTTP_CODE_METADATA, 'putNotice')).toBeUndefined();
+    expect(methodMeta(HTTP_CODE_METADATA, 'removeNotice')).toBe(204);
+    for (const method of ['putNotice', 'removeNotice'] as const)
+      expect(methodMeta(MENU_PERMISSION, method)).toEqual(
+        methodMeta(MENU_PERMISSION, 'putImage'),
+      );
+  });
 
   it('사업자 인증 확인은 본문을 그대로 넘긴다', async () => {
     const body = {

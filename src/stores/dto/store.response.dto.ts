@@ -172,6 +172,16 @@ export class UpdateStoreResponseDto {
   closing: StoreClosingResultResponseDto | null;
 }
 
+/** 점포 공지 — 점포마다 1건. 게시 상태(예정 · 중 · 종료)는 날짜로 셈한다. */
+export class StoreNoticeResponseDto {
+  /** 내용(줄바꿈 그대로) */
+  content: string;
+  /** 시작일 YYYY-MM-DD */
+  startDate: string;
+  /** 종료일 YYYY-MM-DD */
+  endDate: string;
+}
+
 export class StoreDetailResponseDto {
   storeId: number;
   storeCode: string;
@@ -204,6 +214,10 @@ export class StoreDetailResponseDto {
   subImages: StoreSubImageResponseDto[];
   /** 점포 소개(줄바꿈 그대로). 없으면 null. */
   introduction: string | null;
+  /** SNS URL. 없으면 null. */
+  snsUrl: string | null;
+  /** 점포 공지 — 게시 기간과 상관없이 저장된 것. 없으면 null. */
+  notice: StoreNoticeResponseDto | null;
   /** 영업시간 — 월~일 7행, 영업시간이 없으면 빈 목록 */
   businessHours: StoreBusinessHourResponseDto[];
   breakTimes: StoreBreakTimesResponseDto;

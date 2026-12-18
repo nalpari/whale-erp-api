@@ -44,6 +44,7 @@ import type {
   BusinessIdentityInputDto,
   CreateStoreDto,
   SaveStoreDto,
+  SaveStoreNoticeDto,
   StoreFloorInputDto,
   UpdateStoreDto,
   VerifyStoreBusinessDto,
@@ -55,6 +56,7 @@ import type {
   StoreHistoryListResponseDto,
   StoreImageResponseDto,
   StoreListResponseDto,
+  StoreNoticeResponseDto,
   StoreSubImageResponseDto,
   StoreTransitionCheckResponseDto,
   UpdateStoreResponseDto,
@@ -180,6 +182,12 @@ const FLOOR_SELECT = {
   seatCount: true,
 } as const;
 
+const NOTICE_SELECT = {
+  noticeContent: true,
+  noticeStartDate: true,
+  noticeEndDate: true,
+} as const;
+
 const DETAIL_SELECT = {
   storeId: true,
   storeCode: true,
@@ -215,6 +223,8 @@ const DETAIL_SELECT = {
     orderBy: [{ displayOrder: 'asc' }, { fileId: 'asc' }],
   },
   introduction: true,
+  snsUrl: true,
+  ...NOTICE_SELECT,
   // enum 순서(월~일 · 편의시설 목록 순)로 정렬된다.
   businessHours: {
     select: {
@@ -471,6 +481,8 @@ export class StoreManagementService implements OnModuleInit {
       image: image ? imageOf(image, url) : null,
       subImages,
       introduction: store.introduction,
+      snsUrl: store.snsUrl,
+      notice: noticeOf(store),
       businessHours: hours,
       breakTimes: breakTimesOf(hours),
       amenities: sortAmenities(store.amenities.map((a) => a.amenity)),
@@ -856,6 +868,7 @@ export class StoreManagementService implements OnModuleInit {
         : change('점포상태', statusLabel(from), statusLabel(dto.storeStatus)),
       change('층별 정보', beforeFloors, afterFloors),
       change('점포 소개', store.introduction, dto.introduction ?? null),
+      change('SNS URL', store.snsUrl, dto.snsUrl ?? null),
       change(
         '영업시간',
         businessHoursText(beforeHours),
@@ -1134,6 +1147,60 @@ export class StoreManagementService implements OnModuleInit {
       await record(tx, storeId, by, [
         change(SUB_IMAGE_FIELD, imageNames(subs), imageNames(rest)),
       ]);
+    });
+  }
+
+  /** 점포 공지 저장 — 점포마다 1건이라 없으면 등록, 있으면 바꾼다. 같은 공지면 쓰지 않는다. */
+  async putNotice(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    { content, startDate, endDate }: SaveStoreNoticeDto,
+  ): Promise<StoreNoticeResponseDto> {
+    if (endDate < startDate)
+      throw new BadRequestException(
+        '공지 종료일은 시작일 이후로 선택해 주세요.',
+      );
+    const notice = { content, startDate, endDate };
+    await this.writeNotice(callerId, bp, storeId, notice);
+    return notice;
+  }
+
+  /** 점포 공지 지우기. 공지가 없으면 아무것도 하지 않는다. */
+  async removeNotice(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+  ): Promise<void> {
+    await this.writeNotice(callerId, bp, storeId, null);
+  }
+
+  /**
+   * 공지 세 칸을 쓰고 이력을 남긴다. 이미지처럼 stores.updated_at · updated_by 는 올리지 않는다 — 열어 둔 수정 화면의 저장이
+   * 공지 때문에 409 가 되지 않게. Prisma 의 update 는 @updatedAt 을 늘 올리므로 SQL 로 쓴다.
+   */
+  private async writeNotice(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    notice: StoreNoticeResponseDto | null,
+  ): Promise<void> {
+    const caller = await this.loadCaller(callerId, bp);
+    assertImageEditable(await this.findStore(this.prisma, caller, storeId));
+    await this.prisma.$transaction(async (tx) => {
+      await lockEditableStore(tx, storeId);
+      const saved = await tx.store.findUniqueOrThrow({
+        where: { storeId },
+        select: NOTICE_SELECT,
+      });
+      const changed = change(
+        '점포 공지',
+        noticeText(noticeOf(saved)),
+        noticeText(notice),
+      );
+      if (!changed) return;
+      await tx.$executeRaw`UPDATE stores SET notice_content = ${notice?.content ?? null}, notice_start_date = ${notice?.startDate ?? null}::date, notice_end_date = ${notice?.endDate ?? null}::date WHERE store_id = ${storeId}`;
+      await record(tx, storeId, caller.adminAccountId, [changed]);
     });
   }
 
@@ -1608,7 +1675,7 @@ function scopeOf(caller: StoreCaller): Prisma.StoreWhereInput {
   };
 }
 
-/** 이미지는 수정과 같은 조건에서만 바꾼다 — 폐점한 점포와 소속 BP 가 미사용인 점포는 조회만 된다. */
+/** 이미지 · 공지는 수정과 같은 조건에서만 바꾼다 — 폐점한 점포와 소속 BP 가 미사용인 점포는 조회만 된다. */
 function assertImageEditable(store: StoreDetailRow): void {
   if (store.storeStatusCode === 'CLOSED')
     throw new ConflictException('폐점한 점포는 고칠 수 없습니다.');
@@ -1628,7 +1695,7 @@ async function lockStore(
   return locked;
 }
 
-/** 점포 행을 잠그고 그사이 지워지거나 폐점하지 않았는지 다시 본다 — 이미지를 바꾸는 트랜잭션의 맨 앞. */
+/** 점포 행을 잠그고 그사이 지워지거나 폐점하지 않았는지 다시 본다 — 이미지 · 공지를 바꾸는 트랜잭션의 맨 앞. */
 async function lockEditableStore(tx: Tx, storeId: number): Promise<void> {
   const locked = await lockStore(tx, storeId);
   if (locked.storeStatusCode === 'CLOSED')
@@ -1811,6 +1878,24 @@ function imageOf(
   };
 }
 
+/** 저장된 공지. 세 칸은 함께 있거나 함께 비어 있다(CHECK stores_notice_dates_with_content). */
+function noticeOf(
+  row: Pick<StoreDetailRow, keyof typeof NOTICE_SELECT>,
+): StoreNoticeResponseDto | null {
+  return row.noticeContent === null
+    ? null
+    : {
+        content: row.noticeContent,
+        startDate: dateOnly(row.noticeStartDate!),
+        endDate: dateOnly(row.noticeEndDate!),
+      };
+}
+
+/** 공지 이력 문구 — 첫 줄에 기간, 다음 줄부터 내용. */
+function noticeText(notice: StoreNoticeResponseDto | null): string | null {
+  return notice && `${notice.startDate} ~ ${notice.endDate}\n${notice.content}`;
+}
+
 function storeFields(dto: SaveStoreDto) {
   return {
     name: dto.name,
@@ -1822,6 +1907,7 @@ function storeFields(dto: SaveStoreDto) {
     longitude: dto.longitude ?? null,
     isLocationApplied: dto.isLocationApplied,
     introduction: dto.introduction ?? null,
+    snsUrl: dto.snsUrl ?? null,
   };
 }
 
