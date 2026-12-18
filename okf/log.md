@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-18
+* **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-828: 4대보험 가입 판정(`payslipInsuranceMany`)이 계약을 급여 기간마다가 아니라 한 번에 읽고 장마다 메모리에서 거른다(`isValidContractIn`) — 모든 장의 기간이 같으면(한 장 · 나누지 않은 한 달) 메모리 거르기와 퇴직일 칸을 건너뛰어 한 장 호출의 조회 수를 늘리지 않는다, 목록의 `insuredPayslipIds` 는 4대보험 공제 줄이 미입력인 장만 읽는다. 판정 결과 · 응답 · openapi · 마이그레이션 변경 없음.
+
 ## 2026-12-17
 * **Update**: [Categories](/api/categories.md) · [Products and product lists](/api/products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — PR 전 리뷰 반영: `updatedAt` 을 받지 않는 곳(리스트 등록 · 복사), 표준 행을 채우는 때, 1단계에 상품과 2단계를 섞지 않는 규칙의 근거 날짜를 바로잡았다.
 * **Creation**: [Categories](/api/categories.md) — 기초정보관리 카테고리 정보 관리 API(`/categories`, `/categories/lists`): 표준 카테고리 · 카테고리 리스트의 분류 트리, 순서, 상품 배정, 리스트 등록 · 복사 · 삭제. 마이그레이션 `20261217103515_team1_categories_menu`(MN000019 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.

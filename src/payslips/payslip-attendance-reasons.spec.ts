@@ -9,6 +9,7 @@ import {
   confirmableFrom,
   missingDays,
   flaggedDetail,
+  isValidContractIn,
   missingDetail,
   NO_ATTENDANCE_DETAIL,
   MIXED_EMPLOYMENT_DETAIL,
@@ -564,5 +565,87 @@ describe('withSplitRanges — 나눈 장 사유의 기간 목록만 바꾼다(PA
   });
   it('나눈 장 사유가 아니면 null', () => {
     expect(withSplitRanges(MIXED_EMPLOYMENT_DETAIL, ranges)).toBeNull();
+  });
+});
+
+describe('isValidContractIn — validContractWhere 와 같은 조건을 메모리에서(WHALEERP-828)', () => {
+  const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+  // 급여 기간 11/10 ~ 11/30
+  const START = d('2026-11-10');
+  const END = d('2026-11-30');
+  const kst = (s: string) => new Date(`${s}+09:00`);
+  const contract = (over: object = {}) => ({
+    startDate: d('2026-08-01') as Date | null,
+    endDate: null as Date | null,
+    status: 'SIGNED' as string | null,
+    contractStatusHistories: [] as { changedAt: Date }[],
+    staffMember: { retiredDate: null as Date | null },
+    ...over,
+  });
+  const ended = (changedAt: string, over: object = {}) =>
+    contract({
+      status: 'ENDED',
+      contractStatusHistories: [{ changedAt: kst(changedAt) }],
+      ...over,
+    });
+
+  it.each([
+    ['체결 완료 · 종료일 없음', contract(), true],
+    ['시작일이 빔', contract({ startDate: null }), false],
+    ['기간 끝 날 시작', contract({ startDate: d('2026-11-30') }), true],
+    [
+      '기간이 끝난 다음 날 시작',
+      contract({ startDate: d('2026-12-01') }),
+      false,
+    ],
+    ['기간 첫날 종료', contract({ endDate: d('2026-11-10') }), true],
+    ['기간 시작 전날 종료', contract({ endDate: d('2026-11-09') }), false],
+    [
+      '기간 첫날 퇴직',
+      contract({ staffMember: { retiredDate: d('2026-11-10') } }),
+      true,
+    ],
+    [
+      '기간 시작 전날 퇴직',
+      contract({ staffMember: { retiredDate: d('2026-11-09') } }),
+      false,
+    ],
+    [
+      '종료 계약 · 기간 첫날 한국 0시에 닫힘',
+      ended('2026-11-10T00:00:00'),
+      true,
+    ],
+    [
+      '종료 계약 · 기간 시작 전날 한국 23:59:59 에 닫힘',
+      ended('2026-11-09T23:59:59'),
+      false,
+    ],
+    [
+      '종료 계약 · 기간 뒤에 닫혔지만 종료일이 기간 시작 전날',
+      ended('2026-11-20T00:00:00', { endDate: d('2026-11-09') }),
+      false,
+    ],
+    [
+      '종료 계약 · 기간 첫날 닫히고 종료일도 기간 첫날',
+      ended('2026-11-10T00:00:00', { endDate: d('2026-11-10') }),
+      true,
+    ],
+    [
+      '종료 계약 · 체결 완료 → 종료 이력 없음',
+      contract({ status: 'ENDED' }),
+      false,
+    ],
+    [
+      '서명 대기 — 종료 이력이 있어도 효력 없음',
+      ended('2026-11-20T00:00:00', { status: 'PENDING_SIGNATURE' }),
+      false,
+    ],
+    [
+      '상태가 빔 — 종료 이력이 있어도 효력 없음',
+      ended('2026-11-20T00:00:00', { status: null }),
+      false,
+    ],
+  ])('%s', (_name, row, expected) => {
+    expect(isValidContractIn(row as never, START, END)).toBe(expected);
   });
 });

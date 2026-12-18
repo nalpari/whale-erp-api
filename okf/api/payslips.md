@@ -4,7 +4,7 @@ title: Payslip list, detail and draft creation
 description: GET /payslips/summary 점포 하나 · 급여 월 요약(고용형태별 건수 · 지급 합계, WHALEERP-621); POST /payslips/send · /payslips/:id/send · /resend 발송 · 재발송(WHALEERP-231, 이메일 · 푸시 없음); PUT /payslips/:id 임시저장 · POST …/confirm · …/cancel-confirmation · GET …/previous-values · GET /payslips/additional-items (WHALEERP-228 · 230) · GET /payslips/tax-free-limits (식대 · 자가운전보조금 비과세 상한, WHALEERP-817); GET …/bonus-types 상여 종류 · 상여 줄은 종류마다 한 줄(WHALEERP-796); GET /payslips 는 점포(storeIds) · 직원명(staffName) 필터도 받는다; POST /payslips · /payslips/bulk · GET /payslips/candidates — 초안 작성(직원별 · 그 달 일괄, 유효 계약 없으면 안 만들고 이미 있으면 건너뜀, 출퇴근 없으면 누락 사유); GET /payslips · /payslips/:id — 관리자 웹 급여명세서 관리 목록(급여 월 · 상태 필터, 상태 건수, 20·50·100 쪽) · 상세(항목 · 검토 대기 사유 · 이력 · 발송), 관리 범위와 본사 제공 동의 가림; GET /me/payslips · /me/payslips/:id — 직원 근무 앱의 발송된 내 명세서, 퇴직 뒤에도 3년, 목록은 점포(storeId) · 연도(year, 급여 기간) 필터와 이번 달에 받은 실지급액 합계(thisMonth); 매일 04:50 생성일 + 3년 지난 명세서 파기 payslip-purge(WHALEERP-649); 파트타이머 명세서 일자별 근무 내역 workBreakdown — 반올림 단위만 날마다 · 주마다, 세 금액 = 줄 합(WHALEERP-794, PAY-23); 고용 형태가 바뀐 달은 구간마다 한 장(WHALEERP-821, PAY-25) — 초안 · 다시 계산의 나누기, 상세 siblings · splitTotals · deductionSplit · needsSplit · sendTogetherCount, 같은 형태 장 둘 이상이면 세 수당 재직 역일 일할, POST /payslips/:id/split-deductions [합계로 나눠 넣기], 확정 422 PAYSLIP_NEEDS_SPLIT · WITHHOLDING_NOT_ALLOWED, 묶음 발송 SPLIT_SIBLING_NOT_CONFIRMED
 tags: [payslip, list, admin, staff-app, masking, retention]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T03:00:00Z }
+generated: { by: claude-code/fable-5.2, at: 2026-12-18T01:34:19Z }
 sources:
   - id: pay-calculation
     resource: ../../src/payslips/pay-calculation.ts
@@ -21,7 +21,7 @@ sources:
   - id: payslip-list-service
     resource: ../../src/payslips/payslip-list.service.ts
     title: PayslipListService (관리자 목록 · 상세, 가림 · 상태 건수)
-    last_modified: 2026-12-15T05:30:31Z
+    last_modified: 2026-12-18T01:17:27Z
   - id: my-payslips-service
     resource: ../../src/payslips/my-payslips.service.ts
     title: MyPayslipsService (직원 앱 — 발송 완료 · 본인 · 3년). DETAIL_SELECT · toSummary 는 직원 자료 일괄 저장도 쓴다
@@ -73,7 +73,7 @@ sources:
   - id: payslip-insurance
     resource: ../../src/payslips/payslip-insurance.ts
     title: 4대보험 가입 여부 — 장의 계약 목록(구간과 형태가 같은 계약, 섞인 장은 기간 계약 전부)의 체크 하나라도(WHALEERP-756 · 821)
-    last_modified: 2026-12-11T06:04:02Z
+    last_modified: 2026-12-18T01:17:27Z
   - id: payslip-split
     resource: ../../src/payslips/payslip-split.ts
     title: 고용 형태가 바뀐 달의 나누기(PAY-25) — loadSegments · 고용 형태 경계 · 라벨 · needsSplit · 묶음 확정 가능일 · 나누기 셈 allocateSplit · 묶음 발송 판정 · 다른 장 사유 갱신 refreshSplitDetails
@@ -190,9 +190,8 @@ enum 값 이름은 그대로 두고 표시 이름만 바꿨다 — 관리자 웹
 
 보이는 줄 규칙은 한 곳(`isItemCodeShown` · `isShown`, payslip-shared.ts)이고 합계(임시저장 · 다시 계산), 확정의 금액 미입력(공제 쪽), 목록 줄의
 `pendingReviewReasons`, 직원 앱 · 메일 첨부 · 일괄 저장 PDF 가 같이 쓴다. 가입 여부는 `payslipInsurance` · `payslipInsuranceMany`
-(payslip-insurance.ts)가 계약을 읽어 센다 — 목록 · 일괄 저장은 급여 기간마다 한 번(명세서는 늘 1일 ~ 말일이라 한 쪽이면 한 번). 목록의
-「검토 대기만」 · 건수는 where 라 명세서 행의 기간을 쓸 수 없어 그 달의 1일 ~ 말일로 같은 계약 조건을 건다(`insuredWhere` —
-`staffMember.contracts` 관계). 관리자 상세 · 직원 앱 상세 응답에 두 값을 싣고, 화면(관리자 웹 `isItemShown`, 직원 앱 `payslip-rules.ts`)이
+(payslip-insurance.ts)가 계약을 읽어 센다 — 여러 장이어도 계약 조회는 한 번이다: 모든 장의 직원을 가장 이른 시작 ~ 가장 늦은 끝으로 넓게 읽고, 장마다 그 장 기간에 효력이 있던 계약만 메모리에서 남긴다(`isValidContractIn` — `validContractWhere` 와 같은 조건이라 둘은 함께 바꾼다, WHALEERP-828). 모든 장의 기간이 같으면 SQL 이 이미 정확히 거르므로 메모리 거르기와 퇴직일 칸(직원 표 조회)을 건너뛴다. 목록의
+「검토 대기만」 · 건수는 where 라 명세서 행의 기간을 쓸 수 없어, 작성 중 · 검토 중 명세서 가운데 4대보험 공제 줄이 미입력인 장만 먼저 읽어 같은 판정으로 가른 명세서 id 를 where 에 넣는다(`insuredPayslipIds` — 4대보험 줄을 다 넣은 장은 가입 여부가 금액 미입력을 가르지 않아 읽지 않는다. 그래서 이 id 는 가입한 장 전체가 아니다, WHALEERP-828). 관리자 상세 · 직원 앱 상세 응답에 두 값을 싣고, 화면(관리자 웹 `isItemShown`, 직원 앱 `payslip-rules.ts`)이
 같은 규칙으로 줄을 가린다(관리자 화면은 입력 중에 줄이 사라지지 않게 저장된 값으로 판정한다). 3.3% 를 켜고 가입한 직원이면 관리자 화면이 안내만 하고 확정은 막지 않는다. 목록 where(`deductionMissing`)는
 미입력 줄만 보므로 「미입력 + 미가입 = 숨김」이라 가입한 경우만 세면 `isShown` 과 같은 판정이다.
 
