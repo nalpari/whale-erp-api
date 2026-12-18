@@ -28,12 +28,14 @@ import {
 import { parseRouteId } from '../common/route-id';
 import {
   SaveStoreApplyDto,
+  SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
   StoreProductRowsQueryDto,
 } from './dto/store-product.dto';
 import {
   SaveStoreApplyResponseDto,
   StoreApplyResponseDto,
+  StoreCategoriesResponseDto,
   StoreProductRowsResponseDto,
 } from './dto/store-product.response.dto';
 import {
@@ -121,6 +123,45 @@ export class StoreProductsController {
     @Body() body: SaveStoreProductSettingsDto,
   ): Promise<void> {
     return this.storeProducts.saveSettings(user.id, bp, storeIdOf(rawId), body);
+  }
+
+  /** 카테고리 분류 — 그 상품 리스트의 카테고리 리스트(표준이면 표준 카테고리) 분류와 이 점포의 사용 여부. 적용되지 않은 리스트는 400 */
+  @Get(':storeId/categories')
+  @MenuPermission('read')
+  categories(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Query() { productListId }: StoreProductRowsQueryDto,
+  ): Promise<StoreCategoriesResponseDto> {
+    return this.storeProducts.categories(
+      user.id,
+      bp,
+      storeIdOf(rawId),
+      productListId,
+    );
+  }
+
+  /** 카테고리 분류 사용 저장 — 가맹 역할도 된다. 분류 · 리스트 검사 400, 폐점 · 매핑 없음 409 */
+  @Put(':storeId/categories')
+  @MenuPermission('update')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: '저장함' })
+  @ApiConflictResponse({
+    description: '폐점 점포 · 리스트 매핑이 없어 카테고리 사용을 바꿀 수 없음',
+  })
+  saveCategories(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Body() body: SaveStoreCategoriesDto,
+  ): Promise<void> {
+    return this.storeProducts.saveCategories(
+      user.id,
+      bp,
+      storeIdOf(rawId),
+      body,
+    );
   }
 }
 

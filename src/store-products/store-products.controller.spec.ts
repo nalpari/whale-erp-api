@@ -27,6 +27,8 @@ describe('StoreProductsController', () => {
       saveApply: jest.fn(),
       products: jest.fn(),
       saveSettings: jest.fn(),
+      categories: jest.fn(),
+      saveCategories: jest.fn(),
     };
     const module = await Test.createTestingModule({
       controllers: [StoreProductsController],
@@ -64,6 +66,8 @@ describe('StoreProductsController', () => {
   it.each([
     ['products', 'read', RequestMethod.GET, ':storeId/products'],
     ['saveSettings', 'update', RequestMethod.PUT, ':storeId/settings'],
+    ['categories', 'read', RequestMethod.GET, ':storeId/categories'],
+    ['saveCategories', 'update', RequestMethod.PUT, ':storeId/categories'],
   ] as const)('%s 는 %s 권한 · 경로 %s', (method, action, verb, path) => {
     const handler = handlerOf(method);
     expect(Reflect.getMetadata(MENU_PERMISSION, handler)).toEqual({ action });
@@ -71,10 +75,16 @@ describe('StoreProductsController', () => {
     expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(path);
   });
 
-  it('판매 설정 저장은 204', () => {
-    expect(
-      Reflect.getMetadata(HTTP_CODE_METADATA, handlerOf('saveSettings')),
-    ).toBe(204);
+  it.each(['saveSettings', 'saveCategories'] as const)('%s 는 204', (m) => {
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, handlerOf(m))).toBe(204);
+  });
+
+  it('카테고리 분류에 호출자 · BP · 경로 id · 쿼리 · 본문을 넘긴다', async () => {
+    const body = { productListId: 6, isCategoryUsed: false };
+    await controller.categories(user, bp, '15', { productListId: 6 });
+    await controller.saveCategories(user, bp, '15', body);
+    expect(service.categories).toHaveBeenCalledWith(9, bp, 15, 6);
+    expect(service.saveCategories).toHaveBeenCalledWith(9, bp, 15, body);
   });
 
   it('상품 줄 · 판매 설정에 호출자 · BP · 경로 id · 쿼리 · 본문을 넘긴다', async () => {

@@ -18,6 +18,7 @@ import { kstToday, parseDateOnly } from '../staff-members/kst-date';
 import { SALES_SERVICES } from '../prices/price-rules';
 import type {
   SaveStoreApplyDto,
+  SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
 } from './dto/store-product.dto';
 import type {
@@ -25,6 +26,8 @@ import type {
   SaveStoreApplyResponseDto,
   ScheduleRowDto,
   StoreApplyResponseDto,
+  StoreCategoriesResponseDto,
+  StoreCategoryDto,
   StoreProductRowsResponseDto,
   StoreProductStoreDto,
 } from './dto/store-product.response.dto';
@@ -49,6 +52,18 @@ const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다
 const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
 const OPTION_NOT_FOUND = '그 상품의 옵션이 아닙니다.';
 const DUPLICATE_ROW = '같은 상품 · 옵션 줄을 두 번 보냈습니다.';
+const NOTHING_TO_SAVE = '바꿀 것을 보내 주세요.';
+const CATEGORY_NOT_FOUND = '이 카테고리 리스트의 분류가 아닙니다.';
+const CATEGORY_HQ_OFF = '본사에서 미사용으로 둔 분류입니다.';
+const STANDARD_NO_CATEGORY_SWITCH =
+  '표준 상품 리스트에는 카테고리 사용 설정이 없습니다.';
+const LIST_NOT_MAPPED =
+  '이 점포에 매핑되지 않은 상품 리스트라 카테고리 사용을 바꿀 수 없습니다.';
+/** 카테고리 관리 화면(src/categories)과 같은 노출 순서 */
+const BY_ORDER = [
+  { displayOrder: 'asc' },
+  { categoryId: 'asc' },
+] satisfies Prisma.CategoryOrderByWithRelationInput[];
 const PRICE_LIST_SELECT = {
   select: {
     priceListId: true,
@@ -202,43 +217,11 @@ export class StoreProductsService {
     productListId: number,
   ): Promise<StoreProductRowsResponseDto> {
     const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
-    const [schedules, list] = await Promise.all([
-      this.prisma.productListSchedule.findMany({
-        where: { storeId },
-        // 기본 줄이 먼저(enum 순서), 기간 줄은 시작일순
-        orderBy: [
-          { listRole: 'asc' },
-          { startDate: 'asc' },
-          { productListScheduleId: 'asc' },
-        ],
-        select: {
-          listRole: true,
-          productListId: true,
-          generalPriceList: PRICE_LIST_SELECT,
-          promotionPriceList: PRICE_LIST_SELECT,
-        },
-      }),
-      this.prisma.productList.findFirst({
-        where: { productListId, bpCodeId },
-        select: {
-          productListId: true,
-          isStandard: true,
-          isActive: true,
-          isDeleted: true,
-          storeProductLists: {
-            where: { storeId },
-            select: { isCategoryUsed: true },
-          },
-        },
-      }),
-    ]);
-    const schedule = schedules.find((s) => s.productListId === productListId);
-    // 기본 줄이 없는 옛 데이터는 표준 상품 리스트가 적용된 것으로 본다 — 점포 적용 조회와 같다
-    const isFallback =
-      !schedules.some((s) => s.listRole === 'DEFAULT') && !!list?.isStandard;
-    if (!list || (!schedule && !isFallback))
-      throw new BadRequestException(NOT_APPLIED);
-
+    const { list, schedule } = await this.appliedList(
+      bpCodeId,
+      storeId,
+      productListId,
+    );
     const general = schedule?.generalPriceList;
     const promotion = schedule?.promotionPriceList;
     const generalPriceListId =
@@ -415,6 +398,187 @@ export class StoreProductsService {
     });
   }
 
+  /** 카테고리 분류 — 그 상품 리스트의 카테고리 리스트(표준이면 표준 카테고리)의 분류와 이 점포의 사용 여부. */
+  async categories(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    productListId: number,
+  ): Promise<StoreCategoriesResponseDto> {
+    const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
+    const { list } = await this.appliedList(bpCodeId, storeId, productListId);
+    const node = {
+      categoryId: true,
+      name: true,
+      isActive: true,
+      _count: { select: { categoryProducts: true } },
+      storeCategorySettings: { where: { storeId }, select: { isUsed: true } },
+    } satisfies Prisma.CategorySelect;
+    const categoryList = await this.prisma.categoryList.findFirst({
+      where: categoryListWhere(bpCodeId, list),
+      select: {
+        name: true,
+        categories: {
+          where: { depth: 1 },
+          orderBy: BY_ORDER,
+          select: {
+            ...node,
+            children: { orderBy: BY_ORDER, select: node },
+          },
+        },
+      },
+    });
+    type Node = Prisma.CategoryGetPayload<{ select: typeof node }>;
+    const itemOf = (
+      c: Node,
+      parentCategoryId: number | null,
+      productCount: number | null,
+    ): StoreCategoryDto => ({
+      categoryId: c.categoryId,
+      parentCategoryId,
+      depth: parentCategoryId === null ? 1 : 2,
+      name: c.name,
+      productCount,
+      isHqActive: c.isActive,
+      isUsed: c.storeCategorySettings[0]?.isUsed ?? true,
+    });
+    return {
+      productListId,
+      isStandard: list.isStandard,
+      categoryListName: categoryList?.name ?? '',
+      isCategoryUsed: list.isStandard
+        ? null
+        : (list.storeProductLists[0]?.isCategoryUsed ?? true),
+      items: (categoryList?.categories ?? []).flatMap(
+        ({ children, ...parent }) => [
+          // 2단계가 있는 1단계에는 상품을 배정하지 않는다
+          itemOf(
+            parent,
+            null,
+            children.length ? null : parent._count.categoryProducts,
+          ),
+          ...children.map((c) =>
+            itemOf(c, parent.categoryId, c._count.categoryProducts),
+          ),
+        ],
+      ),
+    };
+  }
+
+  /** 카테고리 분류 사용 저장 — 가맹 역할도 된다. 폐점 점포는 409. 보낸 분류만 바꾼다. */
+  async saveCategories(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    dto: SaveStoreCategoriesDto,
+  ): Promise<void> {
+    const categories = dto.categories ?? [];
+    if (dto.isCategoryUsed === undefined && !categories.length)
+      throw new BadRequestException(NOTHING_TO_SAVE);
+    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
+    if (store.storeStatusCode === CLOSED)
+      throw new ConflictException(CLOSED_READ_ONLY);
+    const { list } = await this.appliedList(
+      bpCodeId,
+      storeId,
+      dto.productListId,
+    );
+    const updatedBy = callerId;
+    await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      if (categories.length) {
+        const found = await tx.category.findMany({
+          where: {
+            categoryId: { in: categories.map((c) => c.categoryId) },
+            categoryList: categoryListWhere(bpCodeId, list),
+          },
+          select: { categoryId: true, isActive: true },
+        });
+        const isActiveOf = new Map(
+          found.map((c) => [c.categoryId, c.isActive]),
+        );
+        if (categories.some((c) => !isActiveOf.has(c.categoryId)))
+          throw new BadRequestException(CATEGORY_NOT_FOUND);
+        if (categories.some((c) => c.isUsed && !isActiveOf.get(c.categoryId)))
+          throw new BadRequestException(CATEGORY_HQ_OFF);
+      }
+      if (dto.isCategoryUsed !== undefined) {
+        if (list.isStandard)
+          throw new BadRequestException(STANDARD_NO_CATEGORY_SWITCH);
+        if (!list.storeProductLists.length)
+          throw new ConflictException(LIST_NOT_MAPPED);
+        // 잠금 밖에서 본 매핑이 그 사이 빠졌어도 500 이 아니라 409
+        const { count } = await tx.storeProductList.updateMany({
+          where: { storeId, productListId: dto.productListId },
+          data: { isCategoryUsed: dto.isCategoryUsed },
+        });
+        if (!count) throw new ConflictException(LIST_NOT_MAPPED);
+      }
+      if (!categories.length) return;
+      // 분류 수와 상관없이 세 번 — 없는 행은 만들고, 있는 행은 값별로 한 번씩 고친다
+      await tx.storeCategorySetting.createMany({
+        data: categories.map((c) => ({ storeId, ...c, updatedBy })),
+        skipDuplicates: true,
+      });
+      for (const isUsed of [true, false]) {
+        const ids = categories
+          .filter((c) => c.isUsed === isUsed)
+          .map((c) => c.categoryId);
+        if (ids.length)
+          await tx.storeCategorySetting.updateMany({
+            where: { storeId, categoryId: { in: ids } },
+            data: { isUsed, updatedBy },
+          });
+      }
+    });
+  }
+
+  /**
+   * 이 점포에 적용된 상품 리스트(그 점포 스케줄 줄의 리스트)와 그 리스트가 걸린 첫 줄 — 기본 먼저, 없으면 시작일이 가장 이른
+   * 기간 줄. 기본 줄이 없는 옛 데이터는 표준 상품 리스트가 적용된 것으로 본다(점포 적용 조회와 같다). 아니면 400.
+   */
+  private async appliedList(
+    bpCodeId: number,
+    storeId: number,
+    productListId: number,
+  ) {
+    const [schedules, list] = await Promise.all([
+      this.prisma.productListSchedule.findMany({
+        where: { storeId },
+        // 기본 줄이 먼저(enum 순서), 기간 줄은 시작일순
+        orderBy: [
+          { listRole: 'asc' },
+          { startDate: 'asc' },
+          { productListScheduleId: 'asc' },
+        ],
+        select: {
+          listRole: true,
+          productListId: true,
+          generalPriceList: PRICE_LIST_SELECT,
+          promotionPriceList: PRICE_LIST_SELECT,
+        },
+      }),
+      this.prisma.productList.findFirst({
+        where: { productListId, bpCodeId },
+        select: {
+          productListId: true,
+          isStandard: true,
+          isActive: true,
+          isDeleted: true,
+          storeProductLists: {
+            where: { storeId },
+            select: { isCategoryUsed: true },
+          },
+        },
+      }),
+    ]);
+    const schedule = schedules.find((s) => s.productListId === productListId);
+    const isFallback =
+      !schedules.some((s) => s.listRole === 'DEFAULT') && !!list?.isStandard;
+    if (!list || (!schedule && !isFallback))
+      throw new BadRequestException(NOT_APPLIED);
+    return { list, schedule };
+  }
+
   /** 탭 BP 의 관리 범위 안 점포(본사 아님)와 호출자의 권한 유형 — 아니면 404. */
   private async storeOf(
     callerId: number,
@@ -450,6 +614,16 @@ export class StoreProductsService {
       )
     );
   }
+}
+
+/** 그 상품 리스트의 카테고리 리스트 — 표준 상품 리스트는 BP 의 표준 카테고리 */
+function categoryListWhere(
+  bpCodeId: number,
+  list: { productListId: number; isStandard: boolean },
+): Prisma.CategoryListWhereInput {
+  return list.isStandard
+    ? { bpCodeId, isStandard: true }
+    : { bpCodeId, productListId: list.productListId };
 }
 
 /** 이 점포에서 고를 수 있는 상품 리스트 — 표준 맨 위, 다음은 매핑된 활성 · 미삭제 리스트 이름순. */

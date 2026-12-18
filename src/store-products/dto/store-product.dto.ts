@@ -21,6 +21,8 @@ const DATE_MESSAGE = '날짜는 YYYY-MM-DD 로 보내 주세요.';
 export const PERIOD_MAX = 200;
 /** 판매 설정 한 번에 보내는 줄 — 상품 줄과 옵션 줄을 합쳐 */
 export const SETTINGS_MAX = 1_000;
+/** 분류 사용 저장 한 번에 보내는 분류 — 한 카테고리 리스트의 분류 전부를 넉넉히 */
+export const CATEGORY_SETTINGS_MAX = 1_000;
 
 /** 점포 적용 한 줄. 기본 줄은 날짜를 보내지 않는다 — 보내도 쓰지 않는다 */
 export class ScheduleInputDto {
@@ -123,4 +125,36 @@ export class SaveStoreProductSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => StoreProductSettingInputDto)
   items: StoreProductSettingInputDto[];
+}
+
+/** 분류 하나의 이 점포 사용 여부 */
+export class StoreCategoryInputDto {
+  @IsId()
+  categoryId: number;
+
+  /** false 면 이 점포에서 그 분류를 쓰지 않는다 — 본사 미사용 분류는 true 로 둘 수 없다 */
+  @IsBoolean()
+  isUsed: boolean;
+}
+
+/** 카테고리 분류 사용 저장 — isCategoryUsed · categories 중 하나는 보낸다 */
+export class SaveStoreCategoriesDto {
+  @IsId()
+  productListId: number;
+
+  /** 상품 리스트 단위 「카테고리 사용」 — 표준 상품 리스트에는 없다(400) */
+  @IsOptional()
+  @IsBoolean()
+  isCategoryUsed?: boolean;
+
+  /** 바꿀 분류만 — 빠진 분류는 그대로(처음이면 사용) */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(CATEGORY_SETTINGS_MAX)
+  @ArrayUnique((c: StoreCategoryInputDto) => c.categoryId, {
+    message: '같은 분류를 두 번 보냈습니다.',
+  })
+  @ValidateNested({ each: true })
+  @Type(() => StoreCategoryInputDto)
+  categories?: StoreCategoryInputDto[];
 }

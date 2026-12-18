@@ -144,3 +144,29 @@ export class StoreProductRowsResponseDto {
   /** 상품 코드순 */
   items: StoreProductRowDto[];
 }
+
+export class StoreCategoryDto {
+  categoryId: number;
+  /** 1단계는 null */
+  parentCategoryId: number | null;
+  @ApiProperty({ enum: [1, 2] })
+  depth: 1 | 2;
+  name: string;
+  /** 배정 상품 수 — 2단계가 있는 1단계는 null */
+  productCount: number | null;
+  /** 본사(카테고리 관리)의 분류 사용 여부 — false 면 이 점포에서 켤 수 없다 */
+  isHqActive: boolean;
+  /** 이 점포의 사용 여부 — 설정이 없으면 true */
+  isUsed: boolean;
+}
+
+export class StoreCategoriesResponseDto {
+  productListId: number;
+  isStandard: boolean;
+  /** 카테고리 리스트가 없으면 '' */
+  categoryListName: string;
+  /** 상품 리스트 단위 「카테고리 사용」 — 표준 상품 리스트는 null, 매핑 행이 없으면 true */
+  isCategoryUsed: boolean | null;
+  /** 노출 순서 — 1단계 다음 그 아래 2단계 */
+  items: StoreCategoryDto[];
+}

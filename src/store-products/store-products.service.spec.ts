@@ -534,3 +534,278 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
     });
   });
 });
+
+describe('StoreProductsService 카테고리 분류 사용', () => {
+  const tx = {
+    $executeRaw: jest.fn(),
+    category: { findMany: jest.fn() },
+    storeProductList: { updateMany: jest.fn() },
+    storeCategorySetting: { createMany: jest.fn(), updateMany: jest.fn() },
+  };
+  const prisma = {
+    adminAccount: { findFirst: jest.fn() },
+    store: { findFirst: jest.fn() },
+    productListSchedule: { findMany: jest.fn() },
+    productList: { findFirst: jest.fn() },
+    categoryList: { findFirst: jest.fn() },
+    $transaction: jest.fn((work: (t: typeof tx) => unknown) => work(tx)),
+  };
+  const scope = { getManageableStores: jest.fn() };
+  const service = new StoreProductsService(
+    prisma as unknown as PrismaService,
+    scope as unknown as AdminScopeService,
+  );
+  const bp = { bpCodeId: 7, isPlatformCaller: false };
+  const given = (roleTypeCode: string, storeStatusCode = 'OPERATING') => {
+    scope.getManageableStores.mockResolvedValue({
+      roleTypeCode,
+      stores: [{ storeId: 3, isHq: false }],
+    });
+    prisma.store.findFirst.mockResolvedValue({ storeId: 3, storeStatusCode });
+  };
+  const list = (over: Record<string, unknown> = {}) => ({
+    productListId: 6,
+    isStandard: false,
+    isActive: true,
+    isDeleted: false,
+    storeProductLists: [{ isCategoryUsed: false }],
+    ...over,
+  });
+  const category = (
+    categoryId: number,
+    over: Record<string, unknown> = {},
+  ) => ({
+    categoryId,
+    name: `분류${categoryId}`,
+    isActive: true,
+    _count: { categoryProducts: 2 },
+    storeCategorySettings: [],
+    ...over,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.adminAccount.findFirst.mockResolvedValue({
+      bpCodeId: 7,
+      roleTypeCode: 'BM',
+      bpCode: { isPlatform: false },
+    });
+    given('FA');
+    prisma.productListSchedule.findMany.mockResolvedValue([
+      {
+        listRole: 'DEFAULT',
+        productListId: 6,
+        generalPriceList: null,
+        promotionPriceList: null,
+      },
+    ]);
+    prisma.productList.findFirst.mockResolvedValue(list());
+    tx.category.findMany.mockResolvedValue([
+      { categoryId: 31, isActive: true },
+      { categoryId: 32, isActive: false },
+    ]);
+    tx.storeProductList.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  describe('categories', () => {
+    const read = (productListId = 6) =>
+      service.categories(1, bp, 3, productListId);
+
+    it('그 점포에 적용되지 않은 리스트는 400', async () => {
+      prisma.productListSchedule.findMany.mockResolvedValue([
+        {
+          listRole: 'DEFAULT',
+          productListId: 5,
+          generalPriceList: null,
+          promotionPriceList: null,
+        },
+      ]);
+      await expect(read()).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('노출 순서 — 1단계 다음 그 아래 2단계, 2단계가 있는 1단계의 상품 수는 null, 설정이 없으면 사용', async () => {
+      prisma.categoryList.findFirst.mockResolvedValue({
+        name: '겨울 카테고리',
+        categories: [
+          category(10, {
+            children: [
+              category(11, { storeCategorySettings: [{ isUsed: false }] }),
+              category(12, { isActive: false }),
+            ],
+          }),
+          category(20, { children: [], _count: { categoryProducts: 0 } }),
+        ],
+      });
+      await expect(read()).resolves.toEqual({
+        productListId: 6,
+        isStandard: false,
+        categoryListName: '겨울 카테고리',
+        isCategoryUsed: false,
+        items: [
+          {
+            categoryId: 10,
+            parentCategoryId: null,
+            depth: 1,
+            name: '분류10',
+            productCount: null,
+            isHqActive: true,
+            isUsed: true,
+          },
+          {
+            categoryId: 11,
+            parentCategoryId: 10,
+            depth: 2,
+            name: '분류11',
+            productCount: 2,
+            isHqActive: true,
+            isUsed: false,
+          },
+          {
+            categoryId: 12,
+            parentCategoryId: 10,
+            depth: 2,
+            name: '분류12',
+            productCount: 2,
+            isHqActive: false,
+            isUsed: true,
+          },
+          {
+            categoryId: 20,
+            parentCategoryId: null,
+            depth: 1,
+            name: '분류20',
+            productCount: 0,
+            isHqActive: true,
+            isUsed: true,
+          },
+        ],
+      });
+      expect(prisma.categoryList.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { bpCodeId: 7, productListId: 6 } }),
+      );
+    });
+
+    it('표준은 표준 카테고리 · isCategoryUsed null, 카테고리 리스트가 없으면 빈 목록', async () => {
+      prisma.productList.findFirst.mockResolvedValue(
+        list({ productListId: 5, isStandard: true, storeProductLists: [] }),
+      );
+      prisma.productListSchedule.findMany.mockResolvedValue([]);
+      prisma.categoryList.findFirst.mockResolvedValue(null);
+      await expect(read(5)).resolves.toEqual({
+        productListId: 5,
+        isStandard: true,
+        categoryListName: '',
+        isCategoryUsed: null,
+        items: [],
+      });
+      expect(prisma.categoryList.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { bpCodeId: 7, isStandard: true } }),
+      );
+    });
+
+    it('매핑 행이 없는 리스트의 isCategoryUsed 는 true', async () => {
+      prisma.productList.findFirst.mockResolvedValue(
+        list({ storeProductLists: [] }),
+      );
+      prisma.categoryList.findFirst.mockResolvedValue(null);
+      await expect(read()).resolves.toMatchObject({ isCategoryUsed: true });
+    });
+  });
+
+  describe('saveCategories', () => {
+    const save = (body: Record<string, unknown>) =>
+      service.saveCategories(1, bp, 3, { productListId: 6, ...body });
+
+    it('폐점 점포는 409', async () => {
+      given('FM', 'CLOSED');
+      await expect(save({ isCategoryUsed: true })).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('바꿀 것이 없으면 400', async () => {
+      await expect(save({})).rejects.toMatchObject({ status: 400 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('그 카테고리 리스트의 분류가 아니면 400', async () => {
+      await expect(
+        save({ categories: [{ categoryId: 99, isUsed: true }] }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: '이 카테고리 리스트의 분류가 아닙니다.',
+      });
+      expect(tx.category.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            categoryId: { in: [99] },
+            categoryList: { bpCodeId: 7, productListId: 6 },
+          },
+        }),
+      );
+    });
+
+    it('본사에서 미사용으로 둔 분류를 사용으로 하면 400', async () => {
+      await expect(
+        save({ categories: [{ categoryId: 32, isUsed: true }] }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: '본사에서 미사용으로 둔 분류입니다.',
+      });
+      expect(tx.storeCategorySetting.createMany).not.toHaveBeenCalled();
+    });
+
+    it('표준 상품 리스트에 isCategoryUsed 를 보내면 400', async () => {
+      prisma.productList.findFirst.mockResolvedValue(
+        list({ productListId: 6, isStandard: true, storeProductLists: [] }),
+      );
+      await expect(save({ isCategoryUsed: false })).rejects.toMatchObject({
+        status: 400,
+      });
+    });
+
+    it('리스트 매핑 행이 없으면 isCategoryUsed 저장은 409', async () => {
+      prisma.productList.findFirst.mockResolvedValue(
+        list({ storeProductLists: [] }),
+      );
+      await expect(save({ isCategoryUsed: false })).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(tx.storeProductList.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('그 사이 매핑이 빠졌으면 409', async () => {
+      tx.storeProductList.updateMany.mockResolvedValue({ count: 0 });
+      await expect(save({ isCategoryUsed: false })).rejects.toMatchObject({
+        status: 409,
+      });
+    });
+
+    it('가맹 역할도 저장한다 — 분류 사용은 묶어서, 카테고리 사용은 매핑에', async () => {
+      await save({
+        isCategoryUsed: false,
+        categories: [
+          { categoryId: 31, isUsed: true },
+          { categoryId: 32, isUsed: false },
+        ],
+      });
+      expect(tx.storeProductList.updateMany).toHaveBeenCalledWith({
+        where: { storeId: 3, productListId: 6 },
+        data: { isCategoryUsed: false },
+      });
+      expect(tx.storeCategorySetting.createMany).toHaveBeenCalledWith({
+        data: [
+          { storeId: 3, categoryId: 31, isUsed: true, updatedBy: 1 },
+          { storeId: 3, categoryId: 32, isUsed: false, updatedBy: 1 },
+        ],
+        skipDuplicates: true,
+      });
+      expect(tx.storeCategorySetting.updateMany).toHaveBeenCalledTimes(2);
+      expect(tx.storeCategorySetting.updateMany).toHaveBeenCalledWith({
+        where: { storeId: 3, categoryId: { in: [32] } },
+        data: { isUsed: false, updatedBy: 1 },
+      });
+    });
+  });
+});

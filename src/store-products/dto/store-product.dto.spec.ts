@@ -1,6 +1,9 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { SaveStoreProductSettingsDto } from './store-product.dto';
+import {
+  SaveStoreCategoriesDto,
+  SaveStoreProductSettingsDto,
+} from './store-product.dto';
 
 const errorsOf = (body: object) =>
   validateSync(plainToInstance(SaveStoreProductSettingsDto, body));
@@ -33,6 +36,29 @@ describe('SaveStoreProductSettingsDto', () => {
   it('옵션 · 품절 · 채널은 빼도 된다', () => {
     expect(
       errorsOf({ items: [{ productId: 1, productOptionId: null }] }),
+    ).toEqual([]);
+  });
+});
+
+describe('SaveStoreCategoriesDto', () => {
+  const errors = (body: object) =>
+    validateSync(plainToInstance(SaveStoreCategoriesDto, body));
+
+  it('같은 분류를 두 번 보내면 거른다', () => {
+    const categories = [
+      { categoryId: 1, isUsed: true },
+      { categoryId: 1, isUsed: false },
+    ];
+    expect(errors({ productListId: 6, categories })).not.toEqual([]);
+  });
+
+  it('isCategoryUsed 만 · categories 만 보내도 된다', () => {
+    expect(errors({ productListId: 6, isCategoryUsed: false })).toEqual([]);
+    expect(
+      errors({
+        productListId: 6,
+        categories: [{ categoryId: 1, isUsed: true }],
+      }),
     ).toEqual([]);
   });
 });
