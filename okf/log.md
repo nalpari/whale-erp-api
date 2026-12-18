@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-18
+* **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-828: 4대보험 가입 판정(`payslipInsuranceMany`)이 계약을 급여 기간마다가 아니라 한 번에 읽고 장마다 메모리에서 거른다(`isValidContractIn`) — 모든 장의 기간이 같으면(한 장 · 나누지 않은 한 달) 메모리 거르기와 퇴직일 칸을 건너뛰어 한 장 호출의 조회 수를 늘리지 않는다, 목록의 `insuredPayslipIds` 는 4대보험 공제 줄이 미입력인 장만 읽는다. 판정 결과 · 응답 · openapi · 마이그레이션 변경 없음.
+
 ## 2026-12-17
 * **Update**: [Pickup store orders](/api/pickup-store-orders.md) · [Pickup order creation](/api/pickup-orders.md) · [Pickup payments (KG Inicis)](/api/pickup-payments.md) — 취소가 환불을 남기는 것과 고객 취소를 반영.
 * **Creation**: [Pickup cancellation and refunds](/api/pickup-refunds.md) — 고객 취소와 환불 표(`20261217150610_team3_pickup_refunds`), 이니시스 결제 취소와 재시도.

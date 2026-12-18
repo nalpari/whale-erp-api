@@ -1,11 +1,20 @@
 import type { EmploymentType, Prisma, PrismaClient } from '@prisma/client';
-import { validContractWhere } from './payslip-attendance-reasons';
+import {
+  isValidContractIn,
+  VALID_CONTRACT_SELECT,
+  validContractWhere,
+} from './payslip-attendance-reasons';
 import {
   SEGMENT_CONTRACT_SELECT,
   segmentContractOf,
   splitSegments,
 } from './payslip-segments';
-import { dateOnly, type PayslipInsurance } from './payslip-shared';
+import {
+  dateOnly,
+  EMPLOYMENT_INJURY_ITEM_CODES,
+  HEALTH_PENSION_ITEM_CODES,
+  type PayslipInsurance,
+} from './payslip-shared';
 
 // 명세서의 4대보험 가입 여부(WHALEERP-756, 2026-11-20 김지영). 근로계약서의 두 체크(건강보험 · 국민연금, 고용보험 · 산재보험)로
 // 공제 줄을 보이고 감춘다 — 금액은 지금처럼 관리자가 넣고 다시 계산하지 않는다. 어느 계약을 보는지는 계산 · 「기간 중 계약 변경」
@@ -32,6 +41,12 @@ const INSURANCE_SELECT = {
   isEmploymentInjuryInsured: true,
 } satisfies Prisma.ContractSelect;
 
+/** 기간이 서로 다른 장을 한 번에 읽을 때 — 장마다 다시 거를 칸(시작일 · 퇴직일)까지 */
+const INSURANCE_WIDE_SELECT = {
+  ...INSURANCE_SELECT,
+  ...VALID_CONTRACT_SELECT,
+} satisfies Prisma.ContractSelect;
+
 /** 계약들의 가입 여부 — 하나라도 체크했으면 true. 칸이 null 이면(nullable, 기본 false) 체크하지 않은 것이다 */
 export const insuranceOf = (
   contracts: readonly {
@@ -51,51 +66,59 @@ export const insuranceOf = (
 export const isInsured = (i: PayslipInsurance) =>
   i.isHealthPensionInsured || i.isEmploymentInjuryInsured;
 
-const periodKey = (p: PayslipPeriod) =>
-  `${dateOnly(p.periodStartDate)}~${dateOnly(p.periodEndDate)}`;
-
 /**
- * 여러 명세서의 가입 여부. 급여 기간마다 계약을 한 번 읽는다 — 명세서는 대개 그 달 1일 ~ 말일이라 목록 한 쪽이면 한 번이고, 고용
- * 형태가 바뀌어 나눈 장(PAY-25)만 기간마다 한 번 더 읽는다(목록이 줄마다 읽지 않게).
+ * 여러 명세서의 가입 여부. 계약은 한 번만 읽는다 — 모든 장의 직원을, 가장 이른 시작 ~ 가장 늦은 끝으로 넓게 읽은 뒤
+ * (`validContractWhere` 는 기간을 넓히면 조건이 느슨해지기만 해 장마다의 계약을 빠뜨리지 않는다) 장마다 그 장 기간에 효력이 있던
+ * 계약(`isValidContractIn` — `validContractWhere` 와 같은 조건)만 남긴다. 급여 기간마다 읽으면 고용 형태가 바뀌어 나눈 장(PAY-25)이
+ * 많은 목록 · 여러 달 일괄 저장에서 기간 수만큼 조회가 는다(WHALEERP-828). 모든 장의 기간이 같으면(한 장 · 나누지 않은 한 달 목록)
+ * SQL 이 이미 정확히 거르므로 메모리 거르기와 그 칸(퇴직일 — Prisma 가 직원 표를 따로 한 번 더 읽는다)을 건너뛴다 — 가장 자주 불리는
+ * 한 장 호출(상세 · 임시저장 · 확정 · 다시 계산)의 조회 수를 늘리지 않게(2026-12-18 리뷰).
  */
 export async function payslipInsuranceMany(
   db: Db,
   payslips: readonly PayslipPeriod[],
 ): Promise<(p: PayslipPeriod) => PayslipInsurance> {
-  const groups = new Map<
-    string,
-    { start: Date; end: Date; staff: Set<number> }
-  >();
-  for (const p of payslips) {
-    const key = periodKey(p);
-    const group = groups.get(key) ?? {
-      start: p.periodStartDate,
-      end: p.periodEndDate,
-      staff: new Set<number>(),
-    };
-    group.staff.add(p.staffMemberId);
-    groups.set(key, group);
-  }
-  const found = new Map<
-    string,
-    Prisma.ContractGetPayload<{ select: typeof INSURANCE_SELECT }>[]
-  >();
-  // 차례로 읽는다 — 트랜잭션 안에서도 부르기 때문이다(한 연결에서 줄을 선다)
-  for (const [key, g] of groups) {
+  type Row = Prisma.ContractGetPayload<{ select: typeof INSURANCE_SELECT }>;
+  type WideRow = Prisma.ContractGetPayload<{
+    select: typeof INSURANCE_WIDE_SELECT;
+  }>;
+  const byStaff = new Map<number, Row[]>();
+  const time = (date: Date) => date.getTime();
+  const wide = payslips.some(
+    (p) =>
+      time(p.periodStartDate) !== time(payslips[0].periodStartDate) ||
+      time(p.periodEndDate) !== time(payslips[0].periodEndDate),
+  );
+  if (payslips.length > 0) {
+    // 가장 이른 시작 ~ 가장 늦은 끝 — 인자 수 한도가 있는 Math.min(...배열) 대신 한 번 돌며 고른다
+    let from = payslips[0].periodStartDate;
+    let to = payslips[0].periodEndDate;
+    for (const p of payslips) {
+      if (p.periodStartDate < from) from = p.periodStartDate;
+      if (p.periodEndDate > to) to = p.periodEndDate;
+    }
     const rows = await db.contract.findMany({
       where: {
-        staffMemberId: { in: [...g.staff] },
-        ...validContractWhere(g.start, g.end),
+        staffMemberId: {
+          in: [...new Set(payslips.map((p) => p.staffMemberId))],
+        },
+        ...validContractWhere(from, to),
       },
-      select: INSURANCE_SELECT,
+      select: wide ? INSURANCE_WIDE_SELECT : INSURANCE_SELECT,
     });
     for (const r of rows) {
-      const at = `${key}|${r.staffMemberId}`;
-      found.set(at, [...(found.get(at) ?? []), r]);
+      const list = byStaff.get(r.staffMemberId);
+      if (list) list.push(r);
+      else byStaff.set(r.staffMemberId, [r]);
     }
   }
   return (p) => {
-    const rows = found.get(`${periodKey(p)}|${p.staffMemberId}`) ?? [];
+    const all = byStaff.get(p.staffMemberId) ?? [];
+    const rows = wide
+      ? all.filter((r) =>
+          isValidContractIn(r as WideRow, p.periodStartDate, p.periodEndDate),
+        )
+      : all;
     const start = dateOnly(p.periodStartDate);
     let segments: ReturnType<typeof splitSegments>;
     try {
@@ -126,16 +149,40 @@ export async function payslipInsurance(
 }
 
 /**
- * 그 가입 칸을 체크한 계약이 장의 계약 목록에 있는 명세서 id — 목록의 금액 미입력 검토 대기(where)용. where 에서는 명세서 행의
+ * 그 가입 칸을 체크한 계약이 장의 계약 목록에 있는 명세서 id 가운데 4대보험 공제 줄이 하나라도 미입력인 장만 — 가입한 장 전체가
+ * 아니다. 목록의 금액 미입력 검토 대기(where, `deductionMissing`) 전용이고 다른 용도로 쓰면 가입한 장이 빠진다. where 에서는 명세서 행의
  * 기간 · 계약 목록을 쓸 수 없고, 고용 형태가 바뀐 달은 장마다 기간이 달라(PAY-25) 그 달 범위로 세면 파트 장에 정직원 계약의 가입이 섞인다.
  * 그래서 `where` 에 드는 작성 중 · 검토 중 명세서를 먼저 읽어 상세 · 확정과 같은 판정(`payslipInsuranceMany`, 장의 계약 목록)으로 가른다.
+ * 4대보험 공제 줄(두 묶음 어느 쪽이든)이 미입력인 장만 읽는다 — 가입 여부는 그 줄이 비었을 때만 금액 미입력을 가르므로
+ * (`deductionMissing` 의 `unentered(basic(...))` 와 같은 조건이라 함께 바꾼다), 4대보험 줄을 다 넣은 장은 판정할 필요가 없다(WHALEERP-828).
  */
 export async function insuredPayslipIds(
   db: Pick<PrismaClient | Prisma.TransactionClient, 'contract' | 'payslip'>,
   where: Prisma.PayslipWhereInput,
 ): Promise<Record<keyof PayslipInsurance, number[]>> {
   const rows = await db.payslip.findMany({
-    where: { AND: [where, { status: { in: ['DRAFTING', 'REVIEWING'] } }] },
+    where: {
+      AND: [
+        where,
+        { status: { in: ['DRAFTING', 'REVIEWING'] } },
+        {
+          payslipItems: {
+            some: {
+              isEntered: false,
+              itemCategory: 'BASIC',
+              payslipItemMaster: {
+                itemCode: {
+                  in: [
+                    ...HEALTH_PENSION_ITEM_CODES,
+                    ...EMPLOYMENT_INJURY_ITEM_CODES,
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ],
+    },
     select: {
       payslipId: true,
       staffMemberId: true,
