@@ -4,7 +4,7 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T05:39:31Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:39:57Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
@@ -442,6 +442,11 @@ match another.
 `is_vat_included` keeps `vat`, which is outside the closed abbreviation list above — it is a
 common abbreviation and the user chose to keep it (2026-11-11); whether to add it to the list is
 for the 기획 세션 to confirm.
+
+`stores.sns_url` (API `snsUrl`, CHECK `stores_sns_url_format`, 점포 SNS URL — spec-store S-STRINF) keeps `sns`,
+which is outside the closed abbreviation list too — the screen and the spec say 「SNS URL」 and the user chose
+to keep it rather than spell it out (2026-12-18, PR #373); whether to add it to the list, and a row for 「SNS URL」
+in the table above, is for the 기획 세션 to confirm.
 
 ## 설정 · 시스템관리
 
