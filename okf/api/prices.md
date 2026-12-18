@@ -4,7 +4,7 @@ title: Prices
 description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 지움 표시이고 고른 점포의 선택을 푼다.
 tags: [admin, base-info, prices, promotions, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T05:04:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-18T09:00:00Z }
 sources:
   - id: prices-service
     resource: ../../src/prices/prices.service.ts
@@ -36,7 +36,7 @@ sources:
 
 Front's 기초정보 정책서 6장 (PL-30 – 37) with the later decisions in its `okf/master.md`, the 1팀 logical ERD and the demo
 screens `master/prices*`. The tables came earlier ([Team 1 physical schema](/domain/team1-physical-schema.md)). 표준가격 is a
-field of the [product](/api/products.md); which list a store uses belongs to 점포 상품 관리, which has no API yet.
+field of the [product](/api/products.md); which list a store uses belongs to [점포 상품 관리](/api/store-products.md).
 The saved prices are already read by the pickup catalog (`StoreCatalogService`, [pickup orders](/api/pickup-orders.md)): a change to
 the price order or to deletion has to be made there too.
 
