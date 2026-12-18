@@ -6,6 +6,7 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  Post,
   Put,
   Query,
 } from '@nestjs/common';
@@ -27,16 +28,19 @@ import {
 } from '../auth/menu-permission.guard';
 import { parseRouteId } from '../common/route-id';
 import {
+  CopyStoreApplyDto,
   SaveStoreApplyDto,
   SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
   StoreProductRowsQueryDto,
 } from './dto/store-product.dto';
 import {
+  CopyStoreApplyResponseDto,
   SaveStoreApplyResponseDto,
   StoreApplyResponseDto,
   StoreCategoriesResponseDto,
   StoreProductRowsResponseDto,
+  StoreProductStoresResponseDto,
 } from './dto/store-product.response.dto';
 import {
   STORE_NOT_FOUND,
@@ -66,6 +70,16 @@ import {
 @Controller('store-products')
 export class StoreProductsController {
   constructor(private readonly storeProducts: StoreProductsService) {}
+
+  /** 점포 찾기 — 관리 범위 안 점포, 본사 제외 · 폐점 포함, 직영 먼저 · 이름순. `:storeId` 보다 먼저 선언한다 */
+  @Get('stores')
+  @MenuPermission('read')
+  stores(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+  ): Promise<StoreProductStoresResponseDto> {
+    return this.storeProducts.stores(user.id, bp);
+  }
 
   /** 점포 적용 — 기본 상품 리스트 하나와 기간 상품 리스트(시작일순), 고를 수 있는 리스트. */
   @Get(':storeId')
@@ -162,6 +176,23 @@ export class StoreProductsController {
       storeIdOf(rawId),
       body,
     );
+  }
+
+  /** 점포 적용을 다른 점포에 복사 — BP 역할만. 복사할 수 없는 대상 400, 원본 폐점 · 원본 updatedAt 다름 409 */
+  @Post(':storeId/copy')
+  @MenuPermission('update')
+  @HttpCode(HttpStatus.OK)
+  @ApiConflictResponse({
+    description:
+      '원본 점포 폐점 · 보낸 updatedAt 뒤에 다른 관리자가 원본을 저장함',
+  })
+  copy(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Body() body: CopyStoreApplyDto,
+  ): Promise<CopyStoreApplyResponseDto> {
+    return this.storeProducts.copy(user.id, bp, storeIdOf(rawId), body);
   }
 }
 

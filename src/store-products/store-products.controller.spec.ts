@@ -29,6 +29,8 @@ describe('StoreProductsController', () => {
       saveSettings: jest.fn(),
       categories: jest.fn(),
       saveCategories: jest.fn(),
+      stores: jest.fn(),
+      copy: jest.fn(),
     };
     const module = await Test.createTestingModule({
       controllers: [StoreProductsController],
@@ -68,6 +70,8 @@ describe('StoreProductsController', () => {
     ['saveSettings', 'update', RequestMethod.PUT, ':storeId/settings'],
     ['categories', 'read', RequestMethod.GET, ':storeId/categories'],
     ['saveCategories', 'update', RequestMethod.PUT, ':storeId/categories'],
+    ['stores', 'read', RequestMethod.GET, 'stores'],
+    ['copy', 'update', RequestMethod.POST, ':storeId/copy'],
   ] as const)('%s 는 %s 권한 · 경로 %s', (method, action, verb, path) => {
     const handler = handlerOf(method);
     expect(Reflect.getMetadata(MENU_PERMISSION, handler)).toEqual({ action });
@@ -77,6 +81,24 @@ describe('StoreProductsController', () => {
 
   it.each(['saveSettings', 'saveCategories'] as const)('%s 는 204', (m) => {
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, handlerOf(m))).toBe(204);
+  });
+
+  it('stores 는 :storeId 보다 먼저 선언된다 — 아니면 GET stores 가 점포 id 로 잡힌다', () => {
+    const order = Object.getOwnPropertyNames(StoreProductsController.prototype);
+    expect(order.indexOf('stores')).toBeLessThan(order.indexOf('apply'));
+  });
+
+  it('점포 목록 · 복사에 호출자 · BP · 경로 id · 본문을 넘긴다', async () => {
+    const body = {
+      targetStoreIds: [4],
+      includeCategory: true,
+      includeSales: false,
+      updatedAt: null,
+    };
+    await controller.stores(user, bp);
+    await controller.copy(user, bp, '15', body);
+    expect(service.stores).toHaveBeenCalledWith(9, bp);
+    expect(service.copy).toHaveBeenCalledWith(9, bp, 15, body);
   });
 
   it('카테고리 분류에 호출자 · BP · 경로 id · 쿼리 · 본문을 넘긴다', async () => {

@@ -883,3 +883,317 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
     });
   });
 });
+
+describe('StoreProductsService 점포 목록 · 복사', () => {
+  const tx = {
+    $executeRaw: jest.fn(),
+    productList: { findFirst: jest.fn() },
+    storeMasterDataSetting: {
+      findUnique: jest.fn(),
+      createMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    productListSchedule: {
+      findMany: jest.fn(),
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+    },
+    storeProductList: { findMany: jest.fn(), updateMany: jest.fn() },
+    category: { findMany: jest.fn() },
+    storeCategorySetting: {
+      findMany: jest.fn(),
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+    },
+    storeProductSetting: {
+      findMany: jest.fn(),
+      deleteMany: jest.fn(),
+      createManyAndReturn: jest.fn(),
+    },
+    storeProductServiceSetting: {
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+    },
+  };
+  const prisma = {
+    adminAccount: { findFirst: jest.fn() },
+    store: { findFirst: jest.fn(), findMany: jest.fn() },
+    $transaction: jest.fn((work: (t: typeof tx) => unknown) => work(tx)),
+  };
+  const scope = { getManageableStores: jest.fn() };
+  const service = new StoreProductsService(
+    prisma as unknown as PrismaService,
+    scope as unknown as AdminScopeService,
+  );
+  const bp = { bpCodeId: 7, isPlatformCaller: false };
+  const savedAt = new Date('2026-12-18T01:00:00.000Z');
+  const managed = (roleTypeCode: string, ids = [3, 4, 5, 9]) =>
+    scope.getManageableStores.mockResolvedValue({
+      roleTypeCode,
+      stores: ids.map((storeId) => ({ storeId, isHq: false })),
+    });
+  const target = (storeId: number, name = `점포${storeId}`) => ({
+    storeId,
+    name,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.adminAccount.findFirst.mockResolvedValue({
+      bpCodeId: 7,
+      roleTypeCode: 'BM',
+      bpCode: { isPlatform: false },
+    });
+    managed('BM');
+    prisma.store.findFirst.mockResolvedValue({
+      storeId: 3,
+      storeStatusCode: 'OPERATING',
+    });
+    prisma.store.findMany.mockResolvedValue([target(4), target(5)]);
+    tx.productList.findFirst.mockResolvedValue({ productListId: 1 });
+    tx.storeMasterDataSetting.findUnique.mockResolvedValue({
+      updatedAt: savedAt,
+    });
+    tx.productListSchedule.findMany.mockResolvedValue([
+      {
+        listRole: 'DEFAULT',
+        productListId: 1,
+        startDate: null,
+        endDate: null,
+        generalPriceListId: null,
+        promotionPriceListId: null,
+        productList: { name: '표준' },
+      },
+      {
+        listRole: 'PERIOD',
+        productListId: 6,
+        startDate: new Date('2026-12-20T00:00:00Z'),
+        endDate: new Date('2026-12-31T00:00:00Z'),
+        generalPriceListId: 11,
+        promotionPriceListId: null,
+        productList: { name: '겨울' },
+      },
+    ]);
+    // 점포 4 에만 겨울 리스트가 매핑돼 있다
+    tx.storeProductList.findMany.mockResolvedValue([
+      { storeId: 4, productListId: 6, isCategoryUsed: true },
+    ]);
+    tx.category.findMany.mockResolvedValue([]);
+    tx.storeCategorySetting.findMany.mockResolvedValue([]);
+    tx.storeProductSetting.findMany.mockResolvedValue([]);
+    tx.storeProductSetting.createManyAndReturn.mockResolvedValue([]);
+  });
+
+  describe('stores', () => {
+    it('관리 범위 안 · 본사 제외 · 폐점 포함, 직영 먼저 이름순', async () => {
+      prisma.store.findMany.mockResolvedValue([
+        { storeId: 4, name: '가', storeTypeCode: 'FRANCHISE' },
+        { storeId: 9, name: '나', storeTypeCode: 'DIRECT' },
+        { storeId: 3, name: '다', storeTypeCode: 'DIRECT' },
+      ]);
+      const { items } = await service.stores(1, bp);
+      expect(items.map((s) => s.storeId)).toEqual([9, 3, 4]);
+      expect(prisma.store.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            storeId: { in: [3, 4, 5, 9] },
+            bpCodeId: 7,
+            isDeleted: false,
+            isHq: false,
+          },
+          orderBy: [{ name: 'asc' }, { storeId: 'asc' }],
+        }),
+      );
+    });
+  });
+
+  describe('copy', () => {
+    const body = (over = {}) => ({
+      targetStoreIds: [4, 5],
+      includeCategory: false,
+      includeSales: false,
+      updatedAt: savedAt.toISOString(),
+      ...over,
+    });
+    const copy = (over = {}) => service.copy(1, bp, 3, body(over));
+
+    it.each(['FM', 'FA'])('가맹 역할 %s 는 403', async (role) => {
+      managed(role);
+      await expect(copy()).rejects.toMatchObject({ status: 403 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('원본이 폐점이면 409', async () => {
+      prisma.store.findFirst.mockResolvedValue({
+        storeId: 3,
+        storeStatusCode: 'CLOSED',
+      });
+      await expect(copy()).rejects.toMatchObject({ status: 409 });
+    });
+
+    it.each([
+      ['대상에 폐점 점포(찾는 조건에서 빠짐)', [4, 5], [target(4)]],
+      ['관리 범위 밖', [4, 8], [target(4), target(8)]],
+      ['원본 자신', [3, 4], [target(3), target(4)]],
+      ['중복', [4, 4], [target(4)]],
+    ])('%s 는 400', async (_name, targetStoreIds, found) => {
+      prisma.store.findMany.mockResolvedValue(found);
+      await expect(copy({ targetStoreIds })).rejects.toMatchObject({
+        status: 400,
+        message: '복사할 수 없는 점포가 있습니다.',
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('대상은 같은 BP · 본사 아님 · 폐점 아님으로 찾는다', async () => {
+      await copy();
+      expect(prisma.store.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            storeId: { in: [4, 5] },
+            bpCodeId: 7,
+            isDeleted: false,
+            isHq: false,
+            storeStatusCode: { not: 'CLOSED' },
+          },
+        }),
+      );
+    });
+
+    it('원본 버전이 다르면 409 · 쓰지 않는다', async () => {
+      await expect(
+        copy({ updatedAt: '2026-12-18T00:59:00.000Z' }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('매핑된 대상은 ALL, 기간 하나가 빠진 대상은 PARTIAL — 스케줄은 한 번에 덮는다', async () => {
+      await expect(copy()).resolves.toEqual({
+        results: [
+          { storeId: 4, storeName: '점포4', result: 'ALL', skipped: [] },
+          {
+            storeId: 5,
+            storeName: '점포5',
+            result: 'PARTIAL',
+            skipped: [
+              {
+                productListName: '겨울',
+                listRole: 'PERIOD',
+                startDate: '2026-12-20',
+                endDate: '2026-12-31',
+              },
+            ],
+          },
+        ],
+      });
+      expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
+        where: { storeId: { in: [4, 5] } },
+      });
+      expect(tx.productListSchedule.createMany).toHaveBeenCalledTimes(1);
+      const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [
+        [{ data: { storeId: number; productListId: number }[] }],
+      ];
+      expect(data.map((r) => [r.storeId, r.productListId])).toEqual([
+        [4, 1],
+        [4, 6],
+        [5, 1],
+      ]);
+      // 버전은 대상마다 올린다
+      expect(tx.storeMasterDataSetting.createMany).toHaveBeenCalledWith({
+        data: [
+          { storeId: 4, updatedBy: 1 },
+          { storeId: 5, updatedBy: 1 },
+        ],
+        skipDuplicates: true,
+      });
+      expect(tx.storeMasterDataSetting.updateMany).toHaveBeenCalledWith({
+        where: { storeId: { in: [4, 5] } },
+        data: { updatedBy: 1 },
+      });
+      // 고르지 않은 것은 건드리지 않는다
+      expect(tx.storeCategorySetting.deleteMany).not.toHaveBeenCalled();
+      expect(tx.storeProductSetting.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('카테고리 — 대상에 남은 리스트의 isCategoryUsed 와 그 분류 · 표준 분류의 설정을 원본으로 덮는다', async () => {
+      tx.storeProductList.findMany.mockResolvedValue([
+        { storeId: 3, productListId: 6, isCategoryUsed: false },
+        { storeId: 4, productListId: 6, isCategoryUsed: true },
+      ]);
+      tx.category.findMany.mockResolvedValue([
+        { categoryId: 100, categoryList: { productListId: null } },
+        { categoryId: 600, categoryList: { productListId: 6 } },
+      ]);
+      tx.storeCategorySetting.findMany.mockResolvedValue([
+        { categoryId: 600, isUsed: false },
+      ]);
+      await copy({ includeCategory: true });
+      expect(tx.storeProductList.updateMany).toHaveBeenCalledWith({
+        where: { storeId: { in: [4] }, productListId: 6 },
+        data: { isCategoryUsed: false },
+      });
+      // 점포 5 에는 겨울 리스트가 없어 표준 분류만
+      expect(tx.storeCategorySetting.deleteMany).toHaveBeenCalledWith({
+        where: {
+          OR: [
+            { storeId: 4, categoryId: { in: [100, 600] } },
+            { storeId: 5, categoryId: { in: [100] } },
+          ],
+        },
+      });
+      expect(tx.storeCategorySetting.createMany).toHaveBeenCalledWith({
+        data: [{ storeId: 4, categoryId: 600, isUsed: false, updatedBy: 1 }],
+      });
+    });
+
+    it('판매 상태 · 품절 — 대상의 설정을 지우고 원본 설정 · 채널로 다시 만든다', async () => {
+      tx.storeProductSetting.findMany.mockResolvedValue([
+        {
+          productId: 10,
+          productOptionId: null,
+          isSoldOut: true,
+          storeProductServiceSettings: [
+            { serviceCode: 'POS', isOnSale: false },
+          ],
+        },
+      ]);
+      tx.storeProductSetting.createManyAndReturn.mockResolvedValue([
+        {
+          storeProductSettingId: 80,
+          storeId: 4,
+          productId: 10,
+          productOptionId: null,
+        },
+        {
+          storeProductSettingId: 81,
+          storeId: 5,
+          productId: 10,
+          productOptionId: null,
+        },
+      ]);
+      await copy({ includeSales: true });
+      expect(tx.storeProductServiceSetting.deleteMany).toHaveBeenCalledWith({
+        where: { storeProductSetting: { storeId: { in: [4, 5] } } },
+      });
+      expect(tx.storeProductSetting.deleteMany).toHaveBeenCalledWith({
+        where: { storeId: { in: [4, 5] } },
+      });
+      expect(tx.storeProductServiceSetting.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            storeProductSettingId: 80,
+            serviceCode: 'POS',
+            isOnSale: false,
+            updatedBy: 1,
+          },
+          {
+            storeProductSettingId: 81,
+            serviceCode: 'POS',
+            isOnSale: false,
+            updatedBy: 1,
+          },
+        ],
+      });
+    });
+  });
+});

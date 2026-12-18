@@ -7,7 +7,10 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
+  Max,
+  Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -23,6 +26,8 @@ export const PERIOD_MAX = 200;
 export const SETTINGS_MAX = 1_000;
 /** 분류 사용 저장 한 번에 보내는 분류 — 한 카테고리 리스트의 분류 전부를 넉넉히 */
 export const CATEGORY_SETTINGS_MAX = 1_000;
+/** 한 번에 복사할 대상 점포 — 한 트랜잭션(15초) 안에 끝나게 */
+export const COPY_TARGET_MAX = 200;
 
 /** 점포 적용 한 줄. 기본 줄은 날짜를 보내지 않는다 — 보내도 쓰지 않는다 */
 export class ScheduleInputDto {
@@ -157,4 +162,30 @@ export class SaveStoreCategoriesDto {
   @ValidateNested({ each: true })
   @Type(() => StoreCategoryInputDto)
   categories?: StoreCategoryInputDto[];
+}
+
+/** 점포 적용을 다른 점포에 복사 — 점포 적용은 늘, 카테고리 분류 사용 · 판매 상태 · 품절은 고를 때만 */
+export class CopyStoreApplyDto {
+  /** 대상 점포 — 관리 범위 안 · 같은 BP · 본사 · 폐점 · 원본이 아닌 점포. 아니면(중복 포함) 400 */
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(COPY_TARGET_MAX)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(2147483647, { each: true })
+  targetStoreIds: number[];
+
+  /** 카테고리 분류 사용 여부(리스트 단위 「카테고리 사용」과 분류별 사용)도 덮는다 */
+  @IsBoolean()
+  includeCategory: boolean;
+
+  /** 상품 판매 상태 · 품절도 덮는다 */
+  @IsBoolean()
+  includeSales: boolean;
+
+  /** 원본 점포 조회 응답의 updatedAt 그대로(처음이면 null) — 다르면 409 */
+  @ValidateIf((_, value) => value !== null)
+  @IsUpdatedAt()
+  @ApiProperty({ type: String, nullable: true })
+  updatedAt: string | null;
 }

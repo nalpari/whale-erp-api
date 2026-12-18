@@ -170,3 +170,32 @@ export class StoreCategoriesResponseDto {
   /** 노출 순서 — 1단계 다음 그 아래 2단계 */
   items: StoreCategoryDto[];
 }
+
+export class StoreProductStoresResponseDto {
+  /** 관리 범위 안 · 본사 제외 · 폐점 포함, 직영 먼저 · 이름순 */
+  items: StoreProductStoreDto[];
+}
+
+export class CopySkippedDto {
+  productListName: string;
+  @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
+  listRole: ProductListRole;
+  /** YYYY-MM-DD, 기본 줄은 null */
+  startDate: string | null;
+  endDate: string | null;
+}
+
+export class CopyStoreResultDto {
+  storeId: number;
+  storeName: string;
+  /** ALL 모두 옮김, PARTIAL 대상에 매핑되지 않은 리스트가 있어 일부를 뺌 */
+  @ApiProperty({ enum: ['ALL', 'PARTIAL'] })
+  result: 'ALL' | 'PARTIAL';
+  /** 옮기지 못한 줄 — 매핑되지 않은 기본 줄은 표준 상품 리스트로 바뀐다 */
+  skipped: CopySkippedDto[];
+}
+
+export class CopyStoreApplyResponseDto {
+  /** 보낸 대상 순서 */
+  results: CopyStoreResultDto[];
+}

@@ -17,12 +17,14 @@ import { ensureStandardLists } from '../products/standard-lists';
 import { kstToday, parseDateOnly } from '../staff-members/kst-date';
 import { SALES_SERVICES } from '../prices/price-rules';
 import type {
+  CopyStoreApplyDto,
   SaveStoreApplyDto,
   SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
 } from './dto/store-product.dto';
 import type {
   ApplyChoiceDto,
+  CopyStoreApplyResponseDto,
   SaveStoreApplyResponseDto,
   ScheduleRowDto,
   StoreApplyResponseDto,
@@ -30,7 +32,9 @@ import type {
   StoreCategoryDto,
   StoreProductRowsResponseDto,
   StoreProductStoreDto,
+  StoreProductStoresResponseDto,
 } from './dto/store-product.response.dto';
+import { copySchedules, type CopyRow } from './copy-rules';
 import { scheduleError, type Choice } from './schedule-rules';
 import {
   buildStoreProductRow,
@@ -53,6 +57,7 @@ const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다
 const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
 const OPTION_NOT_FOUND = '그 상품의 옵션이 아닙니다.';
 const DUPLICATE_ROW = '같은 상품 · 옵션 줄을 두 번 보냈습니다.';
+const COPY_TARGET_INVALID = '복사할 수 없는 점포가 있습니다.';
 const NOTHING_TO_SAVE = '바꿀 것을 보내 주세요.';
 const CATEGORY_NOT_FOUND = '이 카테고리 리스트의 분류가 아닙니다.';
 const CATEGORY_HQ_OFF = '본사에서 미사용으로 둔 분류입니다.';
@@ -542,6 +547,166 @@ export class StoreProductsService {
     });
   }
 
+  /** 점포 찾기 — 관리 범위 안 점포, 본사 제외 · 폐점 포함, 직영 먼저 · 이름순. */
+  async stores(
+    callerId: number,
+    bp: TargetBpContext,
+  ): Promise<StoreProductStoresResponseDto> {
+    const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
+    const managed = await this.scope.getManageableStores(callerId, bp);
+    const rows = await this.prisma.store.findMany({
+      where: {
+        storeId: { in: managed?.stores.map((s) => s.storeId) ?? [] },
+        bpCodeId,
+        isDeleted: false,
+        isHq: false,
+      },
+      orderBy: [{ name: 'asc' }, { storeId: 'asc' }],
+      select: STORE_SELECT,
+    });
+    // 정렬이 안정적이라 이름순 · storeId 순은 그대로 남는다
+    const rank = (s: { storeTypeCode: string }) =>
+      s.storeTypeCode === 'DIRECT' ? 0 : 1;
+    return { items: [...rows].sort((a, b) => rank(a) - rank(b)) };
+  }
+
+  /**
+   * 점포 적용을 다른 점포에 복사 — BP 역할만. 대상 수 · 원본 설정 수와 상관없이 몇 번의 쿼리로 묶는다. 점포 적용은 늘 덮고,
+   * 대상에 매핑되지 않은 리스트 줄은 빼거나(기간) 표준으로 바꾼다(기본, copySchedules).
+   */
+  async copy(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    dto: CopyStoreApplyDto,
+  ): Promise<CopyStoreApplyResponseDto> {
+    const { bpCodeId, roleTypeCode, store, managedIds } = await this.storeOf(
+      callerId,
+      bp,
+      storeId,
+    );
+    if (!BP_ROLES.includes(roleTypeCode))
+      throw new ForbiddenException(APPLY_BP_ONLY);
+    if (store.storeStatusCode === CLOSED)
+      throw new ConflictException(CLOSED_READ_ONLY);
+    const targetIds = dto.targetStoreIds;
+    const targets = await this.prisma.store.findMany({
+      where: {
+        storeId: { in: targetIds },
+        bpCodeId,
+        isDeleted: false,
+        isHq: false,
+        storeStatusCode: { not: CLOSED },
+      },
+      select: { storeId: true, name: true },
+    });
+    if (
+      new Set(targetIds).size !== targetIds.length ||
+      targets.length !== targetIds.length ||
+      targetIds.some((id) => id === storeId || !managedIds.has(id))
+    )
+      throw new BadRequestException(COPY_TARGET_INVALID);
+    const nameOf = new Map(targets.map((t) => [t.storeId, t.name]));
+    const updatedBy = callerId;
+
+    return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      const setting = await tx.storeMasterDataSetting.findUnique({
+        where: { storeId },
+        select: { updatedAt: true },
+      });
+      if (!sameVersion(setting?.updatedAt ?? null, dto.updatedAt))
+        throw new ConflictException(CHANGED_MEANWHILE);
+      const standardId = await ensureStandardLists(tx, bpCodeId);
+      const [source, mappings] = await Promise.all([
+        tx.productListSchedule.findMany({
+          where: { storeId },
+          orderBy: [
+            { listRole: 'asc' },
+            { startDate: 'asc' },
+            { productListScheduleId: 'asc' },
+          ],
+          select: {
+            listRole: true,
+            productListId: true,
+            startDate: true,
+            endDate: true,
+            generalPriceListId: true,
+            promotionPriceListId: true,
+            productList: { select: { name: true } },
+          },
+        }),
+        // 원본 · 대상의 매핑 — 고를 수 있는 리스트(점포 적용 조회의 choices)와 같은 조건
+        tx.storeProductList.findMany({
+          where: {
+            storeId: { in: [storeId, ...targetIds] },
+            productList: { bpCodeId, isActive: true, isDeleted: false },
+          },
+          select: { storeId: true, productListId: true, isCategoryUsed: true },
+        }),
+      ]);
+      const mappedOf = (id: number) =>
+        new Set(
+          mappings.filter((m) => m.storeId === id).map((m) => m.productListId),
+        );
+      const plans = targetIds.map((targetId) => ({
+        targetId,
+        ...copySchedules(
+          source.map(({ productList, ...row }) => ({
+            ...row,
+            productListName: productList.name,
+          })),
+          mappedOf(targetId),
+          standardId,
+        ),
+      }));
+
+      // 점포 적용 — 대상 전부를 한 번에 지우고 한 번에 넣는다
+      await tx.productListSchedule.deleteMany({
+        where: { storeId: { in: targetIds } },
+      });
+      await tx.productListSchedule.createMany({
+        data: plans.flatMap(({ targetId, rows }) =>
+          rows.map((row: CopyRow) => ({
+            ...row,
+            storeId: targetId,
+            createdBy: updatedBy,
+            updatedBy,
+          })),
+        ),
+      });
+
+      if (dto.includeCategory)
+        await copyCategories(tx, {
+          bpCodeId,
+          storeId,
+          plans,
+          mappings,
+          updatedBy,
+        });
+      if (dto.includeSales)
+        await copySales(tx, { storeId, targetIds, updatedBy });
+
+      // 대상마다 점포 적용 버전을 올린다 — 열어 둔 대상 화면의 저장은 409
+      await tx.storeMasterDataSetting.createMany({
+        data: targetIds.map((id) => ({ storeId: id, updatedBy })),
+        skipDuplicates: true,
+      });
+      await tx.storeMasterDataSetting.updateMany({
+        where: { storeId: { in: targetIds } },
+        data: { updatedBy },
+      });
+
+      return {
+        results: plans.map(({ targetId, skipped }) => ({
+          storeId: targetId,
+          storeName: nameOf.get(targetId)!,
+          result: skipped.length ? ('PARTIAL' as const) : ('ALL' as const),
+          skipped,
+        })),
+      };
+    });
+  }
+
   /**
    * 이 점포에 적용된 상품 리스트(그 점포 스케줄 줄의 리스트)와 그 리스트가 걸린 첫 줄 — 기본 먼저, 없으면 시작일이 가장 이른
    * 기간 줄. 기본 줄이 없는 옛 데이터는 표준 상품 리스트가 적용된 것으로 본다(점포 적용 조회와 같다). 아니면 400.
@@ -598,6 +763,7 @@ export class StoreProductsService {
     bpCodeId: number;
     roleTypeCode: string;
     store: StoreProductStoreDto;
+    managedIds: Set<number>;
   }> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const managed = await this.scope.getManageableStores(callerId, bp);
@@ -608,7 +774,12 @@ export class StoreProductsService {
         select: STORE_SELECT,
       }));
     if (!store) throw new NotFoundException(STORE_NOT_FOUND);
-    return { bpCodeId, roleTypeCode: managed!.roleTypeCode, store };
+    return {
+      bpCodeId,
+      roleTypeCode: managed!.roleTypeCode,
+      store,
+      managedIds: new Set(managed!.stores.map((s) => s.storeId)),
+    };
   }
 
   /** 표준 상품 리스트 ID — 옛 코드가 만든 BP 에는 없을 수 있어 그때만 쓰기로 만든다(ensureStandardLists). */
@@ -624,6 +795,180 @@ export class StoreProductsService {
       )
     );
   }
+}
+
+/**
+ * 카테고리 분류 사용 복사 — 대상에 남은(복사한 줄의) 매핑된 리스트의 isCategoryUsed 를 원본 값으로, 그 리스트들의 카테고리와
+ * 표준 카테고리의 분류 사용을 원본 값으로 덮는다. 원본에 행이 없는 분류는 대상 행을 지운다(= 사용).
+ */
+async function copyCategories(
+  tx: Prisma.TransactionClient,
+  input: {
+    bpCodeId: number;
+    storeId: number;
+    plans: { targetId: number; rows: CopyRow[] }[];
+    mappings: {
+      storeId: number;
+      productListId: number;
+      isCategoryUsed: boolean;
+    }[];
+    updatedBy: number;
+  },
+): Promise<void> {
+  const { bpCodeId, storeId, plans, mappings, updatedBy } = input;
+  const sourceUsedOf = new Map(
+    mappings
+      .filter((m) => m.storeId === storeId)
+      .map((m) => [m.productListId, m.isCategoryUsed]),
+  );
+  // 대상마다 남은 리스트 — 복사한 줄 가운데 대상에 매핑된 것(표준은 매핑이 없다)
+  const keptOf = new Map(
+    plans.map(({ targetId, rows }) => [
+      targetId,
+      new Set(
+        rows
+          .map((r) => r.productListId)
+          .filter((id) =>
+            mappings.some(
+              (m) => m.storeId === targetId && m.productListId === id,
+            ),
+          ),
+      ),
+    ]),
+  );
+  const keptListIds = [
+    ...new Set(plans.flatMap(({ targetId }) => [...keptOf.get(targetId)!])),
+  ];
+
+  // 리스트 단위 「카테고리 사용」 — 리스트마다 원본 값으로(대상 수와 상관없이 리스트 수만큼)
+  for (const productListId of keptListIds) {
+    const isCategoryUsed = sourceUsedOf.get(productListId);
+    if (isCategoryUsed === undefined) continue;
+    const storeIds = plans
+      .filter(({ targetId }) => keptOf.get(targetId)!.has(productListId))
+      .map(({ targetId }) => targetId);
+    await tx.storeProductList.updateMany({
+      where: { storeId: { in: storeIds }, productListId },
+      data: { isCategoryUsed },
+    });
+  }
+
+  const [categories, sourceSettings] = await Promise.all([
+    tx.category.findMany({
+      where: {
+        categoryList: {
+          bpCodeId,
+          OR: [{ isStandard: true }, { productListId: { in: keptListIds } }],
+        },
+      },
+      select: {
+        categoryId: true,
+        categoryList: { select: { productListId: true } },
+      },
+    }),
+    tx.storeCategorySetting.findMany({
+      where: { storeId },
+      select: { categoryId: true, isUsed: true },
+    }),
+  ]);
+  const scopeOf = (targetId: number) =>
+    categories
+      .filter(
+        (c) =>
+          c.categoryList.productListId === null ||
+          keptOf.get(targetId)!.has(c.categoryList.productListId),
+      )
+      .map((c) => c.categoryId);
+  const scopes = plans.map(({ targetId }) => ({
+    targetId,
+    categoryIds: scopeOf(targetId),
+  }));
+  const live = scopes.filter((s) => s.categoryIds.length);
+  if (!live.length) return;
+  await tx.storeCategorySetting.deleteMany({
+    where: {
+      OR: live.map(({ targetId, categoryIds }) => ({
+        storeId: targetId,
+        categoryId: { in: categoryIds },
+      })),
+    },
+  });
+  const usedOf = new Map(sourceSettings.map((s) => [s.categoryId, s.isUsed]));
+  const data = live.flatMap(({ targetId, categoryIds }) =>
+    categoryIds
+      .filter((id) => usedOf.has(id))
+      .map((categoryId) => ({
+        storeId: targetId,
+        categoryId,
+        isUsed: usedOf.get(categoryId)!,
+        updatedBy,
+      })),
+  );
+  if (data.length) await tx.storeCategorySetting.createMany({ data });
+}
+
+/**
+ * 판매 상태 · 품절 복사 — 대상의 설정을 모두 지우고(= 판매 · 품절 아님) 원본 설정 · 채널로 다시 만든다. 설정은 점포-상품
+ * 단위라 대상에 적용되지 않는 리스트의 상품 설정도 그대로 옮긴다 — 나중에 그 리스트를 적용하면 원본과 같다.
+ */
+async function copySales(
+  tx: Prisma.TransactionClient,
+  input: { storeId: number; targetIds: number[]; updatedBy: number },
+): Promise<void> {
+  const { storeId, targetIds, updatedBy } = input;
+  const source = await tx.storeProductSetting.findMany({
+    where: { storeId },
+    select: {
+      productId: true,
+      productOptionId: true,
+      isSoldOut: true,
+      storeProductServiceSettings: {
+        select: { serviceCode: true, isOnSale: true },
+      },
+    },
+  });
+  await tx.storeProductServiceSetting.deleteMany({
+    where: { storeProductSetting: { storeId: { in: targetIds } } },
+  });
+  await tx.storeProductSetting.deleteMany({
+    where: { storeId: { in: targetIds } },
+  });
+  if (!source.length) return;
+  const created = await tx.storeProductSetting.createManyAndReturn({
+    data: targetIds.flatMap((targetId) =>
+      source.map((s) => ({
+        storeId: targetId,
+        productId: s.productId,
+        productOptionId: s.productOptionId,
+        isSoldOut: s.isSoldOut,
+        updatedBy,
+      })),
+    ),
+    select: {
+      storeProductSettingId: true,
+      storeId: true,
+      productId: true,
+      productOptionId: true,
+    },
+  });
+  const keyOf = (productId: number, productOptionId: number | null) =>
+    `${productId}:${productOptionId ?? ''}`;
+  const servicesOf = new Map(
+    source.map((s) => [
+      keyOf(s.productId, s.productOptionId),
+      s.storeProductServiceSettings,
+    ]),
+  );
+  const data = created.flatMap((row) =>
+    (servicesOf.get(keyOf(row.productId, row.productOptionId)) ?? []).map(
+      (s) => ({
+        storeProductSettingId: row.storeProductSettingId,
+        ...s,
+        updatedBy,
+      }),
+    ),
+  );
+  if (data.length) await tx.storeProductServiceSetting.createMany({ data });
 }
 
 /** 그 상품 리스트의 카테고리 리스트 — 표준 상품 리스트는 BP 의 표준 카테고리 */
