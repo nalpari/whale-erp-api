@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-21
+* **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-825: `workBreakdown.holidays`(`PayslipHolidayDto` `{ date, name }`) — 그 장 급여 기간 안의 플랫폼 공식 휴일을 읽을 때마다 싣는다(`publicHolidaysOf`, 저장하지 않음, BP 휴일 제외). PDF 날짜 줄 비고 맨 앞에 「공휴일 · 이름」, 다른 비고는 뒤에 「 · 」로 잇는다(관리자 웹 · 직원 앱도 같은 글자). 관리자 상세 · 직원 앱 상세 · 발송 첨부 PDF · 일괄 저장 PDF 모두. openapi 에 칸 추가, 마이그레이션 없음 — 관리자 웹 · 직원 앱보다 먼저 배포한다.
+
 ## 2026-12-18
 * **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff 사본도 같은 고침이 필요하다.
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고(처음 이름 `20261217055127_…` — 12-17 줄도 새 이름으로 고침), SQL 전용 제약 수를 135 → 137 로 맞춤(그사이 main 이 2개를 더함).
