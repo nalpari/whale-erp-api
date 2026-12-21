@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-21
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급(WHALEERP-826, S-LXEEFW): `PUT /payslips/:id` 한 줄 금액 −1억 ~ 1억 원, 음수는 정산 추가 공제 7개(`REFUNDABLE_ITEM_CODES`)만 — 그 밖은 400 `NEGATIVE_AMOUNT_NOT_ALLOWED`, 공제액계가 0원보다 작으면 400 `NEGATIVE_DEDUCTION_TOTAL`(실지급액 음수는 그대로 허용). openapi `amount` minimum · 설명 갱신, 마이그레이션 없음. [Staff member list, detail and detail summary](/api/staff-members.md) 는 `payslip-shared.ts` 메타만 갱신.
+
 ## 2026-12-18
 * **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff 사본도 같은 고침이 필요하다.
 * **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고(처음 이름 `20261217055127_…` — 12-17 줄도 새 이름으로 고침), SQL 전용 제약 수를 135 → 137 로 맞춤(그사이 main 이 2개를 더함).
