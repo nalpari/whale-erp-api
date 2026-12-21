@@ -20,7 +20,7 @@ export interface WorkBreakdownRow {
   weekday: string;
   /** 줄 이름 — 날짜 줄이 아닐 때만 */
   label: string;
-  /** 비고 칸 — 「연장근로 1 h」 · 「10월 명세서에 포함」 · 「미지급 · 까닭」 */
+  /** 비고 칸 — 「연장근로 1 h」 · 「10월 명세서에 포함」 · 「미지급 · 까닭」, 날짜 줄이 공식 휴일이면 앞에 「공휴일 · 성탄절」 */
   note: string | null;
   hours: string;
   wage: string;
@@ -152,6 +152,13 @@ export function workBreakdownRows(
     status === 'PAID_IN_PREVIOUS_MONTH'
       ? `${monthName(period.start, -1)} 명세서에 포함`
       : `${monthName(period.start, 1)} 명세서에 포함`;
+  // 공식 휴일인 날은 비고 맨 앞에 「공휴일 · 이름」, 다른 비고가 있으면 뒤에 「 · 」로 잇는다(WHALEERP-825, S-DOVWAR)
+  const holidayNames = new Map(b.holidays.map((h) => [h.date, h.name]));
+  const withHoliday = (date: string, note: string | null) => {
+    const name = holidayNames.get(date);
+    if (name === undefined) return note;
+    return note === null ? `공휴일 · ${name}` : `공휴일 · ${name} · ${note}`;
+  };
   const weeks = new Map(b.weeks.map((w) => [w.weekStartDate, w]));
   const starts = new Set(b.weeks.map((w) => w.weekStartDate));
   for (
@@ -183,10 +190,12 @@ export function workBreakdownRows(
               date: d.workDate,
               weekday: labels.weekday(d.weekday),
               label: '',
-              note:
+              note: withHoliday(
+                d.workDate,
                 d.overtimeMinutes > 0
                   ? `연장근로 ${workHoursText(d.overtimeMinutes)}`
                   : null,
+              ),
               hours: workHoursText(d.workedMinutes),
               wage: won(d.hourlyWage),
               amount: won(d.amount),
@@ -197,7 +206,7 @@ export function workBreakdownRows(
               date,
               weekday: labels.weekday(weekdayCode(date)),
               label: '',
-              note: elsewhere,
+              note: withHoliday(date, elsewhere),
               hours: '-',
               wage: '',
               amount: '-',

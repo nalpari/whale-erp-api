@@ -85,6 +85,17 @@ export class PayslipWorkWeekDto {
 }
 
 /**
+ * 급여 기간 안의 플랫폼 공식 휴일 하루(WHALEERP-825) — 일자별 근무 내역 날짜 줄 비고에 「공휴일 · 이름」으로 붙인다. 한 날짜에 한 건이라,
+ * 겹친 휴일은 이름이 이어 붙어 있다(예 `어린이날 · 부처님오신날`)
+ */
+export class PayslipHolidayDto {
+  /** YYYY-MM-DD */
+  date: string;
+  /** 휴일명(예: 성탄절) */
+  name: string;
+}
+
+/**
  * 파트타이머 명세서 일자별 근무 내역(WHALEERP-794, S-DOVWAR · PAY-23). 날짜 줄(+ 앞 달 근무 연장 가산) 합 = 기본급 + 연장근로수당,
  * 주휴 줄 합 = 주휴수당 — 표를 만든 시점의 계산값과 같다. 그 뒤 손으로 고치면 다를 수 있다(가산을 바꾸면 표의 연장 금액도 함께 고친다)(isDifferentFromItems).
  * 소계 · 주휴 시간 · 안내 여부는 api 가 셈하고 화면은 그대로 쓴다
@@ -100,6 +111,11 @@ export class PayslipWorkBreakdownDto {
    * 계산값 null 도 true)
    */
   isDifferentFromItems: boolean;
+  /**
+   * 급여 기간(periodStartDate ~ periodEndDate) 안의 플랫폼 공식 휴일, date 순. 근무하지 않은 날도 들어 있다 — weeks[].days 에는 근무한 날만
+   * 있다. BP · 점포 휴일은 넣지 않는다. 저장하지 않고 읽을 때마다 public_holidays 에서 가져온다(WHALEERP-825, S-DOVWAR)
+   */
+  holidays: PayslipHolidayDto[];
 }
 
 /**

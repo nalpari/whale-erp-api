@@ -59,6 +59,7 @@ import {
   pickedStores,
   SENDING_STALE_MS,
   storeNames,
+  publicHolidaysOf,
   workBreakdownOf,
 } from './payslip-shared';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
@@ -848,8 +849,11 @@ export class PayslipSendService {
       // 직원 앱 상세 · 내보내기와 같은 4대보험 줄(WHALEERP-756)
       ...(await payslipInsurance(this.prisma, row)),
       items,
-      // 일자별 근무 내역(WHALEERP-794) — 발송 완료로 그리므로 직원 앱 PDF 와 같이 싣는다
-      workBreakdown: workBreakdownOf(row, items, { hidden: false }),
+      // 일자별 근무 내역(WHALEERP-794) — 발송 완료로 그리므로 직원 앱 PDF 와 같이 싣는다. 비고의 공휴일도 같다(WHALEERP-825)
+      workBreakdown: workBreakdownOf(row, items, {
+        hidden: false,
+        holidays: (await publicHolidaysOf(this.prisma, [row]))(row),
+      }),
     };
     const staffName = row.staffMember.name;
     return {
