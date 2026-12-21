@@ -32653,6 +32653,23 @@
           "totalAmount"
         ]
       },
+      "PayslipHolidayDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "name": {
+            "type": "string",
+            "description": "휴일명(예: 성탄절)"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ]
+      },
       "PayslipWorkBreakdownDto": {
         "type": "object",
         "properties": {
@@ -32670,12 +32687,20 @@
           "isDifferentFromItems": {
             "type": "boolean",
             "description": "표 아래 「계산값 기준 내역이며 고친 금액과 다를 수 있습니다」를 보일지. 기본급 · 주휴수당 · 연장근로수당 줄 가운데 고친 값이 있거나,\nΣ 기본분 ≠ 기본급 계산값 · Σ 연장분 + Σ 앞 달 연장 가산 ≠ 연장근로수당 계산값 · Σ 주휴 ≠ 주휴수당 계산값이면 true(세 줄 가운데 없는 줄 ·\n계산값 null 도 true)"
+          },
+          "holidays": {
+            "description": "급여 기간(periodStartDate ~ periodEndDate) 안의 플랫폼 공식 휴일, date 순. 근무하지 않은 날도 들어 있다 — weeks[].days 에는 근무한 날만\n있다. BP · 점포 휴일은 넣지 않는다. 저장하지 않고 읽을 때마다 public_holidays 에서 가져온다(WHALEERP-825, S-DOVWAR)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipHolidayDto"
+            }
           }
         },
         "required": [
           "weeks",
           "totalAmount",
-          "isDifferentFromItems"
+          "isDifferentFromItems",
+          "holidays"
         ]
       },
       "PayslipSiblingDto": {

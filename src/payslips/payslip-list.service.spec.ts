@@ -226,6 +226,7 @@ describe('PayslipListService', () => {
     codeItem: { findFirst: jest.Mock };
     adminAccount: { findMany: jest.Mock; findFirst: jest.Mock };
     roleGroupMenu: { count: jest.Mock };
+    publicHoliday: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -242,6 +243,8 @@ describe('PayslipListService', () => {
     };
     prisma = {
       $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+      // 일자별 근무 내역 비고의 공식 휴일(WHALEERP-825) — 기본은 없음
+      publicHoliday: { findMany: jest.fn().mockResolvedValue([]) },
       payslip: {
         findMany: jest.fn().mockResolvedValue([row()]),
         findFirst: jest.fn().mockResolvedValue({
@@ -1302,6 +1305,7 @@ describe('PayslipListService', () => {
         ],
         totalAmount: 50_000,
         isDifferentFromItems: false,
+        holidays: [],
       });
       const args = firstArg(prisma.payslip.findUniqueOrThrow) as {
         select: Record<string, { orderBy?: unknown }>;
@@ -1310,6 +1314,21 @@ describe('PayslipListService', () => {
       expect(args.select.payslipWorkWeeks.orderBy).toEqual({
         weekStartDate: 'asc',
       });
+    });
+
+    it('일자별 근무 내역 — 급여 기간 안의 공식 휴일을 holidays 로 싣는다(WHALEERP-825)', async () => {
+      prisma.payslip.findUniqueOrThrow.mockResolvedValue(
+        detailRow({ ...workRows() }),
+      );
+      // 기간(9/1 ~ 9/30) 밖 휴일이 섞여 와도 거른다
+      prisma.publicHoliday.findMany.mockResolvedValue([
+        { holidayDate: d('2026-09-25'), name: '추석' },
+        { holidayDate: d('2026-10-03'), name: '개천절' },
+      ]);
+      const result = await service.findOne(9, 40);
+      expect(result!.workBreakdown!.holidays).toEqual([
+        { date: '2026-09-25', name: '추석' },
+      ]);
     });
 
     it('일자별 근무 내역 — 기본급을 고쳤으면 isDifferentFromItems', async () => {

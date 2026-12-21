@@ -3,6 +3,7 @@ import {
   isAmountMissing,
   isShown,
   pickedStores,
+  publicHolidaysOf,
   replaceWorkBreakdown,
   workBreakdownOf,
   workBreakdownRows,
@@ -324,7 +325,10 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
       }));
 
     it('날짜 줄을 월요일로 주에 넣고 요일 · 소계 · 주휴 시간 · 급여 소계를 셈한다', () => {
-      const r = workBreakdownOf(stored(), items(), { hidden: false })!;
+      const r = workBreakdownOf(stored(), items(), {
+        hidden: false,
+        holidays: [],
+      })!;
       expect(r.weeks.map((w) => w.days.map((d) => d.workDate))).toEqual([
         [],
         ['2026-11-02', '2026-11-04'],
@@ -365,7 +369,7 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
         overtimeAmount: 1,
         amount: 1_000,
       });
-      const r = workBreakdownOf(s, items(), { hidden: false })!;
+      const r = workBreakdownOf(s, items(), { hidden: false, holidays: [] })!;
       expect(r.weeks.flatMap((w) => w.days.map((d) => d.workDate))).toEqual([
         '2026-11-02',
         '2026-11-04',
@@ -376,6 +380,14 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
       expect(r.isDifferentFromItems).toBe(false);
     });
 
+    it('holidays 는 받은 그대로 싣는다(WHALEERP-825)', () => {
+      const holidays = [{ date: '2026-11-03', name: '시험휴일' }];
+      expect(
+        workBreakdownOf(stored(), items(), { hidden: false, holidays })!
+          .holidays,
+      ).toEqual(holidays);
+    });
+
     it('주휴 시간은 소수일 수 있다(÷ 5)', () => {
       const s = stored();
       s.payslipWorkWeeks[1] = {
@@ -383,7 +395,7 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
         weeklyHolidayBaseMinutes: 331,
       };
       expect(
-        workBreakdownOf(s, items(), { hidden: false })!.weeks[1]
+        workBreakdownOf(s, items(), { hidden: false, holidays: [] })!.weeks[1]
           .weeklyHolidayMinutes,
       ).toBe(66.2);
     });
@@ -393,10 +405,12 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
         workBreakdownOf(
           { payslipWorkDays: [], payslipWorkWeeks: [] },
           items(),
-          { hidden: false },
+          { hidden: false, holidays: [] },
         ),
       ).toBeNull();
-      expect(workBreakdownOf(stored(), items(), { hidden: true })).toBeNull();
+      expect(
+        workBreakdownOf(stored(), items(), { hidden: true, holidays: [] }),
+      ).toBeNull();
     });
 
     it.each([
@@ -416,7 +430,7 @@ describe('일자별 근무 내역 저장 · 응답(WHALEERP-794)', () => {
       ['줄이 없다', { OVERTIME_PAY: { itemCode: 'GONE' } }],
     ])('안내 — %s 면 isDifferentFromItems', (_, over) => {
       expect(
-        workBreakdownOf(stored(), items(over), { hidden: false })!
+        workBreakdownOf(stored(), items(over), { hidden: false, holidays: [] })!
           .isDifferentFromItems,
       ).toBe(true);
     });
@@ -478,5 +492,47 @@ describe('isAmountMissing — 금액 미입력(공제 칸 · 종류 있는 상�
         isEmploymentInjuryInsured: false,
       }),
     ).toBe(false);
+  });
+});
+
+describe('publicHolidaysOf — 일자별 근무 내역 비고의 공식 휴일(WHALEERP-825)', () => {
+  const day = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
+  const period = (start: string, end: string) => ({
+    periodStartDate: day(start),
+    periodEndDate: day(end),
+  });
+
+  it('모든 장의 기간을 덮는 범위를 한 번에 읽고, 장마다 그 기간 안의 휴일만 date 순으로 준다', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      { holidayDate: day('2026-11-30'), name: '앞 휴일' },
+      { holidayDate: day('2026-12-06'), name: '첫 장 끝날' },
+      { holidayDate: day('2026-12-25'), name: '성탄절' },
+    ]);
+    const first = period('2026-12-01', '2026-12-06');
+    const second = period('2026-12-07', '2026-12-31');
+    const of = await publicHolidaysOf(
+      { publicHoliday: { findMany } } as never,
+      [second, first],
+    );
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          holidayDate: { gte: day('2026-12-01'), lte: day('2026-12-31') },
+        },
+      }),
+    );
+    expect(of(first)).toEqual([{ date: '2026-12-06', name: '첫 장 끝날' }]);
+    expect(of(second)).toEqual([{ date: '2026-12-25', name: '성탄절' }]);
+  });
+
+  it('장이 없으면 읽지 않는다', async () => {
+    const findMany = jest.fn();
+    const of = await publicHolidaysOf(
+      { publicHoliday: { findMany } } as never,
+      [],
+    );
+    expect(findMany).not.toHaveBeenCalled();
+    expect(of(period('2026-12-01', '2026-12-31'))).toEqual([]);
   });
 });

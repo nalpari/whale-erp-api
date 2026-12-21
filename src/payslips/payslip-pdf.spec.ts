@@ -146,6 +146,7 @@ const breakdown = (
   ],
   totalAmount: 195_102,
   isDifferentFromItems: false,
+  holidays: [],
   ...over,
 });
 /** 12월 파트타이머 — 일자별 근무 내역이 있는 명세서 */
@@ -446,6 +447,46 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
       const amount = (key: string) => work.find((r) => r.key === key)!.amount;
       expect(amount('month/overtime')).toBe('20,000 원');
       expect(amount('total')).toBe('189,592 원');
+    });
+
+    it('공식 휴일이면 근무 여부와 상관없이 비고 맨 앞에 「공휴일 · 이름」, 다른 비고는 뒤에 잇는다(WHALEERP-825)', () => {
+      const days = payslipPdfModel(
+        december({
+          workBreakdown: breakdown({
+            // 다음 달 명세서가 맡는 12/28 주 — 날짜 줄 비고 「1월 명세서에 포함」 앞에도 붙는다
+            weeks: [
+              ...breakdown().weeks,
+              {
+                ...breakdown().weeks[1],
+                weekStartDate: '2026-12-28',
+                days: [],
+                workedMinutes: 0,
+                amount: 0,
+                weeklyHolidayStatus: 'COUNTED_IN_NEXT_MONTH',
+                weeklyHolidayBaseMinutes: 0,
+                weeklyHolidayMinutes: 0,
+                weeklyHolidayHourlyWage: null,
+                weeklyHolidayAmount: 0,
+                totalAmount: 0,
+              },
+            ],
+            holidays: [
+              { date: '2026-12-01', name: '시험휴일' },
+              { date: '2026-12-25', name: '성탄절' },
+              { date: '2026-12-31', name: '마지막 날' },
+            ],
+          }),
+        }),
+        '유하람',
+      ).work!.filter((r) => r.kind === 'day');
+      const noteOf = (date: string) => days.find((r) => r.date === date)!.note;
+      expect(noteOf('2026-12-01')).toBe('공휴일 · 시험휴일 · 연장근로 1 h');
+      expect(noteOf('2026-12-25')).toBe('공휴일 · 성탄절');
+      expect(noteOf('2026-12-24')).toBeNull();
+      expect(noteOf('2026-12-30')).toBe('1월 명세서에 포함');
+      expect(noteOf('2026-12-31')).toBe(
+        '공휴일 · 마지막 날 · 1월 명세서에 포함',
+      );
     });
 
     it('내역이 없으면(정직원 · 옛 명세서 · 미계산) null', () => {

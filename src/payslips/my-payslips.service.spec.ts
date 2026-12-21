@@ -74,10 +74,13 @@ describe('MyPayslipsService', () => {
   let prisma: {
     payslip: { findMany: jest.Mock; findFirst: jest.Mock };
     store: { findMany: jest.Mock };
+    publicHoliday: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
     prisma = {
+      // 일자별 근무 내역 비고의 공식 휴일(WHALEERP-825) — 기본은 없음
+      publicHoliday: { findMany: jest.fn().mockResolvedValue([]) },
       payslip: {
         findMany: jest.fn().mockResolvedValue([summary()]),
         findFirst: jest.fn().mockResolvedValue(
@@ -547,6 +550,7 @@ describe('MyPayslipsService', () => {
         ],
         totalAmount: 81_000,
         isDifferentFromItems: false,
+        holidays: [],
       });
       const select = firstArg(prisma.payslip.findFirst).select as Record<
         string,
@@ -556,6 +560,26 @@ describe('MyPayslipsService', () => {
       expect(select.payslipWorkWeeks.orderBy).toEqual({
         weekStartDate: 'asc',
       });
+    });
+
+    it('급여 기간 안의 공식 휴일을 holidays 로 싣는다 — 비고의 「공휴일 · 이름」(WHALEERP-825)', async () => {
+      prisma.payslip.findFirst.mockResolvedValue(found());
+      // 기간(9/1 ~ 9/30) 밖 휴일이 섞여 와도 거른다
+      prisma.publicHoliday.findMany.mockResolvedValue([
+        { holidayDate: d('2026-09-25'), name: '추석' },
+        { holidayDate: d('2026-10-03'), name: '개천절' },
+      ]);
+      const r = await service.findOne(3, 40, NOW);
+      expect(r!.workBreakdown!.holidays).toEqual([
+        { date: '2026-09-25', name: '추석' },
+      ]);
+      expect(prisma.publicHoliday.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            holidayDate: { gte: d('2026-09-01'), lte: d('2026-09-30') },
+          },
+        }),
+      );
     });
 
     it('검토 중(확정 취소)이면 null — items 가 빈 목록인 것과 같이(PAY-20)', async () => {

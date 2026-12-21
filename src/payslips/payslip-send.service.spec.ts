@@ -129,6 +129,7 @@ describe('PayslipSendService', () => {
     payslipLog: { create: jest.Mock };
     store: { findMany: jest.Mock };
     account: { findUnique: jest.Mock };
+    publicHoliday: { findMany: jest.Mock };
   };
 
   const build = async () => {
@@ -160,6 +161,8 @@ describe('PayslipSendService', () => {
     appUrl = 'https://staff.example.com/ignored-path';
     prisma = {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      // 일자별 근무 내역 비고의 공식 휴일(WHALEERP-825) — 기본은 없음
+      publicHoliday: { findMany: jest.fn().mockResolvedValue([]) },
       payslip: {
         findFirst: jest.fn().mockResolvedValue(row()),
         findMany: jest.fn().mockResolvedValue([row()]),
@@ -444,6 +447,7 @@ describe('PayslipSendService', () => {
           ),
         },
         store: prisma.store,
+        publicHoliday: prisma.publicHoliday,
       } as unknown as PrismaService);
       const found = await app.document(1, 40, new Date('2026-08-10'));
       expect(model.mock.results[0].value).toEqual(

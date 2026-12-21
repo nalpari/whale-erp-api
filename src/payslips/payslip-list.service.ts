@@ -49,6 +49,7 @@ import {
   storeInfoOf,
   taxableGrossOf,
   WORK_BREAKDOWN_SELECT,
+  publicHolidaysOf,
   workBreakdownOf,
 } from './payslip-shared';
 import {
@@ -650,6 +651,7 @@ export class PayslipListService {
       needsSplit,
       group,
       sendCount,
+      holidaysOf,
     ] = await Promise.all([
       adminNames(
         this.prisma,
@@ -684,6 +686,8 @@ export class PayslipListService {
             dateOnly(p.periodStartDate).slice(0, 7),
           ).then((g) => sendTogetherCount(g, p.payslipId))
         : 0,
+      // 일자별 근무 내역 비고의 공휴일(WHALEERP-825)
+      publicHolidaysOf(this.prisma, [p]),
     ]);
     const items = p.payslipItems.map(({ payslipItemMaster, ...item }) => ({
       ...item,
@@ -763,7 +767,10 @@ export class PayslipListService {
       dispatches: p.payslipDispatches,
       canViewPayrollAccount,
       ...account,
-      workBreakdown: workBreakdownOf(p, items, { hidden: false }),
+      workBreakdown: workBreakdownOf(p, items, {
+        hidden: false,
+        holidays: holidaysOf(p),
+      }),
     };
   }
 }
