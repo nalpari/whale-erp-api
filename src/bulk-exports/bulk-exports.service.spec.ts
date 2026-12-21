@@ -128,6 +128,7 @@ function archiveFixture(
   isHq = false,
   isPremiumApplied = true,
   workRows: Partial<typeof WORK_ROWS> = {},
+  publicHolidays: { holidayDate: Date; name: string }[] = [],
 ) {
   const staffFind = jest
     .fn()
@@ -166,6 +167,7 @@ function archiveFixture(
       ]),
     },
     attendanceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+    publicHoliday: { findMany: jest.fn().mockResolvedValue(publicHolidays) },
     workSchedule: { findMany: jest.fn().mockResolvedValue([]) },
     payslip: {
       findMany: jest.fn().mockResolvedValue([
@@ -304,6 +306,21 @@ describe('BulkExportsService.buildArchive — 일자별 근무 내역(WHALEERP-7
         .work!.filter((r) => r.kind === 'day' && r.amount !== '-')
         .map((r) => [r.date, r.weekday, r.amount]),
     ).toEqual([['2026-09-07', '월', '50,150 원']]);
+    render.mockRestore();
+  });
+
+  it('그 장 급여 기간 안의 공식 휴일은 날짜 줄 비고 맨 앞에 「공휴일 · 이름」 — 기간 밖 휴일은 거른다(WHALEERP-825)', async () => {
+    const render = jest.spyOn(pdf, 'renderPayslipPdf');
+    const { service } = archiveFixture(false, true, WORK_ROWS, [
+      { holidayDate: new Date('2026-09-07T00:00:00.000Z'), name: '시험휴일' },
+      { holidayDate: new Date('2026-10-03T00:00:00.000Z'), name: '개천절' },
+    ]);
+    await service.buildArchive('FM', FM_STORE, AT);
+    const days = render.mock.calls[0][0].work!.filter((r) => r.kind === 'day');
+    expect(days.find((r) => r.date === '2026-09-07')!.note).toBe(
+      '공휴일 · 시험휴일',
+    );
+    expect(days.some((r) => r.note?.includes('개천절'))).toBe(false);
     render.mockRestore();
   });
 });

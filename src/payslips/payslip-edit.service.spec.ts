@@ -2771,7 +2771,7 @@ describe('PayslipEditService', () => {
             ),
           } as never,
           savedItems(a.stored),
-          { hidden: false },
+          { hidden: false, holidays: [] },
         )!;
       const notRecalculated = () => {
         expect(calculate).not.toHaveBeenCalled();
@@ -3199,7 +3199,7 @@ describe('PayslipEditService', () => {
               .data as never,
           },
           savedItems(stored),
-          { hidden: false },
+          { hidden: false, holidays: [] },
         )!;
 
       it.each([

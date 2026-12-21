@@ -14,6 +14,7 @@ import {
   ITEM_ORDER,
   storeNames,
   WORK_BREAKDOWN_SELECT,
+  publicHolidaysOf,
   workBreakdownOf,
 } from './payslip-shared';
 import { isSplitPeriod } from './payslip-split';
@@ -178,9 +179,10 @@ export class MyPayslipsService {
       select: DETAIL_SELECT,
     });
     if (!row) return null;
-    const [names, insurance] = await Promise.all([
+    const [names, insurance, holidaysOf] = await Promise.all([
       storeNames(this.prisma, [row.storeId]),
       payslipInsurance(this.prisma, row),
+      publicHolidaysOf(this.prisma, [row]),
     ]);
     const items = row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
       ...item,
@@ -198,6 +200,7 @@ export class MyPayslipsService {
         // 일자별 근무 내역(WHALEERP-794) — 검토 중이면 items 와 같이 싣지 않는다(PAY-20)
         workBreakdown: workBreakdownOf(row, items, {
           hidden: row.status !== 'SENT',
+          holidays: holidaysOf(row),
         }),
       },
     };
