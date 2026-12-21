@@ -3,6 +3,7 @@ import {
   isAmountMissing,
   isShown,
   pickedStores,
+  REFUNDABLE_ITEM_CODES,
   replaceWorkBreakdown,
   workBreakdownOf,
   workBreakdownRows,
@@ -478,5 +479,19 @@ describe('isAmountMissing — 금액 미입력(공제 칸 · 종류 있는 상�
         isEmploymentInjuryInsured: false,
       }),
     ).toBe(false);
+  });
+});
+
+describe('REFUNDABLE_ITEM_CODES — 마이너스 금액을 받는 정산 추가 공제(WHALEERP-826, S-LXEEFW)', () => {
+  it('정산 7개뿐 — 관리자 웹 src/lib/payslips.ts 의 같은 목록과 맞춰야 한다. 장기요양보험산정 · 퇴사자유보금 · 스톡옵션은 들지 않는다', () => {
+    expect([...REFUNDABLE_ITEM_CODES].sort()).toEqual([
+      'EMPLOYMENT_INSURANCE_SETTLEMENT',
+      'HEALTH_INSURANCE_SETTLEMENT',
+      'LONG_TERM_CARE_SETTLEMENT',
+      'NATIONAL_PENSION_SETTLEMENT',
+      'YEAR_END_INCOME_TAX',
+      'YEAR_END_LOCAL_TAX',
+      'YEAR_END_SETTLEMENT',
+    ]);
   });
 });

@@ -114,6 +114,7 @@ import {
   monthRange,
   notSendingSince,
   type PayslipInsurance,
+  REFUNDABLE_ITEM_CODES,
   replaceWorkBreakdown,
   SENDING_STALE_MS,
 } from './payslip-shared';
@@ -176,13 +177,15 @@ const unprocessable = (code: string, message: string, extra: object = {}) =>
     message,
     ...extra,
   });
-const badRequest = (code: string, message: string) =>
+const badRequest = (code: string, message: string, extra: object = {}) =>
   new BadRequestException({
     statusCode: HttpStatus.BAD_REQUEST,
     error: 'Bad Request',
     code,
     message,
+    ...extra,
   });
+const NEGATIVE_DEDUCTION_TOTAL_MESSAGE = '공제액계는 0원보다 작을 수 없습니다.';
 const conflict = (code: string, message: string, extra: object = {}) =>
   new ConflictException({
     statusCode: HttpStatus.CONFLICT,
@@ -269,7 +272,8 @@ const lineKey = (payslipItemMasterId: number, bonusTypeCode: string | null) =>
 
 /**
  * 지급 총액 · 공제 총액 · 실지급액. 숨은 줄(3.3% 로 빠진 세금 · 가입하지 않은 4대보험)은 세지 않고 미입력은 0 으로 센다(확정은
- * 금액 미입력(공제 · 종류 있는 상여 줄)을 따로 막는다).
+ * 금액 미입력(공제 · 종류 있는 상여 줄)을 따로 막는다). 공제 총액이 0원보다 작으면(정산 환급이 공제를 넘음) 400 NEGATIVE_DEDUCTION_TOTAL —
+ * 임시저장 · 다시 계산 · 합계로 나눠 넣기가 함께 쓴다(WHALEERP-826).
  */
 function totalsOf(
   lines: Line[],
@@ -286,6 +290,12 @@ function totalsOf(
   }
   if (gross > MAX_INT || deduction > MAX_INT || gross - deduction < -MAX_INT)
     throw new BadRequestException('금액 합계가 너무 큽니다.');
+  // 정산 환급(음수)이 공제를 넘으면 받지 않는다 — 실지급액 음수는 전과 같이 막지 않는다(WHALEERP-826, 2026-12-21 사용자 결정)
+  if (deduction < 0)
+    throw badRequest(
+      'NEGATIVE_DEDUCTION_TOTAL',
+      NEGATIVE_DEDUCTION_TOTAL_MESSAGE,
+    );
   return {
     grossPayAmount: gross,
     totalDeductionAmount: deduction,
@@ -488,9 +498,25 @@ export class PayslipEditService {
       wanted.set(key, {
         payslipItemMasterId: item.payslipItemMasterId,
         bonusTypeCode,
-        amount: item.amount,
+        // JSON -0 은 음수 검사를 지나므로 0 으로 — 처리 이력이 「-0원」이 되지 않게(WHALEERP-826)
+        amount: item.amount === 0 ? 0 : item.amount,
       });
       wantedMinutes.set(key, item.workMinutes);
+    }
+    // 음수는 정산 추가 공제 7개만(WHALEERP-826) — DTO 는 항목을 모르니 급여 항목으로 가린다. 없는 항목은 아래에서 따로 400 이다
+    const negativeIds = dto.items
+      .filter((i) => i.amount !== null && i.amount < 0)
+      .map((i) => i.payslipItemMasterId);
+    if (negativeIds.length > 0) {
+      const masters = await this.prisma.payslipItemMaster.findMany({
+        where: { payslipItemMasterId: { in: negativeIds } },
+        select: { itemCode: true },
+      });
+      if (masters.some((m) => !REFUNDABLE_ITEM_CODES.has(m.itemCode)))
+        throw badRequest(
+          'NEGATIVE_AMOUNT_NOT_ALLOWED',
+          '정산 항목만 마이너스 금액을 넣을 수 있습니다.',
+        );
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -1501,6 +1527,23 @@ export class PayslipEditService {
           })),
         };
       });
+      // 정산 환급(음수)이 있는 장은 나눈 몫이 작으면 공제액계가 0원 밑으로 간다 — 저장(totalsOf)에서 막히기 전에 미리 보기에서도
+      // 같은 400 을 어느 장인지와 함께 낸다(WHALEERP-826). 저장된 공제액계는 그 장 줄의 totalsOf 결과다
+      const negative = group.filter(
+        (g) =>
+          allocations.reduce((sum, a) => {
+            const share = a.shares.find((x) => x.payslipId === g.payslipId);
+            return share
+              ? sum + share.amount - (share.previousAmount ?? 0)
+              : sum;
+          }, g.totalDeductionAmount) < 0,
+      );
+      if (negative.length > 0)
+        throw badRequest(
+          'NEGATIVE_DEDUCTION_TOTAL',
+          `${negative.map((g) => splitLabel(g.periodStartDate, g.periodEndDate, g.employmentType)).join(', ')} 명세서의 공제액계가 0원보다 작아집니다. 그 명세서의 정산 환급을 확인해 주세요.`,
+          { payslipIds: negative.map((g) => g.payslipId) },
+        );
       return { group, allocations };
     };
     const response = (

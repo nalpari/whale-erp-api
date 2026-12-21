@@ -73,6 +73,20 @@ export const taxableGrossOf = (
     .filter((l) => l.itemCategory === 'EARNING' && l.isTaxFree)
     .reduce((s, l) => s + (amountOf(l) ?? 0), 0);
 
+/**
+ * 마이너스(돌려받는 환급분) 금액을 받는 추가 공제 — 정산 7개만이다. 넣은 음수는 공제액계에 그대로 더하고, 공제액계가 0원보다 작으면
+ * 저장하지 않는다(실지급액 음수는 막지 않는다). 장기요양보험산정 · 퇴사자유보금 · 스톡옵션은 정산이 아니라 0 이상만(WHALEERP-826, S-LXEEFW)
+ */
+export const REFUNDABLE_ITEM_CODES: ReadonlySet<string> = new Set([
+  'YEAR_END_SETTLEMENT',
+  'YEAR_END_INCOME_TAX',
+  'YEAR_END_LOCAL_TAX',
+  'HEALTH_INSURANCE_SETTLEMENT',
+  'LONG_TERM_CARE_SETTLEMENT',
+  'EMPLOYMENT_INSURANCE_SETTLEMENT',
+  'NATIONAL_PENSION_SETTLEMENT',
+]);
+
 /** 3.3% 원천징수를 켜면 빠지는 기본 공제 — 3.3% 가 사업소득세 3% + 지방소득세 0.3% 라서다(PAY-03). */
 export const REPLACED_BY_WITHHOLDING = new Set([
   'INCOME_TAX',
