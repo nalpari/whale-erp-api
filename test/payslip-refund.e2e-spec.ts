@@ -297,12 +297,14 @@ describe('급여명세서 정산 환급 (e2e, DB)', () => {
       code: 'NEGATIVE_DEDUCTION_TOTAL',
       message: '공제액계는 0원보다 작을 수 없습니다.',
     });
+    // 요청 전후가 같다 — 앞 시험이 남긴 값에 기대지 않고, 정산 줄이 새로 붙지도 않았는지 함께 본다
     const after = await detail();
     expect(after.updatedAt).toBe(before.updatedAt);
-    expect(
-      after.items.find((i) => i.itemCode === 'YEAR_END_SETTLEMENT')!
-        .adjustedAmount,
-    ).toBe(-100_000);
+    const settlement = (d: Detail) =>
+      d.items
+        .filter((i) => i.itemCode === 'YEAR_END_SETTLEMENT')
+        .map((i) => i.adjustedAmount);
+    expect(settlement(after)).toEqual(settlement(before));
   });
 
   it.each(['INCOME_TAX', 'BASE_PAY', 'STOCK_OPTION', 'RETIREMENT_RESERVE'])(
@@ -321,12 +323,24 @@ describe('급여명세서 정산 환급 (e2e, DB)', () => {
     },
   );
 
-  it('한 줄 금액은 −1억 원까지 — 그보다 작으면 400(DTO)', async () => {
-    await api(
+  it('한 줄 금액은 −1억 원까지 — 그보다 작으면 400(DTO), 공제액계가 양수여도 막힌다', async () => {
+    // 소득세 1억 + 지방소득세 10,000 을 함께 넣어 공제액계가 양수로 남게 한다 — 400 이 공제액계 검사가 아니라 한 줄 하한(DTO)에서 난 것을 가른다
+    const over = { INCOME_TAX: 100_000_000, LOCAL_INCOME_TAX: 10_000 };
+    const body = await api(
       'put',
       `/payslips/${payslipId}`,
       400,
-      saveBody(await detail(), { YEAR_END_SETTLEMENT: -100_000_001 }),
+      saveBody(await detail(), { ...over, YEAR_END_SETTLEMENT: -100_000_001 }),
     );
+    // DTO 검증(class-validator) 400 은 code 없이 message 가 배열이다 — 공제액계 등 서비스 400 과 가른다
+    expect(errorOf(body).code).toBeUndefined();
+    expect(Array.isArray((body as { message: unknown }).message)).toBe(true);
+    const saved = (await api(
+      'put',
+      `/payslips/${payslipId}`,
+      200,
+      saveBody(await detail(), { ...over, YEAR_END_SETTLEMENT: -100_000_000 }),
+    )) as Detail;
+    expect(saved.totalDeductionAmount).toBe(10_000);
   });
 });
