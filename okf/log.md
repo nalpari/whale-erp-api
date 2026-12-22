@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-22
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: `NEGATIVE_DEDUCTION_TOTAL` 은 임시저장 · 다시 계산 · 합계로 나눠 넣기가 검사와 코드를 함께 쓰고 문장은 기능마다 다르다고 명시.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 3: 다시 계산 공제액계 음수 400 문장을 「0원보다 작아 다시 계산할 수 없습니다」로(이미 음수로 저장된 장도 다시 계산 탓으로 읽히지 않게), openapi 설명에 이유는 공제가 실제로 줄었을 때만 붙는다고 명시.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 2: 고용 형태 변경 이유 문장은 바뀌기 전 보이던 공제 합이 바뀐 뒤 보이는 공제 합보다 클 때만 붙인다(삭제되는 3.3% 줄과 다시 보이는 소득세 · 지방소득세를 함께 셈).
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강: 다시 계산 공제액계 음수 400 의 이유 문장은 형태가 바뀌며 삭제되거나 숨겨진 원천징수 · 소득세 줄, 또는 늘린 이웃 장에서 되돌린 3.3% 줄에 금액이 있었을 때만 붙인다(0원이면 붙이지 않음).
