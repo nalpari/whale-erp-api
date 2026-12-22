@@ -1847,7 +1847,13 @@ describe('상품 정보 관리 (e2e, DB)', () => {
 
       it('가격 리스트 — 오늘 끝나는 기간 줄도 쓰는 것이고, 프로모션으로 고른 줄도 센다', async () => {
         const id = await addList('프로모션 쓰는 리스트');
-        // 한국 날짜 오늘 — @db.Date 비교가 실제 DB 에서 오늘을 포함하는지
+        // 한국 날짜 오늘 — @db.Date 비교가 실제 DB 에서 오늘을 포함하는지. 서버는 요청 때 날짜로 보므로, 한국 자정 10초 안이면
+        // 자정을 넘긴 뒤에 준비해 준비와 요청이 같은 날이 되게 한다
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const toMidnight =
+          DAY_MS - ((Date.now() + 9 * 60 * 60 * 1000) % DAY_MS);
+        if (toMidnight < 10_000)
+          await new Promise((resolve) => setTimeout(resolve, toMidnight + 500));
         const today = new Date(Date.now() + 9 * 60 * 60 * 1000)
           .toISOString()
           .slice(0, 10);
