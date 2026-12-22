@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T01:24:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T07:30:00Z }
 sources:
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
@@ -45,7 +45,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 71개 + 1팀 58개)
-    last_modified: 2026-12-22T00:58:16Z
+    last_modified: 2026-12-22T07:30:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)

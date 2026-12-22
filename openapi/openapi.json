@@ -24171,7 +24171,7 @@
             "description": "없거나 지운 가격 리스트 · 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "기본 줄이나 끝나지 않은 기간 줄로 고른 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "description": "기본 줄이나 끝나지 않은 기간 줄로 선택한 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
             "content": {
               "application/json": {
                 "schema": {
@@ -50270,7 +50270,7 @@
             }
           },
           "inUseStores": {
-            "description": "쓰는 점포 — 기본 줄이나 적용 기간이 끝나지 않은 기간 줄로 이 리스트를 고른, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
+            "description": "쓰는 점포 — 기본 줄이나 적용 기간이 끝나지 않은 기간 줄로 이 리스트를 선택한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InUseStoreDto"

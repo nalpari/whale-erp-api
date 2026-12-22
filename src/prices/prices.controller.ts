@@ -184,7 +184,7 @@ export class PricesController {
   @ApiConflictResponse({
     type: ListInUseConflictResponseDto,
     description:
-      '기본 줄이나 끝나지 않은 기간 줄로 고른 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
+      '기본 줄이나 끝나지 않은 기간 줄로 선택한 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   remove(
     @CurrentUser() user: AuthUser,

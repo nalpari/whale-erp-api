@@ -128,7 +128,7 @@ deleted and remade.
 - **A save that changes `categoryIds` bumps the standard tree's `updatedAt`,** so an open category screen gets a 409 instead of undoing
   it; the other way round, see [Categories](/api/categories.md).
 - **Closed stores' mappings survive a save that leaves them out** (PL-3): the screen cannot offer them, so dropping them
-  would erase history, and nothing can unmap them — but they **do not block** switching a list off or deleting it (below). Removing the last open store of a product
+  would erase history, a save cannot unmap them (only deleting the list does) — and they **do not block** switching a list off or deleting it (below). Removing the last open store of a product
   that has only closed ones left is a 400. Switching a product to 전체 점포 is the exception: it deletes every mapping,
   closed stores' included — rows exist only while `is_all_stores` is false.
 - **A list's 쓰는 점포 are its applied stores that are not closed or deleted** (user decision 2026-12-22, replacing PL-19's
