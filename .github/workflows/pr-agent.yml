@@ -35,6 +35,9 @@ jobs:
           config.custom_model_max_tokens: "1050000"
           config.additional_reasoning_effort_models: '["openrouter/openai/gpt-6.2-sol"]'
           config.response_language: "ko-KR"
+          # 문구 규칙(AGENTS.md 「문구」)은 PR 규칙 검사(pr-rules.yml)가 막고, 리뷰도 같은 기준으로 짚는다.
+          pr_reviewer.extra_instructions: "사용자가 보는 글(화면 · 오류 · 알림 문구, 문서, 데모, 목업)에 쓰지 않기로 한 말(고르다 · 고른 · 골라 · 둡니다 · 둔다 · 남습니다 · 남으며 · 빠집니다 · 빠진 · 지웁니다 · 적습니다 · 담는 · 담습니다 · 하나도 없는 · 바뀌지 않습니다)이 있으면 줄마다 지적하고 대신 쓸 말(선택 · 유지됩니다 · 설정합니다 · 표시합니다 · 저장됩니다 · 기록됩니다 · 제외됩니다 · 삭제됩니다 · 입력합니다 · 포함합니다 · 변경되지 않습니다)을 제안한다. 코드 주석은 보지 않는다." # wording-check-ignore
+          pr_code_suggestions.extra_instructions: "사용자가 보는 글에 쓰지 않기로 한 말(고르다 · 둡니다 · 남습니다 · 빠집니다 · 지웁니다 · 적습니다 · 담는 등)이 있으면 대신 쓸 말(선택 · 유지됩니다 · 저장됩니다 · 제외됩니다 · 삭제됩니다 · 입력합니다 · 포함합니다)로 고친 제안을 낸다. 코드 주석은 보지 않는다." # wording-check-ignore
           OPENROUTER.KEY: ${{ secrets.OPENROUTER_KEY }}
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "true"
