@@ -114,7 +114,7 @@ export class ProductsService {
       query;
     const { productListId, excludeInProductList } = query;
     if (
-      productListId &&
+      productListId !== undefined &&
       !(await this.prisma.productList.count({
         where: { ...editableList(bpCodeId), productListId },
       }))
@@ -132,7 +132,7 @@ export class ProductsService {
       }),
       AND: [
         query.unassignedOnly ? { categoryProducts: { none: used } } : {},
-        productListId && excludeInProductList
+        productListId !== undefined && excludeInProductList
           ? { productListItems: { none: { productListId } } }
           : {},
         categoryId
@@ -190,7 +190,7 @@ export class ProductsService {
       this.images.thumbnailUrls(
         rows.map((r) => r.productImageFiles[0]?.storageKey),
       ),
-      productListId
+      productListId !== undefined
         ? this.prisma.productListItem
             .findMany({
               where: {
