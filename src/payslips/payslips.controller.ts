@@ -293,7 +293,7 @@ export class PayslipsController {
   @Put(':id')
   @MenuPermission('update')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · 정직원 3.3% · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약에 3.3%(끄는 저장만 받는다) · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · 정직원 3.3% · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약에 3.3%(끄는 저장만 받는다) · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · NEGATIVE_AMOUNT_NOT_ALLOWED — 정산 7개 밖 칸에 마이너스 · NEGATIVE_DEDUCTION_TOTAL — 공제액계가 0원보다 작음(WHALEERP-826) · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({
@@ -313,6 +313,9 @@ export class PayslipsController {
   @Post(':id/recalculate')
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
+  @ApiBadRequestResponse({
+    description: `NEGATIVE_DEDUCTION_TOTAL — 이 장이나 함께 다시 계산한 같은 달 장의 공제액계가 0원보다 작아짐(정산 환급). 처음 걸린 장 하나를 문장(저장된 고용 형태 · 기간)과 본문 payslipIds 로 알리고, 고용 형태가 바뀌어 3.3% 원천징수 구성이 달라진 탓(늘린 이웃 장의 3.3% 를 미입력으로 되돌린 경우 포함)이면 그 이유도 문장에 붙인다. 아무것도 바꾸지 않음(WHALEERP-826 후속) · ${BP_MISSING_DESCRIPTION}`,
+  })
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({
     description:
@@ -409,7 +412,7 @@ export class PayslipsController {
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · NEGATIVE_DEDUCTION_TOTAL — 넣으면 공제액계가 0원보다 작아지는 장이 있음(정산 환급, 본문 payslipIds, dryRun 도, WHALEERP-826) · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({

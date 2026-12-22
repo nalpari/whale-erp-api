@@ -1632,8 +1632,14 @@ describe('PayslipEditService', () => {
         }),
       ]);
       calculate.mockResolvedValue(pay({ basePay: 1_050_000 }));
+      // 어느 장 때문인지(고용 형태 · 기간)와 그 장 id 를 싣는다 — 고용 형태가 바뀌지 않았으니 이유 문장은 없다(S-LXEEFW 예외, 2026-12-22 재영)
       await expect(recalculate()).rejects.toMatchObject({
-        response: { code: 'NEGATIVE_DEDUCTION_TOTAL' },
+        response: {
+          code: 'NEGATIVE_DEDUCTION_TOTAL',
+          message:
+            '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+          payslipIds: [40],
+        },
       });
       expect(prisma.payslip.update).not.toHaveBeenCalled();
       expect(prisma.payslipLog.create).not.toHaveBeenCalled();
@@ -4010,6 +4016,33 @@ describe('PayslipEditService', () => {
             expect(summaryOf(40)).not.toMatch(/→ 미입력/);
           });
 
+          it('늘린 이웃 장에 정산 환급이 있어 원천징수를 비우면 공제액계가 0원 밑 — 400 에 그 이웃 장(저장된 기간)과 3.3% 를 되돌린 이유를 싣고 그 장 이력은 남기지 않는다(트랜잭션째 되돌아감)(S-LXEEFW 예외, 2026-12-22 재영)', async () => {
+            arrange(true);
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { payslipId?: number } }) =>
+                Promise.resolve(
+                  where.payslipId === 39
+                    ? [
+                        ...neighborLines(),
+                        line(218, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT, {
+                          adjustedAmount: -30_000,
+                          isEntered: true,
+                        }),
+                      ]
+                    : lines(),
+                ),
+            );
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                code: 'NEGATIVE_DEDUCTION_TOTAL',
+                message:
+                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다(고용 형태가 바뀐 구간을 합치면서 3.3% 원천징수를 미입력으로 되돌려 공제가 줄었습니다). 그 명세서의 정산 환급을 확인해 주세요.',
+                payslipIds: [39],
+              },
+            });
+            expect(summaryOf(39)).toBeUndefined();
+          });
+
           it('3.3% 를 끈 이웃 장은 원천징수 줄을 건드리지 않는다', async () => {
             arrange(false);
             await recalculate();
@@ -4386,6 +4419,54 @@ describe('PayslipEditService', () => {
             }),
           );
         });
+
+        // 고용 형태가 바뀌어 다시 계산이 공제액계 음수로 되돌아가면 장 이름은 저장된 형태 · 기간(되돌아가 그대로 남는 장)이고, 3.3% 가
+        // 켜져 있었을 때만 이유를 붙인다 — 꺼져 있었으면 원천징수 줄은 숨어 있어 보이는 공제가 그대로다(S-LXEEFW 예외, 2026-12-22 재영)
+        it.each([
+          [
+            '3.3% 켬',
+            true,
+            '(고용 형태가 바뀌어 3.3% 원천징수 구성이 달라지면서 공제가 줄었습니다)',
+          ],
+          ['3.3% 끔', false, ''],
+        ])(
+          '파트(%s) → 정직원 재계약 뒤 정산 환급이 공제를 넘으면 400 — 저장된 장 이름 · 이유 여부',
+          async (_label, withholding, reason) => {
+            prisma.payslip.findFirst.mockResolvedValue(
+              located({ isWithholdingApplied: withholding }),
+            );
+            segmentsOf.mockResolvedValue([
+              {
+                start: '2026-10-01',
+                end: '2026-10-31',
+                employmentType: 'FULL_TIME',
+                contractId: 8,
+                contractIds: [8],
+              },
+            ]);
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { itemCategory?: string } }) =>
+                Promise.resolve(
+                  where.itemCategory === 'WITHHOLDING'
+                    ? WITHHOLDING_LINES
+                    : [
+                        line(118, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT, {
+                          adjustedAmount: -120_000,
+                          isEntered: true,
+                        }),
+                      ],
+                ),
+            );
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                code: 'NEGATIVE_DEDUCTION_TOTAL',
+                message: `10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
+                payslipIds: [40],
+              },
+            });
+            expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+          },
+        );
 
         it('거꾸로(정직원 초안 → 1일자 파트 재계약) — 파트로, 원천징수 줄을 미입력으로 붙이고 3.3% 는 초안 규칙(앞선 파트 명세서 값)', async () => {
           prisma.payslip.findFirst
