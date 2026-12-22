@@ -1689,6 +1689,15 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         expect((await listDetail(id)).inUseStores).toEqual([]);
         await call('patch', `${path}/active`, { isActive: false }).expect(200);
         await call('delete', path).expect(204);
+
+        // 이미 비활성인 리스트는 쓰는 점포가 있어도 다시 꺼도 된다 — 막는 것은 활성에서 비활성으로 바꿀 때다
+        const offId = await addList('꺼 둔 상품 리스트');
+        const y = await addStore('꺼 둔 점포');
+        await putStores(offId, 200, [y]);
+        expect((await listDetail(offId)).inUseStores).toHaveLength(1);
+        await call('patch', `/products/lists/${offId}/active`, {
+          isActive: false,
+        }).expect(200);
       });
 
       it('카테고리 리스트 — 미사용 저장 · 삭제는 연결된 상품 리스트를 쓰는 점포가 있으면 409', async () => {
