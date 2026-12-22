@@ -19,6 +19,14 @@ type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
 
 export const PRODUCT_NOT_FOUND = '상품을 찾을 수 없습니다';
+export const PRODUCT_LIST_NOT_FOUND = '상품 리스트를 찾을 수 없습니다';
+
+/** 고칠 수 있는 상품 리스트 — 이 BP 의, 표준이 아니고 지우지 않은 것 */
+export const editableList = (bpCodeId: number) => ({
+  bpCodeId,
+  isStandard: false,
+  isDeleted: false,
+});
 const CHANGED_MEANWHILE =
   '다른 관리자가 먼저 수정했습니다. 최신 정보를 불러온 뒤 다시 저장해 주세요.';
 

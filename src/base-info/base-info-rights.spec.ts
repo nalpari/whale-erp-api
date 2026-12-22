@@ -57,9 +57,11 @@ describe('기초정보 경로의 메뉴 권한', () => {
     expect(rightsOf(ProductListsController)).toEqual({
       list: read,
       detail: read,
+      products: read,
       create,
       update,
       changeActive: update,
+      addProducts: update,
       addProduct: update,
       removeProduct: update,
       updateStores: update,

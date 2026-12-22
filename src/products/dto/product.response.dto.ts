@@ -46,6 +46,8 @@ export class ProductItemDto {
   optionSetCount: number;
   /** 목록 이미지의 줄인 사본 주소(5분) — 이미지가 없거나 저장소가 없으면 null */
   thumbnailUrl: string | null;
+  /** productListId 로 고른 상품 리스트에 담겨 있는가 — productListId 를 보낼 때만 있다 */
+  isInProductList?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

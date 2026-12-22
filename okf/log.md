@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-22
+* **Update**: [Products and product lists](/api/products.md) — 관리자 웹 상품 리스트 상세 요청: `POST /products/lists/:id/products`(일괄 담기 `{ productIds 1~500, updatedAt? }` → 201 `{ addedCount, skippedCount, updatedAt }`, 같은 ID 는 한 번, 담긴 상품은 건너뜀, 없거나 다른 BP 의 상품이 섞이면 전체 404 · 한 트랜잭션), `GET /products/lists/:id/products`(담은 상품 쪽 조회 — 상세 `products` 와 같은 줄 · 차례, `keyword` · `unassignedOnly` · `pageSize` 10 · 50 · 100), `GET /products` 에 `productListId`(`isInProductList`) · `excludeInProductList`(담긴 상품을 빼고 `total` 도 뺀 수). 상세에 `productCount` · `unassignedCount` 를 더하고 `products` 는 deprecated — api → front → `products` 제거 순으로 배포. 마이그레이션 없음.
+
 ## 2026-12-21
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급(WHALEERP-826, S-LXEEFW): `PUT /payslips/:id` 한 줄 금액 −1억 ~ 1억 원, 음수는 정산 추가 공제 7개(`REFUNDABLE_ITEM_CODES`)만 — 그 밖은 400 `NEGATIVE_AMOUNT_NOT_ALLOWED`, 공제액계가 0원보다 작으면 400 `NEGATIVE_DEDUCTION_TOTAL`(실지급액 음수는 그대로 허용). openapi `amount` minimum · 설명 갱신, 마이그레이션 없음. [Staff member list, detail and detail summary](/api/staff-members.md) 는 `payslip-shared.ts` 메타만 갱신.
 * **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-825: `workBreakdown.holidays`(`PayslipHolidayDto` `{ date, name }`) — 그 장 급여 기간 안의 플랫폼 공식 휴일을 읽을 때마다 싣는다(`publicHolidaysOf`, 저장하지 않음, BP 휴일 제외). PDF 날짜 줄 비고 맨 앞에 「공휴일 · 이름」, 다른 비고는 뒤에 「 · 」로 잇는다(관리자 웹 · 직원 앱도 같은 글자). 관리자 상세 · 직원 앱 상세 · 발송 첨부 PDF · 일괄 저장 PDF 모두. openapi 에 칸 추가, 마이그레이션 없음 — 관리자 웹 · 직원 앱보다 먼저 배포한다.

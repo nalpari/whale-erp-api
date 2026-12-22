@@ -10,19 +10,26 @@ import { deleteCategories, unassignProduct } from '../categories/category-tree';
 import { adminNames } from '../common/admin-names';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
+  AddProductListProductsDto,
   CreateProductListDto,
+  ListProductListProductsQueryDto,
   ListProductListsQueryDto,
   UpdateProductListDto,
   UpdateProductListStoresDto,
 } from './dto/product-list.dto';
 import type {
+  AddProductListProductsResponseDto,
   CreateProductListResponseDto,
+  ProductInProductListDto,
   ProductListDetailResponseDto,
   ProductListPageResponseDto,
+  ProductListProductPageResponseDto,
 } from './dto/product-list.response.dto';
 import type { UpdateProductResponseDto } from './dto/product.response.dto';
 import {
   assertFresh,
+  editableList,
+  PRODUCT_LIST_NOT_FOUND,
   categoriesOf,
   CATEGORY_SELECT,
   deletePriceLines,
@@ -34,12 +41,13 @@ import {
   resolveStores,
   STORE_SELECT,
   tabCounts,
+  USED_CATEGORY,
 } from './product-parts';
 import { ensureStandardLists } from './standard-lists';
 
 type Tx = Prisma.TransactionClient;
 
-export const PRODUCT_LIST_NOT_FOUND = '상품 리스트를 찾을 수 없습니다';
+export { PRODUCT_LIST_NOT_FOUND };
 
 const CATEGORY_LIST_SELECT = {
   select: { categoryListId: true, name: true },
@@ -67,7 +75,7 @@ export class ProductListsService {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const { page, pageSize, keyword, isActive } = query;
     const where: Prisma.ProductListWhereInput = {
-      ...editable(bpCodeId),
+      ...editableList(bpCodeId),
       ...(isActive !== undefined && { isActive }),
       ...(keyword && {
         productListId: {
@@ -135,7 +143,7 @@ export class ProductListsService {
   ): Promise<ProductListDetailResponseDto> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const row = await this.prisma.productList.findFirst({
-      where: { ...editable(bpCodeId), productListId },
+      where: { ...editableList(bpCodeId), productListId },
       select: {
         name: true,
         isActive: true,
@@ -144,22 +152,8 @@ export class ProductListsService {
         updatedBy: true,
         categoryList: CATEGORY_LIST_SELECT,
         productListItems: {
-          orderBy: [{ createdAt: 'desc' }, { productId: 'desc' }],
-          select: {
-            product: {
-              select: {
-                productId: true,
-                productCode: true,
-                name: true,
-                standardPriceAmount: true,
-                isActive: true,
-                categoryProducts: {
-                  where: { category: { categoryList: { productListId } } },
-                  select: CATEGORY_SELECT,
-                },
-              },
-            },
-          },
+          orderBy: ITEM_ORDER,
+          select: itemSelect(productListId),
         },
         priceLists: {
           where: { isDeleted: false },
@@ -181,21 +175,16 @@ export class ProductListsService {
     });
     if (!row) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
     const names = await adminNames(this.prisma, [row.updatedBy]);
+    const products = row.productListItems.map((item) =>
+      lineOf(item, row.categoryList !== null),
+    );
     return {
       productListId,
       name: row.name,
       isActive: row.isActive,
-      products: row.productListItems.map(
-        ({ product: { categoryProducts, ...product } }) => {
-          const categories = categoriesOf(categoryProducts);
-          return {
-            ...product,
-            categories,
-            isUnassigned:
-              row.categoryList !== null && !categories.some((c) => c.isUsed),
-          };
-        },
-      ),
+      products,
+      productCount: products.length,
+      unassignedCount: products.filter((p) => p.isUnassigned).length,
       categoryList: row.categoryList,
       priceLists: row.priceLists.map((p) => ({
         ...priceListOf(p),
@@ -215,6 +204,57 @@ export class ProductListsService {
       updatedAt: row.updatedAt,
       updatedByName: names.get(row.updatedBy) ?? null,
     };
+  }
+
+  /** 담은 상품 쪽 조회 — 줄은 상세의 products 와 같고 차례도 같다(최근에 넣은 것이 위). */
+  async products(
+    callerId: number,
+    bp: TargetBpContext,
+    productListId: number,
+    {
+      keyword,
+      unassignedOnly,
+      page,
+      pageSize,
+    }: ListProductListProductsQueryDto,
+  ): Promise<ProductListProductPageResponseDto> {
+    const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
+    const list = await this.prisma.productList.findFirst({
+      where: { ...editableList(bpCodeId), productListId },
+      select: { categoryList: { select: { categoryListId: true } } },
+    });
+    if (!list) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
+    const hasCategoryList = list.categoryList !== null;
+    // 카테고리 리스트가 없으면 미배정인 상품이 없다
+    if (unassignedOnly && !hasCategoryList) return { items: [], total: 0 };
+    const where: Prisma.ProductListItemWhereInput = {
+      productListId,
+      ...(keyword && {
+        productId: {
+          in: await idsMatching(this.prisma, bpCodeId, keyword, 'products'),
+        },
+      }),
+      ...(unassignedOnly && {
+        product: {
+          categoryProducts: {
+            none: {
+              category: { categoryList: { productListId }, ...USED_CATEGORY },
+            },
+          },
+        },
+      }),
+    };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.productListItem.findMany({
+        where,
+        orderBy: ITEM_ORDER,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: itemSelect(productListId),
+      }),
+      this.prisma.productListItem.count({ where }),
+    ]);
+    return { items: rows.map((r) => lineOf(r, hasCategoryList)), total };
   }
 
   async create(
@@ -273,6 +313,48 @@ export class ProductListsService {
           skipDuplicates: true,
         });
         return count ? touch(tx, productListId, callerId) : current;
+      },
+    );
+  }
+
+  /**
+   * 일괄 담기 — 같은 ID 는 한 번만, 이미 담긴 상품은 건너뛴다. 없거나 다른 BP 의 상품이 하나라도 섞이면 아무것도 담지 않고
+   * 404 다(한 트랜잭션). 새로 담은 것이 없으면 updatedAt 도 그대로다.
+   */
+  addProducts(
+    callerId: number,
+    bp: TargetBpContext,
+    productListId: number,
+    { productIds, updatedAt }: AddProductListProductsDto,
+  ): Promise<AddProductListProductsResponseDto> {
+    const ids = [...new Set(productIds)];
+    return this.write(
+      callerId,
+      bp,
+      productListId,
+      updatedAt,
+      async (tx, bpCodeId, current) => {
+        const found = await tx.product.count({
+          where: { productId: { in: ids }, bpCodeId },
+        });
+        if (found !== ids.length)
+          throw new NotFoundException(PRODUCT_NOT_FOUND);
+        const { count } = await tx.productListItem.createMany({
+          data: ids.map((productId) => ({
+            productListId,
+            productId,
+            createdBy: callerId,
+          })),
+          skipDuplicates: true,
+        });
+        const { updatedAt: next } = count
+          ? await touch(tx, productListId, callerId)
+          : current;
+        return {
+          addedCount: count,
+          skippedCount: ids.length - count,
+          updatedAt: next,
+        };
       },
     );
   }
@@ -407,7 +489,7 @@ export class ProductListsService {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const current = await tx.productList.findFirst({
-        where: { ...editable(bpCodeId), productListId },
+        where: { ...editableList(bpCodeId), productListId },
         select: { updatedAt: true },
       });
       if (!current) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
@@ -417,11 +499,45 @@ export class ProductListsService {
   }
 }
 
-const editable = (bpCodeId: number) => ({
-  bpCodeId,
-  isStandard: false,
-  isDeleted: false,
-});
+/** 담은 상품의 차례 — 최근에 넣은 것이 위 */
+const ITEM_ORDER = [
+  { createdAt: 'desc' },
+  { productId: 'desc' },
+] satisfies Prisma.ProductListItemOrderByWithRelationInput[];
+
+/** 담은 상품 한 줄 — 분류는 이 리스트의 카테고리 리스트에서의 배정만 */
+const itemSelect = (productListId: number) =>
+  ({
+    product: {
+      select: {
+        productId: true,
+        productCode: true,
+        name: true,
+        standardPriceAmount: true,
+        isActive: true,
+        categoryProducts: {
+          where: { category: { categoryList: { productListId } } },
+          select: CATEGORY_SELECT,
+        },
+      },
+    },
+  }) satisfies Prisma.ProductListItemSelect;
+
+function lineOf(
+  {
+    product: { categoryProducts, ...product },
+  }: Prisma.ProductListItemGetPayload<{
+    select: ReturnType<typeof itemSelect>;
+  }>,
+  hasCategoryList: boolean,
+): ProductInProductListDto {
+  const categories = categoriesOf(categoryProducts);
+  return {
+    ...product,
+    categories,
+    isUnassigned: hasCategoryList && !categories.some((c) => c.isUsed),
+  };
+}
 
 /** 리스트의 수정자 · 수정일시를 올린다 — 담은 상품이나 점포만 바뀌어도. */
 function touch(
