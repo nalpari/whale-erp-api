@@ -43,7 +43,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     service = app.get(OrdersService);
-  });
+  }, 30_000);
 
   const newProduct = async (
     name: string,

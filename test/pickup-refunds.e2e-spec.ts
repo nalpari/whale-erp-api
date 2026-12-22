@@ -18,6 +18,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
   let orders: OrdersService;
   let storeOrders: StoreOrdersService;
   let refunds: RefundsService;
+  let scoped: PrismaService;
   let bpCodeId: number;
   let storeId: number;
   let seq = 0;
@@ -67,8 +68,20 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
     prisma = app.get(PrismaService);
     orders = app.get(OrdersService);
     storeOrders = app.get(StoreOrdersService);
+    // 함께 도는 다른 스위트가 남긴 환불을 가져가지 않게 이 스위트의 주문만 보게 한다
+    scoped = prisma.$extends({
+      query: {
+        pickupRefund: {
+          findMany: ({ args, query }) =>
+            query({
+              ...args,
+              where: { AND: [args.where ?? {}, { order: { bpCodeId } }] },
+            }),
+        },
+      },
+    }) as unknown as PrismaService;
     refunds = new RefundsService(
-      prisma,
+      scoped,
       new InicisClient(
         {
           mid: 'M',
@@ -96,7 +109,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
         storeStatusCode: 'OPERATING',
       },
     }));
-  });
+  }, 30_000);
 
   beforeEach(() => {
     calls = [];
@@ -151,7 +164,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
         consentedAt: paidAt,
         paidAt,
         arrivalAt: paidAt,
-        autoCancelAt: paidAt,
+        autoCancelAt: new Date(Date.now() + 15 * MINUTE),
         updatedAt: paidAt,
       },
     });
@@ -481,7 +494,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
 
     it('이니시스는 취소됐는데 저장하지 못했으면 다음에 조회로 맞춘다', async () => {
       jest
-        .spyOn(prisma, '$transaction')
+        .spyOn(scoped, '$transaction')
         .mockRejectedValueOnce(new Error('DB 끊김'));
       expect(await refunds.processDue()).toBe(0);
       jest.restoreAllMocks();
@@ -503,7 +516,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
       });
       replies = { extra: inquiry('0'), refund: canceled };
       jest
-        .spyOn(prisma, '$transaction')
+        .spyOn(scoped, '$transaction')
         .mockRejectedValueOnce(new Error('DB 끊김'));
       expect(await runDue()).toBe(0);
       jest.restoreAllMocks();

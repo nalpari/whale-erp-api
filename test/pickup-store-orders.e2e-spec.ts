@@ -63,7 +63,7 @@ describe('매장 주문 처리 (e2e, DB)', () => {
       ).storeId;
     storeId = await store('픽업 1호점');
     otherStoreId = await store('픽업 2호점');
-  });
+  }, 30_000);
 
   const clearOrders = async () => {
     const order = { bpCodeId };
