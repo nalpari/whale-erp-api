@@ -6,6 +6,7 @@ import {
   ProductStoreDto,
   ProductTabCountsDto,
 } from './product.response.dto';
+import { InUseStoreDto } from './list-in-use.response.dto';
 
 export class CategoryListRefDto {
   categoryListId: number;
@@ -86,7 +87,9 @@ export class ProductListDetailResponseDto {
   priceLists: PriceListOfProductListDto[];
   /** 적용 점포 — 폐점한 점포는 조회만 */
   stores: ProductStoreDto[];
-  /** 지울 수 있는가 — 적용 점포가 있으면 false */
+  /** 쓰는 점포 — 적용 점포 중 폐점 · 삭제하지 않은 것, 이름순. 있으면 활성에서 비활성으로 바꾸기 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다 */
+  inUseStores: InUseStoreDto[];
+  /** 지울 수 있는가 — 쓰는 점포가 있으면 false. 폐점 점포만 남았으면 true */
   isDeletable: boolean;
   createdAt: Date;
   updatedAt: Date;

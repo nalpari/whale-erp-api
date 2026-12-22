@@ -1,8 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
@@ -43,6 +39,7 @@ import {
   tabCounts,
   USED_CATEGORY,
 } from './product-parts';
+import { assertNotInUse, inUseStoresOfProductList } from './list-in-use';
 import { ensureStandardLists } from './standard-lists';
 
 type Tx = Prisma.TransactionClient;
@@ -174,7 +171,10 @@ export class ProductListsService {
       },
     });
     if (!row) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
-    const names = await adminNames(this.prisma, [row.updatedBy]);
+    const [names, inUseStores] = await Promise.all([
+      adminNames(this.prisma, [row.updatedBy]),
+      inUseStoresOfProductList(this.prisma, productListId),
+    ]);
     const products = row.productListItems.map((item) =>
       lineOf(item, row.categoryList !== null),
     );
@@ -199,7 +199,9 @@ export class ProductListsService {
         ],
       })),
       stores: row.storeProductLists.map((m) => m.store),
-      isDeletable: row.storeProductLists.length === 0,
+      inUseStores,
+      // 폐점 점포만 남았으면 지울 수 있다 — 쓰는 점포가 아니다
+      isDeletable: inUseStores.length === 0,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       updatedByName: names.get(row.updatedBy) ?? null,
@@ -287,8 +289,22 @@ export class ProductListsService {
     isActive: boolean,
     updatedAt?: string,
   ): Promise<UpdateProductResponseDto> {
-    return this.write(callerId, bp, productListId, updatedAt, (tx) =>
-      touch(tx, productListId, callerId, { isActive }),
+    return this.write(
+      callerId,
+      bp,
+      productListId,
+      updatedAt,
+      async (tx, _bpCodeId, current) => {
+        // 비활성으로 바꿀 때만 — 이미 비활성이면 다시 꺼도 그대로다
+        if (!isActive && current.isActive) {
+          const stores = await inUseStoresOfProductList(tx, productListId);
+          assertNotInUse(
+            stores,
+            `점포 ${stores.length}곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
+          );
+        }
+        return touch(tx, productListId, callerId, { isActive });
+      },
     );
   }
 
@@ -429,8 +445,12 @@ export class ProductListsService {
   }
 
   /**
-   * 삭제. 적용 점포가 있으면(폐점한 점포도) 막는다. 리스트와 가격 리스트는 지움 표시, 카테고리 리스트는 실제 삭제다
-   * (PL-19 · PL-27). 외래키는 지움 표시를 모르므로 가격 리스트를 가리키는 칸은 여기서 비운다.
+   * 삭제. 쓰는 점포(폐점 · 삭제하지 않은 적용 점포)가 있으면 409 `LIST_IN_USE_BY_STORES` 로 막는다 — 폐점 점포만 남았으면
+   * 지운다(막기는 2026-12-22 사용자 결정). 폐점 점포의 매핑 · 노출 줄은 건드리지 않는다 — 폐점 전 기록이다(PL-3). 리스트는
+   * 지움 표시라 그 행이 계속 가리켜도 외래키에 걸리지 않는다. 리스트와 가격 리스트는 지움 표시, 카테고리 리스트는 실제
+   * 삭제다(PL-19 · PL-27). 외래키는 지움 표시를 모르므로 가격 리스트를 가리키는 칸은 여기서 비운다 — 폐점 점포의 노출 줄만
+   * 예외로, 지운 가격 리스트를 그대로 가리킨다(폐점은 되돌릴 수 없어 다시 쓰이지 않고, 읽는 쪽은 지움 표시를 거른다).
+   * 카테고리 리스트는 실제 삭제라 폐점 점포의 카테고리 설정(`store_category_settings`)도 함께 삭제된다.
    */
   async remove(
     callerId: number,
@@ -443,20 +463,35 @@ export class ProductListsService {
       productListId,
       undefined,
       async (tx, bpCodeId) => {
-        const stores = await tx.storeProductList.findMany({
-          where: { productListId, ...LIVE_STORE },
-          select: { store: { select: { storeStatusCode: true } } },
-        });
-        // 폐점한 점포는 풀 수 없으니 「먼저 빼 주세요」라고 하지 않는다
-        if (stores.length)
-          throw new ConflictException(
-            stores.every((m) => m.store.storeStatusCode === 'CLOSED')
-              ? `폐점한 점포 ${stores.length}개에 적용했던 리스트라 삭제할 수 없습니다. 비활성으로 바꿔 주세요.`
-              : `${stores.length}개 점포가 쓰는 리스트입니다. 적용 점포를 먼저 빼 주세요.`,
-          );
-        // 지운 점포의 매핑 · 노출 줄이 남아 있을 수 있다
-        await resetSchedules(tx, bpCodeId, { productListId }, callerId);
-        await tx.storeProductList.deleteMany({ where: { productListId } });
+        const stores = await inUseStoresOfProductList(tx, productListId);
+        assertNotInUse(
+          stores,
+          `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
+        );
+        // 지운 점포의 매핑 · 노출 줄은 걷는다. 폐점 점포의 것은 기록으로 그대로(PL-3)
+        const notClosed = {
+          productListId,
+          store: { storeStatusCode: { not: 'CLOSED' } },
+        };
+        const storeIds = [
+          ...new Set(
+            [
+              ...(await tx.storeProductList.findMany({
+                where: notClosed,
+                select: { storeId: true },
+              })),
+              ...(await tx.productListSchedule.findMany({
+                where: notClosed,
+                select: { storeId: true },
+              })),
+            ].map((r) => r.storeId),
+          ),
+        ];
+        if (storeIds.length) {
+          const where = { productListId, storeId: { in: storeIds } };
+          await resetSchedules(tx, bpCodeId, where, callerId);
+          await tx.storeProductList.deleteMany({ where });
+        }
 
         await deleteCategories(tx, { categoryList: { productListId } });
         await tx.categoryList.deleteMany({ where: { productListId } });
@@ -483,14 +518,14 @@ export class ProductListsService {
     work: (
       tx: Tx,
       bpCodeId: number,
-      current: { updatedAt: Date },
+      current: { updatedAt: Date; isActive: boolean },
     ) => Promise<T>,
   ): Promise<T> {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const current = await tx.productList.findFirst({
         where: { ...editableList(bpCodeId), productListId },
-        select: { updatedAt: true },
+        select: { updatedAt: true, isActive: true },
       });
       if (!current) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
       assertFresh(current, updatedAt);

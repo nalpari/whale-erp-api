@@ -10,6 +10,10 @@ import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { adminNames } from '../common/admin-names';
 import { dateOnly } from '../common/date-only';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertNotInUse,
+  inUseStoresOfPriceList,
+} from '../products/list-in-use';
 import { PRODUCT_LIST_NOT_FOUND } from '../products/product-lists.service';
 import {
   assertFresh,
@@ -236,7 +240,7 @@ export class PricesService {
     });
     if (!head) throw new NotFoundException(PRICE_LIST_NOT_FOUND);
     const { productListId } = head.productList;
-    const [rows, generalPriceLists] = await Promise.all([
+    const [rows, generalPriceLists, inUseStores] = await Promise.all([
       this.prisma.product.findMany({
         where: { productListItems: { some: { productListId } } },
         orderBy: { productId: 'asc' },
@@ -258,6 +262,7 @@ export class PricesService {
       head.priceListType === 'PROMOTION'
         ? this.generalPriceLists(productListId)
         : [],
+      inUseStoresOfPriceList(this.prisma, priceListId, kstToday()),
     ]);
     const names = await adminNames(this.prisma, [
       head.updatedBy,
@@ -272,6 +277,7 @@ export class PricesService {
         ...store,
         isClosed: storeStatusCode === 'CLOSED',
       })),
+      inUseStores,
       items: rows.map(({ priceListItems: [line], ...product }) => ({
         ...product,
         basePriceAmount: line?.basePriceAmount ?? null,
@@ -394,7 +400,8 @@ export class PricesService {
   }
 
   /**
-   * 삭제 — 지움 표시만 하고 가격 줄과 이력은 남긴다(PL-37). 외래키는 지움 표시를 모르므로 이 리스트를 고른 점포의 선택과 이
+   * 삭제 — 지움 표시만 하고 가격 줄과 이력은 남긴다(PL-37). 쓰는 점포(기본 줄이나 끝나지 않은 기간 줄로 선택한, 폐점 · 삭제하지
+   * 않은 점포)가 있으면 409 `LIST_IN_USE_BY_STORES` 다. 외래키는 지움 표시를 모르므로 남은 선택(폐점 · 삭제 점포, 끝난 기간 줄)과 이
    * 리스트를 기준가격으로 쓰던 프로모션은 여기서 비운다 — 비우지 않으면 지운 가격이 계속 쓰인다.
    */
   async remove(
@@ -404,6 +411,11 @@ export class PricesService {
     updatedAt?: string,
   ): Promise<void> {
     await this.write(callerId, bp, priceListId, updatedAt, async (tx) => {
+      const stores = await inUseStoresOfPriceList(tx, priceListId, kstToday());
+      assertNotInUse(
+        stores,
+        `점포 ${stores.length}곳이 쓰는 가격 리스트라 삭제할 수 없습니다. 점포의 가격 리스트 선택을 먼저 바꿔 주세요.`,
+      );
       const updatedBy = callerId;
       await tx.productListSchedule.updateMany({
         where: { generalPriceListId: priceListId },

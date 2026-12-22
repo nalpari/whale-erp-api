@@ -52,6 +52,7 @@ import {
   ProductListsService,
 } from './product-lists.service';
 import { productIdOf } from './products.controller';
+import { ListInUseConflictResponseDto } from './dto/list-in-use.response.dto';
 
 /**
  * 상품 리스트. 관리자 웹 기초정보관리 「상품 정보 관리」(`/products`)의 둘째 탭이라 경로를 그 아래에 둔다 — 메뉴 권한은 경로의 첫
@@ -138,7 +139,9 @@ export class ProductListsController {
   @Patch(':id/active')
   @MenuPermission('update')
   @ApiConflictResponse({
-    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+    type: ListInUseConflictResponseDto,
+    description:
+      '비활성으로 바꾸는데 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   changeActive(
     @CurrentUser() user: AuthUser,
@@ -233,7 +236,11 @@ export class ProductListsController {
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
-  @ApiConflictResponse({ description: '적용 점포가 있음(폐점한 점포 포함)' })
+  @ApiConflictResponse({
+    type: ListInUseConflictResponseDto,
+    description:
+      '쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 폐점 점포만 남았으면 지운다',
+  })
   remove(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,

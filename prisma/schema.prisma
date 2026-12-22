@@ -4544,7 +4544,7 @@ model ProductList {
   name          String
   /// 활성 여부 — 처음 false. 표준은 늘 true
   isActive      Boolean  @default(false) @map("is_active")
-  /// 삭제 여부 — 점포에 매핑된 리스트는 지울 수 없다(PL-19, 앱 검사)
+  /// 삭제 여부 — 쓰는 점포(폐점 · 삭제하지 않은 적용 점포)가 있는 리스트는 지울 수 없다(2026-12-22 사용자 결정, 앱 검사)
   isDeleted     Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

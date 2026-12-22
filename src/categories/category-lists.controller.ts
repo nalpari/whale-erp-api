@@ -44,6 +44,7 @@ import {
   CreateCategoryListResponseDto,
   SaveCategoryResponseDto,
 } from './dto/category.response.dto';
+import { ListInUseConflictResponseDto } from '../products/dto/list-in-use.response.dto';
 
 /**
  * 표준 카테고리 트리와 카테고리 리스트. 관리자 웹 기초정보관리 「카테고리 정보 관리」(`/categories`)의 두 탭이 쓴다.
@@ -143,7 +144,9 @@ export class CategoryListsController {
   @Put(':id')
   @MenuPermission('update')
   @ApiConflictResponse({
-    description: '이미 있는 리스트명 · 그 사이 다른 관리자가 고침',
+    type: ListInUseConflictResponseDto,
+    description:
+      '미사용으로 바꾸는데 연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)',
   })
   update(
     @CurrentUser() user: AuthUser,
@@ -160,7 +163,9 @@ export class CategoryListsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
   @ApiConflictResponse({
-    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+    type: ListInUseConflictResponseDto,
+    description:
+      '연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   remove(
     @CurrentUser() user: AuthUser,

@@ -21629,7 +21629,14 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "적용 점포가 있음(폐점한 점포 포함)"
+            "description": "쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 폐점 점포만 남았으면 지운다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -21880,7 +21887,14 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+            "description": "비활성으로 바꾸는데 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -23165,7 +23179,14 @@
             "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "이미 있는 리스트명 · 그 사이 다른 관리자가 고침"
+            "description": "미사용으로 바꾸는데 연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -23226,7 +23247,14 @@
             "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+            "description": "연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -24143,7 +24171,14 @@
             "description": "없거나 지운 가격 리스트 · 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+            "description": "기본 줄이나 끝나지 않은 기간 줄로 선택한 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -47720,6 +47755,38 @@
           "storeTypeCode"
         ]
       },
+      "InUseStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "storeCode": {
+            "type": "string",
+            "example": "ST000001"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storeTypeCode": {
+            "type": "string",
+            "description": "공통코드 STORE_TYPE",
+            "example": "DIRECT"
+          },
+          "storeStatusCode": {
+            "type": "string",
+            "description": "공통코드 STORE_STATUS — 폐점은 오지 않는다",
+            "example": "OPERATING"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeCode",
+          "name",
+          "storeTypeCode",
+          "storeStatusCode"
+        ]
+      },
       "ProductListDetailResponseDto": {
         "type": "object",
         "properties": {
@@ -47770,9 +47837,16 @@
               "$ref": "#/components/schemas/ProductStoreDto"
             }
           },
+          "inUseStores": {
+            "description": "쓰는 점포 — 적용 점포 중 폐점 · 삭제하지 않은 것, 이름순. 있으면 활성에서 비활성으로 바꾸기 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          },
           "isDeletable": {
             "type": "boolean",
-            "description": "지울 수 있는가 — 적용 점포가 있으면 false"
+            "description": "지울 수 있는가 — 쓰는 점포가 있으면 false. 폐점 점포만 남았으면 true"
           },
           "createdAt": {
             "format": "date-time",
@@ -47797,6 +47871,7 @@
           "categoryList",
           "priceLists",
           "stores",
+          "inUseStores",
           "isDeletable",
           "createdAt",
           "updatedAt",
@@ -47883,6 +47958,37 @@
         },
         "required": [
           "updatedAt"
+        ]
+      },
+      "ListInUseConflictResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "쓰는 점포가 있을 때만",
+            "example": "LIST_IN_USE_BY_STORES"
+          },
+          "stores": {
+            "description": "쓰는 점포 — 이름순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "AddProductListProductsDto": {
@@ -49369,6 +49475,13 @@
               "$ref": "#/components/schemas/CategoryPoolProductDto"
             }
           },
+          "inUseStores": {
+            "description": "쓰는 점포 — 연결된 상품 리스트를 적용한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 사용에서 미사용으로 바꾸는 저장 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다. 표준 카테고리는 늘 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string",
@@ -49387,6 +49500,7 @@
           "productList",
           "categories",
           "products",
+          "inUseStores",
           "updatedAt",
           "updatedByName"
         ]
@@ -50155,6 +50269,13 @@
               "$ref": "#/components/schemas/PriceStoreDto"
             }
           },
+          "inUseStores": {
+            "description": "쓰는 점포 — 기본 줄이나 적용 기간이 끝나지 않은 기간 줄로 이 리스트를 선택한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          },
           "items": {
             "description": "상품 리스트에 담은 상품 전부 — 먼저 등록한 상품이 위",
             "type": "array",
@@ -50202,6 +50323,7 @@
           "referencePriceListId",
           "isEditable",
           "stores",
+          "inUseStores",
           "items",
           "generalPriceLists",
           "priceListId",
