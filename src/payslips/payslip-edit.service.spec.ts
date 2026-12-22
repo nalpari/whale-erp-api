@@ -1637,7 +1637,7 @@ describe('PayslipEditService', () => {
         response: {
           code: 'NEGATIVE_DEDUCTION_TOTAL',
           message:
-            '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+            '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
           payslipIds: [40],
         },
       });
@@ -4036,7 +4036,7 @@ describe('PayslipEditService', () => {
               response: {
                 code: 'NEGATIVE_DEDUCTION_TOTAL',
                 message:
-                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다(고용 형태가 바뀐 구간을 합치면서 3.3% 원천징수를 미입력으로 되돌려 공제가 줄었습니다). 그 명세서의 정산 환급을 확인해 주세요.',
+                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다(고용 형태가 바뀐 구간을 합치면서 3.3% 원천징수를 미입력으로 되돌려 공제가 줄었습니다). 그 명세서의 정산 환급을 확인해 주세요.',
                 payslipIds: [39],
               },
             });
@@ -4067,7 +4067,7 @@ describe('PayslipEditService', () => {
               response: {
                 code: 'NEGATIVE_DEDUCTION_TOTAL',
                 message:
-                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
                 payslipIds: [39],
               },
             });
@@ -4505,7 +4505,7 @@ describe('PayslipEditService', () => {
             await expect(recalculate()).rejects.toMatchObject({
               response: {
                 code: 'NEGATIVE_DEDUCTION_TOTAL',
-                message: `10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
+                message: `10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
                 payslipIds: [40],
               },
             });
@@ -4558,7 +4558,7 @@ describe('PayslipEditService', () => {
             response: {
               code: 'NEGATIVE_DEDUCTION_TOTAL',
               message:
-                '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+                '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
               payslipIds: [40],
             },
           });
@@ -4618,7 +4618,7 @@ describe('PayslipEditService', () => {
             await expect(recalculate()).rejects.toMatchObject({
               response: {
                 code: 'NEGATIVE_DEDUCTION_TOTAL',
-                message: `10월 · 정직원(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
+                message: `10월 · 정직원(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
                 payslipIds: [40],
               },
             });

@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-22
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 3: 다시 계산 공제액계 음수 400 문장을 「0원보다 작아 다시 계산할 수 없습니다」로(이미 음수로 저장된 장도 다시 계산 탓으로 읽히지 않게), openapi 설명에 이유는 공제가 실제로 줄었을 때만 붙는다고 명시.
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 2: 고용 형태 변경 이유 문장은 바뀌기 전 보이던 공제 합이 바뀐 뒤 보이는 공제 합보다 클 때만 붙인다(삭제되는 3.3% 줄과 다시 보이는 소득세 · 지방소득세를 함께 셈).
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강: 다시 계산 공제액계 음수 400 의 이유 문장은 형태가 바뀌며 삭제되거나 숨겨진 원천징수 · 소득세 줄, 또는 늘린 이웃 장에서 되돌린 3.3% 줄에 금액이 있었을 때만 붙인다(0원이면 붙이지 않음).
 * **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속(S-LXEEFW 예외, 2026-12-22 재영): `POST /payslips/:id/recalculate` 가 공제액계 음수로 되돌릴 때 400 `NEGATIVE_DEDUCTION_TOTAL` 문장에 처음 걸린 장(저장된 고용 형태 · 기간)과, 3.3% 원천징수 구성이 달라진 탓(3.3% 켠 채 형태 변경 · 늘린 이웃 장의 3.3% 되돌림)이면 그 이유, 본문 `payslipIds`. openapi 의 임시저장 · 다시 계산 · 합계로 나눠 넣기 400 설명에 `NEGATIVE_*` 코드 추가. 마이그레이션 없음.

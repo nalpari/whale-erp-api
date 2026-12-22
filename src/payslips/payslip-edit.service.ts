@@ -1324,7 +1324,7 @@ export class PayslipEditService {
         () =>
           badRequest(
             'NEGATIVE_DEDUCTION_TOTAL',
-            `${splitLabel(current.periodStartDate, current.periodEndDate, current.employmentType)} 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다${
+            `${splitLabel(current.periodStartDate, current.periodEndDate, current.employmentType)} 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다${
               typeChanged && withholdingLost()
                 ? '(고용 형태가 바뀌어 3.3% 원천징수 구성이 달라지면서 공제가 줄었습니다)'
                 : withholdingReset
