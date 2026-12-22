@@ -15,6 +15,7 @@ CREATE TABLE "pickup_store_devices" (
     "store_id" INTEGER NOT NULL,
     "device_uid" UUID NOT NULL,
     "last_run_uid" UUID NOT NULL,
+    "ended_run_uids" UUID[] NOT NULL DEFAULT '{}',
     "last_heartbeat_at" TIMESTAMPTZ(3) NOT NULL,
     "closed_at" TIMESTAMPTZ(3),
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT now(),

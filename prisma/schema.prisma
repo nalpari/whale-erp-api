@@ -2520,6 +2520,8 @@ model PickupStoreDevice {
   deviceUid       String    @map("device_uid") @db.Uuid
   /// 마지막 실행 ID — 로그인할 때마다 새로 만든다. 다르면 다시 켠 것이다
   lastRunUid      String    @map("last_run_uid") @db.Uuid
+  /// 끝난 실행 ID(최근 20개, 오래된 것부터) — 다시 로그인한 뒤 늦게 온 옛 실행의 요청을 가려 무시한다
+  endedRunUids    String[]  @default([]) @map("ended_run_uids") @db.Uuid
   /// 마지막 연결 신호
   lastHeartbeatAt DateTime  @map("last_heartbeat_at") @db.Timestamptz(3)
   /// 로그아웃 · 종료를 알린 시각. 새 실행의 신호가 오면 비운다

@@ -265,6 +265,21 @@ describe('주문받기와 미접수 자동 취소 (e2e, DB)', () => {
       });
     });
 
+    it('한 대가 종료하면 점포의 마지막 신호는 남은 PC 의 것이다', async () => {
+      const [a, b] = [pc(), pc()];
+      await acceptance.heartbeat(storeId, b);
+      await turnOn();
+      await silent(40 * SECOND, b.deviceUid);
+      await acceptance.heartbeat(storeId, a);
+      expect(await acceptance.close(storeId, a)).toMatchObject({
+        isAcceptingOrders: true,
+      });
+      // 남은 PC 의 신호가 30초를 넘었으므로 주문 · 결제가 막혀야 한다
+      expect((await settingOf()).lastHeartbeatAt!.getTime()).toBeLessThan(
+        Date.now() - 30 * SECOND,
+      );
+    });
+
     it('대문자로 온 ID 도 같은 PC · 같은 실행으로 본다', async () => {
       const device = pc();
       const upper = {
@@ -335,6 +350,67 @@ describe('주문받기와 미접수 자동 취소 (e2e, DB)', () => {
       expect(
         await prisma.pickupStoreDevice.findFirstOrThrow({ where: { storeId } }),
       ).toMatchObject({ closedAt: expect.any(Date) as Date });
+    });
+
+    it('새로 로그인한 뒤 늦게 온 앞 실행의 신호 · 켜기는 무시한다', async () => {
+      const before = pc();
+      await acceptance.heartbeat(storeId, before);
+      await acceptance.close(storeId, before);
+      const now = { ...before, runUid: randomUUID() };
+      await acceptance.heartbeat(storeId, now);
+      // 꺼 둔 점포를 켜지 않는다
+      expect(
+        await acceptance.setAccepting(storeId, before, true),
+      ).toMatchObject({ isAcceptingOrders: false });
+      await acceptance.setAccepting(storeId, now, true);
+      // 영업 중인 점포를 끄지 않는다
+      for (const device of [before, now])
+        expect(await acceptance.heartbeat(storeId, device)).toMatchObject({
+          isAcceptingOrders: true,
+        });
+    });
+
+    it('연달아 다시 로그인해도 늦게 온 옛 실행의 신호가 지금 실행을 밀어내지 않는다', async () => {
+      const first = pc();
+      await acceptance.heartbeat(storeId, first);
+      await acceptance.close(storeId, first);
+      const second = { ...first, runUid: randomUUID() };
+      await acceptance.heartbeat(storeId, second);
+      const now = { ...first, runUid: randomUUID() };
+      await acceptance.heartbeat(storeId, now);
+      await acceptance.setAccepting(storeId, now, true);
+      for (const device of [first, second, now])
+        expect(await acceptance.heartbeat(storeId, device)).toMatchObject({
+          isAcceptingOrders: true,
+        });
+    });
+
+    it('첫 신호보다 먼저 온 종료 알림 뒤의 늦은 신호는 그 PC 를 되살리지 않는다', async () => {
+      const [a, b] = [pc(), pc()];
+      await acceptance.heartbeat(storeId, b);
+      await turnOn();
+      const known = { ...b, runUid: randomUUID() };
+      await acceptance.close(storeId, a);
+      await acceptance.close(storeId, known); // 이미 PC 가 있는데 모르는 실행
+      for (const device of [a, known]) {
+        await acceptance.heartbeat(storeId, device);
+        await acceptance.setAccepting(storeId, device, true);
+      }
+      expect(await settingOf()).toMatchObject({ isAcceptingOrders: true });
+      expect(await acceptance.close(storeId, b)).toMatchObject({
+        isAcceptingOrders: false,
+      });
+    });
+
+    it('끝난 실행은 최근 20개까지만 기억한다', async () => {
+      const device = pc();
+      const runs = Array.from({ length: 25 }, () => randomUUID());
+      for (const runUid of runs)
+        await acceptance.heartbeat(storeId, { ...device, runUid });
+      const { endedRunUids } = await prisma.pickupStoreDevice.findFirstOrThrow({
+        where: { storeId },
+      });
+      expect(endedRunUids).toEqual(runs.slice(4, 24));
     });
 
     it('끊김 검사 · 신호 · 켜기가 겹쳐도 신호가 오는 점포는 켜져 있다', async () => {
@@ -518,7 +594,23 @@ describe('주문받기와 미접수 자동 취소 (e2e, DB)', () => {
       });
     });
 
-    it('이미 꺼져 있으면 횟수만 세고 이유를 바꾸지 않는다', async () => {
+    it('연결이 끊긴 동안 2건이 취소되면, 신호가 돌아와도 사람이 켤 때까지 OFF 다', async () => {
+      const [{ deviceUid, lastRunUid }] =
+        await prisma.pickupStoreDevice.findMany({ where: { storeId } });
+      await silent(MINUTE + SECOND);
+      await acceptance.turnOffDisconnected();
+      await expire();
+      expect((await settingOf()).autoOffReason).toBe('DISCONNECTED');
+      await expire();
+      expect(
+        await acceptance.heartbeat(storeId, { deviceUid, runUid: lastRunUid }),
+      ).toMatchObject({
+        isAcceptingOrders: false,
+        autoOffReason: 'UNACCEPTED_STREAK',
+      });
+    });
+
+    it('사람이 꺼 두었으면 횟수만 세고 이유를 바꾸지 않는다', async () => {
       await turnOff();
       await expire();
       await expire();
