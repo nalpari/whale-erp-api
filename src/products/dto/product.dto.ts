@@ -7,14 +7,15 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsDefined,
   IsEnum,
   IsInt,
   IsObject,
   IsOptional,
   Max,
   Min,
+  ValidateBy,
   ValidateIf,
+  type ValidationArguments,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -111,14 +112,8 @@ export class ListProductsQueryDto extends ListBaseInfoQueryDto {
   @IsBoolean()
   unassignedOnly?: boolean;
 
-  /** 상품 리스트 ID — 주면 각 줄에 그 리스트에 담겨 있는지(isInProductList)를 싣는다. 없거나 다른 BP · 표준 상품 리스트면 404 */
-  @ValidateIf(
-    (o: ListProductsQueryDto) =>
-      o.productListId !== undefined || o.excludeInProductList === true,
-  )
-  @IsDefined({
-    message: 'excludeInProductList 는 productListId 와 함께 보내 주세요.',
-  })
+  /** 상품 리스트 ID — 주면 각 줄에 그 리스트에 담겨 있는지(isInProductList)를 싣는다. 없거나 지웠거나 다른 BP · 표준 상품 리스트면 404 */
+  @IsOptional()
   @Type(() => Number)
   @IsId()
   productListId?: number;
@@ -127,6 +122,19 @@ export class ListProductsQueryDto extends ListBaseInfoQueryDto {
   @IsOptional()
   @Transform(toBoolean)
   @IsBoolean()
+  @ValidateBy(
+    {
+      name: 'withProductListId',
+      validator: {
+        validate: (value: unknown, { object }: ValidationArguments) =>
+          value !== true ||
+          (object as ListProductsQueryDto).productListId !== undefined,
+      },
+    },
+    {
+      message: 'excludeInProductList 는 productListId 와 함께 보내 주세요.',
+    },
+  )
   excludeInProductList?: boolean;
 }
 

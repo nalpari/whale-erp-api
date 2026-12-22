@@ -22155,7 +22155,7 @@
             "name": "productListId",
             "required": false,
             "in": "query",
-            "description": "상품 리스트 ID — 주면 각 줄에 그 리스트에 담겨 있는지(isInProductList)를 싣는다. 없거나 다른 BP · 표준 상품 리스트면 404",
+            "description": "상품 리스트 ID — 주면 각 줄에 그 리스트에 담겨 있는지(isInProductList)를 싣는다. 없거나 지웠거나 다른 BP · 표준 상품 리스트면 404",
             "schema": {
               "type": "number"
             }
