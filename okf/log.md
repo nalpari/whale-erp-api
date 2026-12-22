@@ -1,6 +1,14 @@
 # Directory Update Log
 
 ## 2026-12-22
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 합계로 나눠 넣기 400 조건을 「몫을 넣은 뒤 공제액계가 0원보다 작은 장」으로.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 이웃 장 3.3% 되돌림은 3.3% 적용 중인 장의 입력된 줄만이라고 명시. openapi 합계로 나눠 넣기 400 설명을 「나눠 넣은 뒤 공제액계가 0원보다 작은 장」으로.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 다시 계산 400 의 이유 문장을 생략하는 기준을 3.3% 설정이 아닌 실제 공제액 비교로 설명.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: `NEGATIVE_DEDUCTION_TOTAL` 은 임시저장 · 다시 계산 · 합계로 나눠 넣기가 검사와 코드를 함께 쓰고 문장은 기능마다 다르다고 명시.
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 3: 다시 계산 공제액계 음수 400 문장을 「0원보다 작아 다시 계산할 수 없습니다」로(이미 음수로 저장된 장도 다시 계산 탓으로 읽히지 않게), openapi 설명에 이유는 공제가 실제로 줄었을 때만 붙는다고 명시.
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 2: 고용 형태 변경 이유 문장은 바뀌기 전 보이던 공제 합이 바뀐 뒤 보이는 공제 합보다 클 때만 붙인다(삭제되는 3.3% 줄과 다시 보이는 소득세 · 지방소득세를 함께 셈).
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강: 다시 계산 공제액계 음수 400 의 이유 문장은 형태가 바뀌며 삭제되거나 숨겨진 원천징수 · 소득세 줄, 또는 늘린 이웃 장에서 되돌린 3.3% 줄에 금액이 있었을 때만 붙인다(0원이면 붙이지 않음).
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속(S-LXEEFW 예외, 2026-12-22 재영): `POST /payslips/:id/recalculate` 가 공제액계 음수로 되돌릴 때 400 `NEGATIVE_DEDUCTION_TOTAL` 문장에 처음 걸린 장(저장된 고용 형태 · 기간)과, 3.3% 원천징수 구성이 달라진 탓(3.3% 켠 채 형태 변경 · 늘린 이웃 장의 3.3% 되돌림)이면 그 이유, 본문 `payslipIds`. openapi 의 임시저장 · 다시 계산 · 합계로 나눠 넣기 400 설명에 `NEGATIVE_*` 코드 추가. 마이그레이션 없음.
 * **Update**: [Products and product lists](/api/products.md) — 관리자 웹 상품 리스트 상세 요청: `POST /products/lists/:id/products`(일괄 담기 `{ productIds 1~500, updatedAt? }` → 201 `{ addedCount, skippedCount, updatedAt }`, 같은 ID 는 한 번, 담긴 상품은 건너뜀, 없거나 다른 BP 의 상품이 섞이면 전체 404 · 한 트랜잭션), `GET /products/lists/:id/products`(담은 상품 쪽 조회 — 상세 `products` 와 같은 줄 · 차례, `keyword` · `unassignedOnly` · `pageSize` 10 · 50 · 100), `GET /products` 에 `productListId`(`isInProductList`) · `excludeInProductList`(담긴 상품을 빼고 `total` 도 뺀 수). 상세에 `productCount` · `unassignedCount` 를 더하고 `products` 는 deprecated — api → front → `products` 제거 순으로 배포. 마이그레이션 없음.
 * **Creation**: [Pickup order acceptance and auto-cancel](/api/pickup-store-acceptance.md) — 주문받기 · 연결 신호 · 미접수 자동 취소와 매장 PC 표(`20261222095738_team3_pickup_store_devices`).
 
