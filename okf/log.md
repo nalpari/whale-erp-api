@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-22
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 합계로 나눠 넣기 400 조건을 「몫을 넣은 뒤 공제액계가 0원보다 작은 장」으로.
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 이웃 장 3.3% 되돌림은 3.3% 적용 중인 장의 입력된 줄만이라고 명시. openapi 합계로 나눠 넣기 400 설명을 「나눠 넣은 뒤 공제액계가 0원보다 작은 장」으로.
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 다시 계산 400 의 이유 문장을 생략하는 기준을 3.3% 설정이 아닌 실제 공제액 비교로 설명.
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: `NEGATIVE_DEDUCTION_TOTAL` 은 임시저장 · 다시 계산 · 합계로 나눠 넣기가 검사와 코드를 함께 쓰고 문장은 기능마다 다르다고 명시.
