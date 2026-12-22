@@ -235,6 +235,7 @@ Write concepts that explain consequences and traps, not ones that mirror config 
 - 문구를 하나 고치면 같은 모양의 형제 문구(데모 · 목업 · okf 문서)도 함께 맞춘다.
 - **PR 에서 반드시 확인한다.** PR 을 올리면 「PR 규칙 검사」(`.github/workflows/pr-rules.yml`)의 「문구 규칙」이 이 PR 이 새로 넣은 줄을 검사하고, 표의 말이 있으면 실패한다. 실패한 줄과 대신 쓸 말은 PR 「Files changed」의 그 줄과 검사 요약에 표시된다. 자동 리뷰(pr-agent)도 같은 기준으로 짚는다.
 - 올리기 전에 `node .github/scripts/wording-check.mjs` 로 미리 확인한다(`origin/main` 과 비교).
+- 검사는 표의 말 가운데 다른 뜻과 글자가 겹치지 않는 것만 잡는다. 「둔 · 둬 · 찍은 · 가요(알림)」는 검사하지 않으니 리뷰에서 확인한다.
 - 옛 문구를 그대로 인용해야 하는 줄만 줄 끝(주석도 된다)에 `wording-check-ignore` 를 붙인다. 리뷰에서 이유를 확인한다.
 - 표를 고치면 검사 목록(`.github/scripts/wording-check.mjs` 의 `RULES`)과 다른 whale-erp 저장소(front · staff · api · pickup · pickup-app)도 함께 고친다.
 

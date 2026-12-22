@@ -160,3 +160,8 @@ test("템플릿 문자열에 넣은 스크립트의 줄 주석은 주석으로 �
   assert.deepEqual(rows.slice(1, 4).flatMap((r) => findBanned(r)), []);
   assert.equal(findBanned(rows[4]).length, 1);
 });
+
+test("표의 기본형 두다 · 남다 · 짜기도 찾고 남다른 은 넘어간다", () => {
+  for (const w of ["그대로 두다", "기록이 남다", "근무표 짜기"]) assert.equal(findBanned(w).length, 1, w);
+  assert.equal(findBanned("남다른 맛").length, 0);
+});
