@@ -7,6 +7,7 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsDefined,
   IsEnum,
   IsInt,
   IsObject,
@@ -109,6 +110,24 @@ export class ListProductsQueryDto extends ListBaseInfoQueryDto {
   @Transform(toBoolean)
   @IsBoolean()
   unassignedOnly?: boolean;
+
+  /** 상품 리스트 ID — 주면 각 줄에 그 리스트에 담겨 있는지(isInProductList)를 싣는다. 없거나 다른 BP · 표준 상품 리스트면 404 */
+  @ValidateIf(
+    (o: ListProductsQueryDto) =>
+      o.productListId !== undefined || o.excludeInProductList === true,
+  )
+  @IsDefined({
+    message: 'excludeInProductList 는 productListId 와 함께 보내 주세요.',
+  })
+  @Type(() => Number)
+  @IsId()
+  productListId?: number;
+
+  /** true 면 productListId 의 리스트에 이미 담긴 상품을 빼고 total 도 뺀 수로 센다 — productListId 없이는 400 */
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  excludeInProductList?: boolean;
 }
 
 /** 옵션 묶음 안의 옵션 한 줄. 화면의 빈 줄은 보내지 않는다. */

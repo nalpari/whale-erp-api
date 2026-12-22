@@ -31,15 +31,19 @@ import {
 import { ChangeActiveDto } from '../base-info/base-info.dto';
 import { parseRouteId } from '../common/route-id';
 import {
+  AddProductListProductsDto,
   CreateProductListDto,
+  ListProductListProductsQueryDto,
   ListProductListsQueryDto,
   UpdateProductListDto,
   UpdateProductListStoresDto,
 } from './dto/product-list.dto';
 import {
+  AddProductListProductsResponseDto,
   CreateProductListResponseDto,
   ProductListDetailResponseDto,
   ProductListPageResponseDto,
+  ProductListProductPageResponseDto,
 } from './dto/product-list.response.dto';
 import { ScreenUpdatedAtQueryDto } from './dto/product.dto';
 import { UpdateProductResponseDto } from './dto/product.response.dto';
@@ -95,6 +99,18 @@ export class ProductListsController {
     return this.lists.detail(user.id, bp, listIdOf(rawId));
   }
 
+  /** 담은 상품 쪽 조회 — 줄은 상세의 products 와 같다. 최근에 넣은 것이 위, 한 쪽 10 · 50 · 100건 */
+  @Get(':id/products')
+  @MenuPermission('read')
+  products(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Query() query: ListProductListProductsQueryDto,
+  ): Promise<ProductListProductPageResponseDto> {
+    return this.lists.products(user.id, bp, listIdOf(rawId), query);
+  }
+
   /** 등록 — 이름만 받아 비활성으로 만든다. 상품과 점포는 상세에서 넣는다. */
   @Post()
   @MenuPermission('create')
@@ -138,6 +154,21 @@ export class ProductListsController {
       body.isActive,
       updatedAt,
     );
+  }
+
+  /** 상품 일괄 담기 — 이미 담긴 상품은 건너뛴다. 없거나 다른 BP 의 상품이 섞이면 하나도 담지 않는다(404). */
+  @Post(':id/products')
+  @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
+  addProducts(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Body() body: AddProductListProductsDto,
+  ): Promise<AddProductListProductsResponseDto> {
+    return this.lists.addProducts(user.id, bp, listIdOf(rawId), body);
   }
 
   /** 상품 담기. 이미 담겨 있으면 그대로다. */
