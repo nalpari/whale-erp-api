@@ -1199,6 +1199,8 @@ export class PayslipEditService {
           }),
         },
       });
+    // 형태가 바뀌기 전 줄 — 바꾸며 지우거나 숨긴 공제 줄이 실제로 공제를 줄였는지 본다(공제액계 음수 400 의 이유 문장)
+    const before = typeChanged ? await this.lines(tx, payslipId) : [];
     const withholdingChanges = typeChanged
       ? await this.matchWithholdingLines(tx, payslipId, sheet)
       : [];
@@ -1212,7 +1214,7 @@ export class PayslipEditService {
     await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
     const changes: string[] = [];
     const lines: Line[] = [];
-    // 늘린 이웃 장의 3.3% 줄을 미입력으로 되돌렸는지 — 공제액계 음수 400 의 이유 문장에 쓴다
+    // 늘린 이웃 장의 3.3% 줄 가운데 0원이 아닌 줄을 미입력(0)으로 되돌렸는지 — 공제액계 음수 400 의 이유 문장에 쓴다
     let withholdingReset = false;
     const contract = await tx.contract.findUnique({
       where: { contractId: sheet.contractId },
@@ -1241,7 +1243,7 @@ export class PayslipEditService {
         });
         changes.push(`${l.itemName} ${won(amountOf(l))} → ${won(null)}`);
         lines.push({ ...l, ...next });
-        withholdingReset = true;
+        if ((amountOf(l) ?? 0) > 0) withholdingReset = true;
         continue;
       }
       const code = calculatedCodeOf(l);
@@ -1291,22 +1293,41 @@ export class PayslipEditService {
         );
       lines.push(after);
     }
+    const insurance = await payslipInsurance(tx, sheet);
+    // 형태가 바뀌며 지우거나(정직원 — 3.3% 줄) 숨긴(3.3% 켬 — 소득세 · 지방소득세) 공제 줄의 바뀌기 전 금액 합. 0원보다 커야 원천징수
+    // 구성이 바뀐 탓이다 — 4대보험 표시는 두 쪽 모두 새 값으로 봐서 원천징수 몫만 가린다
+    const withholdingLost = () => {
+      const shown = new Set(
+        lines
+          .filter((l) => isShown(l, sheet.isWithholdingApplied, insurance))
+          .map((l) => l.payslipItemId),
+      );
+      return (
+        before
+          .filter(
+            (l) =>
+              l.itemCategory !== 'EARNING' &&
+              isShown(l, current.isWithholdingApplied, insurance) &&
+              !shown.has(l.payslipItemId),
+          )
+          .reduce((sum, l) => sum + (amountOf(l) ?? 0), 0) > 0
+      );
+    };
     await tx.payslip.update({
       where: { payslipId },
       data: totalsOf(
         lines,
         sheet.isWithholdingApplied,
-        await payslipInsurance(tx, sheet),
+        insurance,
         // 이 장(누른 장 · 함께 다시 계산한 같은 달 장)의 공제액계가 0원 밑이면 어느 장인지와, 고용 형태가 바뀌어 원천징수 구성이 달라진
         // 탓이면 그 이유도 알린다(S-LXEEFW 예외, 2026-12-22 재영). 다시 계산 전체가 되돌아가므로 장 이름은 저장된 기간 · 형태(current) —
-        // 화면에서 그 장을 찾을 수 있게. 이유는 3.3% 가 켜진 채로 형태가 바뀌었거나(소득세 · 지방소득세가 숨거나 3.3% 줄이 빠짐) 늘린
-        // 이웃 장의 3.3% 줄을 미입력으로 되돌렸을 때만 — 3.3% 가 꺼진 채 바뀌면 보이는 공제가 그대로다. 처음 걸린 장에서 멈춘다
+        // 화면에서 그 장을 찾을 수 있게. 이유는 형태가 바뀌며 지우거나 숨긴 원천징수 · 소득세 줄(withholdingLost)이나 늘린 이웃 장에서
+        // 미입력으로 되돌린 3.3% 줄에 금액이 있었을 때만 — 3.3% 가 꺼진 채 바뀌거나 그 줄이 0원이면 공제가 그대로다. 처음 걸린 장에서 멈춘다
         () =>
           badRequest(
             'NEGATIVE_DEDUCTION_TOTAL',
             `${splitLabel(current.periodStartDate, current.periodEndDate, current.employmentType)} 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다${
-              typeChanged &&
-              (current.isWithholdingApplied || sheet.isWithholdingApplied)
+              typeChanged && withholdingLost()
                 ? '(고용 형태가 바뀌어 3.3% 원천징수 구성이 달라지면서 공제가 줄었습니다)'
                 : withholdingReset
                   ? '(고용 형태가 바뀐 구간을 합치면서 3.3% 원천징수를 미입력으로 되돌려 공제가 줄었습니다)'
