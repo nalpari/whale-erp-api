@@ -13,14 +13,15 @@ import { extname, basename } from "node:path";
 
 /** [찾을 말, 대신 쓸 말] — AGENTS.md 「문구」 표와 같은 순서 */
 export const RULES = [
-  [/고르(?:세요|십시오|면|는|기|고|며|게 하)|고릅니다|고른|골라/g, "선택하다 · 선택하세요 · 선택한 · 선택하면"],
+  [/고르(?:다|세요|십시오|시|면|는|기|고|며|게 하)|고를 |고릅니다|고른|골라/g, "선택하다 · 선택하세요 · 선택한 · 선택하면"],
   [/둡니다|두세요|둘게요|두었습니다|둔다|둬야|둬서/g, "유지됩니다 · 설정합니다 · 표시합니다 · 넣습니다(뜻에 맞게)"],
-  [/남으며|남습니다|남아요|남는다|남아 /g, "저장됩니다 · 기록됩니다"],
+  [/남으며|남습니다|남아요|남는다|남아(?=[\s.,!?]|$)/g, "저장됩니다 · 기록됩니다"],
   [/빠집니다|빠져요|빠진|빠뜨린/g, "제외됩니다 · 누락된"],
   [/지웁니다/g, "삭제됩니다 · 해제됩니다"],
   [/적어요|적습니다|적으세요/g, "입력합니다"],
   [/담는|담습니다|담아/g, "포함하는 · 포함합니다"],
   [/고쳐요/g, "수정합니다"],
+  [/섭니다/g, "표시됩니다 · 배치됩니다(뜻에 맞게)"],
   [/하나도 없/g, "없"],
   [/바뀌지 않습니다/g, "변경되지 않습니다"],
 ];
@@ -30,6 +31,8 @@ const IGNORE_MARK = "wording-check-ignore";
 const SKIP_PATH = [
   /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$/,
   /(^|\/)docs\/raw\//,
+  /(^|\/)\.claude\//, // 에이전트 지침 · 스킬 — AGENTS.md 와 같은 성격
+  /(^|\/)docs\/demo\/(?!src\/).*\.(html|js)$/, // build.mjs 가 만든 데모 — 원본 docs/demo/src 만 본다
   /(^|\/)\.github\/scripts\/wording-check(\.test)?\.mjs$/,
   /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|pubspec\.lock)$/,
   /\.(test|spec)\.[cm]?[jt]sx?$/,
@@ -62,6 +65,17 @@ const COMMENTS = {
  * 정규식 리터럴 · 템플릿 문자열 안 ${} 처럼 드문 경우는 다루지 않는다(검사가 한두 줄 더 보거나 덜 볼 뿐이다).
  */
 export function stripComments(text, ext) {
+  if (ext === ".html") {
+    // <script> 안은 JS 주석 문법, 그 밖은 <!-- --> 만 주석이다
+    const outside = stripComments(text.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (m, a, body, b) => a + body.replace(/[^\n]/g, " ") + b), ".xml");
+    const inside = text.split("\n").map(() => "");
+    for (const m of text.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi)) {
+      const start = text.slice(0, m.index + m[1].length).split("\n").length - 1;
+      const firstCol = m.index + m[1].length - (text.lastIndexOf("\n", m.index + m[1].length - 1) + 1);
+      stripComments(m[2], ".js").forEach((row, k) => { inside[start + k] = (k === 0 ? " ".repeat(firstCol) : "") + row; });
+    }
+    return outside.map((row, i) => (inside[i] ? row + " " + inside[i] : row));
+  }
   const syntax = COMMENTS[ext];
   if (!syntax) return text.split("\n");
   const hashIsComment = syntax.line.includes("#");
@@ -105,8 +119,8 @@ export function stripComments(text, ext) {
   return out.split("\n");
 }
 
-/** 개발자만 보는 로그 줄 — 화면에 나오지 않는다 */
-const DEV_LOG = /\bconsole\.(?:log|warn|error|info|debug)\(|\b(?:debugPrint|print|log)\(/;
+/** 개발자만 보는 로그 줄 — 화면에 나오지 않는다. print · log 는 줄 처음일 때만(Math.log 등은 아니다) */
+const DEV_LOG = /\bconsole\.(?:log|warn|error|info|debug)\(|^\s*(?:debugPrint|print|log)\(/;
 
 /** 한 줄에서 찾은 [말, 대신 쓸 말] 목록. raw 는 주석을 지우기 전 줄(무시 표시는 주석에 붙여도 된다) */
 export function findBanned(line, raw = line) {
@@ -129,13 +143,18 @@ export function shouldCheck(path) {
 export function addedLines(diff) {
   const files = new Map();
   let current = null;
-  for (const row of diff.split("\n")) {
-    if (row.startsWith("+++ ")) {
-      const path = row.slice(4);
+  let inHeader = false; // diff --git 뒤 첫 @@ 전까지만 머리말이다 — 내용이 「++ 」로 시작하는 줄도 「+++ 」로 보인다
+  for (const raw of diff.split("\n")) {
+    const row = raw.replace(/\r$/, "");
+    if (row.startsWith("diff --git ")) { inHeader = true; current = null; continue; }
+    if (inHeader && row.startsWith("+++ ")) {
+      // 공백이 있는 경로는 끝에 탭이 붙는다. 한글 경로는 git 을 core.quotePath=false 로 불러 따옴표 없이 받는다
+      const path = row.slice(4).replace(/\t$/, "");
       current = path === "/dev/null" ? null : path.replace(/^b\//, "");
       if (current && !files.has(current)) files.set(current, new Set());
       continue;
     }
+    if (row.startsWith("@@")) inHeader = false;
     const hunk = row.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
     if (hunk && current) {
       const start = Number(hunk[1]);
@@ -152,10 +171,15 @@ function git(args) {
 
 function main() {
   const base = process.argv[2] || "origin/main";
-  const diff = git(["diff", "--unified=0", "--no-color", "--no-ext-diff", "--diff-filter=AMR", `${base}...HEAD`]);
+  const diff = git(["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--diff-filter=AMR", `${base}...HEAD`]);
   const problems = [];
   for (const [path, lines] of addedLines(diff)) {
-    if (!shouldCheck(path) || !existsSync(path)) continue;
+    if (!shouldCheck(path)) continue;
+    if (!existsSync(path)) {
+      // 조용히 넘어가면 검사한 것처럼 보인다
+      console.log(process.env.GITHUB_ACTIONS === "true" ? `::warning file=${path},title=문구 규칙::파일을 찾지 못해 검사하지 못했습니다` : `${path}  파일을 찾지 못해 검사하지 못했습니다`);
+      continue;
+    }
     const text = readFileSync(path, "utf8");
     const raw = text.split("\n");
     const rows = stripComments(text, extname(path).toLowerCase());

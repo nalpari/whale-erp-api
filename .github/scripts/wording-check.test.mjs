@@ -85,3 +85,34 @@ test("diff 에서 새로 넣은 줄 번호만 모은다", () => {
   ].join("\n");
   assert.deepEqual([...addedLines(diff).get("x.md")], [4, 5, 12]);
 });
+
+test("내용이 「++ 」로 시작하는 줄을 파일 머리말로 보지 않는다", () => {
+  const diff = ["diff --git a/x.md b/x.md", "--- a/x.md", "+++ b/x.md", "@@ -0,0 +1,2 @@", "+++ 고른", "+가", "@@ -5 +6 @@", "+나"].join("\n");
+  assert.deepEqual([...addedLines(diff).get("x.md")], [1, 2, 6]);
+});
+
+test("공백 · 한글 경로를 그대로 읽는다", () => {
+  const diff = ["diff --git a/src/a b.ts b/src/a b.ts", "+++ b/src/a b.ts\t", "@@ -0,0 +1 @@", "+x", "diff --git a/docs/화면.md b/docs/화면.md", "+++ b/docs/화면.md", "@@ -0,0 +3 @@", "+y"].join("\n");
+  const files = addedLines(diff);
+  assert.deepEqual([...files.keys()], ["src/a b.ts", "docs/화면.md"]);
+});
+
+test("HTML 의 script 안 JS 주석은 넘어가고 글자는 검사한다", () => {
+  const rows = stripComments(["<p>값을 골라 주세요</p>", "<script>", "  // 없는 것만 고른다", '  const m = "둡니다";', "</script>"].join("\n"), ".html");
+  assert.equal(findBanned(rows[0]).length, 1);
+  assert.equal(findBanned(rows[2]).length, 0);
+  assert.equal(findBanned(rows[3]).length, 1);
+});
+
+test("표의 다른 활용형도 찾는다", () => {
+  for (const w of ["고르다", "고를 수", "고르시면", "남아.", "섭니다"]) assert.equal(findBanned(w).length, 1, w);
+});
+
+test("줄 처음이 아닌 log( 는 로그로 보지 않는다", () => {
+  assert.equal(findBanned("const v = Math.log(x) + '고른';").length, 1);
+});
+
+test("생성한 데모 · 에이전트 지침은 검사하지 않는다", () => {
+  for (const p of ["docs/demo/master/a.html", "docs/demo/assets/kit.js", ".claude/rules/design.md"]) assert.equal(shouldCheck(p), false, p);
+  assert.equal(shouldCheck("docs/demo/src/pages/a.mjs"), true);
+});
