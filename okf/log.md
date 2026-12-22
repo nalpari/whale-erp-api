@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-21
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급(WHALEERP-826, S-LXEEFW): `PUT /payslips/:id` 한 줄 금액 −1억 ~ 1억 원, 음수는 정산 추가 공제 7개(`REFUNDABLE_ITEM_CODES`)만 — 그 밖은 400 `NEGATIVE_AMOUNT_NOT_ALLOWED`, 공제액계가 0원보다 작으면 400 `NEGATIVE_DEDUCTION_TOTAL`(실지급액 음수는 그대로 허용). openapi `amount` minimum · 설명 갱신, 마이그레이션 없음. [Staff member list, detail and detail summary](/api/staff-members.md) 는 `payslip-shared.ts` 메타만 갱신.
 * **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-825: `workBreakdown.holidays`(`PayslipHolidayDto` `{ date, name }`) — 그 장 급여 기간 안의 플랫폼 공식 휴일을 읽을 때마다 싣는다(`publicHolidaysOf`, 저장하지 않음, BP 휴일 제외). PDF 날짜 줄 비고 맨 앞에 「공휴일 · 이름」, 다른 비고는 뒤에 「 · 」로 잇는다(관리자 웹 · 직원 앱도 같은 글자). 관리자 상세 · 직원 앱 상세 · 발송 첨부 PDF · 일괄 저장 PDF 모두. openapi 에 칸 추가, 마이그레이션 없음 — 관리자 웹 · 직원 앱보다 먼저 배포한다.
 * **Update**: [Staff members](/api/staff-members.md) — WHALEERP-825: 출처 `payslip-shared.ts` 에 공식 휴일 읽기(`publicHolidaysOf`)가 더해져 갱신 시각만 맞춤. 이 문서가 쓰는 `amountOf` · `BASE_PAY_ITEM_CODE` 는 그대로.
 

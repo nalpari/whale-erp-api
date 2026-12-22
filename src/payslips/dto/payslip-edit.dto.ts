@@ -29,16 +29,21 @@ export class PayslipItemAmountDto {
   @Max(MAX_INT)
   payslipItemMasterId: number;
 
-  /** 원, 0 이상. null 이면 미입력 — 시스템 계산 항목은 계산값으로 돌아간다 */
+  /**
+   * 원. null 이면 미입력 — 시스템 계산 항목은 계산값으로 돌아간다. 음수는 정산 추가 공제 7개(REFUNDABLE_ITEM_CODES)만 받는다 — 다른 줄의
+   * 음수는 400 NEGATIVE_AMOUNT_NOT_ALLOWED(서비스가 항목을 가려 본다, DTO 는 항목을 모른다. WHALEERP-826)
+   */
   @ApiProperty({
     type: Number,
     nullable: true,
-    minimum: 0,
+    description:
+      '원. null 이면 미입력 — 시스템 계산 항목은 계산값으로 돌아간다. 음수는 정산 추가 공제 7개만(그 밖의 줄은 400 NEGATIVE_AMOUNT_NOT_ALLOWED), 공제액계가 0원보다 작으면 400 NEGATIVE_DEDUCTION_TOTAL(WHALEERP-826)',
+    minimum: -PAYSLIP_AMOUNT_MAX,
     maximum: PAYSLIP_AMOUNT_MAX,
   })
   @ValidateIf((o: PayslipItemAmountDto) => o.amount !== null)
   @IsInt()
-  @Min(0)
+  @Min(-PAYSLIP_AMOUNT_MAX)
   @Max(PAYSLIP_AMOUNT_MAX)
   amount: number | null;
 

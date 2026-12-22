@@ -8,6 +8,7 @@ import {
   payslipPdfModel,
   renderPayslipPdf,
 } from './payslip-pdf';
+import { won } from './payslip-pdf-sheet';
 
 const item = (
   payslipItemId: number,
@@ -234,6 +235,36 @@ describe('payslip PDF — 관리자 미리보기와 같은 칸(2026-12-11 통합
       '소득세',
       '연말정산',
     ]);
+  });
+
+  it('정산 환급(마이너스) 줄도 공제에 두고 「-120,000 원」으로 찍는다(WHALEERP-826)', () => {
+    const model = payslipPdfModel(
+      detail({
+        isWithholdingApplied: false,
+        grossPayAmount: 2_000_000,
+        totalDeductionAmount: 60_000,
+        netPayAmount: 1_940_000,
+        items: [
+          item(11, 'BASIC', 'NATIONAL_PENSION', '국민연금', {
+            adjustedAmount: 180_000,
+          }),
+          item(21, 'ADDITIONAL', 'YEAR_END_SETTLEMENT', '연말(중도)정산', {
+            adjustedAmount: -120_000,
+          }),
+        ],
+      }),
+      '유하람',
+    );
+    expect(model.deductions).toEqual([
+      { name: '국민연금', amount: 180_000 },
+      { name: '연말(중도)정산', amount: -120_000 },
+    ]);
+    expect(model.totals).toEqual({
+      gross: 2_000_000,
+      deduction: 60_000,
+      net: 1_940_000,
+    });
+    expect(won(-120_000)).toBe('-120,000 원');
   });
 
   it('4대보험 — 미가입이어도 0 아닌 금액이 든 줄은 보이고, 0 원 · 미입력 줄은 없다(WHALEERP-756)', () => {

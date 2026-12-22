@@ -76,11 +76,13 @@ describe('SavePayslipDto (금액 저장)', () => {
       items: [{ payslipItemMasterId: 1, ...item }],
     });
 
-  it.each([null, 0, 100_000_000])('금액 %p 는 받는다', (amount) =>
-    expect(save({ amount }).failed).toEqual([]),
+  // 음수는 DTO 가 받고, 정산 추가 공제 7개인지는 서비스가 가린다(WHALEERP-826)
+  it.each([null, 0, 100_000_000, -1, -100_000_000])(
+    '금액 %p 는 받는다',
+    (amount) => expect(save({ amount }).failed).toEqual([]),
   );
 
-  it.each([-1, 1.5, 100_000_001, '100', undefined])(
+  it.each([-100_000_001, 1.5, 100_000_001, '100', undefined])(
     '금액 %p 는 400',
     (amount) => expect(save({ amount }).failed).toEqual(['items']),
   );
