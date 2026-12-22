@@ -75,7 +75,7 @@ BP: the target BP of `X-Bp-Code-Id`, as for [option products](/api/option-produc
 | `DELETE /products/:id` | delete | 409 once activated or while in a 세트 |
 | `GET · POST /products/lists`, `GET · PUT · DELETE /products/lists/:id`, `PATCH /:id/active` | as above | POST and PUT take the name only |
 | `GET /products/lists/:id/products` | read | the products in the list, rows shaped as the detail's `products`, same order (newest added first). `keyword`, `unassignedOnly`, `page`, `pageSize` 10 · 50 · 100 — 10 for the screen's fixed ten-row area |
-| `POST /products/lists/:id/products` | update | `{ productIds, updatedAt? }`, 1–500 ids → 201 `{ addedCount, skippedCount, updatedAt }`. Repeated ids count once, products already in are skipped; an id that is missing or another BP's makes the whole call 404 and adds nothing (one transaction). Nothing added → the same `updatedAt` |
+| `POST /products/lists/:id/products` | update | `{ productIds, updatedAt? }`, 1–500 ids → 201 `{ addedCount, skippedCount, updatedAt }`. Repeated ids count once, products already in are skipped; an id that is missing or another BP's makes the whole call 404 and adds nothing (one transaction). Nothing added → the same `updatedAt`. A list that is missing, deleted or standard is 404, a stale `updatedAt` 409 |
 | `PUT · DELETE /products/lists/:id/products/:productId` | update | add · remove, idempotent |
 | `PUT /products/lists/:id/stores` | update | every applied store |
 
@@ -136,8 +136,8 @@ deleted and remade.
 - **Bulk add fails whole on a bad id** rather than skipping it: the popup only offers this BP's products, so an unknown id means
   a stale screen or a deleted product, and a silent partial add would hide that. A product is deleted for real (PL-14), so
   "deleted" and "missing" are the same 404.
-- **One bulk add shares one `createdAt`,** so within that batch the rows read newest-id first, not in the order the popup picked
-  them.
+- **Rows of one bulk add usually share a `createdAt`** (one `INSERT`), and ties fall back to `productId` descending — the most
+  recently registered product first, not the order the popup picked them.
 - **Removing a product from a list** deletes the price lines of that list's live price lists, each amount written to `price_change_histories`, and
   its category assignments. Prices are not restored by adding it back.
 - **Deleting a product** removes every row that points at it, price history included, then the image files — after the
