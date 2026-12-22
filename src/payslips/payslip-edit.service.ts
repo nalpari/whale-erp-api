@@ -1199,7 +1199,7 @@ export class PayslipEditService {
           }),
         },
       });
-    // 형태가 바뀌기 전 줄 — 바꾸며 지우거나 숨긴 공제 줄이 실제로 공제를 줄였는지 본다(공제액계 음수 400 의 이유 문장)
+    // 형태가 바뀌기 전 줄 — 형태가 바뀌어 보이는 공제가 실제로 줄었는지 본다(공제액계 음수 400 의 이유 문장)
     const before = typeChanged ? await this.lines(tx, payslipId) : [];
     const withholdingChanges = typeChanged
       ? await this.matchWithholdingLines(tx, payslipId, sheet)
@@ -1294,23 +1294,21 @@ export class PayslipEditService {
       lines.push(after);
     }
     const insurance = await payslipInsurance(tx, sheet);
-    // 형태가 바뀌며 지우거나(정직원 — 3.3% 줄) 숨긴(3.3% 켬 — 소득세 · 지방소득세) 공제 줄의 바뀌기 전 금액 합. 0원보다 커야 원천징수
-    // 구성이 바뀐 탓이다 — 4대보험 표시는 두 쪽 모두 새 값으로 봐서 원천징수 몫만 가린다
+    // 형태가 바뀌어 보이는 공제가 실제로 줄었는지 — 바뀌기 전 보이던 공제 합(옛 3.3% 설정)과 바뀐 뒤 보이는 공제 합(새 설정)을 비교한다.
+    // 다시 계산은 공제 금액을 바꾸지 않으므로(계산 줄은 지급뿐) 차이는 원천징수 구성 몫 — 삭제되는 3.3% 줄, 숨겨지거나 다시 보이는 소득세 ·
+    // 지방소득세를 함께 셈한다. 4대보험 표시는 두 쪽 모두 새 값으로 봐서 원천징수 몫만 가린다
     const withholdingLost = () => {
-      const shown = new Set(
-        lines
-          .filter((l) => isShown(l, sheet.isWithholdingApplied, insurance))
-          .map((l) => l.payslipItemId),
-      );
-      return (
-        before
+      const deduction = (rows: Line[], withholding: boolean) =>
+        rows
           .filter(
             (l) =>
               l.itemCategory !== 'EARNING' &&
-              isShown(l, current.isWithholdingApplied, insurance) &&
-              !shown.has(l.payslipItemId),
+              isShown(l, withholding, insurance),
           )
-          .reduce((sum, l) => sum + (amountOf(l) ?? 0), 0) > 0
+          .reduce((sum, l) => sum + (amountOf(l) ?? 0), 0);
+      return (
+        deduction(before, current.isWithholdingApplied) >
+        deduction(lines, sheet.isWithholdingApplied)
       );
     };
     await tx.payslip.update({
@@ -1321,8 +1319,8 @@ export class PayslipEditService {
         insurance,
         // 이 장(누른 장 · 함께 다시 계산한 같은 달 장)의 공제액계가 0원 밑이면 어느 장인지와, 고용 형태가 바뀌어 원천징수 구성이 달라진
         // 탓이면 그 이유도 알린다(S-LXEEFW 예외, 2026-12-22 재영). 다시 계산 전체가 되돌아가므로 장 이름은 저장된 기간 · 형태(current) —
-        // 화면에서 그 장을 찾을 수 있게. 이유는 형태가 바뀌며 지우거나 숨긴 원천징수 · 소득세 줄(withholdingLost)이나 늘린 이웃 장에서
-        // 미입력으로 되돌린 3.3% 줄에 금액이 있었을 때만 — 3.3% 가 꺼진 채 바뀌거나 그 줄이 0원이면 공제가 그대로다. 처음 걸린 장에서 멈춘다
+        // 화면에서 그 장을 찾을 수 있게. 이유는 형태가 바뀌어 보이는 원천징수 · 소득세 몫이 실제로 줄었거나(withholdingLost) 늘린 이웃 장에서
+        // 미입력으로 되돌린 3.3% 줄에 금액이 있었을 때만 — 공제가 그대로이거나 늘었으면(3.3% 가 꺼진 채 바뀜 · 그 줄이 0원 · 다시 보이는 소득세가 더 큼) 붙이지 않는다. 처음 걸린 장에서 멈춘다
         () =>
           badRequest(
             'NEGATIVE_DEDUCTION_TOTAL',

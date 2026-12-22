@@ -4513,6 +4513,57 @@ describe('PayslipEditService', () => {
           },
         );
 
+        it('파트(3.3% 켬) → 정직원에서 3.3% 줄 30,000원이 빠져도 숨어 있던 소득세 40,000원이 다시 보여 공제가 늘었으면 400 에 이유를 붙이지 않는다', async () => {
+          segmentsOf.mockResolvedValue([
+            {
+              start: '2026-10-01',
+              end: '2026-10-31',
+              employmentType: 'FULL_TIME',
+              contractId: 8,
+              contractIds: [8],
+            },
+          ]);
+          const settlement = line(
+            118,
+            'ADDITIONAL',
+            '연말(중도)정산',
+            SETTLEMENT,
+            { adjustedAmount: -50_000, isEntered: true },
+          );
+          const incomeTax = line(116, 'BASIC', '소득세', INCOME_TAX, {
+            adjustedAmount: 40_000,
+            isEntered: true,
+          });
+          // 저장된 공제액계가 이미 음수인 장(826 이전 데이터)이라야 공제가 늘어도 400 이 난다 — 그때 이유를 잘못 붙이지 않는지 본다.
+          // 첫 줄 읽기는 형태를 바꾸기 전(3.3% 줄 있음, 소득세는 3.3% 로 숨음), 그다음은 3.3% 줄을 지운 뒤(소득세가 다시 보임)
+          let reads = 0;
+          prisma.payslipItem.findMany.mockImplementation(
+            ({ where }: { where: { itemCategory?: string } }) =>
+              Promise.resolve(
+                where.itemCategory === 'WITHHOLDING'
+                  ? WITHHOLDING_LINES
+                  : reads++ === 0
+                    ? [
+                        settlement,
+                        incomeTax,
+                        line(128, 'WITHHOLDING', '사업소득세(3%)', BIZ_TAX, {
+                          adjustedAmount: 30_000,
+                          isEntered: true,
+                        }),
+                      ]
+                    : [settlement, incomeTax],
+              ),
+          );
+          await expect(recalculate()).rejects.toMatchObject({
+            response: {
+              code: 'NEGATIVE_DEDUCTION_TOTAL',
+              message:
+                '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아져 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+              payslipIds: [40],
+            },
+          });
+        });
+
         // 거꾸로 정직원 → 파트(3.3% 켬)면 소득세 · 지방소득세가 숨는다 — 숨은 소득세에 금액이 있었을 때만 이유를 붙인다(S-LXEEFW 예외)
         it.each([
           [
