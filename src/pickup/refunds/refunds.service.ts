@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InicisClient } from '../payments/inicis.client';
-import { nextUpdatedAt } from '../store-orders/store-order-rules';
+import { nextUpdatedAt } from '../orders/order-rules';
 import { nextAttemptOf } from './refund-rules';
 
 /** 한 번에 가져오는 건수. 남은 것은 다음 차례가 가져간다. */
