@@ -412,7 +412,7 @@ export class PayslipsController {
   @HttpCode(HttpStatus.OK)
   @MenuPermission('update')
   @ApiBadRequestResponse({
-    description: `본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · NEGATIVE_DEDUCTION_TOTAL — 넣으면 공제액계가 0원보다 작아지는 장이 있음(정산 환급, 본문 payslipIds, dryRun 도, WHALEERP-826) · ${BP_MISSING_DESCRIPTION}`,
+    description: `본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · NEGATIVE_DEDUCTION_TOTAL — 나눠 넣은 뒤 공제액계가 0원보다 작은 장이 있음(정산 환급, 본문 payslipIds, dryRun 도, WHALEERP-826) · ${BP_MISSING_DESCRIPTION}`,
   })
   @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
   @ApiConflictResponse({
