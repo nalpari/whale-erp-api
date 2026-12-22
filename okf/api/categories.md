@@ -4,8 +4,12 @@ title: Categories
 description: 관리자 웹 기초정보관리 「카테고리 정보 관리」(MN000019, /categories) — 표준 카테고리와 카테고리 리스트(/categories/lists)의 2단계 분류 트리와 상품 배정. 있는 트리를 고치는 저장은 트리의 updatedAt 으로 낡은 화면을 가르고(리스트 등록 · 복사는 받지 않는다), 배정은 남길 상품 전부를 순서대로 보낸다. 상품 수정 화면과 서로의 배정을 덮어쓰지 않는다.
 tags: [admin, base-info, categories, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:45:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T06:30:00Z }
 sources:
+  - id: list-in-use
+    resource: ../../src/products/list-in-use.ts
+    title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
+    last_modified: 2026-12-22T06:30:00Z
   - id: categories-service
     resource: ../../src/categories/categories.service.ts
     title: CategoriesService — 분류 추가 · 수정 · 순서 · 배정 · 삭제
@@ -13,7 +17,7 @@ sources:
   - id: category-lists-service
     resource: ../../src/categories/category-lists.service.ts
     title: CategoryListsService — 트리 조회 · 카테고리 리스트 목록 · 후보 · 등록 · 복사 · 수정 · 삭제
-    last_modified: 2026-12-17T02:45:00Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: category-tree
     resource: ../../src/categories/category-tree.ts
     title: 트리 쓰기의 공통 앞부분 · 수정일시 올리기 · 분류 지우는 순서
@@ -25,7 +29,7 @@ sources:
   - id: category-lists-controller
     resource: ../../src/categories/category-lists.controller.ts
     title: /categories/lists 경로와 메뉴 권한
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: migration
     resource: ../../prisma/migrations/20261217103515_team1_categories_menu/migration.sql
     title: 메뉴 「카테고리 정보 관리」 켜기
@@ -88,6 +92,10 @@ The tree answer holds the 분류 with their `productIds` in order and, once, eve
 - **SC · CL codes have four digits and are never reissued**, across all of a BP's lists; a copy spends one per 분류. After 9,999 the
   answer is 409.
 - **Deleting is real** (PL-27): a 분류 goes with its 2단계, assignments and the stores' 분류 사용 settings.
+- **A 카테고리 리스트 in use cannot be switched off or deleted** (user decision 2026-12-22). Its 쓰는 점포 are those of its 상품 리스트
+  — applied, not closed, not deleted ([products](/api/products.md)). Saving `isActive: false` on a used list (`PUT /categories/lists/:id`,
+  only when it was 사용) and `DELETE` answer 409 `{ code: 'LIST_IN_USE_BY_STORES', message, stores }`; the tree carries them as
+  `inUseStores`, which is always empty for the 표준 카테고리. A name change that keeps it 사용 goes through.
 
 # Rollout
 

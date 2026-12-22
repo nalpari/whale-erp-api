@@ -10,6 +10,7 @@ import {
   type PriceKind,
   type SalesService,
 } from '../price-rules';
+import { InUseStoreDto } from '../../products/dto/list-in-use.response.dto';
 
 export class PriceProductListRefDto {
   productListId: number;
@@ -135,6 +136,8 @@ export class PriceListDetailResponseDto extends PriceListHeadDto {
   isEditable: boolean;
   /** 이 리스트를 건 점포 — 기본 줄과 기간 줄(지난 기간 포함)을 점포당 한 번, 폐점 포함 · 지운 점포 제외, 이름순 */
   stores: PriceStoreDto[];
+  /** 쓰는 점포 — 기본 줄이나 적용 기간이 끝나지 않은 기간 줄로 이 리스트를 고른, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 삭제가 409 `LIST_IN_USE_BY_STORES` 다 */
+  inUseStores: InUseStoreDto[];
   /** 상품 리스트에 담은 상품 전부 — 먼저 등록한 상품이 위 */
   items: PriceItemDto[];
   /** 기준가격 선택지 — 일반이면 늘 빈 배열 */

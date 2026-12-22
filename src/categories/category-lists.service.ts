@@ -8,6 +8,10 @@ import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { adminNames } from '../common/admin-names';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertNotInUse,
+  inUseStoresOfProductList,
+} from '../products/list-in-use';
 import { PRODUCT_LIST_NOT_FOUND } from '../products/product-lists.service';
 import {
   ensureStandardLists,
@@ -197,24 +201,37 @@ export class CategoryListsService {
       bp,
       categoryListId,
       updatedAt,
-      async (tx, { bpCodeId }) => {
-        await assertNameFree(tx, bpCodeId, name, categoryListId);
+      async (tx, list) => {
+        // 미사용으로 바꿀 때만 — 이미 미사용이면 이름만 고쳐도 된다
+        if (!isActive && list.isActive)
+          await assertUnused(tx, list.productListId, '미사용으로 바꿀');
+        await assertNameFree(tx, list.bpCodeId, name, categoryListId);
         return touchTree(tx, categoryListId, callerId, { name, isActive });
       },
     );
   }
 
-  /** 삭제 — 분류와 배정까지 실제로 지운다(PL-27). 상품 리스트와 상품은 남는다. */
+  /**
+   * 삭제 — 분류와 배정까지 실제로 지운다(PL-27). 상품 리스트와 상품은 남는다. 연결된 상품 리스트를 쓰는 점포가 있으면 409
+   * `LIST_IN_USE_BY_STORES` 다.
+   */
   remove(
     callerId: number,
     bp: TargetBpContext,
     categoryListId: number,
     updatedAt?: string,
   ): Promise<void> {
-    return this.write(callerId, bp, categoryListId, updatedAt, async (tx) => {
-      await deleteCategories(tx, { categoryListId });
-      await tx.categoryList.delete({ where: { categoryListId } });
-    });
+    return this.write(
+      callerId,
+      bp,
+      categoryListId,
+      updatedAt,
+      async (tx, list) => {
+        await assertUnused(tx, list.productListId, '삭제할');
+        await deleteCategories(tx, { categoryListId });
+        await tx.categoryList.delete({ where: { categoryListId } });
+      },
+    );
   }
 
   private write<T>(
@@ -252,7 +269,7 @@ export class CategoryListsService {
     });
     if (!list) return null;
     const { updatedBy, productList, ...rest } = list;
-    const [rows, products, names] = await Promise.all([
+    const [rows, products, names, inUseStores] = await Promise.all([
       this.prisma.category.findMany({
         where: { categoryListId: list.categoryListId, depth: 1 },
         orderBy: BY_ORDER,
@@ -279,6 +296,8 @@ export class CategoryListsService {
         },
       }),
       adminNames(this.prisma, [updatedBy]),
+      // 표준 카테고리는 끄거나 지울 수 없어 묻지 않는다(빈 목록)
+      inUseStoresOfProductList(this.prisma, productList?.productListId ?? null),
     ]);
     const categories = rows.map(({ children, ...row }) => ({
       ...childOf(row),
@@ -299,6 +318,7 @@ export class CategoryListsService {
         ...p,
         isUnassigned: !assigned.has(p.productId),
       })),
+      inUseStores,
       updatedByName: names.get(updatedBy) ?? null,
     };
   }
@@ -333,6 +353,19 @@ function childOf({
 function orNotFound<T>(row: T | null): T {
   if (!row) throw new NotFoundException(CATEGORY_LIST_NOT_FOUND);
   return row;
+}
+
+/** 카테고리 리스트를 쓰는 점포 = 연결된 상품 리스트를 쓰는 점포. 있으면 409 `LIST_IN_USE_BY_STORES`. */
+async function assertUnused(
+  tx: Tx,
+  productListId: number | null,
+  action: '미사용으로 바꿀' | '삭제할',
+): Promise<void> {
+  const stores = await inUseStoresOfProductList(tx, productListId);
+  assertNotInUse(
+    stores,
+    `점포 ${stores.length}곳이 쓰는 카테고리 리스트라 ${action} 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요.`,
+  );
 }
 
 /** 리스트명은 BP 안에서 글자 그대로 겹치지 않는다(2026-12-15 사용자 결정). */

@@ -1,4 +1,5 @@
 /** 카테고리 리스트가 붙은 상품 리스트 */
+import { InUseStoreDto } from '../../products/dto/list-in-use.response.dto';
 export class CategoryProductListRefDto {
   productListId: number;
   name: string;
@@ -77,6 +78,8 @@ export class CategoryTreeResponseDto {
   categories: CategoryNodeDto[];
   /** 상품 등록순 — [등록순으로]는 이 순서로 productIds 를 보낸다 */
   products: CategoryPoolProductDto[];
+  /** 쓰는 점포 — 연결된 상품 리스트를 적용한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 미사용 저장 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다. 표준 카테고리는 늘 빈 목록 */
+  inUseStores: InUseStoreDto[];
   /** 이 트리의 모든 저장에 그대로 돌려보낸다 — 분류 하나만 바꿔도 이 값이 바뀐다 */
   updatedAt: Date;
   updatedByName: string | null;

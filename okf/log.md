@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-22
+* **Update**: [Products and product lists](/api/products.md) · [Categories](/api/categories.md) · [Prices](/api/prices.md) — 「쓰는 점포」(폐점 · 삭제 점포 제외; 상품 리스트 = 적용 점포, 카테고리 리스트 = 연결된 상품 리스트의 적용 점포, 가격 리스트 = 기본 줄 또는 끝나지 않은 기간 줄로 고른 점포)가 있으면 상품 리스트 비활성 전환 · 삭제, 카테고리 리스트 미사용 저장 · 삭제, 가격 리스트 삭제가 409 `LIST_IN_USE_BY_STORES`(`stores` 포함). 세 상세에 `inUseStores`. 폐점 점포만 남은 상품 리스트는 이제 지울 수 있다(PL-19 의 옛 막기를 대체). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Products and product lists](/api/products.md) — 관리자 웹 상품 리스트 상세 요청: `POST /products/lists/:id/products`(일괄 담기 `{ productIds 1~500, updatedAt? }` → 201 `{ addedCount, skippedCount, updatedAt }`, 같은 ID 는 한 번, 담긴 상품은 건너뜀, 없거나 다른 BP 의 상품이 섞이면 전체 404 · 한 트랜잭션), `GET /products/lists/:id/products`(담은 상품 쪽 조회 — 상세 `products` 와 같은 줄 · 차례, `keyword` · `unassignedOnly` · `pageSize` 10 · 50 · 100), `GET /products` 에 `productListId`(`isInProductList`) · `excludeInProductList`(담긴 상품을 빼고 `total` 도 뺀 수). 상세에 `productCount` · `unassignedCount` 를 더하고 `products` 는 deprecated — api → front → `products` 제거 순으로 배포. 마이그레이션 없음.
 * **Creation**: [Pickup order acceptance and auto-cancel](/api/pickup-store-acceptance.md) — 주문받기 · 연결 신호 · 미접수 자동 취소와 매장 PC 표(`20261222095738_team3_pickup_store_devices`).
 

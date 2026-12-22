@@ -4,8 +4,12 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-22T01:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T06:30:00Z }
 sources:
+  - id: list-in-use
+    resource: ../../src/products/list-in-use.ts
+    title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
+    last_modified: 2026-12-22T06:30:00Z
   - id: products-service
     resource: ../../src/products/products.service.ts
     title: ProductsService — 목록(상품 리스트 포함 여부) · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
@@ -29,7 +33,7 @@ sources:
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
-    last_modified: 2026-12-22T01:40:00Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
@@ -41,7 +45,7 @@ sources:
   - id: product-lists-controller
     resource: ../../src/products/product-lists.controller.ts
     title: /products/lists 경로와 메뉴 권한
-    last_modified: 2026-12-22T01:40:00Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: products-module
     resource: ../../src/products/products.module.ts
     title: 컨트롤러 등록 순서
@@ -124,10 +128,16 @@ deleted and remade.
 - **A save that changes `categoryIds` bumps the standard tree's `updatedAt`,** so an open category screen gets a 409 instead of undoing
   it; the other way round, see [Categories](/api/categories.md).
 - **Closed stores' mappings survive a save that leaves them out** (PL-3): the screen cannot offer them, so dropping them
-  would erase history. They still block deleting a list (PL-19), and nothing can unmap them, so **a list once applied to
-  a store that closed can never be deleted, only switched off**; the 409 says so. Removing the last open store of a product
+  would erase history, and nothing can unmap them — but they **do not block** switching a list off or deleting it (below). Removing the last open store of a product
   that has only closed ones left is a 400. Switching a product to 전체 점포 is the exception: it deletes every mapping,
   closed stores' included — rows exist only while `is_all_stores` is false.
+- **A list's 쓰는 점포 are its applied stores that are not closed or deleted** (user decision 2026-12-22, replacing PL-19's
+  「a list once applied to a store that closed can never be deleted」). While there are any, 비활성 전환 (`PATCH :id/active` from
+  active to inactive) and 삭제 answer 409 `{ code: 'LIST_IN_USE_BY_STORES', message, stores }` — each store
+  `{ storeId, storeCode, name, storeTypeCode, storeStatusCode }`, name order — and the detail carries the same list as
+  `inUseStores` (`isDeletable` is its emptiness), so the screen can show the popup before the button is pressed. With only closed
+  stores left, deleting takes their mappings and resets their schedule lines to the standard list like any other. The same rule
+  guards [카테고리 리스트](/api/categories.md) (through its 상품 리스트) and [가격 리스트](/api/prices.md) (`src/products/list-in-use.ts`).
 - **The list detail still carries every product** (`products`), next to `productCount` and `unassignedCount`. `products` is
   deprecated: once 관리자 웹 reads `GET /products/lists/:id/products`, it goes, and the detail keeps only the counts — a list of
   thousands made the detail heavy (front request, 2026-12-22). Ship the api first, then front, then drop the field.
