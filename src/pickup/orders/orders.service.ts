@@ -7,7 +7,6 @@ import {
   StoreCatalogService,
 } from '../catalog/store-catalog.service';
 import { RefundsService } from '../refunds/refunds.service';
-import { nextUpdatedAt } from '../store-orders/store-order-rules';
 import type {
   CanceledOrderDto,
   CreatedOrderDto,
@@ -24,6 +23,7 @@ import {
   pickupNumberRangeOf,
   type OrderLine,
   type PricedLine,
+  nextUpdatedAt,
 } from './order-rules';
 
 /** 장바구니 최대 줄 수 (S-MDCART). */

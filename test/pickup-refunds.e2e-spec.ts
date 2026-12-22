@@ -1,11 +1,11 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { HttpException, INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
+import { cancelWaitingOrder } from '../src/pickup/orders/cancel-order';
 import { OrdersService } from '../src/pickup/orders/orders.service';
 import { InicisClient } from '../src/pickup/payments/inicis.client';
 import { RefundsService } from '../src/pickup/refunds/refunds.service';
-import { StoreOrdersService } from '../src/pickup/store-orders/store-orders.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp, deleteBps, freeStoreCode } from './hq-bp';
 
@@ -16,7 +16,6 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let orders: OrdersService;
-  let storeOrders: StoreOrdersService;
   let refunds: RefundsService;
   let scoped: PrismaService;
   let bpCodeId: number;
@@ -67,7 +66,6 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     orders = app.get(OrdersService);
-    storeOrders = app.get(StoreOrdersService);
     // 함께 도는 다른 스위트가 남긴 환불을 가져가지 않게 이 스위트의 주문만 보게 한다
     scoped = prisma.$extends({
       query: {
@@ -126,8 +124,6 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
     await prisma.pickupOrderStatusHistory.deleteMany({ where: { order } });
     await prisma.pickupOrderItem.deleteMany({ where: { order } });
     await prisma.pickupOrder.deleteMany({ where: order });
-    if (storeId)
-      await prisma.pickupStoreRequest.deleteMany({ where: { storeId } });
   });
 
   afterAll(async () => {
@@ -192,6 +188,34 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
       .tid;
   const orderOf = (pickupOrderId: number) =>
     prisma.pickupOrder.findUniqueOrThrow({ where: { pickupOrderId } });
+  /**
+   * 점포 거부 · 취소가 남기는 기록(클레임 · 환불 · 이력 · 이벤트)을 직접 만든다. 매장 쪽 처리는 이 저장소에 없다 — 여기서는 환불이
+   * 어느 쪽 취소에서 왔든 같게 처리되는지만 본다.
+   */
+  const storeCancel = (pickupOrderId: number, reason = '재료 소진') =>
+    prisma.$transaction(async (tx) => {
+      const order = await tx.pickupOrder.findUniqueOrThrow({
+        where: { pickupOrderId },
+      });
+      return cancelWaitingOrder(tx, refunds, order, {
+        toStatus: 'STORE_CANCELED',
+        actor: 'STORE',
+        claimType:
+          order.status === 'WAITING_ACCEPTANCE'
+            ? 'STORE_REJECT'
+            : 'STORE_CANCEL',
+        reason,
+      });
+    });
+  /** 점포 접수 — 주문을 잠그고 접수대기일 때만 바꾼다(조건부 변경, ORD-12). */
+  const accept = (pickupOrderId: number) =>
+    prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${pickupOrderId} FOR UPDATE`;
+      await tx.pickupOrder.updateMany({
+        where: { pickupOrderId, status: 'WAITING_ACCEPTANCE' },
+        data: { status: 'PREPARING' },
+      });
+    });
   /** 다음 시도 시각이 된 것으로 하고 돌린다. */
   const runDue = async () => {
     await prisma.pickupRefund.updateMany({
@@ -286,10 +310,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
 
     it('점포가 먼저 거부했으면 이미 취소됨을 준다', async () => {
       const id = await newOrder();
-      await storeOrders.act(storeId, id, randomUUID(), {
-        action: 'REJECT',
-        reason: '재료 소진',
-      });
+      await storeCancel(id);
       expect(await failure(orders.cancel(customerId, id))).toMatchObject({
         status: 409,
         body: { code: 'ORDER_ALREADY_CANCELED', status: 'STORE_CANCELED' },
@@ -356,10 +377,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
     it('점포 접수와 겹치면 하나만 이기고, 이긴 쪽에만 환불이 있다', async () => {
       for (let i = 0; i < 8; i++) {
         const id = await newOrder();
-        await Promise.allSettled([
-          orders.cancel(customerId, id),
-          storeOrders.act(storeId, id, randomUUID(), { action: 'ACCEPT' }),
-        ]);
+        await Promise.allSettled([orders.cancel(customerId, id), accept(id)]);
         const { status } = await orderOf(id);
         expect(['CUSTOMER_CANCELED', 'PREPARING']).toContain(status);
         expect(
@@ -370,29 +388,21 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
   });
 
   describe('점포 거부 · 취소', () => {
-    it.each([
-      ['REJECT', 'WAITING_ACCEPTANCE'],
-      ['CANCEL', 'PREPARING'],
-    ] as const)('%s 하면 환불을 남긴다', async (action, status) => {
-      const id = await newOrder(status);
-      await storeOrders.act(storeId, id, randomUUID(), {
-        action,
-        reason: '재료 소진',
-      });
-      expect(await refundOf(id)).toMatchObject({
-        status: 'REQUESTED',
-        amount: 10000,
-      });
-    });
+    it.each(['WAITING_ACCEPTANCE', 'PREPARING'] as const)(
+      '%s 주문을 취소하면 환불을 남긴다',
+      async (status) => {
+        const id = await newOrder(status);
+        await storeCancel(id);
+        expect(await refundOf(id)).toMatchObject({
+          status: 'REQUESTED',
+          amount: 10000,
+        });
+      },
+    );
 
     it('승인된 결제를 찾지 못하면 취소도 하지 않는다', async () => {
       const id = await newOrder('PREPARING', false);
-      await expect(
-        storeOrders.act(storeId, id, randomUUID(), {
-          action: 'CANCEL',
-          reason: '재료 소진',
-        }),
-      ).rejects.toThrow();
+      await expect(storeCancel(id)).rejects.toThrow();
       expect((await orderOf(id)).status).toBe('PREPARING');
     });
   });
@@ -401,13 +411,10 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
     let id: number;
     beforeEach(async () => {
       id = await newOrder('PREPARING');
-      await storeOrders.act(storeId, id, randomUUID(), {
-        action: 'CANCEL',
-        reason: '재료 소진',
-      });
+      await storeCancel(id);
     });
 
-    it('이니시스에 취소를 보내고, 매장에는 「환불」로 알린다', async () => {
+    it('이니시스에 취소를 보내고, 주문 변경 이벤트를 남긴다', async () => {
       const before = await orderOf(id);
       expect(await refunds.processDue()).toBe(1);
       expect(calls).toEqual(['refund']);
@@ -430,19 +437,6 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
       expect(
         await prisma.pickupOrderEvent.count({ where: { pickupOrderId: id } }),
       ).toBe(2);
-      // 매장 프로그램이 보는 주문은 거절 응답에서도 같은 모양이다
-      const { body } = await failure(
-        storeOrders.act(storeId, id, randomUUID(), { action: 'READY' }),
-      );
-      expect(body).toMatchObject({
-        code: 'ORDER_ALREADY_CANCELED',
-        order: {
-          status: 'REFUNDED',
-          refundedAt: refundedAt.toISOString(),
-          payment: { method: 'KAKAO_PAY' },
-          cancellation: { canceledBy: 'STORE', reason: '재료 소진' },
-        },
-      });
       expect(await refunds.processDue()).toBe(0);
     });
 
@@ -567,10 +561,7 @@ describe('픽업 취소와 환불 (e2e, DB)', () => {
 
     it('한 건이 오래 걸려도 다른 환불은 먼저 끝난다', async () => {
       const other = await newOrder('PREPARING');
-      await storeOrders.act(storeId, other, randomUUID(), {
-        action: 'CANCEL',
-        reason: '재료 소진',
-      });
+      await storeCancel(other);
       let release!: () => void;
       const slow = new Promise<void>((r) => (release = r));
       const slowTid = await tidOf(id);
