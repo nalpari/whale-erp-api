@@ -213,6 +213,31 @@ Each concept's `sources[].resource` names the real file it describes. When you c
 
 Write concepts that explain consequences and traps, not ones that mirror config values — a doc restating `tsconfig.json` rots the moment it changes.
 
+## 문구
+
+사람 · AI(Claude · Codex · Gemini · 서브 에이전트) 모두 문장을 만들 때 지킨다. 사용자가 보는 글 — 서비스 화면 · 오류 · 알림 문구, 데모 · 목업, 문서, PR 본문 — 에 적용한다. 코드 주석은 해당 없음.
+
+| 쓰지 않는다 | 대신 쓴다 |
+|---|---|
+| 고르다 · 고르세요 · 고릅니다 · 골라 · 골라 주세요 · 고른 · 고르면 · 고르기 | 선택하다 · 선택하세요 · 선택한 · 선택하면 |
+| 두다 · 둔다 · 둡니다 · 두세요 · 둔 · 둬 | 유지됩니다 · 설정합니다 · 표시합니다 · 넣습니다(뜻에 맞게) |
+| 남다 · 남는다 · 남습니다 · 남으며 · 남아 | 저장됩니다 · 기록됩니다 |
+| 빠집니다 · 빠진 · 빠뜨린(기록) | 제외됩니다 · 누락된 |
+| 지웁니다 | 삭제됩니다 · 해제됩니다 |
+| 적어요 · 적습니다 | 입력합니다 |
+| 담는 · 담습니다 | 포함하는 · 포함합니다 |
+| 짜기 · 찍은 · 고쳐요 · 섭니다 · 가요(알림) | 등록 · 기록한 · 수정 · 보정 · 발송됩니다 |
+| 하나도 없는 · 바뀌지 않습니다 | 없는 · 변경되지 않습니다 |
+
+- 문서의 서술체(「~둔다 · ~남는다」)도 같다. 「유지한다 · 저장한다 · 기록한다」처럼 쓴다.
+- 순우리말로 풀어 쓴 말 대신 업무 화면 표준어(입력 · 설정 · 선택 · 등록 · 기록 · 보정 · 발송 · 저장)를 쓴다.
+- 문장마다 주어와 동사를 분명히 쓰고, 같은 안내 박스 안 다른 줄과 끝맺음(「~합니다」)을 맞춘다.
+- 문구를 하나 고치면 같은 모양의 형제 문구(데모 · 목업 · okf 문서)도 함께 맞춘다.
+- **PR 에서 반드시 확인한다.** PR 을 올리면 「PR 규칙 검사」(`.github/workflows/pr-rules.yml`)의 「문구 규칙」이 이 PR 이 새로 넣은 줄을 검사하고, 표의 말이 있으면 실패한다. 실패한 줄과 대신 쓸 말은 PR 「Files changed」의 그 줄과 검사 요약에 표시된다. 자동 리뷰(pr-agent)도 같은 기준으로 짚는다.
+- 올리기 전에 `node .github/scripts/wording-check.mjs` 로 미리 확인한다(`origin/main` 과 비교).
+- 옛 문구를 그대로 인용해야 하는 줄만 줄 끝(주석도 된다)에 `wording-check-ignore` 를 붙인다. 리뷰에서 이유를 확인한다.
+- 표를 고치면 검사 목록(`.github/scripts/wording-check.mjs` 의 `RULES`)과 다른 whale-erp 저장소(front · staff · api · pickup · pickup-app)도 함께 고친다.
+
 ## Conventions
 
 - Unit tests live beside their subject in `src/` as `*.spec.ts`; the root jest config's `rootDir` is `src`, so tests placed in `test/` are only picked up by `test:e2e`.
