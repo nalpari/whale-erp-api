@@ -11,16 +11,20 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { extname, basename } from "node:path";
 
-/** [찾을 말, 대신 쓸 말] — AGENTS.md 「문구」 표와 같은 순서 */
+/**
+ * [찾을 말, 대신 쓸 말] — AGENTS.md 「문구」 표와 같은 순서.
+ * 다른 뜻과 글자가 같은 말(둔 · 둬 · 찍은 · 섭니다 밖의 서다 · 가요)은 검사하지 않고 리뷰에서 확인한다(AGENTS.md 에 적음).
+ */
 export const RULES = [
   [/고르(?:다|세요|십시오|시|면|는|기|고|며|게 하)|고를(?:지| )|고르지|골랐|고릅니다|고른|골라/g, "선택하다 · 선택하세요 · 선택한 · 선택하면"],
-  [/둡니다|두세요|둘게요|두었습니다|둔다|둬야|둬서/g, "유지됩니다 · 설정합니다 · 표시합니다 · 넣습니다(뜻에 맞게)"],
-  [/남으며|남습니다|남아요|남는다|남아(?=[\s.,!?]|$)/g, "저장됩니다 · 기록됩니다"],
+  [/두다(?![가-힣])|둡니다|두세요|둘게요|두었습니다|둔다|둬야|둬서/g, "유지됩니다 · 설정합니다 · 표시합니다 · 넣습니다(뜻에 맞게)"],
+  [/남다(?!른)|남으며|남습니다|남아요|남는다|남아(?=[\s.,!?]|$)/g, "저장됩니다 · 기록됩니다"],
   [/빠집니다|빠져요|빠진|빠뜨린/g, "제외됩니다 · 누락된"],
   [/지웁니다/g, "삭제됩니다 · 해제됩니다"],
   [/적어요|적습니다|적으세요/g, "입력합니다"],
   [/담는|담습니다|담아/g, "포함하는 · 포함합니다"],
   [/고쳐요/g, "수정합니다"],
+  [/짜기/g, "등록"],
   [/섭니다/g, "표시됩니다 · 배치됩니다(뜻에 맞게)"],
   [/하나도 없/g, "없"],
   [/바뀌지 않습니다/g, "변경되지 않습니다"],
@@ -50,7 +54,7 @@ const TEXT_EXT = new Set([
 const SLASH = { line: ["//"], block: [["/*", "*/"]] };
 const HASH = { line: ["#"], block: [] };
 const COMMENTS = {
-  ".ts": SLASH, ".tsx": SLASH, ".js": SLASH, ".jsx": SLASH, ".mjs": SLASH, ".cjs": SLASH,
+  ".ts": SLASH, ".tsx": SLASH, ".mts": SLASH, ".cts": SLASH, ".js": SLASH, ".jsx": SLASH, ".mjs": SLASH, ".cjs": SLASH,
   ".dart": SLASH, ".kt": SLASH, ".swift": SLASH, ".java": SLASH, ".prisma": SLASH,
   ".css": { line: [], block: [["/*", "*/"]] }, ".scss": SLASH,
   ".sql": { line: ["--"], block: [["/*", "*/"]] },
@@ -236,7 +240,7 @@ function committed(path) {
 }
 
 /** ::error 속성 · 표 칸에 넣는 경로 — 쉼표 · 콜론 · 줄바꿈 · 표 기호가 다른 뜻으로 읽히지 않게 */
-const annotationProp = (v) => v.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/:/g, "%3A").replace(/,/g, "%2C");
+export const annotationProp = (v) => v.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/:/g, "%3A").replace(/,/g, "%2C");
 const cell = (v) => v.replace(/[|`]/g, (c) => "\\" + c);
 
 function main() {
@@ -262,7 +266,7 @@ function main() {
       const kept = new Map();
       for (const w of removed.flatMap(wordsIn)) kept.set(w, (kept.get(w) ?? 0) + 1);
       for (const n of added) {
-        if (logs.has(n - 1)) continue;
+        if (logs.has(n - 1) || DEV_LOG.test(rows[n - 1] ?? "")) continue;
         const fresh = [];
         for (const w of wordsIn(rows[n - 1] ?? "")) {
           if ((kept.get(w) ?? 0) > 0) kept.set(w, kept.get(w) - 1);
