@@ -446,7 +446,8 @@ export class ProductListsService {
 
   /**
    * 삭제. 쓰는 점포(폐점 · 삭제하지 않은 적용 점포)가 있으면 409 `LIST_IN_USE_BY_STORES` 로 막는다 — 폐점 점포만 남았으면
-   * 그 매핑을 걷고 지운다(막기는 2026-12-22 사용자 결정). 리스트와 가격 리스트는 지움 표시, 카테고리 리스트는 실제
+   * 지운다(막기는 2026-12-22 사용자 결정). 폐점 점포의 매핑 · 노출 줄은 건드리지 않는다 — 폐점 전 기록이다(PL-3). 리스트는
+   * 지움 표시라 그 행이 계속 가리켜도 외래키에 걸리지 않는다. 리스트와 가격 리스트는 지움 표시, 카테고리 리스트는 실제
    * 삭제다(PL-19 · PL-27). 외래키는 지움 표시를 모르므로 가격 리스트를 가리키는 칸은 여기서 비운다.
    */
   async remove(
@@ -465,9 +466,30 @@ export class ProductListsService {
           stores,
           `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
         );
-        // 폐점 · 지운 점포의 매핑 · 노출 줄이 남아 있을 수 있다
-        await resetSchedules(tx, bpCodeId, { productListId }, callerId);
-        await tx.storeProductList.deleteMany({ where: { productListId } });
+        // 지운 점포의 매핑 · 노출 줄은 걷는다. 폐점 점포의 것은 기록으로 그대로(PL-3)
+        const notClosed = {
+          productListId,
+          store: { storeStatusCode: { not: 'CLOSED' } },
+        };
+        const storeIds = [
+          ...new Set(
+            [
+              ...(await tx.storeProductList.findMany({
+                where: notClosed,
+                select: { storeId: true },
+              })),
+              ...(await tx.productListSchedule.findMany({
+                where: notClosed,
+                select: { storeId: true },
+              })),
+            ].map((r) => r.storeId),
+          ),
+        ];
+        if (storeIds.length) {
+          const where = { productListId, storeId: { in: storeIds } };
+          await resetSchedules(tx, bpCodeId, where, callerId);
+          await tx.storeProductList.deleteMany({ where });
+        }
 
         await deleteCategories(tx, { categoryList: { productListId } });
         await tx.categoryList.deleteMany({ where: { productListId } });

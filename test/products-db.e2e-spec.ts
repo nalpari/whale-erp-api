@@ -1623,17 +1623,42 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           productList: { isStandard: true },
         },
       ]);
-      // 폐점한 점포는 쓰는 점포가 아니다 — 폐점 점포만 남으면 지울 수 있다
+      // 폐점한 점포는 쓰는 점포가 아니다 — 폐점 점포만 남으면 지울 수 있고, 폐점 점포의 행은 그대로 유지된다(PL-3)
+      await prisma.productListSchedule.updateMany({
+        where: { storeId: y, listRole: 'DEFAULT' },
+        data: { productListId: id, generalPriceListId: priceListId },
+      });
+      await prisma.productListSchedule.create({
+        data: {
+          storeId: y,
+          productListId: id,
+          listRole: 'PERIOD',
+          startDate: new Date('2026-12-01'),
+          endDate: new Date('2026-12-15'),
+          generalPriceListId: priceListId,
+          createdBy: by,
+        },
+      });
+      const rowsOf = (storeId: number) =>
+        prisma.productListSchedule.findMany({
+          where: { storeId },
+          orderBy: { productListScheduleId: 'asc' },
+        });
       await closeStore(y);
       await putStores(id, 200, []);
       expect(await listDetail(id)).toMatchObject({
         inUseStores: [],
         isDeletable: true,
       });
+      const before = await rowsOf(y);
       await call('delete', path).expect(204);
+      expect(await rowsOf(y)).toEqual(before);
       expect(
-        await prisma.storeProductList.count({ where: { productListId: id } }),
-      ).toBe(0);
+        await prisma.storeProductList.findMany({
+          where: { productListId: id },
+          select: { storeId: true },
+        }),
+      ).toEqual([{ storeId: y }]);
     });
 
     describe('쓰는 점포가 있으면 막는다', () => {
