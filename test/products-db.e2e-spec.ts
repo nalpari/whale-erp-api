@@ -1696,6 +1696,18 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         await bulk(id, { productIds: many }, 400);
         await bulk(id, { productIds: [0] }, 400);
         await bulk(999_999_999, { productIds: [d.productId] }, 404);
+        // 표준 · 지운 상품 리스트에는 담지 못한다
+        const standard = await prisma.productList.findFirstOrThrow({
+          where: { bpCodeId, isStandard: true },
+        });
+        const deleted = await addList('지울 일괄');
+        await call('delete', `/products/lists/${deleted}`).expect(204);
+        for (const listId of [standard.productListId, deleted]) {
+          const before = await inList(listId);
+          await bulk(listId, { productIds: [d.productId] }, 404);
+          expect(await inList(listId)).toBe(before);
+        }
+        await call('get', `/products?productListId=${deleted}`).expect(404);
       });
 
       it('상품 목록 — productListId 를 주면 포함 여부를 싣고, excludeInProductList 면 담긴 것을 빼고 센다', async () => {
@@ -1731,7 +1743,13 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           items: [{ productId: b.productId, isInProductList: false }],
         });
 
-        await call('get', `/products?excludeInProductList=true`).expect(400);
+        const alone = await call(
+          'get',
+          `/products?excludeInProductList=true`,
+        ).expect(400);
+        expect((alone.body as { message: unknown }).message).toEqual([
+          'excludeInProductList 는 productListId 와 함께 보내 주세요.',
+        ]);
         const other = await call(
           'post',
           '/products/lists',
@@ -1805,11 +1823,40 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         );
         expect(unassigned.items.every((i) => i.isUnassigned)).toBe(true);
 
-        // 분류를 끄면 그 배정은 세지 않는다
+        // 다른 카테고리 리스트(표준)의 배정은 이 리스트의 미배정을 풀지 않는다
+        await prisma.categoryProduct.create({
+          data: {
+            categoryId: await addCategory('표준 쪽 분류'),
+            productId: added[1],
+            displayOrder: 1,
+            createdBy: by,
+          },
+        });
+        expect(await listDetail(id)).toMatchObject({ unassignedCount: 11 });
+        expect((await listProducts(id, 'unassignedOnly=true')).total).toBe(11);
+
+        // 2단계 분류는 위 분류를 끄면 쓰지 않는 분류다 — 필터 · 건수 · 줄 표시가 같게 센다
+        const child = await addCategory(
+          '쪽 2단계',
+          { parentCategoryId: categoryId },
+          categoryListId,
+        );
+        await prisma.categoryProduct.create({
+          data: {
+            categoryId: child,
+            productId: added[2],
+            displayOrder: 1,
+            createdBy: by,
+          },
+        });
+        expect(await listDetail(id)).toMatchObject({ unassignedCount: 10 });
         await prisma.category.update({
           where: { categoryId },
           data: { isActive: false },
         });
+        const off = await listDetail(id);
+        expect(off.unassignedCount).toBe(12);
+        expect(off.products.every((p) => p.isUnassigned)).toBe(true);
         expect((await listProducts(id, 'unassignedOnly=true')).total).toBe(12);
 
         await call('get', `/products/lists/${id}/products?pageSize=20`).expect(
