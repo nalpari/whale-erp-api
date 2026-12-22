@@ -1,10 +1,10 @@
 ---
 type: Service
 title: Pickup cancellation and refunds
-description: 픽업오더 취소와 환불 — 고객 취소, 점포 거부 · 취소가 남기는 전액 환불, 이니시스 결제 취소와 재시도. 경로와 운영 알림은 아직 없다.
+description: 픽업오더 취소와 환불 — 고객 취소가 남기는 전액 환불, 이니시스 결제 취소와 재시도. 경로와 운영 알림은 아직 없다.
 tags: [pickup, refunds, inicis]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:36:31Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T05:00:56Z }
 sources:
   - id: refunds-service
     resource: ../../src/pickup/refunds/refunds.service.ts
@@ -22,10 +22,10 @@ sources:
 
 # 흐름
 
-1. 고객 취소(`OrdersService.cancel`), 점포 거부 · 취소(`StoreOrdersService.act`),
-   [미접수 자동 취소](/api/pickup-store-acceptance.md)가 **취소와 같은 트랜잭션에** 환불을 남긴다.
+1. 고객 취소(`OrdersService.cancel`)가 **취소와 같은 트랜잭션에** 환불을 남긴다(`RefundsService.request`). 점포 거부 · 취소 ·
+   미접수 자동 취소는 매장 쪽 담당이 만들고, 같은 `request` 를 부르면 아래 처리를 그대로 받는다.
 2. 크론이 10초마다 때가 된 환불을 이니시스에 보낸다.[^refunds-service]
-3. 성공하면 주문의 `updated_at` 을 올리고 주문 변경 이벤트를 남긴다. 매장 프로그램에는 상태 `REFUNDED` 로 보인다(ORD-01). DB 의 주문 상태는
+3. 성공하면 주문의 `updated_at` 을 올리고 주문 변경 이벤트를 남긴다. 매장 프로그램에 `REFUNDED` 로 보이는 것(ORD-01)은 매장 쪽 몫이다. DB 의 주문 상태는
    `STORE_CANCELED` · `CUSTOMER_CANCELED` 그대로다.
 
 # 알아 둘 것

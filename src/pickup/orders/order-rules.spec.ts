@@ -4,6 +4,7 @@ import {
   checkLine,
   isPickupMinutesAllowed,
   isTakingOrders,
+  nextUpdatedAt,
   orderNumberOf,
   pickupNumberRangeOf,
   type OrderLine,
@@ -216,5 +217,17 @@ describe('번호', () => {
     };
     expect(pickupNumberRangeOf(setting, day('2026-12-16'))).toEqual([900, 999]);
     expect(pickupNumberRangeOf(setting, day('2026-12-17'))).toEqual([1, 200]);
+  });
+});
+
+describe('nextUpdatedAt', () => {
+  const at = new Date('2026-12-22T03:00:00.000Z');
+  const after = (ms: number) => new Date(at.getTime() + ms);
+  it('지금이 앞 값보다 늦으면 지금이다', () => {
+    expect(nextUpdatedAt(at, after(5))).toEqual(after(5));
+  });
+  it('같은 밀리초거나 시계가 뒤로 가도 앞 값보다 늦다', () => {
+    expect(nextUpdatedAt(at, after(0))).toEqual(after(1));
+    expect(nextUpdatedAt(at, after(-500))).toEqual(after(1));
   });
 });

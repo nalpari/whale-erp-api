@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-22
+* **Deletion**: Pickup store orders · Pickup order acceptance and auto-cancel — 픽업 매장 쪽(매장 주문 처리 · 주문받기 · 연결 신호 · 미접수 자동 취소)은 이 저장소의 픽업 범위(장바구니 ~ 결제)가 아니라 걷어 냄. 코드 · 테스트 · 매장 API 초안을 지우고 `20261222135322_team3_pickup_drop_store_side` 로 매장 PC 표 · 매장 요청 표 · 주문받기 자동 OFF 칸 2개를 지움. 주문 표와 고객 취소 · 환불은 남김 — [Pickup order creation](/api/pickup-orders.md) · [Pickup cancellation and refunds](/api/pickup-refunds.md) 갱신.
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 합계로 나눠 넣기 400 조건을 「몫을 넣은 뒤 공제액계가 0원보다 작은 장」으로.
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 이웃 장 3.3% 되돌림은 3.3% 적용 중인 장의 입력된 줄만이라고 명시. openapi 합계로 나눠 넣기 400 설명을 「나눠 넣은 뒤 공제액계가 0원보다 작은 장」으로.
 * **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 다시 계산 400 의 이유 문장을 생략하는 기준을 3.3% 설정이 아닌 실제 공제액 비교로 설명.

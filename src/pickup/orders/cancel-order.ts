@@ -5,11 +5,10 @@ import type {
   Prisma,
 } from '@prisma/client';
 import type { RefundsService } from '../refunds/refunds.service';
-import { nextUpdatedAt } from '../store-orders/store-order-rules';
+import { nextUpdatedAt } from './order-rules';
 
 /**
  * 접수대기 주문을 취소로 넘긴다 — 클레임 · 환불 · 이력 · 이벤트를 함께 남긴다. 주문 행을 잠그고 상태를 확인한 트랜잭션에서 부른다.
- * 점포 거부 · 취소는 중복 방지 키와 함께 처리하므로 StoreOrdersService 에 따로 있다.
  */
 export async function cancelWaitingOrder(
   tx: Prisma.TransactionClient,
