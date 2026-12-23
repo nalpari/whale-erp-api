@@ -394,8 +394,8 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       expect(body).toEqual({ sections: [], uncategorized: [] });
     });
 
-    it('프로모션 가격이면 다음 순위 가격을 판매가로 같이 준다', async () => {
-      await newCategory('커피', 1, [coffee, latte]);
+    it('프로모션 가격이 다음 순위 가격보다 쌀 때만 판매가를 같이 준다', async () => {
+      await newCategory('커피', 1, [coffee, latte, tea]);
       const { productListId } = await prisma.productList.findFirstOrThrow({
         where: { bpCodeId, isStandard: true },
       });
@@ -410,13 +410,18 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
           endDate: today,
         },
       });
-      await prisma.priceListItem.create({
-        data: {
+      // 쌈(4000 → 3500) · 같음(4500) · 비쌈(3000 → 3200)
+      await prisma.priceListItem.createMany({
+        data: [
+          [coffee, 3500],
+          [latte, 4500],
+          [tea, 3200],
+        ].map(([productId, basePriceAmount]) => ({
           priceListId,
-          productId: coffee,
-          basePriceAmount: 3500,
+          productId,
+          basePriceAmount,
           createdBy: adminId,
-        },
+        })),
       });
       await prisma.productListSchedule.updateMany({
         where: { storeId },
@@ -433,7 +438,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       const body = await get<PickupStoreMenusResponseDto>(
         `/pickup/stores/${storeId}/menus`,
       );
-      const [promoted, plain] = body.sections[0].menus;
+      const [promoted, same, pricier] = body.sections[0].menus;
       expect(promoted).toMatchObject({
         productId: coffee,
         priceAmount: 3500,
@@ -441,9 +446,15 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         imageUrl: `thumb:products/${coffee}/e2e.jpg`,
         badges: [{ name: 'BEST', color: '#d78700' }],
       });
-      expect(plain).toMatchObject({
+      // 더 싸지 않으면 취소선 판매가는 없고, 적용 가격은 그래도 프로모션 가격이다
+      expect(same).toMatchObject({
         productId: latte,
         priceAmount: 4500,
+        listPriceAmount: null,
+      });
+      expect(pricier).toMatchObject({
+        productId: tea,
+        priceAmount: 3200,
         listPriceAmount: null,
       });
     });

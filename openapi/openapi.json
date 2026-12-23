@@ -50776,7 +50776,7 @@
           "listPriceAmount": {
             "type": "number",
             "nullable": true,
-            "description": "프로모션일 때만 취소선으로 보일 판매가"
+            "description": "프로모션 가격이 이 값보다 쌀 때만 취소선으로 보일 판매가. 아니면 null"
           },
           "isSoldOut": {
             "type": "boolean",

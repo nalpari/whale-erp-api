@@ -55,7 +55,7 @@ export class PickupMenuDto {
   imageUrl: string | null;
   /** 적용 가격(부가세 포함) — 프로모션 → 일반 → 표준가격 (SMN-04) */
   priceAmount: number;
-  /** 프로모션일 때만 취소선으로 보일 판매가 */
+  /** 프로모션 가격이 이 값보다 쌀 때만 취소선으로 보일 판매가. 아니면 null */
   listPriceAmount: number | null;
   /** 일시품절 — 흐리게, 누를 수 없음 (SMN-05) */
   isSoldOut: boolean;

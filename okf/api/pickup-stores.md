@@ -54,7 +54,7 @@ sources:
   둘 다 `pickup_store_settings` 의 주문받기 · 마지막 연결 신호만 본다. 영업시간 · 휴무일은 영업중을 바꾸지 않는다(SIF-07).[^store-open]
 - **메뉴 상세는 담기 전 확인과 같은 함수를 지난다.** 노출 · 가격 · 품절 · 옵션은 `StoreCatalogService.findProducts` 와 같은 `productsOf` 다.
   주문 쪽 결과를 바꾸지 않으려고 설명 · 이미지 · 뱃지는 노출된 메뉴에만 따로 한 번 읽는다.[^store-catalog]
-- **판매가 `listPriceAmount` 는 프로모션 가격이 적용될 때만 있다.** 다음 순위 가격(일반, 없으면 표준가격)이고 아니면 null 이다(SMN-04).
+- **판매가 `listPriceAmount` 는 프로모션 가격이 다음 순위 가격(일반, 없으면 표준가격)보다 쌀 때만 있다.** 그 다음 순위 가격이고, 같거나 비싸면 null 이다(SMN-04). 적용 가격 `priceAmount` 는 그래도 프로모션 가격이라 주문 금액은 같다.
 - **메뉴 목록 순서는 `buildMenuSections` 하나가 정한다.** 노출 순서가 같으면 분류 번호 순서, 분류 안은 배정 상품 순서다. 여러 분류에 배정한
   메뉴는 분류마다 나온다. 메뉴가 남지 않은 분류는 빼고, 둘 다 비면 앱이 「준비된 메뉴가 없습니다.」를 보인다.[^menu-sections]
 - **분류를 쓰지 않는 상품 리스트(`isCategoryUsed=false`)의 메뉴는 `uncategorized` 에 상품 번호 순서로 준다.** 명세에 이때의 탭 · 순서 규칙이

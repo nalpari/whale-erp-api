@@ -30,7 +30,7 @@ export type CatalogProduct = {
   isTaxFree: boolean;
   /** 픽업오더 적용 가격 — 프로모션 → 일반 → 표준가격 (SMN-04) */
   priceAmount: number;
-  /** 프로모션 가격이 적용될 때만 — 취소선으로 보일 다음 순위 가격(일반, 없으면 표준가격). 아니면 null (SMN-04) */
+  /** 프로모션 가격이 다음 순위 가격(일반, 없으면 표준가격)보다 쌀 때만 — 취소선으로 보일 그 가격. 아니면 null (SMN-04) */
   listPriceAmount: number | null;
   /** 노출 조건 다섯 가지를 모두 채웠는지 (SMN-01) */
   isVisible: boolean;
@@ -423,7 +423,9 @@ export class StoreCatalogService {
             name: product.name,
             isTaxFree: product.taxType !== 'TAXABLE',
             priceAmount: promotion ?? listPrice,
-            listPriceAmount: promotion == null ? null : listPrice,
+            // 프로모션이 더 비싸도 적용은 프로모션이다. 취소선은 더 쌀 때만 (SMN-04)
+            listPriceAmount:
+              promotion != null && promotion < listPrice ? listPrice : null,
             isVisible:
               product.isActive &&
               !!list?.isActive &&

@@ -78,7 +78,7 @@
 | 10 | `DELETE /pickup/me/favorites/{storeId}` | 고객 | 찜 빼기 | 점포 메인 · 즐겨찾기 |
 | 11 | `GET /pickup/addresses?keyword=&page=` · `GET /pickup/addresses/coordinates?roadAddress=&jibunAddress=` | 공개 · IP당 요청 제한 | 도로명주소 API · 카카오 주소 검색을 승인키를 숨기고 대신 부른다. 검색어와 선택한 주소는 저장하지 않는다(F-LOCSET:70) | 주소검색 |
 
-- 5 · 7의 판매가: 지금 `CatalogProduct`(`src/pickup/catalog/store-catalog.service.ts:19-24`)는 적용 가격 `priceAmount` 하나만 준다. 같은 함수가 가격 순위를 정할 때(:199-214) 프로모션 다음 순위 가격도 `listPriceAmount`로 함께 돌려주게 고친다. 프로모션이 아니면 비운다. 5와 7이 이 값 하나를 같이 쓴다.
+- 5 · 7의 판매가: 지금 `CatalogProduct`(`src/pickup/catalog/store-catalog.service.ts:19-24`)는 적용 가격 `priceAmount` 하나만 준다. 같은 함수가 가격 순위를 정할 때(:199-214) 프로모션 다음 순위 가격도 `listPriceAmount`로 함께 돌려주게 고친다. 프로모션 가격이 그 가격보다 쌀 때만 채우고, 프로모션이 아니거나 같거나 비싸면 비운다. 적용 가격은 그대로 프로모션 가격이다. 5와 7이 이 값 하나를 같이 쓴다.
 - 7은 담기 전 확인과 같은 규칙을 쓴다. 노출 · 가격 · 품절 · 옵션은 `StoreCatalogService.findProducts`를 거친다. 그래야 메뉴 상세에서 본 값과 주문할 때 확인하는 값이 어긋나지 않는다.
 - 2 · 3 · 5가 쓰는 「점포 메인에서 먼저 보이는 메뉴」는 5와 같은 함수에서 뽑는다.
 - API 11의 바깥 호출은 관리자 웹의 `src/lib/address-search.ts`(whale-erp-front origin/main)를 따른다.
