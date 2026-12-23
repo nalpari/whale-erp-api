@@ -34,7 +34,13 @@ import type {
   StoreProductStoreDto,
   StoreProductStoresResponseDto,
 } from './dto/store-product.response.dto';
-import { copySchedules, type CopyRow } from './copy-rules';
+import {
+  applyFromDate,
+  copySchedules,
+  dayBefore,
+  fromDate,
+  type CopyRow,
+} from './copy-rules';
 import { priceScheduleOn, scheduleError, type Choice } from './schedule-rules';
 import {
   buildStoreProductRow,
@@ -611,7 +617,8 @@ export class StoreProductsService {
   }
 
   /**
-   * 점포 적용을 다른 점포에 복사 — BP 역할만. 대상 수 · 원본 설정 수와 상관없이 몇 번의 쿼리로 묶는다. 점포 적용은 늘 덮고,
+   * 점포 적용을 다른 점포에 복사 — BP 역할만. 대상 수 · 원본 설정 수와 상관없이 몇 번의 쿼리로 묶는다. 점포 적용은 적용 시작일
+   * (dto.applyFrom)부터 덮는다 — 대상의 지난 기간은 유지하고 걸친 기간은 전날로 끝내며, 원본은 그날부터의 기간만 옮긴다(fromDate).
    * 대상에 매핑되지 않은 리스트 줄은 빼거나(기간) 표준으로 바꾼다(기본, copySchedules).
    */
   async copy(
@@ -648,6 +655,7 @@ export class StoreProductsService {
       throw new BadRequestException(COPY_TARGET_INVALID);
     const nameOf = new Map(targets.map((t) => [t.storeId, t.name]));
     const updatedBy = callerId;
+    const from = applyFromDate(dto.applyFrom, kstToday());
 
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const setting = await tx.storeMasterDataSetting.findUnique({
@@ -691,18 +699,33 @@ export class StoreProductsService {
       const plans = targetIds.map((targetId) => ({
         targetId,
         ...copySchedules(
-          source.map(({ productList, ...row }) => ({
-            ...row,
-            productListName: productList.name,
-          })),
+          fromDate(
+            source.map(({ productList, ...row }) => ({
+              ...row,
+              productListName: productList.name,
+            })),
+            from,
+          ),
           mappedOf(targetId),
           standardId,
         ),
       }));
 
-      // 점포 적용 — 대상 전부를 한 번에 지우고 한 번에 넣는다
+      // 점포 적용 — 대상의 기본 줄 · 시작일부터의 기간을 한 번에 지우고, 걸친 기간은 전날로 끝낸 뒤 한 번에 넣는다
       await tx.productListSchedule.deleteMany({
-        where: { storeId: { in: targetIds } },
+        where: {
+          storeId: { in: targetIds },
+          OR: [{ listRole: 'DEFAULT' }, { startDate: { gte: from } }],
+        },
+      });
+      await tx.productListSchedule.updateMany({
+        where: {
+          storeId: { in: targetIds },
+          listRole: 'PERIOD',
+          startDate: { lt: from },
+          endDate: { gte: from },
+        },
+        data: { endDate: dayBefore(from), updatedBy },
       });
       await tx.productListSchedule.createMany({
         data: plans.flatMap(({ targetId, rows }) =>

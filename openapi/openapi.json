@@ -51172,6 +51172,14 @@
       "CopyStoreApplyDto": {
         "type": "object",
         "properties": {
+          "applyFrom": {
+            "description": "상품 리스트 일정 적용 시작 — TODAY 오늘부터(대상의 진행 중 기간은 어제로 끝낸다), TOMORROW 익일부터(오늘로 끝낸다).\n대상의 지난 기간은 늘 유지하고, 시작일 전에 끝나는 원본 기간은 옮기지 않는다(2026-12-23)",
+            "enum": [
+              "TODAY",
+              "TOMORROW"
+            ],
+            "type": "string"
+          },
           "updatedAt": {
             "type": "string",
             "nullable": true,
@@ -51198,6 +51206,7 @@
           }
         },
         "required": [
+          "applyFrom",
           "updatedAt",
           "targetStoreIds",
           "includeCategory",

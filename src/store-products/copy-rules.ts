@@ -59,3 +59,29 @@ export function copySchedules(
   if (!rows.some((r) => r.listRole === 'DEFAULT')) rows.unshift(standardBase);
   return { rows, skipped };
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** 적용 시작일 전날 — 대상의 진행 중 기간을 이날로 끝낸다 */
+export const dayBefore = (date: Date) => new Date(date.getTime() - DAY_MS);
+/** 적용 시작일 — TODAY 오늘, TOMORROW 익일 */
+export const applyFromDate = (applyFrom: 'TODAY' | 'TOMORROW', today: Date) =>
+  applyFrom === 'TOMORROW' ? new Date(today.getTime() + DAY_MS) : today;
+
+/**
+ * 원본 기간을 적용 시작일(from)부터로 — 끝난 기간은 옮기지 않고, 걸친 기간은 from 부터로 자른다.
+ * 대상의 지난 기간을 바꾸지 않게 한다(2026-12-23 사용자 결정). 기본 줄은 그대로.
+ */
+export function fromDate<
+  T extends {
+    listRole: ProductListRole;
+    startDate: Date | null;
+    endDate: Date | null;
+  },
+>(rows: T[], from: Date): T[] {
+  return rows.flatMap((row) => {
+    if (row.listRole !== 'PERIOD' || !row.startDate || !row.endDate)
+      return [row];
+    if (row.endDate < from) return [];
+    return [{ ...row, startDate: row.startDate < from ? from : row.startDate }];
+  });
+}

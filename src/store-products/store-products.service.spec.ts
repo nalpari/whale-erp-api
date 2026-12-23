@@ -34,7 +34,7 @@ describe('StoreProductsService.saveApply', () => {
   const dto = (over: Partial<SaveStoreApplyDto> = {}): SaveStoreApplyDto => ({
     base: { productListId: 5 },
     periods: [
-      { productListId: 6, startDate: '2026-12-20', endDate: '2026-12-31' },
+      { productListId: 6, startDate: '2099-12-20', endDate: '2099-12-31' },
     ],
     updatedAt: savedAt.toISOString(),
     ...over,
@@ -172,8 +172,8 @@ describe('StoreProductsService.saveApply', () => {
           storeId: 3,
           productListId: 6,
           listRole: 'PERIOD',
-          startDate: new Date('2026-12-20T00:00:00.000Z'),
-          endDate: new Date('2026-12-31T00:00:00.000Z'),
+          startDate: new Date('2099-12-20T00:00:00.000Z'),
+          endDate: new Date('2099-12-31T00:00:00.000Z'),
           generalPriceListId: null,
           promotionPriceListId: null,
           ...by,
@@ -987,6 +987,7 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       findMany: jest.fn(),
       deleteMany: jest.fn(),
       createMany: jest.fn(),
+      updateMany: jest.fn(),
     },
     storeProductList: { findMany: jest.fn(), updateMany: jest.fn() },
     category: { findMany: jest.fn() },
@@ -1058,8 +1059,8 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       {
         listRole: 'PERIOD',
         productListId: 6,
-        startDate: new Date('2026-12-20T00:00:00Z'),
-        endDate: new Date('2026-12-31T00:00:00Z'),
+        startDate: new Date('2099-12-20T00:00:00Z'),
+        endDate: new Date('2099-12-31T00:00:00Z'),
         generalPriceListId: 11,
         promotionPriceListId: null,
         productList: { name: '겨울' },
@@ -1104,6 +1105,7 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       targetStoreIds: [4, 5],
       includeCategory: false,
       includeSales: false,
+      applyFrom: 'TODAY' as const,
       updatedAt: savedAt.toISOString(),
       ...over,
     });
@@ -1171,15 +1173,29 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
               {
                 productListName: '겨울',
                 listRole: 'PERIOD',
-                startDate: '2026-12-20',
-                endDate: '2026-12-31',
+                startDate: '2099-12-20',
+                endDate: '2099-12-31',
               },
             ],
           },
         ],
       });
+      // 대상의 지난 기간은 두고, 기본 줄 · 오늘부터의 기간만 지운 뒤 걸친 기간은 어제로 끝낸다
+      const today = kstToday();
       expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-        where: { storeId: { in: [4, 5] } },
+        where: {
+          storeId: { in: [4, 5] },
+          OR: [{ listRole: 'DEFAULT' }, { startDate: { gte: today } }],
+        },
+      });
+      expect(tx.productListSchedule.updateMany).toHaveBeenCalledWith({
+        where: {
+          storeId: { in: [4, 5] },
+          listRole: 'PERIOD',
+          startDate: { lt: today },
+          endDate: { gte: today },
+        },
+        data: { endDate: new Date(today.getTime() - 86400000), updatedBy: 1 },
       });
       expect(tx.productListSchedule.createMany).toHaveBeenCalledTimes(1);
       const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [

@@ -1,4 +1,10 @@
-import { copySchedules, type CopySourceRow } from './copy-rules';
+import {
+  applyFromDate,
+  copySchedules,
+  dayBefore,
+  fromDate,
+  type CopySourceRow,
+} from './copy-rules';
 
 const row = (over: Partial<CopySourceRow> = {}): CopySourceRow => ({
   listRole: 'PERIOD',
@@ -104,5 +110,49 @@ describe('copySchedules', () => {
       ],
       skipped: [],
     });
+  });
+});
+
+describe('fromDate — 적용 시작일부터 옮긴다(2026-12-23)', () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`);
+  const today = d('2026-12-23');
+  const period = (startDate: string, endDate: string) => ({
+    listRole: 'PERIOD' as const,
+    startDate: d(startDate),
+    endDate: d(endDate),
+  });
+  const base = { listRole: 'DEFAULT' as const, startDate: null, endDate: null };
+
+  it('오늘부터 — 끝난 기간은 빼고, 걸친 기간은 오늘부터, 기본 · 예정은 그대로', () => {
+    expect(
+      fromDate(
+        [
+          base,
+          period('2026-12-05', '2026-12-20'),
+          period('2026-12-21', '2027-01-05'),
+          period('2027-01-16', '2027-01-28'),
+        ],
+        applyFromDate('TODAY', today),
+      ),
+    ).toEqual([
+      base,
+      period('2026-12-23', '2027-01-05'),
+      period('2027-01-16', '2027-01-28'),
+    ]);
+  });
+
+  it('익일부터 — 오늘 끝나는 기간도 빼고, 걸친 기간은 익일부터', () => {
+    const from = applyFromDate('TOMORROW', today);
+    expect(from).toEqual(d('2026-12-24'));
+    expect(dayBefore(from)).toEqual(today);
+    expect(
+      fromDate(
+        [
+          period('2026-12-10', '2026-12-23'),
+          period('2026-12-21', '2027-01-05'),
+        ],
+        from,
+      ),
+    ).toEqual([period('2026-12-24', '2027-01-05')]);
   });
 });

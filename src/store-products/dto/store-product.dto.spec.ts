@@ -97,6 +97,7 @@ describe('CopyStoreApplyDto', () => {
         targetStoreIds,
         includeCategory: true,
         includeSales: true,
+        applyFrom: 'TODAY',
         updatedAt: null,
       }),
     );

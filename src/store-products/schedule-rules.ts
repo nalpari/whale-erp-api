@@ -48,12 +48,12 @@ export function scheduleError(
   today: string,
   saved: SavedSchedule[] = [],
 ): string | null {
-  if (!base) return '기본 상품 리스트를 골라 주세요.';
+  if (!base) return '기본 상품 리스트를 선택해 주세요.';
   for (const [i, row] of [base, ...periods].entries()) {
     if (i > 0 && (!row.startDate || !row.endDate))
-      return '기간 상품 리스트는 시작일 · 종료일을 골라 주세요.';
+      return '기간 상품 리스트는 시작일 · 종료일을 선택해 주세요.';
     if (i > 0 && row.endDate! < row.startDate!)
-      return '종료일은 시작일 이후로 골라 주세요.';
+      return '종료일은 시작일 이후로 선택해 주세요.';
     if (
       (i > 0 && row.endDate! < today) ||
       saved.some((s) => sameAsSaved(row, i === 0, s))
@@ -87,6 +87,73 @@ export function scheduleError(
   for (let i = 1; i < sorted.length; i++)
     if (sorted[i].startDate! <= sorted[i - 1].endDate!)
       return '기간 상품 리스트끼리 기간이 겹칩니다.';
+  return pastError(
+    periods,
+    saved.filter((s) => s.listRole === 'PERIOD'),
+    today,
+  );
+}
+
+export const PAST_MESSAGES = {
+  ended: '종료된 기간은 변경하거나 삭제할 수 없습니다.',
+  running:
+    '진행 중인 기간은 시작일 · 상품 리스트 · 가격을 변경하거나 삭제할 수 없습니다.',
+  runningEnd: '진행 중인 기간의 종료일은 오늘 이후로 선택해 주세요.',
+  start:
+    '지난 날짜에는 기간을 등록하거나 옮길 수 없습니다. 시작일은 오늘 이후로 선택해 주세요.',
+} as const;
+
+type PeriodValue = Pick<
+  ScheduleInput,
+  | 'productListId'
+  | 'startDate'
+  | 'endDate'
+  | 'generalPriceListId'
+  | 'promotionPriceListId'
+>;
+type SavedPeriod = Pick<
+  SavedSchedule,
+  | 'productListId'
+  | 'startDate'
+  | 'endDate'
+  | 'generalPriceListId'
+  | 'promotionPriceListId'
+>;
+/** 시작일 · 리스트 · 가격이 같은가 — 진행 중인 기간은 종료일만 바꿀 수 있다 */
+const sameStart = (row: PeriodValue, s: SavedPeriod) =>
+  row.productListId === s.productListId &&
+  (row.startDate ?? null) === s.startDate &&
+  (row.generalPriceListId ?? null) === s.generalPriceListId &&
+  (row.promotionPriceListId ?? null) === s.promotionPriceListId;
+
+/**
+ * 지난 날짜는 바꾸지 않는다(2026-12-23 사용자 결정) — 이미 판 날의 기록이 실제와 달라지지 않게.
+ * 종료된 기간(종료일 < 오늘)은 그대로 있어야 하고, 진행 중인 기간은 종료일만 오늘 이후로 바꿀 수 있으며,
+ * 오늘 전에 시작하는 줄은 저장된 기간이어야 한다. 화면(apply-model pastErrors)과 같은 규칙이다.
+ */
+export function pastError(
+  periods: PeriodValue[],
+  saved: SavedPeriod[],
+  today: string,
+): string | null {
+  for (const s of saved) {
+    if (!s.startDate || !s.endDate || s.startDate >= today) continue;
+    const kept = periods.filter((row) => sameStart(row, s));
+    if (s.endDate < today) {
+      if (!kept.some((row) => (row.endDate ?? null) === s.endDate))
+        return PAST_MESSAGES.ended;
+    } else if (!kept.length) return PAST_MESSAGES.running;
+    else if (!kept.some((row) => row.endDate! >= today))
+      return PAST_MESSAGES.runningEnd;
+  }
+  const fromSaved = (row: PeriodValue) =>
+    saved.some(
+      (s) =>
+        sameStart(row, s) &&
+        (s.endDate! >= today || (row.endDate ?? null) === s.endDate),
+    );
+  if (periods.some((row) => row.startDate! < today && !fromSaved(row)))
+    return PAST_MESSAGES.start;
   return null;
 }
 

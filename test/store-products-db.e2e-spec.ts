@@ -279,6 +279,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
         targetStoreIds: [mapped],
         includeCategory: false,
         includeSales: false,
+        applyFrom: 'TODAY',
         updatedAt: null,
       },
       fm,
@@ -291,6 +292,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       targetStoreIds,
       includeCategory: true,
       includeSales: true,
+      applyFrom: 'TODAY',
       updatedAt: at,
     });
     for (const targets of [[closed], [hqStoreId], [source], [mapped, mapped]])
@@ -316,6 +318,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       targetStoreIds: [mapped, unmapped],
       includeCategory: true,
       includeSales: true,
+      applyFrom: 'TODAY',
       updatedAt,
     }).expect(200);
     expect(res.body as CopyStoreApplyResponseDto).toEqual({

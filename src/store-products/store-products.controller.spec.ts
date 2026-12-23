@@ -93,6 +93,7 @@ describe('StoreProductsController', () => {
       targetStoreIds: [4],
       includeCategory: true,
       includeSales: false,
+      applyFrom: 'TODAY' as const,
       updatedAt: null,
     };
     await controller.stores(user, bp);

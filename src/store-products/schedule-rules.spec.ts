@@ -4,6 +4,8 @@ import {
   type SavedSchedule,
   type ScheduleInput,
   priceScheduleOn,
+  pastError,
+  PAST_MESSAGES,
 } from './schedule-rules';
 
 describe('scheduleError', () => {
@@ -31,7 +33,7 @@ describe('scheduleError', () => {
     scheduleError(b, periods, choices, today);
 
   it('기본 없음', () => {
-    expect(check(null)).toBe('기본 상품 리스트를 골라 주세요.');
+    expect(check(null)).toBe('기본 상품 리스트를 선택해 주세요.');
   });
 
   it('선택지 밖 리스트', () => {
@@ -54,13 +56,13 @@ describe('scheduleError', () => {
 
   it('기간 날짜 빠짐', () => {
     expect(check(base, [{ productListId: 2, startDate: '2026-12-20' }])).toBe(
-      '기간 상품 리스트는 시작일 · 종료일을 골라 주세요.',
+      '기간 상품 리스트는 시작일 · 종료일을 선택해 주세요.',
     );
   });
 
   it('종료일 앞섬', () => {
     expect(check(base, [period('2026-12-20', '2026-12-19')])).toBe(
-      '종료일은 시작일 이후로 골라 주세요.',
+      '종료일은 시작일 이후로 선택해 주세요.',
     );
   });
 
@@ -158,6 +160,10 @@ describe('scheduleError', () => {
     it('그대로 둔 줄이 지금 고를 수 없는 리스트 · 지운 일반 가격이어도 통과', () => {
       expect(
         keep(base, [
+          period('2026-12-01', '2026-12-20', {
+            generalPriceListId: 20,
+            promotionPriceListId: 31,
+          }),
           {
             productListId: 9,
             startDate: '2027-02-01',
@@ -196,12 +202,16 @@ describe('scheduleError', () => {
       ).toBe('고를 수 없는 프로모션 가격 리스트입니다.');
     });
 
-    it('(c) 지난 기간 줄은 저장값이 아니고 리스트가 비활성이어도 통과', () => {
+    it('(c) 저장되지 않은 지난 기간 줄은 막는다(2026-12-23)', () => {
       expect(
         keep(base, [
-          { productListId: 9, startDate: '2026-11-01', endDate: '2026-12-17' },
+          period('2026-12-01', '2026-12-20', {
+            generalPriceListId: 20,
+            promotionPriceListId: 31,
+          }),
+          { productListId: 3, startDate: '2026-11-01', endDate: '2026-11-10' },
         ]),
-      ).toBeNull();
+      ).toBe(PAST_MESSAGES.start);
     });
 
     it('기본 줄은 값이 같아야만 건너뛴다 — 기간 줄과 같은 값이어도 역할이 다르면 검사', () => {
@@ -221,7 +231,7 @@ describe('scheduleError', () => {
         keep(base, [
           { productListId: 9, startDate: '2026-12-17', endDate: '2026-11-01' },
         ]),
-      ).toBe('종료일은 시작일 이후로 골라 주세요.');
+      ).toBe('종료일은 시작일 이후로 선택해 주세요.');
     });
   });
 });
@@ -331,5 +341,105 @@ describe('priceScheduleOn', () => {
         today,
       ).priceDate,
     ).toBe('2027-01-01');
+  });
+});
+
+describe('pastError — 지난 날짜는 바꾸지 않는다(2026-12-23)', () => {
+  const today = '2026-12-23';
+  const ended = {
+    productListId: 2,
+    startDate: '2026-12-05',
+    endDate: '2026-12-20',
+    generalPriceListId: 20,
+    promotionPriceListId: null,
+  };
+  const running = {
+    productListId: 3,
+    startDate: '2026-12-21',
+    endDate: '2027-01-11',
+    generalPriceListId: null,
+    promotionPriceListId: null,
+  };
+  const future = {
+    productListId: 2,
+    startDate: '2027-01-16',
+    endDate: '2027-01-28',
+    generalPriceListId: null,
+    promotionPriceListId: null,
+  };
+  const saved = [ended, running, future];
+
+  it('그대로 두면 통과 · 예정 기간은 옮기거나 삭제해도 통과', () => {
+    expect(pastError([ended, running, future], saved, today)).toBeNull();
+    expect(
+      pastError(
+        [
+          ended,
+          running,
+          { ...future, startDate: '2027-02-01', endDate: '2027-02-05' },
+        ],
+        saved,
+        today,
+      ),
+    ).toBeNull();
+    expect(pastError([ended, running], saved, today)).toBeNull();
+  });
+
+  it('종료된 기간을 삭제 · 변경하면 막는다', () => {
+    expect(pastError([running], saved, today)).toBe(PAST_MESSAGES.ended);
+    expect(
+      pastError([{ ...ended, endDate: '2026-12-22' }, running], saved, today),
+    ).toBe(PAST_MESSAGES.ended);
+    expect(
+      pastError(
+        [{ ...ended, generalPriceListId: null }, running],
+        saved,
+        today,
+      ),
+    ).toBe(PAST_MESSAGES.ended);
+  });
+
+  it('진행 중인 기간 — 종료일만 오늘 이후로 바꿀 수 있다', () => {
+    expect(
+      pastError([ended, { ...running, endDate: '2026-12-23' }], saved, today),
+    ).toBeNull();
+    expect(
+      pastError([ended, { ...running, endDate: '2026-12-22' }], saved, today),
+    ).toBe(PAST_MESSAGES.runningEnd);
+    expect(
+      pastError([ended, { ...running, startDate: '2026-12-19' }], saved, today),
+    ).toBe(PAST_MESSAGES.running);
+    expect(
+      pastError([ended, { ...running, productListId: 2 }], saved, today),
+    ).toBe(PAST_MESSAGES.running);
+    expect(pastError([ended], saved, today)).toBe(PAST_MESSAGES.running);
+  });
+
+  it('오늘 전에 시작하는 새 줄 · 지난 날짜로 옮긴 줄은 막고, 오늘 시작은 통과', () => {
+    expect(
+      pastError(
+        [ended, running, { ...future, startDate: '2026-12-22' }],
+        saved,
+        today,
+      ),
+    ).toBe(PAST_MESSAGES.start);
+    expect(
+      pastError(
+        [
+          ended,
+          running,
+          { productListId: 9, startDate: '2026-11-01', endDate: '2026-11-03' },
+        ],
+        saved,
+        today,
+      ),
+    ).toBe(PAST_MESSAGES.start);
+    expect(
+      pastError(
+        [{ productListId: 9, startDate: '2026-12-23', endDate: '2026-12-30' }],
+        [],
+        today,
+      ),
+    ).toBeNull();
   });
 });

@@ -175,7 +175,7 @@ export class SaveStoreCategoriesDto {
   categories?: StoreCategoryInputDto[];
 }
 
-/** 점포 적용을 다른 점포에 복사 — 점포 적용은 늘, 카테고리 분류 사용 · 판매 상태 · 품절은 고를 때만 */
+/** 점포 적용을 다른 점포에 복사 — 점포 적용은 늘(적용 시작일부터), 카테고리 분류 사용 · 판매 상태 · 품절은 고를 때만 */
 export class CopyStoreApplyDto {
   /** 대상 점포 — 관리 범위 안 · 같은 BP · 본사 · 폐점 · 원본이 아닌 점포. 아니면(중복 포함) 400 */
   @IsArray()
@@ -193,6 +193,14 @@ export class CopyStoreApplyDto {
   /** 상품 판매 상태 · 품절도 덮는다 */
   @IsBoolean()
   includeSales: boolean;
+
+  /**
+   * 상품 리스트 일정 적용 시작 — TODAY 오늘부터(대상의 진행 중 기간은 어제로 끝낸다), TOMORROW 익일부터(오늘로 끝낸다).
+   * 대상의 지난 기간은 늘 유지하고, 시작일 전에 끝나는 원본 기간은 옮기지 않는다(2026-12-23)
+   */
+  @IsIn(['TODAY', 'TOMORROW'])
+  @ApiProperty({ enum: ['TODAY', 'TOMORROW'] })
+  applyFrom: 'TODAY' | 'TOMORROW';
 
   /** 원본 점포 조회 응답의 updatedAt 그대로(처음이면 null) — 다르면 409 */
   @ValidateIf((_, value) => value !== null)
