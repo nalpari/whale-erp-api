@@ -1,12 +1,21 @@
-import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { Public } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
+import { PickupStoreCardsQueryDto } from './dto/pickup-store-cards.query.dto';
 import {
   PickupMenuDetailResponseDto,
   PickupStoreInfoResponseDto,
   PickupStoreMenusResponseDto,
+  PickupStoreCardDto,
   PickupStoreResponseDto,
+  PickupStoreSummaryDto,
 } from './dto/pickup-store.response.dto';
 import {
   MENU_NOT_FOUND,
@@ -14,11 +23,26 @@ import {
   StoresService,
 } from './stores.service';
 
-/** 픽업오더 고객 앱의 점포 화면 — 로그인 없이 연다. 앱에 보이지 않는 점포 · 메뉴는 404 (SMN-11 · 01). */
+/** 픽업오더 고객 앱의 홈 · 점포 화면 — 로그인 없이 연다. 앱에 보이지 않는 점포 · 메뉴는 404, 목록 · 카드에서는 뺀다 (SMN-11 · 01). */
 @Public()
 @Controller('pickup/stores')
 export class StoresController {
   constructor(private readonly stores: StoresService) {}
+
+  @ApiOperation({ summary: '홈 점포 목록 (픽업 API 1)' })
+  @Get()
+  list(): Promise<PickupStoreSummaryDto[]> {
+    return this.stores.list();
+  }
+
+  // :storeId 보다 먼저 둔다 — 아니면 「cards」가 점포 번호로 잡혀 404 다
+  @ApiOperation({ summary: '홈 점포 카드 (픽업 API 2)' })
+  @Get('cards')
+  cards(
+    @Query() { ids }: PickupStoreCardsQueryDto,
+  ): Promise<PickupStoreCardDto[]> {
+    return this.stores.cards(ids);
+  }
 
   @ApiOperation({ summary: '점포 메인 머리 (픽업 API 4)' })
   @Get(':storeId')

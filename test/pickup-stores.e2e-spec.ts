@@ -8,7 +8,9 @@ import type {
   PickupMenuDetailResponseDto,
   PickupStoreInfoResponseDto,
   PickupStoreMenusResponseDto,
+  PickupStoreCardDto,
   PickupStoreResponseDto,
+  PickupStoreSummaryDto,
 } from '../src/pickup/stores/dto/pickup-store.response.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { STORAGE } from '../src/storage/storage.module';
@@ -221,6 +223,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
   afterEach(async () => {
     if (!prisma || !bpCodeId) return;
     const ofStore = { storeId };
+    await prisma.pickupOrder.deleteMany({ where: { bpCodeId } });
     await prisma.pickupStoreFavorite.deleteMany({ where: ofStore });
     await prisma.pickupStoreSetting.deleteMany({ where: ofStore });
     await prisma.storeImageFile.deleteMany({ where: ofStore });
@@ -606,6 +609,229 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       await get(`/pickup/stores/${storeId}/menus/${hidden}`, 404);
       await get(`/pickup/stores/${storeId}/menus/${tea}`, 404);
       await get(`/pickup/stores/${storeId}/menus/2147483647`, 404);
+    });
+  });
+
+  describe('홈 점포 목록 (API 1)', () => {
+    const order = (
+      status: 'PICKED_UP' | 'READY' | 'STORE_CANCELED',
+      at = new Date(),
+    ) =>
+      prisma.pickupOrder.create({
+        data: {
+          bpCodeId,
+          storeId,
+          customerId: 1,
+          status,
+          pickupMinutes: 10,
+          orderNumber: `${randomInt(10 ** 7, 10 ** 8)}${randomInt(10 ** 7, 10 ** 8)}`,
+          pickupNumber: 900,
+          customerName: '박민준',
+          customerPhone: '01012345678',
+          storeName: '픽업 1호점',
+          itemsAmount: 1000,
+          paymentAmount: 1000,
+          taxableAmount: 909,
+          vatAmount: 91,
+          consentedAt: at,
+          paidAt: at,
+          arrivalAt: at,
+          ...(status === 'PICKED_UP' && { pickedUpAt: at }),
+          ...(status === 'STORE_CANCELED' && {
+            canceledAt: at,
+            cancelActor: 'STORE' as const,
+            cancelReason: '재료 소진',
+          }),
+        },
+      });
+    const listed = async () =>
+      (await get<PickupStoreSummaryDto[]>('/pickup/stores')).filter(
+        (s) => s.storeId === storeId || s.storeId === hqStoreId,
+      );
+
+    it('좌표 · 영업중 · 찜 수 · 주문수(픽업완료만)를 주고, 본사 점포는 뺀다', async () => {
+      await prisma.pickupStoreFavorite.createMany({
+        data: [1, 2, 3].map((customerId) => ({ customerId, storeId })),
+      });
+      await order('PICKED_UP');
+      await order('PICKED_UP');
+      await order('READY');
+      await order('STORE_CANCELED');
+      expect(await listed()).toEqual([
+        {
+          storeId,
+          name: '픽업 1호점',
+          latitude: 37.5665,
+          longitude: 126.978,
+          isOpen: true,
+          favoriteCount: 3,
+          orderCount: 2,
+        },
+      ]);
+    });
+
+    it('연결 신호가 1분을 넘으면 준비중, 운영 중이 아니면 목록에 없다', async () => {
+      await heartbeat(70);
+      expect((await listed())[0]).toMatchObject({
+        isOpen: false,
+        favoriteCount: 0,
+        orderCount: 0,
+      });
+      await prisma.store.update({
+        where: { storeId },
+        data: { storeStatusCode: 'CLOSED', closedDate: today },
+      });
+      expect(await listed()).toEqual([]);
+    });
+  });
+
+  describe('홈 점포 카드 (API 2)', () => {
+    it('받은 순서대로 썸네일 · 주소(상세 뺌) · 점포 메인에서 먼저 보이는 메뉴 3개를 주고, 보이지 않는 점포는 뺀다', async () => {
+      const mocha = await newProduct('모카', 5000);
+      await newCategory('차', 2, [tea]);
+      await newCategory('커피', 1, [latte, hidden, coffee, mocha]);
+      await setStoreProduct(hidden, { isOnSale: false });
+      await prisma.storeImageFile.createMany({
+        data: [
+          { imageKind: 'SUB' as const, displayOrder: 1, key: 'sub' },
+          { imageKind: 'MAIN' as const, key: 'main' },
+        ].map(({ key, ...f }) => ({
+          ...f,
+          storeId,
+          fileName: `${key}.jpg`,
+          fileType: 'JPG',
+          sizeBytes: 1,
+          storageKey: `stores/${storeId}/${key}.jpg`,
+        })),
+      });
+      const cards = await get<PickupStoreCardDto[]>(
+        `/pickup/stores/cards?ids=${hqStoreId},${storeId},2147483647,${storeId}`,
+      );
+      expect(cards).toEqual([
+        {
+          storeId,
+          address: '서울 중구 세종대로 1',
+          imageUrl: `thumb:stores/${storeId}/main.jpg`,
+          menuNames: ['라떼', '아메리카노', '모카'],
+        },
+      ]);
+    });
+
+    it('메뉴 · 사진이 없으면 빈 값이다', async () => {
+      expect(
+        await get<PickupStoreCardDto[]>(`/pickup/stores/cards?ids=${storeId}`),
+      ).toEqual([
+        {
+          storeId,
+          address: '서울 중구 세종대로 1',
+          imageUrl: null,
+          menuNames: [],
+        },
+      ]);
+    });
+
+    it('번호가 없거나 숫자가 아니거나 20곳을 넘으면 400 이다', async () => {
+      const ids21 = Array.from({ length: 21 }, (_, i) => i + 1).join(',');
+      for (const q of [
+        '',
+        '?ids=',
+        '?ids=a',
+        '?ids=1.5',
+        '?ids=0',
+        `?ids=${ids21}`,
+      ])
+        await get(`/pickup/stores/cards${q}`, 400);
+      // 같은 번호는 한 번으로 센다
+      const same = Array.from({ length: 25 }, () => storeId).join(',');
+      await get(`/pickup/stores/cards?ids=${same}`, 200);
+    });
+  });
+
+  describe('주소 검색 (API 11)', () => {
+    const saved = { ...process.env };
+    let fetchMock: jest.SpyInstance;
+    beforeEach(() => {
+      process.env.JUSO_API_KEY = 'e2e-juso';
+      process.env.KAKAO_REST_API_KEY = 'e2e-kakao';
+      fetchMock = jest.spyOn(global, 'fetch');
+    });
+    afterEach(() => {
+      process.env = { ...saved };
+      fetchMock.mockRestore();
+    });
+
+    it('토큰 없이 바깥 API 를 대신 불러 결과만 주고, 검색어 오류는 원문 안내로 400 이다', async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            results: {
+              common: { errorCode: '0', totalCount: '1' },
+              juso: [
+                {
+                  zipNo: '04524',
+                  roadAddr: '서울특별시 중구 세종대로 110 (태평로1가)',
+                  roadAddrPart1: '서울특별시 중구 세종대로 110',
+                  jibunAddr: '서울특별시 중구 태평로1가 31',
+                  bdNm: '서울특별시청',
+                },
+              ],
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            results: {
+              common: { errorCode: 'E0008', errorMessage: '한 글자 오류' },
+            },
+          }),
+        );
+      expect(
+        await get(
+          `/pickup/addresses?keyword=${encodeURIComponent('세종대로 110')}`,
+        ),
+      ).toEqual({
+        total: 1,
+        items: [
+          {
+            zipCode: '04524',
+            roadAddress: '서울특별시 중구 세종대로 110 (태평로1가)',
+            roadAddressBase: '서울특별시 중구 세종대로 110',
+            jibunAddress: '서울특별시 중구 태평로1가 31',
+            buildingName: '서울특별시청',
+          },
+        ],
+      });
+      expect(
+        await get<{ message: string }>(
+          `/pickup/addresses?keyword=${encodeURIComponent('세 종')}&page=2`,
+          400,
+        ),
+      ).toMatchObject({ message: '한 글자 오류' });
+      await get('/pickup/addresses', 400);
+      await get('/pickup/addresses?keyword=ab&page=0', 400);
+    });
+
+    it('키가 없으면 503 이다', async () => {
+      delete process.env.JUSO_API_KEY;
+      await get('/pickup/addresses?keyword=ab', 503);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('같은 IP 는 분당 30건까지고 31번째는 429 다', async () => {
+      // 좌표 경로의 칸은 이 시험만 쓴다 — 주소가 없는 400 도 한 건으로 센다
+      const first = await get<{ message: string }>(
+        '/pickup/addresses/coordinates',
+        400,
+      );
+      expect(first.message).toBe('도로명주소나 지번주소가 없습니다.');
+      for (let i = 1; i < 30; i += 1)
+        await get('/pickup/addresses/coordinates', 400);
+      expect(
+        await get<{ message: string }>('/pickup/addresses/coordinates', 429),
+      ).toMatchObject({
+        message: '요청이 많아 잠시 뒤에 다시 검색할 수 있습니다.',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 

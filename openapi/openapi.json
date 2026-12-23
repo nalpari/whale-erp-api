@@ -24335,6 +24335,73 @@
         ]
       }
     },
+    "/pickup/stores": {
+      "get": {
+        "operationId": "StoresController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PickupStoreSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "홈 점포 목록 (픽업 API 1)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/cards": {
+      "get": {
+        "operationId": "StoresController_cards",
+        "parameters": [
+          {
+            "name": "ids",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minItems": 1,
+              "maxItems": 20,
+              "example": "1,2,3",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "maximum": 2147483647,
+                "minimum": 1
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PickupStoreCardDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "홈 점포 카드 (픽업 API 2)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
     "/pickup/stores/{storeId}": {
       "get": {
         "operationId": "StoresController_store",
@@ -24464,6 +24531,98 @@
         "summary": "메뉴 상세 (픽업 API 7)",
         "tags": [
           "Stores"
+        ]
+      }
+    },
+    "/pickup/addresses": {
+      "get": {
+        "operationId": "AddressesController_search",
+        "parameters": [
+          {
+            "name": "keyword",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "한 쪽 10건, 1부터",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressSearchResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "같은 IP 의 분당 한도(30건)"
+          }
+        },
+        "summary": "주소 검색 (픽업 API 11)",
+        "tags": [
+          "Addresses"
+        ]
+      }
+    },
+    "/pickup/addresses/coordinates": {
+      "get": {
+        "operationId": "AddressesController_coordinates",
+        "parameters": [
+          {
+            "name": "roadAddress",
+            "required": false,
+            "in": "query",
+            "description": "검색 결과의 roadAddressBase",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "jibunAddress",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressCoordinateResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "같은 IP 의 분당 한도(30건)"
+          }
+        },
+        "summary": "주소의 좌표 (픽업 API 11)",
+        "tags": [
+          "Addresses"
         ]
       }
     }
@@ -50642,6 +50801,79 @@
           "endDate"
         ]
       },
+      "PickupStoreSummaryDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "description": "위도 — 비면 거리를 셀 수 없다"
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "favoriteCount": {
+            "type": "number",
+            "description": "찜 수"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수(전체 기간)"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "latitude",
+          "longitude",
+          "isOpen",
+          "favoriteCount",
+          "orderCount"
+        ]
+      },
+      "PickupStoreCardDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "description": "도로명주소(상세주소 뺌) — 동 단위 주소는 앱이 끝 괄호에서 뽑는다"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "대표 이미지 썸네일 주소 — 없거나 서명에 실패하면 null"
+          },
+          "menuNames": {
+            "description": "점포 메인에서 먼저 보이는 메뉴 이름(3개까지)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "storeId",
+          "address",
+          "imageUrl",
+          "menuNames"
+        ]
+      },
       "PickupStoreNoticeDto": {
         "type": "object",
         "properties": {
@@ -51210,6 +51442,70 @@
           "isSoldOut",
           "isOpen",
           "optionSets"
+        ]
+      },
+      "AddressItemDto": {
+        "type": "object",
+        "properties": {
+          "zipCode": {
+            "type": "string"
+          },
+          "roadAddress": {
+            "type": "string",
+            "description": "도로명주소(참고항목 포함) — 화면에 보인다"
+          },
+          "roadAddressBase": {
+            "type": "string",
+            "description": "도로명주소(참고항목 뺌) — 좌표를 물을 때 roadAddress 로 넘긴다. 비면 지번으로만 묻는다"
+          },
+          "jibunAddress": {
+            "type": "string"
+          },
+          "buildingName": {
+            "type": "string",
+            "description": "건물명. 없으면 빈 글자"
+          }
+        },
+        "required": [
+          "zipCode",
+          "roadAddress",
+          "roadAddressBase",
+          "jibunAddress",
+          "buildingName"
+        ]
+      },
+      "AddressSearchResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddressItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "전체 결과 수 — 다음 쪽이 있는지 앱이 센다"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "AddressCoordinateResponseDto": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
         ]
       }
     }

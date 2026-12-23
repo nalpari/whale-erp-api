@@ -12,13 +12,16 @@ import {
   type CatalogStoreDetail,
   StoreCatalogService,
 } from '../catalog/store-catalog.service';
+import { menusInOrder } from '../catalog/menu-sections';
 import type {
   PickupMenuDetailResponseDto,
   PickupMenuDto,
   PickupStoreInfoResponseDto,
   PickupStoreMenusResponseDto,
   PickupStoreNoticeDto,
+  PickupStoreCardDto,
   PickupStoreResponseDto,
+  PickupStoreSummaryDto,
 } from './dto/pickup-store.response.dto';
 import { isOpenForBusiness } from './store-open';
 
@@ -26,7 +29,7 @@ export const STORE_NOT_FOUND = '점포를 찾을 수 없습니다.';
 export const MENU_NOT_FOUND = '메뉴를 찾을 수 없습니다.';
 const AMENITY_LABELS = new Map(DB_ENUMS.StoreAmenity);
 
-/** 점포 메인 · 매장정보 · 메뉴 상세 (API 4 ~ 7). 1팀 표는 StoreCatalogService 로만 읽는다. */
+/** 홈 목록 · 카드 · 점포 메인 · 매장정보 · 메뉴 상세 (API 1 · 2 · 4 ~ 7). 1팀 표는 StoreCatalogService 로만 읽는다. */
 @Injectable()
 export class StoresService {
   private readonly logger = new Logger(StoresService.name);
@@ -48,12 +51,9 @@ export class StoresService {
     now = new Date(),
   ): Promise<PickupStoreResponseDto> {
     const store = await this.detailOrThrow(storeId, now);
-    const [isOpen, orderCount, favoriteCount, images] = await Promise.all([
-      this.isOpen(storeId, now),
-      this.prisma.pickupOrder.count({
-        where: { storeId, status: 'PICKED_UP' },
-      }),
-      this.prisma.pickupStoreFavorite.count({ where: { storeId } }),
+    const [open, counts, images] = await Promise.all([
+      this.openStoreIds([storeId], now),
+      this.countsOf([storeId]),
       this.sign(store.images, (s, f) =>
         s.downloadUrl(f.storageKey, f.fileName),
       ),
@@ -64,11 +64,49 @@ export class StoresService {
       introduction: store.introduction,
       notice: noticeOf(store),
       images: images.map((url) => ({ url })),
-      isOpen,
-      orderCount,
-      favoriteCount,
+      isOpen: open.has(storeId),
+      ...counts(storeId),
       isFavorite: false,
     };
+  }
+
+  /** 홈 목록 (API 1) — 앱에 보이는 점포 전체. 거리 · 5km · 정렬은 앱이 한다 (F-STRLST · MBR-46). */
+  async list(now = new Date()): Promise<PickupStoreSummaryDto[]> {
+    const stores = await this.catalog.findVisibleStores();
+    const ids = stores.map((s) => s.storeId);
+    const [open, counts] = await Promise.all([
+      this.openStoreIds(ids, now),
+      this.countsOf(ids),
+    ]);
+    return stores.map((s) => ({
+      ...s,
+      isOpen: open.has(s.storeId),
+      ...counts(s.storeId),
+    }));
+  }
+
+  /** 홈 카드 (API 2) — 받은 순서대로, 앱에 보이지 않는 점포는 뺀다. 사진은 썸네일이다. */
+  async cards(
+    storeIds: number[],
+    now = new Date(),
+  ): Promise<PickupStoreCardDto[]> {
+    const cards = await this.catalog.findStoreCards(storeIds, now);
+    const urls = await this.sign(
+      cards.map((c) => c.image),
+      (s, f) => s.thumbnailUrl(f.storageKey),
+    );
+    const cardOf = new Map(
+      cards.map((c, i) => [
+        c.storeId,
+        {
+          storeId: c.storeId,
+          address: c.address,
+          imageUrl: urls[i],
+          menuNames: c.menuNames,
+        },
+      ]),
+    );
+    return storeIds.flatMap((id) => cardOf.get(id) ?? []);
   }
 
   async info(
@@ -113,19 +151,7 @@ export class StoresService {
       now,
     );
     // 같은 메뉴가 여러 분류에 있어도 서명은 한 번만 한다
-    const menus = [
-      ...new Map(
-        [
-          ...sections.flatMap((s) => [
-            s.menus,
-            ...s.groups.map((g) => g.menus),
-          ]),
-          uncategorized,
-        ]
-          .flat()
-          .map((m) => [m.productId, m]),
-      ).values(),
-    ];
+    const menus = menusInOrder({ sections, uncategorized });
     const urls = await this.sign(
       menus.map((m) => m.image),
       (s, f) => s.thumbnailUrl(f.storageKey),
@@ -153,16 +179,16 @@ export class StoresService {
     const store = await this.storeOrThrow(storeId);
     const menu = await this.catalog.findMenu(store, productId, now);
     if (!menu) throw new NotFoundException(MENU_NOT_FOUND);
-    const [[imageUrl], isOpen] = await Promise.all([
+    const [[imageUrl], open] = await Promise.all([
       this.sign([menu.image], (s, f) =>
         s.downloadUrl(f.storageKey, f.fileName),
       ),
-      this.isOpen(storeId, now),
+      this.openStoreIds([storeId], now),
     ]);
     return {
       ...menuFields(menu),
       imageUrl,
-      isOpen,
+      isOpen: open.has(storeId),
       optionSets: menu.optionSets,
     };
   }
@@ -179,12 +205,48 @@ export class StoresService {
     return store;
   }
 
-  private async isOpen(storeId: number, now: Date): Promise<boolean> {
-    const setting = await this.prisma.pickupStoreSetting.findUnique({
-      where: { storeId },
-      select: { isAcceptingOrders: true, lastHeartbeatAt: true },
+  /**
+   * 영업중인 점포 — 주문받기 · 연결 신호를 읽는 유일한 곳이다. 그 값은 매장 PC 쪽이 쓰고 저장할 표가 바뀔 수 있어,
+   * 바뀌면 여기와 isOpenForBusiness 만 고친다. 설정 행이 없는 점포는 준비중이다.
+   */
+  private async openStoreIds(
+    storeIds: number[],
+    now: Date,
+  ): Promise<Set<number>> {
+    const settings = await this.prisma.pickupStoreSetting.findMany({
+      where: { storeId: { in: storeIds } },
+      select: { storeId: true, isAcceptingOrders: true, lastHeartbeatAt: true },
     });
-    return isOpenForBusiness(setting, now);
+    return new Set(
+      settings.filter((s) => isOpenForBusiness(s, now)).map((s) => s.storeId),
+    );
+  }
+
+  /**
+   * 주문수(픽업완료만 · 전체 기간)와 찜 수 — 홈 · 점포 메인이 같은 수를 쓴다 (F-STRLST).
+   * ponytail: 요청마다 센다. 목록이 200ms 를 넘으면 점포별 칸으로 쌓는다.
+   */
+  private async countsOf(storeIds: number[]) {
+    const [orders, favorites] = await Promise.all([
+      this.prisma.pickupOrder.groupBy({
+        by: ['storeId'],
+        where: { storeId: { in: storeIds }, status: 'PICKED_UP' },
+        _count: { _all: true },
+      }),
+      this.prisma.pickupStoreFavorite.groupBy({
+        by: ['storeId'],
+        where: { storeId: { in: storeIds } },
+        _count: { _all: true },
+      }),
+    ]);
+    const orderOf = new Map(orders.map((r) => [r.storeId, r._count._all]));
+    const favoriteOf = new Map(
+      favorites.map((r) => [r.storeId, r._count._all]),
+    );
+    return (storeId: number) => ({
+      orderCount: orderOf.get(storeId) ?? 0,
+      favoriteCount: favoriteOf.get(storeId) ?? 0,
+    });
   }
 
   /** 서명이 실패해도 조회는 막지 않는다 — null 로 두고 몇 건인지와 첫 키 · 원인을 한 줄로 남긴다. 저장소 설정이 없으면 모두 null. */

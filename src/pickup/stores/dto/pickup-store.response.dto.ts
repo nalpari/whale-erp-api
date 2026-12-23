@@ -38,6 +38,33 @@ export class PickupStoreResponseDto {
   isFavorite: boolean;
 }
 
+/** 홈 목록의 점포 하나 (F-STRLST). 앱이 좌표로 거리 · 5km · 정렬을 한다. */
+export class PickupStoreSummaryDto {
+  storeId: number;
+  /** 웨일ERP 점포명 */
+  name: string;
+  /** 위도 — 비면 거리를 셀 수 없다 */
+  latitude: number | null;
+  longitude: number | null;
+  /** 영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중 */
+  isOpen: boolean;
+  /** 찜 수 */
+  favoriteCount: number;
+  /** 픽업완료 주문 수(전체 기간) */
+  orderCount: number;
+}
+
+/** 홈 · 즐겨찾기 카드의 나머지 값 (F-STRLST). */
+export class PickupStoreCardDto {
+  storeId: number;
+  /** 도로명주소(상세주소 뺌) — 동 단위 주소는 앱이 끝 괄호에서 뽑는다 */
+  address: string | null;
+  /** 대표 이미지 썸네일 주소 — 없거나 서명에 실패하면 null */
+  imageUrl: string | null;
+  /** 점포 메인에서 먼저 보이는 메뉴 이름(3개까지) */
+  menuNames: string[];
+}
+
 /** 마케팅 표시 뱃지 (SMN-14). */
 export class PickupBadgeDto {
   name: string;

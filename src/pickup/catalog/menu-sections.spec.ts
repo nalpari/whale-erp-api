@@ -1,4 +1,8 @@
-import { buildMenuSections, type MenuCategory } from './menu-sections';
+import {
+  buildMenuSections,
+  type MenuCategory,
+  menusInOrder,
+} from './menu-sections';
 
 const cat = (
   categoryId: number,
@@ -74,5 +78,30 @@ describe('buildMenuSections — 점포 메인 메뉴 목록 순서 (SMN-02 · 13
     );
     expect(section).toMatchObject({ categoryId: 1, menus: [] });
     expect(section.groups).toHaveLength(1);
+  });
+});
+
+describe('menusInOrder — 점포 메인에 보이는 순서 (홈 카드 메뉴 이름)', () => {
+  const m = (productId: number) => ({ productId });
+
+  it('1단계마다 바로 배정한 메뉴 → 2단계 묶음, 그 뒤 분류 없는 메뉴 차례고 같은 메뉴는 처음 자리만 남는다', () => {
+    expect(
+      menusInOrder({
+        sections: [
+          {
+            categoryId: 1,
+            name: '커피',
+            menus: [m(3), m(1)],
+            groups: [{ categoryId: 2, name: '라떼', menus: [m(5), m(3)] }],
+          },
+          { categoryId: 4, name: '차', menus: [m(1), m(7)], groups: [] },
+        ],
+        uncategorized: [m(9)],
+      }).map((x) => x.productId),
+    ).toEqual([3, 1, 5, 7, 9]);
+  });
+
+  it('메뉴가 없으면 빈 목록이다', () => {
+    expect(menusInOrder({ sections: [], uncategorized: [] })).toEqual([]);
   });
 });
