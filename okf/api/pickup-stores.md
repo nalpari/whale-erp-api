@@ -57,7 +57,7 @@ sources:
 | 5 | `GET /pickup/stores/:storeId/menus` | 1단계 분류(탭)마다 바로 배정한 메뉴 → 2단계 분류 묶음. 메뉴 줄은 썸네일 주소 · 설명 · 적용 가격 · 판매가 · 품절 · 뱃지 |
 | 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
 | 7 | `GET /pickup/stores/:storeId/menus/:productId` | 메뉴 줄 값 + 원본 이미지 주소 · 옵션 SET(필수 · 다중 · 기본 선택 · 기본 수량 · 품절) · 영업중 |
-| 11 | `GET /pickup/addresses?keyword=&page=` · `GET /pickup/addresses/coordinates?roadAddress=&jibunAddress=` | 도로명주소 검색(한 쪽 10건) · 고른 주소의 위도 · 경도. 아래 「주소 검색」 |
+| 11 | `GET /pickup/addresses?keyword=&page=` · `GET /pickup/addresses/coordinates?roadAddress=&jibunAddress=` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 아래 「주소 검색」 |
 
 `cards` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 「cards」가 점포 번호로 잡혀 404 다.
 
@@ -92,7 +92,7 @@ sources:
 # 주소 검색
 
 위치 설정(F-LOCSET)의 주소 검색 · 좌표다. 관리자 웹(whale-erp-front `src/lib/address-search.ts`)과 같은 바깥 API · 같은 환경변수(`JUSO_API_KEY` · `KAKAO_REST_API_KEY`)를 쓰고,
-키는 서버에만 둔다. 검색어와 고른 주소는 저장하지도 로그에 남기지도 않는다 — 로그에는 오류 코드 · HTTP 상태만 남긴다.[^address-search]
+키는 서버에만 있다. 검색어와 선택한 주소는 저장하지도 로그에 남기지도 않는다 — 로그에는 오류 코드 · HTTP 상태만 남긴다.[^address-search]
 
 - 검색: 특수문자 · SQL 예약어를 빼고 다듬은 검색어가 2글자 미만이면 부르지 않고 빈 결과다. 한 쪽 10건, 5초 제한, 캐시하지 않는다(오류도 HTTP 200 으로 온다).
   승인키 오류(`E0001` · `E0014`)와 키 없음은 503(error 로그), `-` 로 시작하는 시스템 오류 · 연결 실패 · 다른 응답 모양은 502, 그 밖의 `E` 코드는 검색어 문제라 원문 안내를 400 으로 준다.

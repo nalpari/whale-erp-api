@@ -19,7 +19,7 @@
 3. 고객 위치는 서버로 보내지 않는다(PL MBR-46). 거리 계산, 5km 거르기, 가까운 순 정렬은 앱이 한다. 서버는 간단한 목록만 준다.
 4. 영업중은 PL ORD-07 기준이다. 주문받기가 ON이고 그 점포 매장 PC 가운데 하나라도 1분 안에 연결 신호를 보냈으면 영업중이다. 계산은 서버 한 곳에서 한다.
    - 주문받기 · 연결 신호 값은 POS 쪽(영주, `src/pos` · `/pickup/pos/*`, WHALEERP-830)이 쓴다. 점포 화면은 읽기만 하고 쓰는 API나 표를 만들지 않는다.
-   - 저장할 표가 바뀔 수 있어, 점포 화면에서 그 값을 읽는 곳은 `StoresService.openStoreIds` 하나, 계산은 `isOpenForBusiness` 하나로 둔다(S2).
+   - 저장할 표가 바뀔 수 있어, 점포 화면에서 그 값을 읽는 곳은 `StoresService.openStoreIds` 하나, 계산은 `isOpenForBusiness` 하나다(S2).
 5. 서버 코드는 `src/pickup/` 아래에, API 주소는 `/pickup/*` 아래에 만든다(DC-PKTECH 4절, whale-erp-pickup PRODUCT.md:35).
    - 지금 `src/pickup/`에는 컨트롤러가 없다(`src/pickup/pickup.module.ts:13`). 그래서 이번 점포 API가 첫 `/pickup` 주소다.
    - 이 규칙은 whale-erp-api 문서 어디에도 없다. 첫 API PR에서 `okf/conventions/naming.md`의 경로 규칙(:162 근처)에 한 줄 적는다.
