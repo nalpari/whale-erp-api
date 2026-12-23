@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-23
+* **Creation**: [Pickup store screens](/api/pickup-stores.md) — 첫 `/pickup` 경로 네 개(점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세), 운영 스위치 `PICKUP_API_ENABLED`, 점포 찜 표(`20261223150000_team3_pickup_store_favorites`). [Pickup order creation](/api/pickup-orders.md) 은 카탈로그가 판매가 · 기본 선택을 더 주고 구독을 임시 함수로 보는 것만 반영 — 주문 금액은 그대로. [Naming conventions](/conventions/naming.md) 에 `/pickup` 경로 규칙. openapi 갱신.
+
 ## 2026-12-22
 * **Update**: [Products and product lists](/api/products.md) · [Categories](/api/categories.md) · [Prices](/api/prices.md) — 「쓰는 점포」(폐점 · 삭제 점포 제외; 상품 리스트 = 적용 점포, 카테고리 리스트 = 연결된 상품 리스트의 적용 점포, 가격 리스트 = 기본 줄 또는 끝나지 않은 기간 줄로 선택한 점포)가 있으면 상품 리스트 비활성 전환 · 삭제, 카테고리 리스트 미사용 저장 · 삭제, 가격 리스트 삭제가 409 `LIST_IN_USE_BY_STORES`(`stores` 포함). 세 상세에 `inUseStores`. 폐점 점포만 남은 상품 리스트는 이제 지울 수 있다(PL-19 의 옛 막기를 대체) — 폐점 점포의 매핑 · 노출 줄은 그대로 유지(PL-3). openapi 갱신, 마이그레이션 없음. [Team 1 physical schema](/domain/team1-physical-schema.md) 는 `schema.prisma` 의 `product_lists.is_deleted` 설명만 새 규칙으로(주석 변경).
 * **Deletion**: Pickup store orders · Pickup order acceptance and auto-cancel — 픽업 매장 쪽(매장 주문 처리 · 주문받기 · 연결 신호 · 미접수 자동 취소)은 이 저장소의 픽업 범위(장바구니 ~ 결제)가 아니라 걷어 냄. 코드 · 테스트 · 매장 API 초안을 지우고 `20261222135322_team3_pickup_drop_store_side` 로 매장 PC 표 · 매장 요청 표 · 주문받기 자동 OFF 칸 2개를 지움. 주문 표와 고객 취소 · 환불은 남김 — [Pickup order creation](/api/pickup-orders.md) · [Pickup cancellation and refunds](/api/pickup-refunds.md) 갱신.

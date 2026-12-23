@@ -160,6 +160,7 @@ pluralised at the next ERD regeneration.
 | 대상 | 규칙 | 예 |
 |---|---|---|
 | 경로 | kebab-case 복수 명사, 동사 금지 | `GET /staff-members/:id/contracts` |
+| 픽업오더 경로 | 코드는 `src/pickup/` 아래, 경로는 `/pickup/` 아래(나중에 서버를 나눌 수 있게). 운영에서는 `PICKUP_API_ENABLED=true` 일 때만 열린다 | `GET /pickup/stores/:storeId/menus` |
 | 상태를 바꾸는 동작 | 하위 경로 + POST | `POST /contracts/:id/resend`, `POST /payslips/:id/cancel-confirmation` |
 | 쿼리 파라미터 | camelCase | `?storeId=3&from=2026-09-01` |
 | JSON 필드 | camelCase, DB 컬럼명을 그대로 노출하지 않음 | `{ startDate, isProxyEntry }` |

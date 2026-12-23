@@ -1,6 +1,13 @@
-import { Module } from '@nestjs/common';
+import {
+  Logger,
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageModule } from '../storage/storage.module';
 import { StoreCatalogService } from './catalog/store-catalog.service';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
@@ -9,11 +16,20 @@ import { PaymentsScheduler } from './payments/payments.scheduler';
 import { PaymentsService } from './payments/payments.service';
 import { RefundsScheduler } from './refunds/refunds.scheduler';
 import { RefundsService } from './refunds/refunds.service';
+import {
+  PickupApiSwitchMiddleware,
+  pickupApiSwitchWarning,
+} from './pickup-api-switch';
+import { StoresController } from './stores/stores.controller';
+import { StoresService } from './stores/stores.service';
 
-// 경로(controller)는 매장 프로그램 · 고객 인증이 정해지면 붙인다 — 지금은 서비스까지다.
+// 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
 @Module({
+  imports: [StorageModule],
+  controllers: [StoresController],
   providers: [
     StoreCatalogService,
+    StoresService,
     OrdersService,
     {
       provide: InicisClient,
@@ -42,4 +58,16 @@ import { RefundsService } from './refunds/refunds.service';
     RefundsScheduler,
   ],
 })
-export class PickupModule {}
+export class PickupModule implements NestModule, OnModuleInit {
+  onModuleInit(): void {
+    const warning = pickupApiSwitchWarning();
+    if (warning) new Logger(PickupModule.name).warn(warning);
+  }
+
+  /** /pickup 아래 모든 경로 — 어느 모듈에 컨트롤러가 생겨도 운영 스위치를 지난다 (pickup-api-switch.ts). */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(PickupApiSwitchMiddleware)
+      .forRoutes('pickup', 'pickup/*path');
+  }
+}

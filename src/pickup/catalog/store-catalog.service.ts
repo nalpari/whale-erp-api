@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, StoreAmenityValue } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
+import {
+  type BusinessHourPlan,
+  hhmmOf,
+  sortAmenities,
+} from '../../stores/store-operation-info';
+import { buildMenuSections, type MenuSection } from './menu-sections';
 
 /** 공통코드 SERVICE — 부가서비스별 가격 · 판매 상태에서 픽업오더의 값을 고른다. */
 const SERVICE_CODE = 'PICK_UP_ORDER';
@@ -14,6 +20,8 @@ export type CatalogOption = {
   /** 비면 수량을 고르지 않는 옵션 */
   maxQuantity: number | null;
   defaultQuantity: number | null;
+  /** 골라진 채로 시작하는 옵션 (MNU-04) */
+  isDefault: boolean;
   isSoldOut: boolean;
 };
 export type CatalogProduct = {
@@ -22,6 +30,8 @@ export type CatalogProduct = {
   isTaxFree: boolean;
   /** 픽업오더 적용 가격 — 프로모션 → 일반 → 표준가격 (SMN-04) */
   priceAmount: number;
+  /** 프로모션 가격이 다음 순위 가격(일반, 없으면 표준가격)보다 쌀 때만 — 취소선으로 보일 그 가격. 아니면 null (SMN-04) */
+  listPriceAmount: number | null;
   /** 노출 조건 다섯 가지를 모두 채웠는지 (SMN-01) */
   isVisible: boolean;
   isSoldOut: boolean;
@@ -43,35 +53,192 @@ export type CatalogStore = {
   bizRegistrationNumber: string | null;
   bizCeoName: string | null;
 };
+/** 저장소 파일 하나 — 주소는 부르는 쪽이 서명한다. */
+export type CatalogFile = { storageKey: string; fileName: string };
+/** 점포 메인 · 매장정보에 보일 점포 값 (SMN-07 · 12, SIF). 시각은 HH:MM 글자다. */
+export type CatalogStoreDetail = CatalogStore & {
+  latitude: number | null;
+  longitude: number | null;
+  introduction: string | null;
+  snsUrl: string | null;
+  /** 오늘이 게시 기간 안일 때만 */
+  notice: { content: string; startDate: Date; endDate: Date } | null;
+  /** 대표 이미지 다음 서브 이미지를 정한 순서로 (SMN-12) */
+  images: CatalogFile[];
+  /** 요일 순서(월~일) */
+  businessHours: BusinessHourPlan[];
+  /** enum 순서 */
+  amenities: StoreAmenityValue[];
+};
+/** 메뉴 목록 · 상세에 더 보일 값. */
+export type CatalogMenu = CatalogProduct & {
+  description: string | null;
+  /** 상품 목록 이미지 한 장 */
+  image: CatalogFile | null;
+  /** 마케팅 표시 — 활성인 뱃지만, 붙인 순서로 (SMN-14 · MNU-01) */
+  badges: { name: string; color: string }[];
+};
+export type CatalogMenus = {
+  sections: MenuSection<CatalogMenu>[];
+  /** 분류를 쓰지 않는 상품 리스트(isCategoryUsed=false)의 메뉴 — 분류가 없어 상품 번호 순서다 */
+  uncategorized: CatalogMenu[];
+};
+
+/** 앱에 보이는 점포 조건 (SMN-11) — 구독은 isSubscribed 가 따로 본다. */
+const visibleStoreWhere = (storeId: number) =>
+  ({
+    storeId,
+    isDeleted: false,
+    isHq: false,
+    storeStatusCode: 'OPERATING',
+  }) satisfies Prisma.StoreWhereInput;
 
 /** 픽업이 1팀 표(점포 · 상품 · 카테고리 · 가격 · 점포 적용)를 읽는 유일한 곳 (DC-PKTECH 4절). */
 @Injectable()
 export class StoreCatalogService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** 앱에 보이는 점포 — 운영 중이고 본사가 아니다 (SMN-11). 픽업오더 구독 표가 생기면 여기서 함께 본다. */
+  /** 앱에 보이는 점포 — 운영 중이고 본사가 아니고 픽업오더를 구독했다 (SMN-11). */
   async findStore(storeId: number): Promise<CatalogStore | null> {
     const store = await this.prisma.store.findFirst({
-      where: {
-        storeId,
-        isDeleted: false,
-        isHq: false,
-        storeStatusCode: 'OPERATING',
-      },
+      where: visibleStoreWhere(storeId),
       include: { businessProfile: true },
     });
-    if (!store) return null;
+    return store && (await this.isSubscribed(storeId))
+      ? toCatalogStore(store)
+      : null;
+  }
+
+  /** 점포 메인 · 매장정보의 점포 값. 앱에 보이지 않는 점포는 null. */
+  async findStoreDetail(
+    storeId: number,
+    now: Date,
+  ): Promise<CatalogStoreDetail | null> {
+    const store = await this.prisma.store.findFirst({
+      where: visibleStoreWhere(storeId),
+      include: {
+        businessProfile: true,
+        // enum 순서가 MAIN · SUB 라 대표 다음 서브가 정한 순서로 온다
+        imageFiles: {
+          where: { isDeleted: false },
+          orderBy: [
+            { imageKind: 'asc' },
+            { displayOrder: 'asc' },
+            { fileId: 'asc' },
+          ],
+          select: { storageKey: true, fileName: true },
+        },
+        businessHours: { orderBy: { dayOfWeek: 'asc' } },
+        amenities: { select: { amenity: true } },
+      },
+    });
+    if (!store || !(await this.isSubscribed(storeId))) return null;
+    const today = kstToday(now);
+    const { noticeContent, noticeStartDate, noticeEndDate } = store;
+    const isPosted =
+      !!noticeContent &&
+      !!noticeStartDate &&
+      !!noticeEndDate &&
+      noticeStartDate <= today &&
+      today <= noticeEndDate;
     return {
-      storeId,
-      bpCodeId: store.bpCodeId,
-      name: store.name,
-      phone: store.phone,
-      address:
-        [store.address, store.addressDetail].filter(Boolean).join(' ') || null,
-      bizRegistrationNumber:
-        store.businessProfile?.bizRegistrationNumber ?? null,
-      bizCeoName: store.businessProfile?.bizCeoName ?? null,
+      ...toCatalogStore(store),
+      latitude: store.latitude === null ? null : Number(store.latitude),
+      longitude: store.longitude === null ? null : Number(store.longitude),
+      introduction: store.introduction,
+      snsUrl: store.snsUrl,
+      notice: isPosted
+        ? {
+            content: noticeContent,
+            startDate: noticeStartDate,
+            endDate: noticeEndDate,
+          }
+        : null,
+      images: store.imageFiles,
+      businessHours: store.businessHours.map((h) => ({
+        dayOfWeek: h.dayOfWeek,
+        isRegularHoliday: h.isRegularHoliday,
+        openTime: hhmmOf(h.openTime),
+        closeTime: hhmmOf(h.closeTime),
+        isOpen24Hours: h.isOpen24Hours,
+        closesNextDay: h.closesNextDay,
+        breakStartTime: hhmmOf(h.breakStartTime),
+        breakEndTime: hhmmOf(h.breakEndTime),
+      })),
+      amenities: sortAmenities(store.amenities.map((a) => a.amenity)),
     };
+  }
+
+  /**
+   * 점포 메인의 메뉴 목록 — 노출 상품 리스트의 카테고리로 묶는다 (SMN-02 · 03 · 13). 노출 조건에 빠진 메뉴는 없다.
+   * 둘 다 비면 「준비된 메뉴가 없습니다.」다.
+   */
+  async findMenus(
+    store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
+    now: Date,
+  ): Promise<CatalogMenus> {
+    const today = kstToday(now);
+    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const list = schedule?.productList;
+    if (!list) return { sections: [], uncategorized: [] };
+    const usesCategories =
+      list.isStandard || list.storeProductLists[0]?.isCategoryUsed !== false;
+    const categories = usesCategories
+      ? await this.prisma.category.findMany({
+          where: usedCategoryWhere(store, list),
+          include: {
+            categoryProducts: {
+              orderBy: [{ displayOrder: 'asc' }, { productId: 'asc' }],
+              select: { productId: true },
+            },
+          },
+        })
+      : [];
+    const uncategorizedIds = usesCategories
+      ? []
+      : (
+          await this.prisma.productListItem.findMany({
+            where: { productListId: list.productListId },
+            orderBy: { productId: 'asc' },
+            select: { productId: true },
+          })
+        ).map((i) => i.productId);
+    const menus = await this.menusOf(
+      store,
+      schedule,
+      [
+        ...categories.flatMap((c) =>
+          c.categoryProducts.map((p) => p.productId),
+        ),
+        ...uncategorizedIds,
+      ],
+      today,
+    );
+    return {
+      sections: buildMenuSections(
+        categories.map((c) => ({
+          categoryId: c.categoryId,
+          parentCategoryId: c.parentCategoryId,
+          name: c.name,
+          displayOrder: c.displayOrder,
+          productIds: c.categoryProducts.map((p) => p.productId),
+        })),
+        (id) => menus.get(id),
+      ),
+      uncategorized: uncategorizedIds.flatMap((id) => menus.get(id) ?? []),
+    };
+  }
+
+  /** 메뉴 상세 — 담기 전 확인과 같은 값이다(findProducts). 노출 조건에 빠졌으면 null (MNU-01 · 02). */
+  async findMenu(
+    store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
+    productId: number,
+    now: Date,
+  ): Promise<CatalogMenu | null> {
+    const today = kstToday(now);
+    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const menus = await this.menusOf(store, schedule, [productId], today);
+    return menus.get(productId) ?? null;
   }
 
   /** 점포코드 — 등록 뒤 바뀌지 않는다. 주문번호를 매기는 트랜잭션 안에서 읽는다 (S-OCNUMB). */
@@ -95,21 +262,86 @@ export class StoreCatalogService {
     productIds: number[],
     now: Date,
   ): Promise<Map<number, CatalogProduct>> {
-    const { storeId, bpCodeId } = store;
     const today = kstToday(now);
-    const schedule = await this.findSchedule(storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    return this.productsOf(store, schedule, productIds, today);
+  }
+
+  /** 노출 조건에 맞는 메뉴만, 목록 · 상세에 더 보일 값과 함께. */
+  private async menusOf(
+    store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
+    schedule: Schedule,
+    productIds: number[],
+    today: Date,
+  ): Promise<Map<number, CatalogMenu>> {
+    const products = await this.productsOf(store, schedule, productIds, today);
+    const visible = [...products.values()].filter((p) => p.isVisible);
+    const extras = await this.prisma.product.findMany({
+      where: { productId: { in: visible.map((p) => p.productId) } },
+      select: {
+        productId: true,
+        description: true,
+        // 상품 이미지는 상품마다 한 장이다(올리면 앞의 것을 지운다)
+        productImageFiles: {
+          where: { isDeleted: false },
+          orderBy: { productImageFileId: 'asc' },
+          take: 1,
+          select: { storageKey: true, fileName: true },
+        },
+        productBadgeMappings: {
+          where: { productBadge: { isActive: true, isDeleted: false } },
+          orderBy: [{ createdAt: 'asc' }, { productBadgeId: 'asc' }],
+          select: { productBadge: { select: { name: true, color: true } } },
+        },
+      },
+    });
+    const extraOf = new Map(extras.map((e) => [e.productId, e]));
+    return new Map(
+      visible.map((product) => {
+        const extra = extraOf.get(product.productId);
+        return [
+          product.productId,
+          {
+            ...product,
+            description: extra?.description ?? null,
+            image: extra?.productImageFiles[0] ?? null,
+            badges:
+              extra?.productBadgeMappings.map((m) => m.productBadge) ?? [],
+          },
+        ];
+      }),
+    );
+  }
+
+  private async productsOf(
+    store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
+    schedule: Schedule,
+    productIds: number[],
+    today: Date,
+  ): Promise<Map<number, CatalogProduct>> {
+    const { storeId, bpCodeId } = store;
     const list = schedule?.productList;
     const isStandard = list?.isStandard ?? false;
-    const priceListIds = [
-      schedule?.promotionPriceList,
-      schedule?.generalPriceList,
-    ].flatMap((priceList) => {
-      if (!priceList || priceList.isDeleted) return [];
+    const activeId = (
+      priceList:
+        | {
+            priceListId: number;
+            isDeleted: boolean;
+            startDate: Date | null;
+            endDate: Date | null;
+          }
+        | null
+        | undefined,
+    ) => {
+      if (!priceList || priceList.isDeleted) return null;
       const { startDate, endDate } = priceList;
       const started = !startDate || startDate <= today;
       const ended = !!endDate && endDate < today;
-      return started && !ended ? [priceList.priceListId] : [];
-    });
+      return started && !ended ? priceList.priceListId : null;
+    };
+    const promotionId = activeId(schedule?.promotionPriceList);
+    const generalId = activeId(schedule?.generalPriceList);
+    const priceListIds = [promotionId, generalId].filter((id) => id !== null);
 
     const products = await this.prisma.product.findMany({
       where: { bpCodeId, productId: { in: productIds } },
@@ -119,28 +351,7 @@ export class StoreCatalogService {
           where: { productListId: list?.productListId ?? 0 },
         },
         categoryProducts: {
-          where: {
-            category: {
-              isActive: true,
-              storeCategorySettings: { none: { storeId, isUsed: false } },
-              categoryList: {
-                bpCodeId,
-                isActive: true,
-                ...(isStandard
-                  ? { isStandard: true }
-                  : { productListId: list?.productListId ?? 0 }),
-              },
-              OR: [
-                { parentCategoryId: null },
-                {
-                  parentCategory: {
-                    isActive: true,
-                    storeCategorySettings: { none: { storeId, isUsed: false } },
-                  },
-                },
-              ],
-            },
-          },
+          where: { category: usedCategoryWhere(store, list) },
         },
         priceListItems: {
           where: { priceListId: { in: priceListIds } },
@@ -196,22 +407,25 @@ export class StoreCatalogService {
           (!isStandard && mapping?.isCategoryUsed === false) ||
           product.categoryProducts.length > 0;
         // 비어 있으면 다음 순위 가격, 0 은 무료다 (PL-33)
-        const prices = priceListIds.map((id) => {
+        const priceOf = (id: number | null) => {
           const item = product.priceListItems.find((i) => i.priceListId === id);
           return (
             item?.priceListItemServicePrices[0]?.priceAmount ??
             item?.basePriceAmount
           );
-        });
+        };
+        const promotion = priceOf(promotionId);
+        const listPrice = priceOf(generalId) ?? product.standardPriceAmount;
         return [
           product.productId,
           {
             productId: product.productId,
             name: product.name,
             isTaxFree: product.taxType !== 'TAXABLE',
-            priceAmount:
-              prices.find((price) => price != null) ??
-              product.standardPriceAmount,
+            priceAmount: promotion ?? listPrice,
+            // 프로모션이 더 비싸도 적용은 프로모션이다. 취소선은 더 쌀 때만 (SMN-04)
+            listPriceAmount:
+              promotion != null && promotion < listPrice ? listPrice : null,
             isVisible:
               product.isActive &&
               !!list?.isActive &&
@@ -232,6 +446,7 @@ export class StoreCatalogService {
                   extraPriceAmount: o.extraPriceAmount,
                   maxQuantity: o.maxQuantity,
                   defaultQuantity: o.defaultQuantity,
+                  isDefault: o.isDefault,
                   isSoldOut: settingOf(o.productOptionId).isSoldOut,
                 })),
             })),
@@ -241,33 +456,84 @@ export class StoreCatalogService {
     );
   }
 
-  /**
-   * 오늘 노출되는 상품 리스트 — 기간 안인 기간 리스트, 없으면 기본 리스트 (SMN-01).
-   * 기간이 겹칠 때의 규칙은 1팀 미정(문의 Q9)이라 늦게 시작한 것을 쓴다.
-   */
-  private async findSchedule(storeId: number, today: Date) {
-    const include = {
-      productList: {
-        include: { storeProductLists: { where: { storeId } } },
-      },
-      generalPriceList: true,
-      promotionPriceList: true,
-    };
-    return (
-      (await this.prisma.productListSchedule.findFirst({
-        where: {
-          storeId,
-          listRole: 'PERIOD',
-          startDate: { lte: today },
-          endDate: { gte: today },
-        },
-        orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
-        include,
-      })) ??
-      (await this.prisma.productListSchedule.findFirst({
-        where: { storeId, listRole: 'DEFAULT' },
-        include,
-      }))
-    );
+  /** 픽업오더 구독 — 구독 표가 생기면 여기만 바꾼다. 그 전에는 모두 구독으로 본다(숨긴 찜 FAV-05 도 이것으로 가른다). */
+  private isSubscribed(storeId: number): Promise<boolean> {
+    void storeId;
+    return Promise.resolve(true);
   }
+}
+
+/**
+ * 오늘 노출되는 상품 리스트 — 기간 안인 기간 리스트, 없으면 기본 리스트 (SMN-01).
+ * 기간이 겹칠 때의 규칙은 1팀 미정(문의 Q9)이라 늦게 시작한 것을 쓴다.
+ */
+async function findSchedule(
+  prisma: PrismaService,
+  storeId: number,
+  today: Date,
+) {
+  const include = {
+    productList: {
+      include: { storeProductLists: { where: { storeId } } },
+    },
+    generalPriceList: true,
+    promotionPriceList: true,
+  };
+  return (
+    (await prisma.productListSchedule.findFirst({
+      where: {
+        storeId,
+        listRole: 'PERIOD',
+        startDate: { lte: today },
+        endDate: { gte: today },
+      },
+      orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
+      include,
+    })) ??
+    (await prisma.productListSchedule.findFirst({
+      where: { storeId, listRole: 'DEFAULT' },
+      include,
+    }))
+  );
+}
+type Schedule = Awaited<ReturnType<typeof findSchedule>>;
+
+/**
+ * 점포가 쓰는 분류 — 노출 상품 리스트의 카테고리(표준이면 표준 카테고리)에서 활성이고 점포가 미사용으로 하지 않은 것.
+ * 2단계는 부모도 그래야 한다 (SMN-03 · 13).
+ */
+function usedCategoryWhere(
+  { storeId, bpCodeId }: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
+  list: { isStandard: boolean; productListId: number } | undefined,
+): Prisma.CategoryWhereInput {
+  const used = {
+    isActive: true,
+    storeCategorySettings: { none: { storeId, isUsed: false } },
+  };
+  return {
+    ...used,
+    categoryList: {
+      bpCodeId,
+      isActive: true,
+      ...(list?.isStandard
+        ? { isStandard: true }
+        : { productListId: list?.productListId ?? 0 }),
+    },
+    OR: [{ parentCategoryId: null }, { parentCategory: used }],
+  };
+}
+
+function toCatalogStore(
+  store: Prisma.StoreGetPayload<{ include: { businessProfile: true } }>,
+): CatalogStore {
+  return {
+    storeId: store.storeId,
+    bpCodeId: store.bpCodeId,
+    name: store.name,
+    phone: store.phone,
+    address:
+      [store.address, store.addressDetail].filter(Boolean).join(' ') || null,
+    bizRegistrationNumber: store.businessProfile?.bizRegistrationNumber ?? null,
+    bizCeoName: store.businessProfile?.bizCeoName ?? null,
+  };
 }

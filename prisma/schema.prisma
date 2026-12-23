@@ -2462,6 +2462,20 @@ model PickupStoreSetting {
   @@map("pickup_store_settings")
 }
 
+/// 고객의 점포 찜(즐겨찾기) — 고객마다 100개까지(FAV-03 · 04)는 넣는 API 가 센다. 찜 수는 이 표를 바로 센다
+model PickupStoreFavorite {
+  /// 고객 — customers 표가 생기면 외래키를 건다
+  customerId Int      @map("customer_id")
+  /// 점포 — 외래키는 SQL 에만 있다(20261223150000_team3_pickup_store_favorites, pickup_store_settings 와 같은 방식)
+  storeId    Int      @map("store_id")
+  /// 찜한 시각
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([customerId, storeId])
+  @@index([storeId], map: "pickup_store_favorites_store_id_idx")
+  @@map("pickup_store_favorites")
+}
+
 /// 점포 · 영업일별 번호 발급 기록 (S-OCNUMB). 영업일은 결제 시각의 한국 날짜다
 model PickupNumberCounter {
   /// 점포

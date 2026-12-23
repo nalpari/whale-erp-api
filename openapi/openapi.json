@@ -24334,6 +24334,138 @@
           "Prices"
         ]
       }
+    },
+    "/pickup/stores/{storeId}": {
+      "get": {
+        "operationId": "StoresController_store",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "점포 메인 머리 (픽업 API 4)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}/menus": {
+      "get": {
+        "operationId": "StoresController_menus",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreMenusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "점포 메인 메뉴 목록 (픽업 API 5)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}/info": {
+      "get": {
+        "operationId": "StoresController_info",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreInfoResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "매장정보 (픽업 API 6)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}/menus/{productId}": {
+      "get": {
+        "operationId": "StoresController_menu",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupMenuDetailResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "메뉴 상세 (픽업 API 7)",
+        "tags": [
+          "Stores"
+        ]
+      }
     }
   },
   "info": {
@@ -50508,6 +50640,576 @@
           "updatedAt",
           "startDate",
           "endDate"
+        ]
+      },
+      "PickupStoreNoticeDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "example": "2026-12-16"
+          },
+          "endDate": {
+            "type": "string",
+            "example": "2026-12-31"
+          }
+        },
+        "required": [
+          "content",
+          "startDate",
+          "endDate"
+        ]
+      },
+      "PickupImageDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "PickupStoreResponseDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "introduction": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 소개 — 줄바꿈 그대로"
+          },
+          "notice": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupStoreNoticeDto"
+              }
+            ]
+          },
+          "images": {
+            "description": "대표 이미지 다음 서브 이미지를 정한 순서로. 비면 기본 그림",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupImageDto"
+            }
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수"
+          },
+          "favoriteCount": {
+            "type": "number"
+          },
+          "isFavorite": {
+            "type": "boolean",
+            "description": "내 찜 — 고객 인증이 붙기 전에는 늘 false"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "introduction",
+          "notice",
+          "images",
+          "isOpen",
+          "orderCount",
+          "favoriteCount",
+          "isFavorite"
+        ]
+      },
+      "PickupBadgeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "example": "#00875f"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ]
+      },
+      "PickupMenuDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "상품소개 — 비면 줄을 두지 않는다"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "목록 이미지의 썸네일 주소"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "적용 가격(부가세 포함) — 프로모션 → 일반 → 표준가격 (SMN-04)"
+          },
+          "listPriceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "프로모션 가격이 이 값보다 쌀 때만 취소선으로 보일 판매가. 아니면 null"
+          },
+          "isSoldOut": {
+            "type": "boolean",
+            "description": "일시품절 — 흐리게, 누를 수 없음 (SMN-05)"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBadgeDto"
+            }
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "description",
+          "imageUrl",
+          "priceAmount",
+          "listPriceAmount",
+          "isSoldOut",
+          "badges"
+        ]
+      },
+      "PickupMenuGroupDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "menus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuDto"
+            }
+          }
+        },
+        "required": [
+          "categoryId",
+          "name",
+          "menus"
+        ]
+      },
+      "PickupMenuSectionDto": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuGroupDto"
+            }
+          },
+          "categoryId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "menus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuDto"
+            }
+          }
+        },
+        "required": [
+          "groups",
+          "categoryId",
+          "name",
+          "menus"
+        ]
+      },
+      "PickupStoreMenusResponseDto": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuSectionDto"
+            }
+          },
+          "uncategorized": {
+            "description": "분류를 쓰지 않는 상품 리스트의 메뉴(상품 번호 순서). 보통은 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuDto"
+            }
+          }
+        },
+        "required": [
+          "sections",
+          "uncategorized"
+        ]
+      },
+      "PickupBusinessHourDto": {
+        "type": "object",
+        "properties": {
+          "dayOfWeek": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "isRegularHoliday": {
+            "type": "boolean"
+          },
+          "openTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "closeTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "isOpen24Hours": {
+            "type": "boolean"
+          },
+          "closesNextDay": {
+            "type": "boolean",
+            "description": "끝 시각이 다음 날"
+          }
+        },
+        "required": [
+          "dayOfWeek",
+          "isRegularHoliday",
+          "openTime",
+          "closeTime",
+          "isOpen24Hours",
+          "closesNextDay"
+        ]
+      },
+      "PickupBreakTimeDto": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "example": "15:00"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "16:00"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "PickupBreakTimesDto": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupBreakTimeDto"
+              }
+            ]
+          },
+          "weekend": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupBreakTimeDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "weekday",
+          "weekend"
+        ]
+      },
+      "StoreAmenityValue": {
+        "type": "string",
+        "enum": [
+          "PARKING",
+          "VALET_PARKING",
+          "WIFI",
+          "RESTROOM",
+          "SEPARATE_RESTROOMS",
+          "POWER_OUTLET",
+          "GROUP_SEATING",
+          "OUTDOOR_SEATING",
+          "HIGH_CHAIR",
+          "PET_FRIENDLY",
+          "NO_KIDS_ZONE",
+          "WHEELCHAIR_ACCESSIBLE",
+          "DELIVERY",
+          "DRIVE_THROUGH",
+          "RESERVATION",
+          "CORKAGE",
+          "PRIVATE_ROOM_RENTAL"
+        ]
+      },
+      "PickupAmenityDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreAmenityValue"
+              }
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ]
+      },
+      "PickupStoreInfoResponseDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bizCeoName": {
+            "type": "string",
+            "nullable": true
+          },
+          "bizRegistrationNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "하이픈 없는 10자리 (SIF-14)"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 주소 + 상세주소"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "웨일ERP 표기 그대로 (SIF-04)"
+          },
+          "businessHours": {
+            "description": "월~일. 넣지 않은 점포는 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBusinessHourDto"
+            }
+          },
+          "breakTimes": {
+            "$ref": "#/components/schemas/PickupBreakTimesDto"
+          },
+          "introduction": {
+            "type": "string",
+            "nullable": true
+          },
+          "notice": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupStoreNoticeDto"
+              }
+            ]
+          },
+          "amenities": {
+            "description": "enum 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupAmenityDto"
+            }
+          },
+          "snsUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "bizCeoName",
+          "bizRegistrationNumber",
+          "address",
+          "latitude",
+          "longitude",
+          "phone",
+          "businessHours",
+          "breakTimes",
+          "introduction",
+          "notice",
+          "amenities",
+          "snsUrl"
+        ]
+      },
+      "PickupOptionDto": {
+        "type": "object",
+        "properties": {
+          "productOptionId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "extraPriceAmount": {
+            "type": "number",
+            "description": "「+가격」 — 0 원은 「+0원」 (MNU-05)"
+          },
+          "maxQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "비면 수량을 선택하지 않는 옵션"
+          },
+          "defaultQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "메뉴 가격에 든 기본 수량 (MNU-07)"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "선택한 채로 시작 (MNU-04)"
+          },
+          "isSoldOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productOptionId",
+          "name",
+          "extraPriceAmount",
+          "maxQuantity",
+          "defaultQuantity",
+          "isDefault",
+          "isSoldOut"
+        ]
+      },
+      "PickupOptionSetDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "isRequired": {
+            "type": "boolean",
+            "description": "「필수선택」 — 하나 이상 선택해야 장바구니에 넣는다"
+          },
+          "isMultiple": {
+            "type": "boolean",
+            "description": "체크박스, 아니면 라디오"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupOptionDto"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "isRequired",
+          "isMultiple",
+          "options"
+        ]
+      },
+      "PickupMenuDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "목록 이미지 원본의 주소"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBadgeDto"
+            }
+          },
+          "priceAmount": {
+            "type": "number"
+          },
+          "listPriceAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "isSoldOut": {
+            "type": "boolean"
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "점포가 영업중인지 — 준비중이면 [장바구니 담기]를 막는다 (SMN-06)"
+          },
+          "optionSets": {
+            "description": "활성인 SET 만 노출 순서로. 비면 옵션 영역을 두지 않는다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupOptionSetDto"
+            }
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "description",
+          "imageUrl",
+          "badges",
+          "priceAmount",
+          "listPriceAmount",
+          "isSoldOut",
+          "isOpen",
+          "optionSets"
         ]
       }
     }
