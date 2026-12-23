@@ -19,6 +19,7 @@ const option = (
   extraPriceAmount: 500,
   maxQuantity: null,
   defaultQuantity: null,
+  isDefault: false,
   isSoldOut: false,
   ...data,
 });
@@ -27,6 +28,7 @@ const product = (data: Partial<CatalogProduct> = {}): CatalogProduct => ({
   name: '아메리카노',
   isTaxFree: false,
   priceAmount: 4000,
+  listPriceAmount: null,
   isVisible: true,
   isSoldOut: false,
   optionSets: [
