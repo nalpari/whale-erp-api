@@ -538,7 +538,10 @@ export class StoreCatalogService {
     );
   }
 
-  /** 픽업오더 구독 — 구독 표가 생기면 여기만 바꾼다. 그 전에는 모두 구독으로 본다(숨긴 찜 FAV-05 도 이것으로 가른다). */
+  /**
+   * 픽업오더 구독 — 구독 표가 생기면 여기만 바꾼다. 그 전에는 모두 구독으로 본다(숨긴 찜 FAV-05 도 이것으로 가른다).
+   * 표를 읽게 되면 홈 목록 · 카드가 점포 수만큼 부르므로 번호 묶음을 한 번에 보는 꼴로 바꾼다.
+   */
   private isSubscribed(storeId: number): Promise<boolean> {
     void storeId;
     return Promise.resolve(true);

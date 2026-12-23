@@ -59,7 +59,7 @@ export class PickupStoreCardDto {
   storeId: number;
   /** 도로명주소(상세주소 뺌) — 동 단위 주소는 앱이 끝 괄호에서 뽑는다 */
   address: string | null;
-  /** 대표 이미지 썸네일 주소 — 없거나 서명에 실패하면 null */
+  /** 대표 이미지(없으면 서브 첫 장) 썸네일 주소 — 사진이 없거나 서명에 실패하면 null */
   imageUrl: string | null;
   /** 점포 메인에서 먼저 보이는 메뉴 이름(3개까지) */
   menuNames: string[];

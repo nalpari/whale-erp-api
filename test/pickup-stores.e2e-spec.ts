@@ -741,9 +741,18 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         `?ids=${ids21}`,
       ])
         await get(`/pickup/stores/cards${q}`, 400);
-      // 같은 번호는 한 번으로 센다
+      expect(
+        (await get<{ message: string[] }>('/pickup/stores/cards?ids=,', 400))
+          .message,
+      ).toEqual(['점포 번호가 없습니다.']);
+      // 같은 번호는 한 번으로 센다 · 키를 되풀이한 꼴도 받는다
       const same = Array.from({ length: 25 }, () => storeId).join(',');
       await get(`/pickup/stores/cards?ids=${same}`, 200);
+      expect(
+        await get<PickupStoreCardDto[]>(
+          `/pickup/stores/cards?ids=2147483647&ids=${storeId},`,
+        ),
+      ).toMatchObject([{ storeId }]);
     });
   });
 

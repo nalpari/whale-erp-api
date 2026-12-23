@@ -44,7 +44,7 @@ export class AddressesController {
   search(
     @Query() { keyword, page }: AddressSearchQueryDto,
   ): Promise<AddressSearchResponseDto> {
-    return this.addresses.search(keyword, page);
+    return this.addresses.search(keyword, page ?? 1);
   }
 
   @ApiOperation({ summary: '주소의 좌표 (픽업 API 11)' })

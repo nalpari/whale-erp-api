@@ -21,7 +21,7 @@ export class AddressSearchQueryDto {
   @IsInt()
   @Min(1)
   @Max(100)
-  page: number = 1;
+  page?: number = 1;
 }
 
 /** 고른 주소 — 도로명주소(참고항목 뺌)를 먼저, 못 찾으면 지번주소로 좌표를 묻는다. 둘 중 하나는 있어야 한다. */

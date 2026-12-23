@@ -75,7 +75,7 @@
 | 4 | `GET /pickup/stores/{storeId}` | 공개(로그인했으면 찜 여부) | 사진 목록, 점포명, 소개, 오늘의 공지(게시 중일 때만), 주문수, 찜 수, 영업중 여부, 내 찜 여부(S3 전까지는 늘 false) | 점포 메인 |
 | 5 | `GET /pickup/stores/{storeId}/menus` | 공개 | 1단계 분류와 순서, 분류별 메뉴: 이미지, 메뉴명, 설명, 적용 가격 · 판매가, 마케팅 뱃지, 품절 | 점포 메인 |
 | 6 | `GET /pickup/stores/{storeId}/info` | 공개 | 점포명, 대표자명, 사업자번호, 주소, 좌표, 전화, 요일별 영업시간(24시간 · 익일 마감 · 브레이크 포함), 정기 휴무, 소개, 공지, 편의시설(값과 한글 이름), SNS URL | 매장정보 |
-| 7 | `GET /pickup/stores/{storeId}/menus/{productId}` | 공개 | 이미지, 뱃지, 온도 분류(1팀 상품 표에 칸이 없어 S1에서 뺐다), 메뉴명, 설명, 적용 가격 · 판매가(프로모션일 때 취소선으로 보일 다음 순위 가격, S-MDVIEW), 옵션 SET과 옵션(필수 · 다중선택 · 추가 가격 · 품절 · 기본 선택 · 수량입력 · 기본 수량), 영업중 여부 | 메뉴 상세 |
+| 7 | `GET /pickup/stores/{storeId}/menus/{productId}` | 공개 | 이미지, 뱃지(온도 HOT · ICE도 상품 뱃지로 붙인 것이 그대로 나간다, MNU-01), 메뉴명, 설명, 적용 가격 · 판매가(프로모션일 때 취소선으로 보일 다음 순위 가격, S-MDVIEW), 옵션 SET과 옵션(필수 · 다중선택 · 추가 가격 · 품절 · 기본 선택 · 수량입력 · 기본 수량), 영업중 여부 | 메뉴 상세 |
 | 8 | `GET /pickup/me/favorites?q=` | 고객 | 찜 전체(100개까지)의 간단한 목록: 점포 ID, 점포명, 좌표, 영업중 여부, 찜 수, 주문수, 찜한 시각. 검색어가 있으면 맞는 찜만 | 즐겨찾기 |
 | 9 | `PUT /pickup/me/favorites/{storeId}` | 고객 | 찜 넣기. 이미 있으면 그대로 두고 성공, 101번째는 거절(FAV-03 · 04) | 점포 메인 |
 | 10 | `DELETE /pickup/me/favorites/{storeId}` | 고객 | 찜 빼기 | 점포 메인 · 즐겨찾기 |
@@ -112,7 +112,7 @@
 | `stores/store-open.ts` | `isOpenForBusiness(setting, now)`: 주문받기 ON이고 마지막 신호가 60초 안이면 참. `isTakingOrders`(30초, 결제용)와 이름과 시간을 나눈다. 단위 테스트를 함께 넣는다 |
 | `stores/stores.controller.ts` · `stores.service.ts` | API 1~7 |
 | `favorites/favorites.controller.ts` · `favorites.service.ts` | API 8~10, 100개 제한 |
-| `addresses/addresses.controller.ts` · `juso.client.ts` · `kakao-local.client.ts` | API 11, 키는 환경변수 |
+| `addresses/addresses.controller.ts` · `address-search.ts`(도로명주소 · 카카오 호출을 한 파일에) | API 11, 키는 환경변수 |
 | `customer/dev-customer.guard.ts` | 임시 고객 가드(「임시로 하는 것」 3) |
 
 ## 앱에서 만들 것 (whale-erp-pickup `lib/`)

@@ -24368,16 +24368,14 @@
             "name": "ids",
             "required": true,
             "in": "query",
+            "description": "점포 번호를 쉼표로 이은 것(20곳까지)",
             "schema": {
+              "minimum": 1,
+              "maximum": 2147483647,
               "minItems": 1,
               "maxItems": 20,
               "example": "1,2,3",
-              "type": "array",
-              "items": {
-                "type": "number",
-                "maximum": 2147483647,
-                "minimum": 1
-              }
+              "type": "string"
             }
           }
         ],
@@ -24549,7 +24547,7 @@
           },
           {
             "name": "page",
-            "required": true,
+            "required": false,
             "in": "query",
             "description": "한 쪽 10건, 1부터",
             "schema": {
@@ -50857,7 +50855,7 @@
           "imageUrl": {
             "type": "string",
             "nullable": true,
-            "description": "대표 이미지 썸네일 주소 — 없거나 서명에 실패하면 null"
+            "description": "대표 이미지(없으면 서브 첫 장) 썸네일 주소 — 사진이 없거나 서명에 실패하면 null"
           },
           "menuNames": {
             "description": "점포 메인에서 먼저 보이는 메뉴 이름(3개까지)",

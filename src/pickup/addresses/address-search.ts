@@ -213,6 +213,7 @@ export function coordinateOfKakao(body: unknown): KakaoCoordinate {
   return { kind: 'found', latitude, longitude };
 }
 
+/** 오류 이름만 남긴다 — JSON 해석 오류의 메시지에는 응답 본문 일부가 실린다. */
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return error instanceof Error ? error.name : typeof error;
 }
