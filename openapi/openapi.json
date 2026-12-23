@@ -24345,10 +24345,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PickupStoreSummaryDto"
-                  }
+                  "$ref": "#/components/schemas/PickupStoreListResponseDto"
                 }
               }
             }
@@ -24385,13 +24382,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PickupStoreCardDto"
-                  }
+                  "$ref": "#/components/schemas/PickupStoreCardListResponseDto"
                 }
               }
             }
+          },
+          "429": {
+            "description": "같은 IP 의 분당 한도(120건)"
           }
         },
         "summary": "홈 점포 카드 (픽업 API 2)",
@@ -50841,6 +50838,24 @@
           "orderCount"
         ]
       },
+      "PickupStoreListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupStoreSummaryDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
       "PickupStoreCardDto": {
         "type": "object",
         "properties": {
@@ -50870,6 +50885,24 @@
           "address",
           "imageUrl",
           "menuNames"
+        ]
+      },
+      "PickupStoreCardListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupStoreCardDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
         ]
       },
       "PickupStoreNoticeDto": {

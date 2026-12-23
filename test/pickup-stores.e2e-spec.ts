@@ -8,9 +8,9 @@ import type {
   PickupMenuDetailResponseDto,
   PickupStoreInfoResponseDto,
   PickupStoreMenusResponseDto,
-  PickupStoreCardDto,
+  PickupStoreCardListResponseDto,
+  PickupStoreListResponseDto,
   PickupStoreResponseDto,
-  PickupStoreSummaryDto,
 } from '../src/pickup/stores/dto/pickup-store.response.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { STORAGE } from '../src/storage/storage.module';
@@ -55,6 +55,14 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
 
   const get = async <T>(path: string, status = 200) =>
     (await request(app.getHttpServer()).get(path).expect(status)).body as T;
+  /** 홈 목록 · 카드의 items — total 은 items 수인지 함께 본다 */
+  const itemsOf = async <T extends { items: unknown[]; total: number }>(
+    path: string,
+  ) => {
+    const body = await get<T>(path);
+    expect(body.total).toBe(body.items.length);
+    return body.items as T['items'];
+  };
 
   let seq = 0;
   const newProduct = async (name: string, standardPriceAmount: number) => {
@@ -659,7 +667,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         },
       });
     const listed = async () =>
-      (await get<PickupStoreSummaryDto[]>('/pickup/stores')).filter(
+      (await itemsOf<PickupStoreListResponseDto>('/pickup/stores')).filter(
         (s) => s.storeId === storeId || s.storeId === hqStoreId,
       );
 
@@ -692,7 +700,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       const other = await secondStore();
       try {
         const rows = (
-          await get<PickupStoreSummaryDto[]>('/pickup/stores')
+          await itemsOf<PickupStoreListResponseDto>('/pickup/stores')
         ).filter((s) => s.storeId === storeId || s.storeId === other);
         expect(rows).toEqual([
           expect.objectContaining({
@@ -750,7 +758,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
           storageKey: `stores/${storeId}/${key}.jpg`,
         })),
       });
-      const cards = await get<PickupStoreCardDto[]>(
+      const cards = await itemsOf<PickupStoreCardListResponseDto>(
         `/pickup/stores/cards?ids=${hqStoreId},${storeId},2147483647,${storeId}`,
       );
       expect(cards).toEqual([
@@ -778,7 +786,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       try {
         expect(
           (
-            await get<PickupStoreCardDto[]>(
+            await itemsOf<PickupStoreCardListResponseDto>(
               `/pickup/stores/cards?ids=${other},${storeId}`,
             )
           ).map((c) => [c.storeId, c.imageUrl]),
@@ -793,7 +801,9 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
 
     it('메뉴 · 사진이 없으면 빈 값이다', async () => {
       expect(
-        await get<PickupStoreCardDto[]>(`/pickup/stores/cards?ids=${storeId}`),
+        await itemsOf<PickupStoreCardListResponseDto>(
+          `/pickup/stores/cards?ids=${storeId}`,
+        ),
       ).toEqual([
         {
           storeId,
@@ -824,10 +834,28 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       const same = Array.from({ length: 25 }, () => storeId).join(',');
       await get(`/pickup/stores/cards?ids=${same}`, 200);
       expect(
-        await get<PickupStoreCardDto[]>(
+        await itemsOf<PickupStoreCardListResponseDto>(
           `/pickup/stores/cards?ids=2147483647&ids=${storeId},`,
         ),
       ).toMatchObject([{ storeId }]);
+    });
+
+    it('같은 IP 는 분당 120건까지고 넘으면 429 다', async () => {
+      // 카드 경로의 칸은 이 파일의 앞 시험들도 쓴다 — 그만큼 빨리 닿는다
+      let status = 0;
+      for (let i = 0; i < 121 && status !== 429; i += 1)
+        ({ status } = await request(app.getHttpServer()).get(
+          `/pickup/stores/cards?ids=${storeId}`,
+        ));
+      expect(status).toBe(429);
+      expect(
+        await get<{ message: string }>(
+          `/pickup/stores/cards?ids=${storeId}`,
+          429,
+        ),
+      ).toMatchObject({
+        message: '요청이 많아 잠시 뒤에 다시 불러올 수 있습니다.',
+      });
     });
   });
 

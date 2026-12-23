@@ -116,6 +116,9 @@ const VISIBLE_STORE = {
 const visibleStoreWhere = (storeId: number | { in: number[] }) =>
   ({ storeId, ...VISIBLE_STORE }) satisfies Prisma.StoreWhereInput;
 
+/** 홈 카드를 한 번에 읽는 점포 수 */
+const CARD_BATCH = 4;
+
 /** 대표 → 서브, 정한 순서 (SMN-12). enum 순서가 MAIN · SUB 다. */
 const IMAGE_ORDER = [
   { imageKind: 'asc' },
@@ -161,7 +164,7 @@ export class StoreCatalogService {
 
   /**
    * 홈 카드 — 앱에 보이지 않는 점포는 뺀다(순서는 StoresService 가 받은 대로 맞춘다). 메뉴 이름은 점포 메인과 같은 findMenus 에서 뽑는다.
-   * ponytail: 점포마다 findMenus 를 한 번씩 부른다(카드 20곳). 500곳 시드에서 500ms 를 넘으면 점포 묶음으로 읽는 함수로 바꾼다.
+   * ponytail: 점포마다 findMenus 를 한 번씩 부른다(4곳씩). 500곳 시드에서 단건 약 100ms, 동시 10건이면 건마다 약 1초다 — 더 줄이려면 점포 묶음으로 읽는 함수로 바꾼다.
    */
   async findStoreCards(
     storeIds: number[],
@@ -181,18 +184,25 @@ export class StoreCatalogService {
         },
       },
     });
-    const cards = await Promise.all(
-      stores.map(async (store) => {
-        if (!(await this.isSubscribed(store.storeId))) return null;
-        const menus = menusInOrder(await this.findMenus(store, now));
-        return {
-          storeId: store.storeId,
-          address: store.address,
-          image: store.imageFiles[0] ?? null,
-          menuNames: menus.slice(0, 3).map((m) => m.name),
-        };
-      }),
-    );
+    // 한 요청이 DB 연결을 여럿 잡지 않게 4곳씩 읽는다(연결 풀은 모든 모듈이 함께 쓴다)
+    const cards: (CatalogStoreCard | null)[] = [];
+    for (let i = 0; i < stores.length; i += CARD_BATCH) {
+      const batch = stores.slice(i, i + CARD_BATCH);
+      cards.push(
+        ...(await Promise.all(
+          batch.map(async (store) => {
+            if (!(await this.isSubscribed(store.storeId))) return null;
+            const menus = menusInOrder(await this.findMenus(store, now));
+            return {
+              storeId: store.storeId,
+              address: store.address,
+              image: store.imageFiles[0] ?? null,
+              menuNames: menus.slice(0, 3).map((m) => m.name),
+            };
+          }),
+        )),
+      );
+    }
     return cards.filter((c) => c !== null);
   }
 

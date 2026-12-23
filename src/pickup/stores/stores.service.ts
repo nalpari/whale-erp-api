@@ -19,9 +19,9 @@ import type {
   PickupStoreInfoResponseDto,
   PickupStoreMenusResponseDto,
   PickupStoreNoticeDto,
-  PickupStoreCardDto,
+  PickupStoreCardListResponseDto,
   PickupStoreResponseDto,
-  PickupStoreSummaryDto,
+  PickupStoreListResponseDto,
 } from './dto/pickup-store.response.dto';
 import { isOpenForBusiness } from './store-open';
 
@@ -71,25 +71,26 @@ export class StoresService {
   }
 
   /** 홈 목록 (API 1) — 앱에 보이는 점포 전체. 거리 · 5km · 정렬은 앱이 한다 (F-STRLST · MBR-46). */
-  async list(now = new Date()): Promise<PickupStoreSummaryDto[]> {
+  async list(now = new Date()): Promise<PickupStoreListResponseDto> {
     const stores = await this.catalog.findVisibleStores();
     const ids = stores.map((s) => s.storeId);
     const [open, counts] = await Promise.all([
       this.openStoreIds(ids, now),
       this.countsOf(ids),
     ]);
-    return stores.map((s) => ({
+    const items = stores.map((s) => ({
       ...s,
       isOpen: open.has(s.storeId),
       ...counts(s.storeId),
     }));
+    return { items, total: items.length };
   }
 
   /** 홈 카드 (API 2) — 받은 순서대로, 앱에 보이지 않는 점포는 뺀다. 사진은 썸네일이다. */
   async cards(
     storeIds: number[],
     now = new Date(),
-  ): Promise<PickupStoreCardDto[]> {
+  ): Promise<PickupStoreCardListResponseDto> {
     const cards = await this.catalog.findStoreCards(storeIds, now);
     const urls = await this.sign(
       cards.map((c) => c.image),
@@ -106,7 +107,8 @@ export class StoresService {
         },
       ]),
     );
-    return storeIds.flatMap((id) => cardOf.get(id) ?? []);
+    const items = storeIds.flatMap((id) => cardOf.get(id) ?? []);
+    return { items, total: items.length };
   }
 
   async info(

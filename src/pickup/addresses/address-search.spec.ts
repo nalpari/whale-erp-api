@@ -178,6 +178,9 @@ describe('cleanAddressKeyword', () => {
 describe('coordinateOfKakao — x 가 경도, y 가 위도', () => {
   it('십진수 글자만 받고 범위를 넘거나 비면 모양이 다른 것이다', () => {
     expect(coordinateOfKakao({ documents: [] })).toEqual({ kind: 'none' });
+    expect(coordinateOfKakao({ documents: [null] })).toEqual({
+      kind: 'malformed',
+    });
     expect(coordinateOfKakao(null)).toEqual({ kind: 'malformed' });
     expect(coordinateOfKakao({ documents: [{ x: '', y: '' }] })).toEqual({
       kind: 'malformed',

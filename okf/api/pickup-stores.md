@@ -4,16 +4,16 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 찜 표, 주소 검색 요청 제한.
 tags: [pickup, stores, catalog, menus, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-23T08:10:15Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-23T08:30:26Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
     title: StoresController — /pickup/stores 경로
-    last_modified: 2026-12-23T08:10:15Z
+    last_modified: 2026-12-23T08:30:26Z
   - id: stores-service
     resource: ../../src/pickup/stores/stores.service.ts
     title: StoresService — 영업중 · 찜 수 · 주문수 · 이미지 주소
-    last_modified: 2026-12-23T08:10:15Z
+    last_modified: 2026-12-23T08:30:26Z
   - id: store-open
     resource: ../../src/pickup/stores/store-open.ts
     title: isOpenForBusiness — 화면의 영업중
@@ -21,7 +21,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-23T08:10:15Z
+    last_modified: 2026-12-23T08:30:26Z
   - id: menu-sections
     resource: ../../src/pickup/catalog/menu-sections.ts
     title: 메뉴 목록 순서
@@ -33,7 +33,7 @@ sources:
   - id: address-search
     resource: ../../src/pickup/addresses/address-search.ts
     title: AddressSearchService — 도로명주소 API · 카카오 주소 검색
-    last_modified: 2026-12-23T08:10:15Z
+    last_modified: 2026-12-23T08:30:26Z
   - id: addresses-controller
     resource: ../../src/pickup/addresses/addresses.controller.ts
     title: AddressesController — /pickup/addresses 와 요청 제한
@@ -51,8 +51,8 @@ sources:
 
 | # | 경로 | 주는 것 |
 |---|---|---|
-| 1 | `GET /pickup/stores` | 앱에 보이는 점포 전체(점포 번호 순서): 점포명 · 좌표 · 영업중 · 찜 수 · 픽업완료 주문수. 거리 · 5km · 정렬은 앱이 한다(고객 위치를 보내지 않는다, MBR-46) |
-| 2 | `GET /pickup/stores/cards?ids=1,2,…` | 받은 순서대로 카드의 나머지: 대표 이미지(없으면 서브 첫 장) 썸네일 · 도로명주소(상세 뺌) · 점포 메인에서 먼저 보이는 메뉴 이름 3개. 20곳까지, 같은 번호는 한 번(`?ids=1&ids=2` 꼴도 받는다), 보이지 않는 점포는 404 대신 뺀다 |
+| 1 | `GET /pickup/stores` | `{ items, total }` — 앱에 보이는 점포 전체(점포 번호 순서, 쪽을 나누지 않아 total 은 items 수): 점포명 · 좌표 · 영업중 · 찜 수 · 픽업완료 주문수. 거리 · 5km · 정렬은 앱이 한다(고객 위치를 보내지 않는다, MBR-46) |
+| 2 | `GET /pickup/stores/cards?ids=1,2,…` | `{ items, total }` — 받은 순서대로 카드의 나머지: 대표 이미지(없으면 서브 첫 장) 썸네일 · 도로명주소(상세 뺌) · 점포 메인에서 먼저 보이는 메뉴 이름 3개. 20곳까지, 같은 번호는 한 번(`?ids=1&ids=2` 꼴도 받는다), 보이지 않는 점포는 404 대신 뺀다. 같은 IP 는 분당 120건(확정 아님, `StoreCardsThrottlerGuard`) |
 | 4 | `GET /pickup/stores/:storeId` | 점포명 · 소개 · 오늘의 공지 · 사진(대표 → 서브 순서, 원본 주소) · 영업중 · 픽업완료 주문수 · 찜 수 · 내 찜(지금은 늘 false) |
 | 5 | `GET /pickup/stores/:storeId/menus` | 1단계 분류(탭)마다 바로 배정한 메뉴 → 2단계 분류 묶음. 메뉴 줄은 썸네일 주소 · 설명 · 적용 가격 · 판매가 · 품절 · 뱃지 |
 | 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
@@ -69,7 +69,9 @@ sources:
 - **주문수 · 찜 수는 `StoresService.countsOf` 하나가 센다.** 주문수는 전체 기간의 `PICKED_UP` 만이다(취소 · 진행 중 제외). 홈 목록과 점포 메인이 같은 함수를 쓴다.
   요청마다 `groupBy` 로 센다 — 목록이 200ms 를 넘으면 점포별 칸으로 쌓는다(`ponytail:` 표시).[^stores-service]
 - **카드의 메뉴 이름은 점포 메인 메뉴 목록에서 뽑는다.** `findMenus` 결과를 `menusInOrder`(1단계마다 바로 배정 → 2단계 묶음 → 분류 없는 메뉴, 같은 메뉴는 처음 자리만)로 펴서 앞 3개다. 점포 메인 이미지 서명도 같은 함수로 한 번씩만 한다.[^menu-sections]
-  지금은 점포마다 `findMenus` 를 부른다. 점포 500곳 × 메뉴 100개 시드에서 카드 20곳이 로컬 약 100ms 라 묶음 조회는 만들지 않았다(`ponytail:` 표시, 500ms 를 넘으면 바꾼다).
+  점포마다 `findMenus` 를 부르되 4곳씩 읽는다 — 요청 하나가 모든 모듈이 함께 쓰는 DB 연결 풀을 여럿 잡지 않게 한다.
+  점포 500곳 × 메뉴 100개 시드에서 카드 20곳이 로컬 단건 약 100ms, 동시 10건이면 건마다 약 1초다. 더 줄이려면 점포 묶음으로 읽는 함수로 바꾼다(`ponytail:` 표시).
+  로그인 없이 열리는 경로라 같은 IP 는 분당 120건까지다. 통신사 망은 여러 고객이 IP 하나를 함께 써서 주소 검색(30건)보다 넉넉히 둔다. 확정한 값이 아니다.
 - **메뉴 상세는 담기 전 확인과 같은 함수를 지난다.** 노출 · 가격 · 품절 · 옵션은 `StoreCatalogService.findProducts` 와 같은 `productsOf` 다.
   주문 쪽 결과를 바꾸지 않으려고 설명 · 이미지 · 뱃지는 노출된 메뉴에만 따로 한 번 읽는다.[^store-catalog]
 - **온도(HOT · ICE)는 따로 칸이 없다.** 사업자가 상품 뱃지로 붙이면 다른 뱃지와 똑같이 `badges` 로 나간다(MNU-01).

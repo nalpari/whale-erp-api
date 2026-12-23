@@ -54,6 +54,12 @@ export class PickupStoreSummaryDto {
   orderCount: number;
 }
 
+/** 홈 목록 (API 1) — 목록 응답 규칙(okf/conventions/naming.md)대로 { items, total }. 쪽을 나누지 않아 total 은 items 수다. */
+export class PickupStoreListResponseDto {
+  items: PickupStoreSummaryDto[];
+  total: number;
+}
+
 /** 홈 · 즐겨찾기 카드의 나머지 값 (F-STRLST). */
 export class PickupStoreCardDto {
   storeId: number;
@@ -200,4 +206,10 @@ export class PickupMenuDetailResponseDto {
   isOpen: boolean;
   /** 활성인 SET 만 노출 순서로. 비면 옵션 영역을 두지 않는다 */
   optionSets: PickupOptionSetDto[];
+}
+
+/** 홈 카드 (API 2) — 받은 순서대로. total 은 items 수(보이지 않는 점포를 뺀 수)다. */
+export class PickupStoreCardListResponseDto {
+  items: PickupStoreCardDto[];
+  total: number;
 }

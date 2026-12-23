@@ -76,9 +76,10 @@ export class AddressSearchService {
       this.logger.error(`주소 검색 API 오류 HTTP ${response.status}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    const body = (await response
-      .json()
-      .catch(() => null)) as JusoResponse | null;
+    const body = (await response.json().catch((error: unknown) => {
+      this.logger.error(`주소 검색 응답을 읽지 못했다: ${messageOf(error)}`);
+      return null;
+    })) as JusoResponse | null;
     const common = body?.results?.common;
     if (!common?.errorCode) {
       this.logger.error('주소 검색 응답 모양이 다르다');
@@ -151,7 +152,12 @@ export class AddressSearchService {
         throw new BadGatewayException(COORDINATE_FAILED);
       }
       const coordinate = coordinateOfKakao(
-        await response.json().catch(() => null),
+        await response.json().catch((error: unknown) => {
+          this.logger.error(
+            `카카오 주소 검색 응답을 읽지 못했다: ${messageOf(error)}`,
+          );
+          return null;
+        }),
       );
       if (coordinate.kind === 'found')
         return {
@@ -203,8 +209,9 @@ function decimalOf(value: unknown, limit: number): number | null {
 export function coordinateOfKakao(body: unknown): KakaoCoordinate {
   const documents = (body as { documents?: unknown } | null)?.documents;
   if (!Array.isArray(documents)) return { kind: 'malformed' };
-  const first = documents[0] as { x?: unknown; y?: unknown } | undefined;
-  if (!first) return { kind: 'none' };
+  if (!documents.length) return { kind: 'none' };
+  const first = documents[0] as { x?: unknown; y?: unknown } | null;
+  if (!first || typeof first !== 'object') return { kind: 'malformed' };
   const latitude = decimalOf(first.y, 90);
   const longitude = decimalOf(first.x, 180);
   if (latitude === null || longitude === null) return { kind: 'malformed' };
