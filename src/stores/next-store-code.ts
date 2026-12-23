@@ -2,7 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
 /**
- * 점포 채번 트랜잭션 시간 — 모든 등록이 점포코드 잠금에 줄을 서므로 기본값(대기 2초 · 실행 5초)보다 넉넉히 둔다.
+ * 점포 채번 트랜잭션 시간 — 모든 등록이 점포코드 잠금에 줄을 서므로 기본값(대기 2초 · 실행 5초)보다 넉넉히 잡는다.
  * 점포 등록과 본사 점포 생성이 함께 쓴다.
  */
 export const STORE_CODE_TX = { maxWait: 5_000, timeout: 15_000 };

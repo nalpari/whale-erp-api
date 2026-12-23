@@ -48,7 +48,7 @@ export class StoresController {
 
   // :storeId 보다 먼저 둔다 — 아니면 「cards」가 점포 번호로 잡혀 404 다
   // 요청 하나가 점포 20곳의 메뉴를 읽어 DB 연결을 오래 잡는다 — 같은 IP 는 분당 120건까지(확정 아님).
-  // 통신사 망은 여러 고객이 IP 하나를 함께 써서 주소 검색(30건)보다 넉넉히 둔다. 계정 축은 로그인용이라 뺀다
+  // 통신사 망은 여러 고객이 IP 하나를 함께 써서 주소 검색(30건)보다 넉넉히 잡는다. 계정 축은 로그인용이라 뺀다
   @ApiOperation({ summary: '홈 점포 카드 (픽업 API 2)' })
   @ApiTooManyRequestsResponse({ description: '같은 IP 의 분당 한도(120건)' })
   @UseGuards(StoreCardsThrottlerGuard)
