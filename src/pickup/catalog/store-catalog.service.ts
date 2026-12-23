@@ -160,7 +160,7 @@ export class StoreCatalogService {
   }
 
   /**
-   * 홈 카드 — 앱에 보이지 않는 점포는 빼고 점포 번호 순서로 준다. 메뉴 이름은 점포 메인과 같은 findMenus 에서 뽑는다.
+   * 홈 카드 — 앱에 보이지 않는 점포는 뺀다(순서는 StoresService 가 받은 대로 맞춘다). 메뉴 이름은 점포 메인과 같은 findMenus 에서 뽑는다.
    * ponytail: 점포마다 findMenus 를 한 번씩 부른다(카드 20곳). 500곳 시드에서 500ms 를 넘으면 점포 묶음으로 읽는 함수로 바꾼다.
    */
   async findStoreCards(
@@ -169,7 +169,6 @@ export class StoreCatalogService {
   ): Promise<CatalogStoreCard[]> {
     const stores = await this.prisma.store.findMany({
       where: visibleStoreWhere({ in: storeIds }),
-      orderBy: { storeId: 'asc' },
       select: {
         storeId: true,
         bpCodeId: true,

@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AddressItemDto } from './dto/address.dto';
 
 const JUSO_ENDPOINT = 'https://business.juso.go.kr/addrlink/addrLinkApi.do';
 const KAKAO_ENDPOINT = 'https://dapi.kakao.com/v2/local/search/address.json';
@@ -21,17 +22,6 @@ export const COORDINATE_UNAVAILABLE = '지금은 주소의 위치를 찾을 수 
 /** F-LOCSET 예외 문구 */
 export const COORDINATE_NOT_FOUND = '이 주소의 위치를 찾지 못했습니다.';
 export const COORDINATE_FAILED = '주소의 위치를 확인하지 못했습니다.';
-
-export type AddressItem = {
-  zipCode: string;
-  /** 도로명주소(참고항목 포함) */
-  roadAddress: string;
-  /** 도로명주소(참고항목 뺌) — 좌표를 물을 때 쓴다. 괄호 속 동 이름이 붙으면 카카오가 찾지 못한다 */
-  roadAddressBase: string;
-  jibunAddress: string;
-  /** 건물명. 없으면 빈 문자열 */
-  buildingName: string;
-};
 
 type JusoResponse = {
   results?: {
@@ -58,7 +48,7 @@ export class AddressSearchService {
   async search(
     rawKeyword: string,
     page: number,
-  ): Promise<{ items: AddressItem[]; total: number }> {
+  ): Promise<{ items: AddressItemDto[]; total: number }> {
     const key = this.config.get<string>('JUSO_API_KEY');
     if (!key) {
       this.logger.error('JUSO_API_KEY 가 없어 주소를 검색하지 못한다');
@@ -101,7 +91,7 @@ export class AddressSearchService {
       throw new ServiceUnavailableException(SEARCH_UNAVAILABLE);
     }
     // 도로명주소 시스템 오류(-999 등) — 검색어 탓이 아니다
-    if (code?.startsWith('-')) {
+    if (code.startsWith('-')) {
       this.logger.error(`주소 검색 시스템 오류 ${code}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
