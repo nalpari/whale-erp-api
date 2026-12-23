@@ -4,8 +4,12 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T04:34:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T07:30:00Z }
 sources:
+  - id: store-sns-url-notice-migration
+    resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
+    title: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
+    last_modified: 2026-12-16T20:53:17Z
   - id: product-badges-drop-class-migration
     resource: ../../prisma/migrations/20261216150714_team1_product_badges_drop_class/migration.sql
     title: 상품 뱃지 분류 칸 · enum 삭제, 고치지 않은 기본 뱃지 EVENT → 추천
@@ -40,8 +44,8 @@ sources:
     last_modified: 2026-10-07T00:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 70개 + 1팀 58개)
-    last_modified: 2026-12-17T00:29:32Z
+    title: Prisma 스키마 (3팀 69개 + 1팀 58개)
+    last_modified: 2026-12-22T07:30:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -150,17 +154,17 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-133 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+137 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
 the 본사 점포 migration, six from the store operation info, two from the terms version management and two from
-the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters, less the four of the initial DDL's
+the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters and four from the store SNS URL · notice, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
 later widened and one narrowed in place, not added
 (the `schema.prisma` header still counts the initial DDL's
-37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration][^base-info-products-migration][^products-api-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
+37).[^team1-migration][^menus-url-unique-migration][^holiday-periods-migration][^facility-company-phone-migration][^facility-document-codes-migration][^hq-stores-migration][^store-operation-info-migration][^terms-version-management-migration][^store-business-hours-overnight-migration][^option-products-badges-migration][^base-info-products-migration][^products-api-migration][^store-sns-url-notice-migration] `db:pull` drops all of them, so `schema.prisma` will never be the whole truth for these tables —
 the same trap as 3팀's, whose CHECKs live only in their DDL migration.
 
 - **CHECK constraints** (32) — code formats (`^BP[0-9]{6}$`, `^MN[0-9]{6}$`,
@@ -297,6 +301,12 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   rule across rows — the previous day's next-day close not past today's open — is the app's
   (`planBusinessHours`). Checked on PGlite: every migration applies, the stores e2e passes, and inserts of each bad
   combination hit the named CHECK.[^store-business-hours-overnight-migration]
+- **점포 SNS URL · 점포 공지** — `20261218102353_team1_store_sns_url_notice` (2026-12-16, S-STRINF). Adds
+  `stores.sns_url`, `notice_content`, `notice_start_date` and `notice_end_date`, all nullable, with four SQL-only CHECKs named as in
+  front's ERD generator: `stores_sns_url_format`, `stores_notice_content_length` (1–200),
+  `stores_notice_dates_with_content` (`num_nulls(…) IN (0, 3)` — the three go together) and
+  `stores_notice_end_date_after_start` (same day allowed). Checked on PGlite: every migration applies and a bad
+  value hits each named CHECK.[^store-sns-url-notice-migration]
 - **이용약관 관리** — `20261203144259_team1_terms_version_management` ([이용약관 관리](/api/terms-version-management.md)) —
   not in 1팀's ERD generator in front; `schema.prisma` edited by hand (`TermsVersion.isReagreementRequired`). Adds
   `terms_versions.is_reagreement_required` (재동의 여부, default false) and two SQL-only CHECKs:
@@ -557,12 +567,13 @@ must be absent, and no lunar holiday may appear after 2050.
 
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
-[^prisma-schema]: Prisma 스키마 (3팀 70개 + 1팀 58개)
+[^prisma-schema]: Prisma 스키마 (3팀 69개 + 1팀 58개)
 [^products-api-migration]: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
 [^base-info-products-migration]: 기초정보관리 나머지 표 22개
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설
 [^terms-version-management-migration]: 이용약관 관리 — 재동의 여부 칸 · 버전 모양 · 제목 길이 CHECK · 메뉴
 [^store-business-hours-overnight-migration]: 점포 영업시간 24시간 영업 · 익일 마감 — 칸 2개 · CHECK 2개 · open_close_pair · break_pair 넓힘
+[^store-sns-url-notice-migration]: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
 [^holiday-migration]: 공식 휴일 1346행 (규칙 명세는 머리말에)
 [^holiday-api-names-migration]: 규칙 계산 공식 휴일 이름을 공공 API 표기로(2000~2100 전체)
 [^menus-url-unique-migration]: 사용 중 메뉴 url 부분 유니크 인덱스(menus_url_active_key)

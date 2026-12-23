@@ -20,6 +20,7 @@ import { payslipPdfModel, renderPayslipPdf } from '../payslips/payslip-pdf';
 import {
   dateOnly,
   storeNames,
+  publicHolidaysOf,
   workBreakdownOf,
 } from '../payslips/payslip-shared';
 import { storeLabelOf } from '../stores/store-label';
@@ -476,8 +477,10 @@ export class BulkExportsService {
       this.prisma,
       payslips.map((p) => p.storeId),
     );
-    // 명세서 PDF 의 4대보험 줄 — 직원 앱 내보내기와 같다(WHALEERP-756). 급여 기간마다 한 번 읽는다
+    // 명세서 PDF 의 4대보험 줄 — 직원 앱 내보내기와 같다(WHALEERP-756). 계약은 아카이브 전체를 한 번에 읽는다(WHALEERP-828)
     const insuranceOf = await payslipInsuranceMany(this.prisma, payslips);
+    // 일자별 근무 내역 비고의 공휴일 — 아카이브 전체 기간을 한 번에 읽는다(WHALEERP-825)
+    const holidaysOf = await publicHolidaysOf(this.prisma, payslips);
     for (const p of plan.payslips) {
       const row = payslipById.get(p.payslipId)!;
       const items = row.payslipItems.map(({ payslipItemMaster, ...item }) => ({
@@ -492,7 +495,10 @@ export class BulkExportsService {
         ...insuranceOf(row),
         items,
         // 일자별 근무 내역(WHALEERP-794) — 발송 완료 명세서만 담으므로 직원 앱 PDF 와 같다
-        workBreakdown: workBreakdownOf(row, items, { hidden: false }),
+        workBreakdown: workBreakdownOf(row, items, {
+          hidden: false,
+          holidays: holidaysOf(row),
+        }),
       };
       add(p.path, await renderPayslipPdf(payslipPdfModel(detail, p.staffName)));
     }

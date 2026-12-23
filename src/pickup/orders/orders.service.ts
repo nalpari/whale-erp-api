@@ -7,13 +7,13 @@ import {
   StoreCatalogService,
 } from '../catalog/store-catalog.service';
 import { RefundsService } from '../refunds/refunds.service';
-import { nextUpdatedAt } from '../store-orders/store-order-rules';
 import type {
   CanceledOrderDto,
   CreatedOrderDto,
   OrderCheckDto,
   PaidOrderDto,
 } from './dto/order.response.dto';
+import { cancelWaitingOrder } from './cancel-order';
 import {
   amountsOf,
   checkLine,
@@ -23,6 +23,7 @@ import {
   pickupNumberRangeOf,
   type OrderLine,
   type PricedLine,
+  nextUpdatedAt,
 } from './order-rules';
 
 /** 장바구니 최대 줄 수 (S-MDCART). */
@@ -283,7 +284,7 @@ export class OrdersService {
       const order = await tx.pickupOrder.findUniqueOrThrow({
         where: { pickupOrderId: orderId },
       });
-      const { status, storeId } = order;
+      const { status } = order;
       if (status === 'PAYMENT_PENDING' || status === 'PAYMENT_FAILED')
         throw notFound();
       if (status === 'CUSTOMER_CANCELED') return toCanceledOrder(order);
@@ -298,48 +299,12 @@ export class OrdersService {
           { status },
         );
 
-      const now = new Date();
-      const toStatus = 'CUSTOMER_CANCELED';
-      const actor = 'CUSTOMER';
-      const { pickupClaimId } = await tx.pickupClaim.create({
-        data: {
-          pickupOrderId: orderId,
-          claimType: 'CUSTOMER_CANCEL',
-          actor,
-          reason: CUSTOMER_CANCEL_REASON,
-          createdAt: now,
-        },
-      });
-      await this.refunds.request(tx, order, pickupClaimId, now);
-      await tx.pickupOrderStatusHistory.create({
-        data: {
-          pickupOrderId: orderId,
-          fromStatus: status,
-          toStatus,
-          actor,
-          reason: CUSTOMER_CANCEL_REASON,
-          changedAt: now,
-        },
-      });
-      await tx.pickupOrderEvent.create({
-        data: {
-          pickupOrderId: orderId,
-          storeId,
-          kind: 'ORDER_UPDATED',
-          status: toStatus,
-          createdAt: now,
-        },
-      });
       return toCanceledOrder(
-        await tx.pickupOrder.update({
-          where: { pickupOrderId: orderId },
-          data: {
-            status: toStatus,
-            canceledAt: now,
-            cancelActor: actor,
-            cancelReason: CUSTOMER_CANCEL_REASON,
-            updatedAt: nextUpdatedAt(order.updatedAt, now),
-          },
+        await cancelWaitingOrder(tx, this.refunds, order, {
+          toStatus: 'CUSTOMER_CANCELED',
+          actor: 'CUSTOMER',
+          claimType: 'CUSTOMER_CANCEL',
+          reason: CUSTOMER_CANCEL_REASON,
         }),
       );
     });

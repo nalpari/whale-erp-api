@@ -17,12 +17,14 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { NO_NUL } from '../../common/no-nul';
 import { IsDateOnly } from '../../common/is-date-only';
 import { IsUpdatedAt } from '../../common/updated-at';
+import { parseDateOnly } from '../../staff-members/kst-date';
 import {
   emptyToNull,
   INT4_MAX,
@@ -45,6 +47,13 @@ import {
 } from '../store-operation-info';
 
 const NUL_MESSAGE = '쓸 수 없는 문자가 있습니다.';
+
+/**
+ * DB CHECK(stores_sns_url_format)와 같은 모양. 제어 문자까지 막는 것은 DB 의 [:space:] 가 로캘에 따라 JS 의 \s 보다 넓어
+ * 검증을 지난 값이 500 이 될 수 있어서다.
+ */
+// eslint-disable-next-line no-control-regex -- 제어 문자를 막는 것이 목적이다
+const SNS_URL = /^https?:\/\/[^\s\u0000-\u001f\u007f-\u009f\u180e]+$/i;
 
 /** 층별 정보 한 줄. 모든 칸이 선택이다. */
 export class StoreFloorInputDto {
@@ -339,6 +348,16 @@ export class SaveStoreDto {
   @Matches(NO_NUL, { message: NUL_MESSAGE })
   introduction?: string | null;
 
+  /** SNS URL — http:// 또는 https:// 로 시작, 2048자. 빼거나 비우면 지운다. 운영 조건이 아니다. @example https://www.instagram.com/mori_coffee */
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @MaxLength(2048, { message: 'SNS URL은 2048자까지입니다.' })
+  @Matches(SNS_URL, {
+    message: 'SNS URL은 http:// 또는 https://로 시작하는 주소로 입력해 주세요.',
+  })
+  snsUrl?: string | null;
+
   /**
    * 영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).
    * 저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.
@@ -406,6 +425,46 @@ export class UpdateStoreDto extends SaveStoreDto {
   /** 상세에서 받은 updatedAt 그대로 — 그 사이 누가 고쳤으면 409. */
   @IsUpdatedAt()
   updatedAt: string;
+}
+
+const NOTICE_CONTENT_MAX = 200;
+const NOTICE_DATE_MESSAGE = '공지 시작일과 종료일을 입력해 주세요.';
+
+/** 줄바꿈을 LF 로 맞춘다 — 폼 전송이 CRLF 로 바꾸면 화면에서 200자인 글이 넘친다. */
+const noticeText = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : value;
+
+/** 공지 내용의 잘못 — 화면이 message 배열을 이어 보이므로 문구가 하나만 나오게 한 검사로 본다. */
+function noticeContentError(value: unknown): string | null {
+  if (typeof value !== 'string' || !value) return '공지 내용을 입력해 주세요.';
+  if (value.length > NOTICE_CONTENT_MAX)
+    return `공지 내용은 ${NOTICE_CONTENT_MAX}자까지입니다.`;
+  return NO_NUL.test(value) ? null : NUL_MESSAGE;
+}
+
+/** 점포 공지 저장 — 점포마다 1건, 세 칸 모두 필수. 종료일이 시작일보다 앞서는지는 서비스가 본다. */
+export class SaveStoreNoticeDto {
+  /** 내용 — 200자. 줄바꿈은 남기되 CRLF · CR 은 LF 로 맞추고, 앞뒤 공백을 뺀다 */
+  @ApiProperty({ minLength: 1, maxLength: NOTICE_CONTENT_MAX })
+  @Transform(noticeText)
+  @ValidateBy({
+    name: 'noticeContent',
+    validator: {
+      validate: (value) => noticeContentError(value) === null,
+      defaultMessage: (args) => noticeContentError(args?.value) ?? '',
+    },
+  })
+  content: string;
+
+  /** 시작일. @example 2026-12-16 */
+  @IsDateOnly(NOTICE_DATE_MESSAGE)
+  startDate: string;
+
+  /** 종료일 — 시작일과 같은 날 가능. @example 2026-12-31 */
+  // 시작일이 틀렸으면 어차피 400 이다 — 같은 문구가 두 번 나가지 않게 건너뛴다.
+  @ValidateIf((o: SaveStoreNoticeDto) => parseDateOnly(o.startDate) !== null)
+  @IsDateOnly(NOTICE_DATE_MESSAGE)
+  endDate: string;
 }
 
 /** 서브 이미지 순서 바꾸기 — 지금 서브 이미지 전체를 새 순서로. 목록이 지금과 다르면(그 사이 올리거나 지움) 409. */

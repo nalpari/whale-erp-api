@@ -1,11 +1,37 @@
 # Directory Update Log
 
+## 2026-12-23
+* **Creation**: [Pickup store screens](/api/pickup-stores.md) — 첫 `/pickup` 경로 네 개(점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세), 운영 스위치 `PICKUP_API_ENABLED`, 점포 찜 표(`20261223150000_team3_pickup_store_favorites`). [Pickup order creation](/api/pickup-orders.md) 은 카탈로그가 판매가 · 기본 선택을 더 주고 구독을 임시 함수로 보는 것만 반영 — 주문 금액은 그대로. [Naming conventions](/conventions/naming.md) 에 `/pickup` 경로 규칙. openapi 갱신.
+
+## 2026-12-22
+* **Update**: [Products and product lists](/api/products.md) · [Categories](/api/categories.md) · [Prices](/api/prices.md) — 「쓰는 점포」(폐점 · 삭제 점포 제외; 상품 리스트 = 적용 점포, 카테고리 리스트 = 연결된 상품 리스트의 적용 점포, 가격 리스트 = 기본 줄 또는 끝나지 않은 기간 줄로 선택한 점포)가 있으면 상품 리스트 비활성 전환 · 삭제, 카테고리 리스트 미사용 저장 · 삭제, 가격 리스트 삭제가 409 `LIST_IN_USE_BY_STORES`(`stores` 포함). 세 상세에 `inUseStores`. 폐점 점포만 남은 상품 리스트는 이제 지울 수 있다(PL-19 의 옛 막기를 대체) — 폐점 점포의 매핑 · 노출 줄은 그대로 유지(PL-3). openapi 갱신, 마이그레이션 없음. [Team 1 physical schema](/domain/team1-physical-schema.md) 는 `schema.prisma` 의 `product_lists.is_deleted` 설명만 새 규칙으로(주석 변경).
+* **Deletion**: Pickup store orders · Pickup order acceptance and auto-cancel — 픽업 매장 쪽(매장 주문 처리 · 주문받기 · 연결 신호 · 미접수 자동 취소)은 이 저장소의 픽업 범위(장바구니 ~ 결제)가 아니라 걷어 냄. 코드 · 테스트 · 매장 API 초안을 지우고 `20261222135322_team3_pickup_drop_store_side` 로 매장 PC 표 · 매장 요청 표 · 주문받기 자동 OFF 칸 2개를 지움. 주문 표와 고객 취소 · 환불은 남김 — [Pickup order creation](/api/pickup-orders.md) · [Pickup cancellation and refunds](/api/pickup-refunds.md) 갱신.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 합계로 나눠 넣기 400 조건을 「몫을 넣은 뒤 공제액계가 0원보다 작은 장」으로.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 이웃 장 3.3% 되돌림은 3.3% 적용 중인 장의 입력된 줄만이라고 명시. openapi 합계로 나눠 넣기 400 설명을 「나눠 넣은 뒤 공제액계가 0원보다 작은 장」으로.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: 다시 계산 400 의 이유 문장을 생략하는 기준을 3.3% 설정이 아닌 실제 공제액 비교로 설명.
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급 문단: `NEGATIVE_DEDUCTION_TOTAL` 은 임시저장 · 다시 계산 · 합계로 나눠 넣기가 검사와 코드를 함께 쓰고 문장은 기능마다 다르다고 명시.
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 3: 다시 계산 공제액계 음수 400 문장을 「0원보다 작아 다시 계산할 수 없습니다」로(이미 음수로 저장된 장도 다시 계산 탓으로 읽히지 않게), openapi 설명에 이유는 공제가 실제로 줄었을 때만 붙는다고 명시.
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강 2: 고용 형태 변경 이유 문장은 바뀌기 전 보이던 공제 합이 바뀐 뒤 보이는 공제 합보다 클 때만 붙인다(삭제되는 3.3% 줄과 다시 보이는 소득세 · 지방소득세를 함께 셈).
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속 보강: 다시 계산 공제액계 음수 400 의 이유 문장은 형태가 바뀌며 삭제되거나 숨겨진 원천징수 · 소득세 줄, 또는 늘린 이웃 장에서 되돌린 3.3% 줄에 금액이 있었을 때만 붙인다(0원이면 붙이지 않음).
+* **Update**: [Payslips](/api/payslips.md) — WHALEERP-826 후속(S-LXEEFW 예외, 2026-12-22 재영): `POST /payslips/:id/recalculate` 가 공제액계 음수로 되돌릴 때 400 `NEGATIVE_DEDUCTION_TOTAL` 문장에 처음 걸린 장(저장된 고용 형태 · 기간)과, 3.3% 원천징수 구성이 달라진 탓(3.3% 켠 채 형태 변경 · 늘린 이웃 장의 3.3% 되돌림)이면 그 이유, 본문 `payslipIds`. openapi 의 임시저장 · 다시 계산 · 합계로 나눠 넣기 400 설명에 `NEGATIVE_*` 코드 추가. 마이그레이션 없음.
+* **Update**: [Products and product lists](/api/products.md) — 관리자 웹 상품 리스트 상세 요청: `POST /products/lists/:id/products`(일괄 담기 `{ productIds 1~500, updatedAt? }` → 201 `{ addedCount, skippedCount, updatedAt }`, 같은 ID 는 한 번, 담긴 상품은 건너뜀, 없거나 다른 BP 의 상품이 섞이면 전체 404 · 한 트랜잭션), `GET /products/lists/:id/products`(담은 상품 쪽 조회 — 상세 `products` 와 같은 줄 · 차례, `keyword` · `unassignedOnly` · `pageSize` 10 · 50 · 100), `GET /products` 에 `productListId`(`isInProductList`) · `excludeInProductList`(담긴 상품을 빼고 `total` 도 뺀 수). 상세에 `productCount` · `unassignedCount` 를 더하고 `products` 는 deprecated — api → front → `products` 제거 순으로 배포. 마이그레이션 없음.
+* **Creation**: [Pickup order acceptance and auto-cancel](/api/pickup-store-acceptance.md) — 주문받기 · 연결 신호 · 미접수 자동 취소와 매장 PC 표(`20261222095738_team3_pickup_store_devices`).
+
+## 2026-12-21
+* **Update**: [Payslips](/api/payslips.md) — 정산 환급(WHALEERP-826, S-LXEEFW): `PUT /payslips/:id` 한 줄 금액 −1억 ~ 1억 원, 음수는 정산 추가 공제 7개(`REFUNDABLE_ITEM_CODES`)만 — 그 밖은 400 `NEGATIVE_AMOUNT_NOT_ALLOWED`, 공제액계가 0원보다 작으면 400 `NEGATIVE_DEDUCTION_TOTAL`(실지급액 음수는 그대로 허용). openapi `amount` minimum · 설명 갱신, 마이그레이션 없음. [Staff member list, detail and detail summary](/api/staff-members.md) 는 `payslip-shared.ts` 메타만 갱신.
+* **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-825: `workBreakdown.holidays`(`PayslipHolidayDto` `{ date, name }`) — 그 장 급여 기간 안의 플랫폼 공식 휴일을 읽을 때마다 싣는다(`publicHolidaysOf`, 저장하지 않음, BP 휴일 제외). PDF 날짜 줄 비고 맨 앞에 「공휴일 · 이름」, 다른 비고는 뒤에 「 · 」로 잇는다(관리자 웹 · 직원 앱도 같은 글자). 관리자 상세 · 직원 앱 상세 · 발송 첨부 PDF · 일괄 저장 PDF 모두. openapi 에 칸 추가, 마이그레이션 없음 — 관리자 웹 · 직원 앱보다 먼저 배포한다.
+* **Update**: [Staff members](/api/staff-members.md) — WHALEERP-825: 출처 `payslip-shared.ts` 에 공식 휴일 읽기(`publicHolidaysOf`)가 더해져 갱신 시각만 맞춤. 이 문서가 쓰는 `amountOf` · `BASE_PAY_ITEM_CODE` 는 그대로.
+
 ## 2026-12-18
 * **Creation**: [Store products](/api/store-products.md) — 기초정보관리 점포 상품 관리 API(`/store-products` 여덟 경로): 점포 목록, 점포 적용 조회 · 저장(저장값과 같은 줄 · 지난 기간 줄은 선택지 검사를 건너뜀), 상품 줄 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사(대상 50곳 — 재 보지 않은 값, 판매 설정은 대상에 적용되는 상품만 — 사용자 결정). 숨김 사유는 API 전용 enum `StoreProductHiddenReason`. 마이그레이션 `20261218023525_team1_store_products_menu`(메뉴 추가, PM000001 · BM000001 만 권한 — 표 변경 없음). e2e `test/store-products-db.e2e-spec.ts`. **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.
 * **Update**: [Store products](/api/store-products.md) — 상품 줄 조회에 가격 기준일(`priceDate`, 응답 `priceDate` · `priceSchedule`). 가격은 그 날 걸린 점포 적용 줄로, 걸려 있지 않으면 표준가격 · 프로모션 없음(사용자 결정). 프로모션은 기준일이 프로모션 기간 안일 때만. DB 변경 없음.
 * **Update**: [Prices](/api/prices.md) — 점포가 어느 리스트를 쓰는지는 이제 [Store products](/api/store-products.md) 의 API 가 있다.
+* **Update**: [Naming conventions](/conventions/naming.md) — 원자료 「고침: 2026-12-18」 반영: 약어 예외에 `sns`(SNS, 점포 SNS URL `stores.sns_url` · `snsUrl`, PR #373). front · staff 사본도 같은 고침이 필요하다.
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 최신 main 병합: 점포 SNS URL · 공지 마이그레이션 이름을 main 마지막 뒤인 `20261218102353_team1_store_sns_url_notice` 로 바꾸고(처음 이름 `20261217055127_…` — 12-17 줄도 새 이름으로 고침), SQL 전용 제약 수를 135 → 137 로 맞춤(그사이 main 이 2개를 더함).
+* **Update**: [Payslips](/api/payslips.md) · [Bulk exports](/api/bulk-exports.md) — WHALEERP-828: 4대보험 가입 판정(`payslipInsuranceMany`)이 계약을 급여 기간마다가 아니라 한 번에 읽고 장마다 메모리에서 거른다(`isValidContractIn`) — 모든 장의 기간이 같으면(한 장 · 나누지 않은 한 달) 메모리 거르기와 퇴직일 칸을 건너뛰어 한 장 호출의 조회 수를 늘리지 않는다, 목록의 `insuredPayslipIds` 는 4대보험 공제 줄이 미입력인 장만 읽는다. 판정 결과 · 응답 · openapi · 마이그레이션 변경 없음.
 
 ## 2026-12-17
+* **Update**: [Store management](/api/stores.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 점포 SNS URL · 점포 공지(spec-store S-STRINF, 2026-12-16 확정, `20261218102353_team1_store_sns_url_notice`): `POST · PUT /stores` 에 선택 칸 `snsUrl`(빼면 지운다), `PUT · DELETE /stores/:id/notice`(점포당 1건, 수정 권한, 세 칸 필수), 상세에 `snsUrl` · `notice`. 이력 항목 「SNS URL」 · 「점포 공지」. 공지는 이미지처럼 `stores.updated_at` 을 올리지 않는다. 1팀 SQL 전용 제약 135. **배포 순서**: `pnpm db:deploy` → api → front.
 * **Update**: [Pickup store orders](/api/pickup-store-orders.md) · [Pickup order creation](/api/pickup-orders.md) · [Pickup payments (KG Inicis)](/api/pickup-payments.md) — 취소가 환불을 남기는 것과 고객 취소를 반영.
 * **Creation**: [Pickup cancellation and refunds](/api/pickup-refunds.md) — 고객 취소와 환불 표(`20261217150610_team3_pickup_refunds`), 이니시스 결제 취소와 재시도.
 * **Creation**: [Prices](/api/prices.md) — 기초정보관리 가격 정보 관리 API(`/prices`): 일반 · 프로모션 가격 리스트의 목록 · 등록 · 가격 저장 · 기간 · 삭제와 가격 변경 이력. API 전용 enum `SalesService` · `PriceKind`. 마이그레이션 `20261217131334_team1_prices_menu`(MN000018 켜기 — 표 변경 없음). **배포 순서**: front 화면 → `pnpm db:deploy` → api 컨테이너 교체.

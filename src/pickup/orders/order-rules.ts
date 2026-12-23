@@ -195,3 +195,8 @@ export function pickupNumberRangeOf(
     ? [setting.nextPickupNumberStart!, setting.nextPickupNumberEnd!]
     : [setting.pickupNumberStart, setting.pickupNumberEnd];
 }
+
+/** 주문의 마지막 변경 시각 — 받는 쪽이 오래된 변경을 버리는 기준이라 늘 앞 값보다 늦어야 한다 (ORD-13). */
+export function nextUpdatedAt(previous: Date, now: Date): Date {
+  return new Date(Math.max(now.getTime(), previous.getTime() + 1));
+}

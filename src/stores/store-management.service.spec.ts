@@ -101,6 +101,10 @@ function storeRow(overrides: Record<string, unknown> = {}) {
     floors: [],
     imageFiles: [],
     introduction: null,
+    snsUrl: null,
+    noticeContent: null,
+    noticeStartDate: null,
+    noticeEndDate: null,
     businessHours: [],
     amenities: [],
     ...overrides,
@@ -3527,6 +3531,209 @@ describe('StoreManagementService', () => {
           image: null,
           subImages: [],
         });
+      });
+    });
+
+    describe('SNS URL · 점포 공지', () => {
+      const NOTICE = {
+        content: '첫 줄\n둘째 줄',
+        startDate: '2026-12-16',
+        endDate: '2026-12-31',
+      };
+      const savedNotice = {
+        noticeContent: NOTICE.content,
+        noticeStartDate: new Date('2026-12-16T00:00:00Z'),
+        noticeEndDate: new Date('2026-12-31T00:00:00Z'),
+      };
+      const TEXT = '2026-12-16 ~ 2026-12-31\n첫 줄\n둘째 줄';
+      /** 잠근 뒤 다시 읽는 공지 */
+      const lockedNotice = (row: Record<string, unknown>) =>
+        (tx.store = {
+          ...prisma.store,
+          findUniqueOrThrow: jest.fn().mockResolvedValue(row),
+        });
+      beforeEach(() => lockedNotice(storeRow()));
+
+      it('SNS URL 을 저장하고 바뀌었을 때만 이력을 남긴다 — 빼면 지운다', async () => {
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ snsUrl: 'https://a.kr' }),
+        );
+        await service.update(
+          BM,
+          OWN_BP,
+          11,
+          updateDto({ snsUrl: 'https://a.kr' }),
+        );
+        expect(historyRows()).toEqual([]);
+        await service.update(BM, OWN_BP, 11, updateDto());
+        expect(prisma.store.updateMany.mock.calls[1][0].data.snsUrl).toBeNull();
+        expect(historyRows()).toEqual([
+          expect.objectContaining({
+            field: 'SNS URL',
+            beforeValue: 'https://a.kr',
+            afterValue: null,
+          }),
+        ]);
+      });
+
+      it('등록도 SNS URL 을 저장한다', async () => {
+        tx.$queryRaw.mockResolvedValue([{ storeCode: 'ST000049' }]);
+        await service.create(BM, OWN_BP, {
+          ...updateDto({ snsUrl: 'https://a.kr' }),
+          storeTypeCode: 'DIRECT',
+        } as unknown as CreateStoreDto);
+        expect(prisma.store.create.mock.calls[0][0].data.snsUrl).toBe(
+          'https://a.kr',
+        );
+      });
+
+      it('점포 등록 · 수정은 공지 칸을 쓰지 않는다 — 공지는 :id/notice 만 바꾼다', async () => {
+        prisma.store.findFirst.mockResolvedValue(storeRow(savedNotice));
+        await service.update(BM, OWN_BP, 11, updateDto());
+        tx.$queryRaw.mockResolvedValue([{ storeCode: 'ST000049' }]);
+        await service.create(BM, OWN_BP, {
+          ...updateDto(),
+          storeTypeCode: 'DIRECT',
+        } as unknown as CreateStoreDto);
+        for (const data of [
+          prisma.store.updateMany.mock.calls[0][0].data,
+          prisma.store.create.mock.calls[0][0].data,
+        ]) {
+          for (const key of Object.keys(savedNotice))
+            expect(data).not.toHaveProperty(key);
+        }
+      });
+
+      it('상세는 SNS URL 과 공지를 주고, 공지 날짜는 YYYY-MM-DD 다', async () => {
+        await expect(service.detail(BM, OWN_BP, 11)).resolves.toMatchObject({
+          snsUrl: null,
+          notice: null,
+        });
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ snsUrl: 'https://a.kr', ...savedNotice }),
+        );
+        await expect(service.detail(BM, OWN_BP, 11)).resolves.toMatchObject({
+          snsUrl: 'https://a.kr',
+          notice: NOTICE,
+        });
+      });
+
+      it('공지를 점포 행을 잠근 채 저장하고 이력에 기간 · 내용을 남긴다', async () => {
+        await expect(
+          service.putNotice(BM, OWN_BP, 11, NOTICE),
+        ).resolves.toEqual(NOTICE);
+        expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain('FOR UPDATE');
+        const [sql, ...values] = tx.$executeRaw.mock.calls[0];
+        expect(values).toEqual([
+          NOTICE.content,
+          NOTICE.startDate,
+          NOTICE.endDate,
+          11,
+        ]);
+        // 이미지와 같이 stores.updated_at 을 올리지 않는다 — 열어 둔 수정 화면이 409 가 되지 않게.
+        expect(sql.join('')).not.toContain('updated');
+        expect(historyRows()).toEqual([
+          expect.objectContaining({
+            storeId: 11,
+            field: '점포 공지',
+            beforeValue: null,
+            afterValue: TEXT,
+            changedBy: 7,
+          }),
+        ]);
+      });
+
+      it('있던 공지는 바꾸고, 잠근 뒤 읽은 값을 이력의 변경 전으로 쓴다', async () => {
+        lockedNotice(savedNotice);
+        await service.putNotice(BM, OWN_BP, 11, {
+          ...NOTICE,
+          endDate: NOTICE.startDate,
+        });
+        expect(historyRows()).toEqual([
+          expect.objectContaining({
+            beforeValue: TEXT,
+            afterValue: '2026-12-16 ~ 2026-12-16\n첫 줄\n둘째 줄',
+          }),
+        ]);
+      });
+
+      it('같은 공지면 쓰지 않고 이력도 없다', async () => {
+        lockedNotice(savedNotice);
+        await expect(
+          service.putNotice(BM, OWN_BP, 11, NOTICE),
+        ).resolves.toEqual(NOTICE);
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
+        expect(historyRows()).toEqual([]);
+      });
+
+      it('종료일이 시작일보다 앞서면 400', async () => {
+        await expect(
+          service.putNotice(BM, OWN_BP, 11, {
+            ...NOTICE,
+            endDate: '2026-12-15',
+          }),
+        ).rejects.toThrow(
+          new BadRequestException('공지 종료일은 시작일 이후로 선택해 주세요.'),
+        );
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      });
+
+      it('지우면 세 칸을 비우고 이력을 남긴다 — 없으면 아무것도 하지 않는다', async () => {
+        await service.removeNotice(BM, OWN_BP, 11);
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
+        expect(historyRows()).toEqual([]);
+        lockedNotice(savedNotice);
+        await service.removeNotice(BM, OWN_BP, 11);
+        expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual([
+          null,
+          null,
+          null,
+          11,
+        ]);
+        expect(historyRows()).toEqual([
+          expect.objectContaining({
+            field: '점포 공지',
+            beforeValue: TEXT,
+            afterValue: null,
+          }),
+        ]);
+      });
+
+      it('폐점(잠근 뒤 폐점 포함) · BP 미사용은 409, 범위 밖 · 그 사이 지운 점포는 404', async () => {
+        const both = async (error: Error) => {
+          await expect(
+            service.putNotice(BM, OWN_BP, 11, NOTICE),
+          ).rejects.toThrow(error);
+          await expect(service.removeNotice(BM, OWN_BP, 11)).rejects.toThrow(
+            error,
+          );
+        };
+        const closed = new ConflictException('폐점한 점포는 고칠 수 없습니다.');
+        tx.$queryRaw.mockResolvedValue([
+          { storeStatusCode: 'CLOSED', isDeleted: false },
+        ]);
+        await both(closed);
+        tx.$queryRaw.mockResolvedValue([
+          { storeStatusCode: 'OPERATING', isDeleted: true },
+        ]);
+        await both(new NotFoundException('점포를 찾을 수 없습니다'));
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({ storeStatusCode: 'CLOSED' }),
+        );
+        await both(closed);
+        prisma.store.findFirst.mockResolvedValue(
+          storeRow({
+            bpCode: { ...storeRow().bpCode, accountStatusCode: 'INACTIVE' },
+          }),
+        );
+        await both(
+          new ConflictException(
+            '소속 BP가 미사용 상태여서 이 업무를 할 수 없습니다. 조회는 그대로 됩니다.',
+          ),
+        );
+        prisma.store.findFirst.mockResolvedValue(null);
+        await both(new NotFoundException('점포를 찾을 수 없습니다'));
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
       });
     });
 

@@ -31,15 +31,19 @@ import {
 import { ChangeActiveDto } from '../base-info/base-info.dto';
 import { parseRouteId } from '../common/route-id';
 import {
+  AddProductListProductsDto,
   CreateProductListDto,
+  ListProductListProductsQueryDto,
   ListProductListsQueryDto,
   UpdateProductListDto,
   UpdateProductListStoresDto,
 } from './dto/product-list.dto';
 import {
+  AddProductListProductsResponseDto,
   CreateProductListResponseDto,
   ProductListDetailResponseDto,
   ProductListPageResponseDto,
+  ProductListProductPageResponseDto,
 } from './dto/product-list.response.dto';
 import { ScreenUpdatedAtQueryDto } from './dto/product.dto';
 import { UpdateProductResponseDto } from './dto/product.response.dto';
@@ -48,6 +52,7 @@ import {
   ProductListsService,
 } from './product-lists.service';
 import { productIdOf } from './products.controller';
+import { ListInUseConflictResponseDto } from './dto/list-in-use.response.dto';
 
 /**
  * 상품 리스트. 관리자 웹 기초정보관리 「상품 정보 관리」(`/products`)의 둘째 탭이라 경로를 그 아래에 둔다 — 메뉴 권한은 경로의 첫
@@ -95,6 +100,18 @@ export class ProductListsController {
     return this.lists.detail(user.id, bp, listIdOf(rawId));
   }
 
+  /** 담은 상품 쪽 조회 — 줄은 상세의 products 와 같다. 최근에 넣은 것이 위, 한 쪽 10 · 50 · 100건 */
+  @Get(':id/products')
+  @MenuPermission('read')
+  products(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Query() query: ListProductListProductsQueryDto,
+  ): Promise<ProductListProductPageResponseDto> {
+    return this.lists.products(user.id, bp, listIdOf(rawId), query);
+  }
+
   /** 등록 — 이름만 받아 비활성으로 만든다. 상품과 점포는 상세에서 넣는다. */
   @Post()
   @MenuPermission('create')
@@ -122,7 +139,9 @@ export class ProductListsController {
   @Patch(':id/active')
   @MenuPermission('update')
   @ApiConflictResponse({
-    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+    type: ListInUseConflictResponseDto,
+    description:
+      '비활성으로 바꾸는데 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   changeActive(
     @CurrentUser() user: AuthUser,
@@ -138,6 +157,21 @@ export class ProductListsController {
       body.isActive,
       updatedAt,
     );
+  }
+
+  /** 상품 일괄 담기 — 이미 담긴 상품은 건너뛴다. 없거나 다른 BP 의 상품이 섞이면 하나도 담지 않는다(404). */
+  @Post(':id/products')
+  @MenuPermission('update')
+  @ApiConflictResponse({
+    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+  })
+  addProducts(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Body() body: AddProductListProductsDto,
+  ): Promise<AddProductListProductsResponseDto> {
+    return this.lists.addProducts(user.id, bp, listIdOf(rawId), body);
   }
 
   /** 상품 담기. 이미 담겨 있으면 그대로다. */
@@ -202,7 +236,11 @@ export class ProductListsController {
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
-  @ApiConflictResponse({ description: '적용 점포가 있음(폐점한 점포 포함)' })
+  @ApiConflictResponse({
+    type: ListInUseConflictResponseDto,
+    description:
+      '쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 폐점 점포만 남았으면 지운다',
+  })
   remove(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,

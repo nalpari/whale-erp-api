@@ -2140,9 +2140,10 @@ model Lead {
   @@map("leads")
 }
 
-// 픽업오더 주문 표 8개(20261216172800_team3_pickup_orders). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
+// 픽업오더 주문 표 7개(20261216172800_team3_pickup_orders). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다 —
 // 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 블록이 빠진다.
-// SQL 에만 있는 것: CHECK 19, 1팀 외래키 4(bp_code_id · store_id 3).
+// 매장 요청 표는 20261222135322_team3_pickup_drop_store_side 에서 지웠다.
+// SQL 에만 있는 것: CHECK 19, 1팀 외래키 3(bp_code_id · store_id 2).
 
 /// 결제 대기 · 결제 실패 · 접수대기 · 제조중 · 제조완료 · 픽업완료 · 매장취소 · 고객취소
 enum PickupOrderStatus {
@@ -2428,27 +2429,6 @@ model PickupClaimItem {
   @@map("pickup_claim_items")
 }
 
-/// 매장 요청의 처음 결과 — 같은 중복 방지 키로 다시 오면 그대로 돌려준다
-model PickupStoreRequest {
-  /// 요청 ID
-  pickupStoreRequestId Int      @id @default(autoincrement()) @map("pickup_store_request_id")
-  /// 점포
-  storeId              Int      @map("store_id")
-  /// 중복 방지 키 — 점포 안에서 유일
-  idempotencyKey       String   @map("idempotency_key") @db.Uuid
-  /// 요청 내용 해시 — 같은 키에 다른 내용이 왔는지 가린다
-  requestHash          String   @map("request_hash")
-  /// 응답 상태 코드
-  responseStatus       Int      @map("response_status")
-  /// 응답 본문
-  responseBody         Json     @map("response_body")
-  /// 처리한 시각
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@unique([storeId, idempotencyKey], map: "pickup_store_requests_store_id_idempotency_key_key")
-  @@map("pickup_store_requests")
-}
-
 // 픽업오더 점포 주문 설정 · 번호 발급 기록(20261217100517_team3_pickup_order_settings).
 // SQL 에만 있는 것: CHECK 6, 1팀 외래키 2(store_id), 부분 고유 인덱스 1(pickup_orders — 회원마다 결제 대기 주문 하나).
 
@@ -2480,6 +2460,20 @@ model PickupStoreSetting {
   updatedAt             DateTime  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   @@map("pickup_store_settings")
+}
+
+/// 고객의 점포 찜(즐겨찾기) — 고객마다 100개까지(FAV-03 · 04)는 넣는 API 가 센다. 찜 수는 이 표를 바로 센다
+model PickupStoreFavorite {
+  /// 고객 — customers 표가 생기면 외래키를 건다
+  customerId Int      @map("customer_id")
+  /// 점포 — 외래키는 SQL 에만 있다(20261223150000_team3_pickup_store_favorites, pickup_store_settings 와 같은 방식)
+  storeId    Int      @map("store_id")
+  /// 찜한 시각
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([customerId, storeId])
+  @@index([storeId], map: "pickup_store_favorites_store_id_idx")
+  @@map("pickup_store_favorites")
 }
 
 /// 점포 · 영업일별 번호 발급 기록 (S-OCNUMB). 영업일은 결제 시각의 한국 날짜다
@@ -3356,6 +3350,14 @@ model Store {
   isHq              Boolean   @default(false) @map("is_hq")
   /// 점포 소개 — 선택, 500자(CHECK, SQL 전용), 줄바꿈 보존 — 20261202001826
   introduction      String?
+  /// SNS URL — 선택, http:// · https:// 로 시작(CHECK, SQL 전용)
+  snsUrl            String?   @map("sns_url")
+  /// 점포 공지 내용 — 점포마다 1건, 1~200자, 줄바꿈 보존. 시작일 · 종료일과 함께 있거나 함께 비어 있다(CHECK 3, SQL 전용)
+  noticeContent     String?   @map("notice_content")
+  /// 점포 공지 시작일 — 게시 상태는 저장하지 않고 날짜로 셈한다
+  noticeStartDate   DateTime? @map("notice_start_date") @db.Date
+  /// 점포 공지 종료일 — 시작일과 같은 날 가능
+  noticeEndDate     DateTime? @map("notice_end_date") @db.Date
   /// 등록 일시
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자
@@ -4556,7 +4558,7 @@ model ProductList {
   name          String
   /// 활성 여부 — 처음 false. 표준은 늘 true
   isActive      Boolean  @default(false) @map("is_active")
-  /// 삭제 여부 — 점포에 매핑된 리스트는 지울 수 없다(PL-19, 앱 검사)
+  /// 삭제 여부 — 쓰는 점포(폐점 · 삭제하지 않은 적용 점포)가 있는 리스트는 지울 수 없다(2026-12-22 사용자 결정, 앱 검사)
   isDeleted     Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

@@ -49,6 +49,7 @@ import {
   storeInfoOf,
   taxableGrossOf,
   WORK_BREAKDOWN_SELECT,
+  publicHolidaysOf,
   workBreakdownOf,
 } from './payslip-shared';
 import {
@@ -97,7 +98,7 @@ const STORED_REVIEW_REASONS = REVIEW_PENDING_REASONS.filter(
  * 가입한 것만 — WHALEERP-756. 미가입이어도 0 아닌 금액 줄은 보이지만 미입력 줄은 금액이 없어 숨는다) 또는 종류 있는 상여 줄(옛
  * 「상여」 줄은 세지 않는다 — WHALEERP-796, PAY-06 · PAY-21 2026-12-10 재영) 중 넣지 않은 줄이 있다. 확정이 막는 조건(PayslipEditService.confirm, `isAmountMissing`)과 같다. 가입 여부는
  * where 에서 명세서 행의 기간 · 계약 목록으로 셀 수 없어, 미리 장의 계약 목록으로 가른 명세서 id(`insuredPayslipIds` — 상세 · 확정의 `payslipInsurance`
- * 와 같은 판정)로 받는다 — 고용 형태가 바뀐 달은 장마다 기간이 달라서다(PAY-25).
+ * 와 같은 판정. 4대보험 줄이 미입력인 장만 담겨 있어 아래 `unentered(basic(...))` 와 AND 로만 쓴다)로 받는다 — 고용 형태가 바뀐 달은 장마다 기간이 달라서다(PAY-25).
  */
 function deductionMissing(
   insured: Record<keyof PayslipInsurance, number[]>,
@@ -650,6 +651,7 @@ export class PayslipListService {
       needsSplit,
       group,
       sendCount,
+      holidaysOf,
     ] = await Promise.all([
       adminNames(
         this.prisma,
@@ -684,6 +686,8 @@ export class PayslipListService {
             dateOnly(p.periodStartDate).slice(0, 7),
           ).then((g) => sendTogetherCount(g, p.payslipId))
         : 0,
+      // 일자별 근무 내역 비고의 공휴일(WHALEERP-825)
+      publicHolidaysOf(this.prisma, [p]),
     ]);
     const items = p.payslipItems.map(({ payslipItemMaster, ...item }) => ({
       ...item,
@@ -763,7 +767,10 @@ export class PayslipListService {
       dispatches: p.payslipDispatches,
       canViewPayrollAccount,
       ...account,
-      workBreakdown: workBreakdownOf(p, items, { hidden: false }),
+      workBreakdown: workBreakdownOf(p, items, {
+        hidden: false,
+        holidays: holidaysOf(p),
+      }),
     };
   }
 }

@@ -48,6 +48,7 @@ import {
 } from './dto/price.response.dto';
 import { PriceHistoriesService } from './price-histories.service';
 import { PRICE_LIST_NOT_FOUND, PricesService } from './prices.service';
+import { ListInUseConflictResponseDto } from '../products/dto/list-in-use.response.dto';
 
 /**
  * 일반 · 프로모션 가격 리스트와 가격 변경 이력. 관리자 웹 기초정보관리 「가격 정보 관리」(`/prices`)의 세 탭이 쓴다.
@@ -181,7 +182,9 @@ export class PricesController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
   @ApiConflictResponse({
-    description: '보낸 updatedAt 뒤에 다른 관리자가 고침',
+    type: ListInUseConflictResponseDto,
+    description:
+      '기본 줄이나 끝나지 않은 기간 줄로 선택한 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   remove(
     @CurrentUser() user: AuthUser,

@@ -114,6 +114,7 @@ import {
   monthRange,
   notSendingSince,
   type PayslipInsurance,
+  REFUNDABLE_ITEM_CODES,
   replaceWorkBreakdown,
   SENDING_STALE_MS,
 } from './payslip-shared';
@@ -176,13 +177,15 @@ const unprocessable = (code: string, message: string, extra: object = {}) =>
     message,
     ...extra,
   });
-const badRequest = (code: string, message: string) =>
+const badRequest = (code: string, message: string, extra: object = {}) =>
   new BadRequestException({
     statusCode: HttpStatus.BAD_REQUEST,
     error: 'Bad Request',
     code,
     message,
+    ...extra,
   });
+const NEGATIVE_DEDUCTION_TOTAL_MESSAGE = '공제액계는 0원보다 작을 수 없습니다.';
 const conflict = (code: string, message: string, extra: object = {}) =>
   new ConflictException({
     statusCode: HttpStatus.CONFLICT,
@@ -269,12 +272,16 @@ const lineKey = (payslipItemMasterId: number, bonusTypeCode: string | null) =>
 
 /**
  * 지급 총액 · 공제 총액 · 실지급액. 숨은 줄(3.3% 로 빠진 세금 · 가입하지 않은 4대보험)은 세지 않고 미입력은 0 으로 센다(확정은
- * 금액 미입력(공제 · 종류 있는 상여 줄)을 따로 막는다).
+ * 금액 미입력(공제 · 종류 있는 상여 줄)을 따로 막는다). 공제 총액이 0원보다 작으면(정산 환급이 공제를 넘음) 400 NEGATIVE_DEDUCTION_TOTAL —
+ * 임시저장 · 다시 계산 · 합계로 나눠 넣기가 함께 쓴다(WHALEERP-826). `negativeError` 를 주면 그 400 을 낸다 — 다시 계산은 어느 장
+ * 때문인지 알린다(S-LXEEFW 예외, 2026-12-22 재영).
  */
 function totalsOf(
   lines: Line[],
   withholding: boolean,
   insurance: PayslipInsurance,
+  negativeError: () => BadRequestException = () =>
+    badRequest('NEGATIVE_DEDUCTION_TOTAL', NEGATIVE_DEDUCTION_TOTAL_MESSAGE),
 ) {
   let gross = 0;
   let deduction = 0;
@@ -286,6 +293,8 @@ function totalsOf(
   }
   if (gross > MAX_INT || deduction > MAX_INT || gross - deduction < -MAX_INT)
     throw new BadRequestException('금액 합계가 너무 큽니다.');
+  // 정산 환급(음수)이 공제를 넘으면 받지 않는다 — 실지급액 음수는 전과 같이 막지 않는다(WHALEERP-826, 2026-12-21 사용자 결정)
+  if (deduction < 0) throw negativeError();
   return {
     grossPayAmount: gross,
     totalDeductionAmount: deduction,
@@ -488,9 +497,25 @@ export class PayslipEditService {
       wanted.set(key, {
         payslipItemMasterId: item.payslipItemMasterId,
         bonusTypeCode,
-        amount: item.amount,
+        // JSON -0 은 음수 검사를 지나므로 0 으로 — 처리 이력이 「-0원」이 되지 않게(WHALEERP-826)
+        amount: item.amount === 0 ? 0 : item.amount,
       });
       wantedMinutes.set(key, item.workMinutes);
+    }
+    // 음수는 정산 추가 공제 7개만(WHALEERP-826) — DTO 는 항목을 모르니 급여 항목으로 가린다. 없는 항목은 아래에서 따로 400 이다
+    const negativeIds = dto.items
+      .filter((i) => i.amount !== null && i.amount < 0)
+      .map((i) => i.payslipItemMasterId);
+    if (negativeIds.length > 0) {
+      const masters = await this.prisma.payslipItemMaster.findMany({
+        where: { payslipItemMasterId: { in: negativeIds } },
+        select: { itemCode: true },
+      });
+      if (masters.some((m) => !REFUNDABLE_ITEM_CODES.has(m.itemCode)))
+        throw badRequest(
+          'NEGATIVE_AMOUNT_NOT_ALLOWED',
+          '정산 항목만 마이너스 금액을 넣을 수 있습니다.',
+        );
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -1174,6 +1199,8 @@ export class PayslipEditService {
           }),
         },
       });
+    // 형태가 바뀌기 전 줄 — 형태가 바뀌어 보이는 공제가 실제로 줄었는지 본다(공제액계 음수 400 의 이유 문장)
+    const before = typeChanged ? await this.lines(tx, payslipId) : [];
     const withholdingChanges = typeChanged
       ? await this.matchWithholdingLines(tx, payslipId, sheet)
       : [];
@@ -1187,6 +1214,8 @@ export class PayslipEditService {
     await replaceWorkBreakdown(tx, payslipId, pay.breakdown);
     const changes: string[] = [];
     const lines: Line[] = [];
+    // 늘린 이웃 장의 3.3% 줄 가운데 0원이 아닌 줄을 미입력(0)으로 되돌렸는지 — 공제액계 음수 400 의 이유 문장에 쓴다
+    let withholdingReset = false;
     const contract = await tx.contract.findUnique({
       where: { contractId: sheet.contractId },
       select: CONTRACT_ALLOWANCE_SELECT,
@@ -1214,6 +1243,7 @@ export class PayslipEditService {
         });
         changes.push(`${l.itemName} ${won(amountOf(l))} → ${won(null)}`);
         lines.push({ ...l, ...next });
+        if ((amountOf(l) ?? 0) > 0) withholdingReset = true;
         continue;
       }
       const code = calculatedCodeOf(l);
@@ -1263,12 +1293,46 @@ export class PayslipEditService {
         );
       lines.push(after);
     }
+    const insurance = await payslipInsurance(tx, sheet);
+    // 형태가 바뀌어 보이는 공제가 실제로 줄었는지 — 바뀌기 전 보이던 공제 합(옛 3.3% 설정)과 바뀐 뒤 보이는 공제 합(새 설정)을 비교한다.
+    // 다시 계산은 공제 금액을 바꾸지 않으므로(계산 줄은 지급뿐) 차이는 원천징수 구성 몫 — 삭제되는 3.3% 줄, 숨겨지거나 다시 보이는 소득세 ·
+    // 지방소득세를 함께 셈한다. 4대보험 표시는 두 쪽 모두 새 값으로 봐서 원천징수 몫만 가린다
+    const withholdingLost = () => {
+      const deduction = (rows: Line[], withholding: boolean) =>
+        rows
+          .filter(
+            (l) =>
+              l.itemCategory !== 'EARNING' &&
+              isShown(l, withholding, insurance),
+          )
+          .reduce((sum, l) => sum + (amountOf(l) ?? 0), 0);
+      return (
+        deduction(before, current.isWithholdingApplied) >
+        deduction(lines, sheet.isWithholdingApplied)
+      );
+    };
     await tx.payslip.update({
       where: { payslipId },
       data: totalsOf(
         lines,
         sheet.isWithholdingApplied,
-        await payslipInsurance(tx, sheet),
+        insurance,
+        // 이 장(누른 장 · 함께 다시 계산한 같은 달 장)의 공제액계가 0원 밑이면 어느 장인지와, 고용 형태가 바뀌어 원천징수 구성이 달라진
+        // 탓이면 그 이유도 알린다(S-LXEEFW 예외, 2026-12-22 재영). 다시 계산 전체가 되돌아가므로 장 이름은 저장된 기간 · 형태(current) —
+        // 화면에서 그 장을 찾을 수 있게. 이유는 형태가 바뀌어 보이는 원천징수 · 소득세 몫이 실제로 줄었거나(withholdingLost) 늘린 이웃 장에서
+        // 미입력으로 되돌린 3.3% 줄에 금액이 있었을 때만 — 공제가 그대로이거나 늘었으면(3.3% 가 꺼진 채 바뀜 · 그 줄이 0원 · 다시 보이는 소득세가 더 큼) 붙이지 않는다. 처음 걸린 장에서 멈춘다
+        () =>
+          badRequest(
+            'NEGATIVE_DEDUCTION_TOTAL',
+            `${splitLabel(current.periodStartDate, current.periodEndDate, current.employmentType)} 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다${
+              typeChanged && withholdingLost()
+                ? '(고용 형태가 바뀌어 3.3% 원천징수 구성이 달라지면서 공제가 줄었습니다)'
+                : withholdingReset
+                  ? '(고용 형태가 바뀐 구간을 합치면서 3.3% 원천징수를 미입력으로 되돌려 공제가 줄었습니다)'
+                  : ''
+            }. 그 명세서의 정산 환급을 확인해 주세요.`,
+            { payslipIds: [payslipId] },
+          ),
       ),
     });
     changes.push(
@@ -1501,6 +1565,23 @@ export class PayslipEditService {
           })),
         };
       });
+      // 정산 환급(음수)이 있는 장은 나눈 몫이 작으면 공제액계가 0원 밑으로 간다 — 저장(totalsOf)에서 막히기 전에 미리 보기에서도
+      // 같은 400 을 어느 장인지와 함께 낸다(WHALEERP-826). 저장된 공제액계는 그 장 줄의 totalsOf 결과다
+      const negative = group.filter(
+        (g) =>
+          allocations.reduce((sum, a) => {
+            const share = a.shares.find((x) => x.payslipId === g.payslipId);
+            return share
+              ? sum + share.amount - (share.previousAmount ?? 0)
+              : sum;
+          }, g.totalDeductionAmount) < 0,
+      );
+      if (negative.length > 0)
+        throw badRequest(
+          'NEGATIVE_DEDUCTION_TOTAL',
+          `${negative.map((g) => splitLabel(g.periodStartDate, g.periodEndDate, g.employmentType)).join(', ')} 명세서의 공제액계가 0원보다 작아집니다. 그 명세서의 정산 환급을 확인해 주세요.`,
+          { payslipIds: negative.map((g) => g.payslipId) },
+        );
       return { group, allocations };
     };
     const response = (

@@ -8247,7 +8247,7 @@
             }
           },
           "400": {
-            "description": "본문 형식 오류 · 정직원 3.3% · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약에 3.3%(끄는 저장만 받는다) · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+            "description": "본문 형식 오류 · 정직원 3.3% · WITHHOLDING_NOT_ALLOWED — 4대보험 가입 근로계약에 3.3%(끄는 저장만 받는다) · 같은 항목 두 번 · 붙일 수 없는 항목 · 상여가 아닌 항목에 상여 종류 · 붙일 수 없는 상여 종류 · 합계 초과 · NEGATIVE_AMOUNT_NOT_ALLOWED — 정산 7개 밖 칸에 마이너스 · NEGATIVE_DEDUCTION_TOTAL — 공제액계가 0원보다 작음(WHALEERP-826) · 플랫폼 계정의 X-Bp-Code-Id 누락"
           },
           "403": {
             "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
@@ -8422,7 +8422,7 @@
             }
           },
           "400": {
-            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+            "description": "NEGATIVE_DEDUCTION_TOTAL — 이 장이나 함께 다시 계산한 같은 달 장의 공제액계가 0원보다 작음(정산 환급). 처음 걸린 장 하나를 문장(저장된 고용 형태 · 기간)과 본문 payslipIds 로 알리고, 고용 형태가 바뀌어 보이는 원천징수 · 소득세 몫이 실제로 줄었거나 늘린 이웃 장에서 미입력으로 되돌린 3.3% 줄에 금액이 있었으면(공제가 실제로 줄었을 때만) 그 이유도 문장에 붙인다. 아무것도 바꾸지 않음(WHALEERP-826 후속) · 플랫폼 계정의 X-Bp-Code-Id 누락"
           },
           "403": {
             "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
@@ -8705,7 +8705,7 @@
             }
           },
           "400": {
-            "description": "본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · 플랫폼 계정의 X-Bp-Code-Id 누락"
+            "description": "본문 형식 오류 · SPLIT_ITEM_DUPLICATED — 같은 항목 두 번 · SPLIT_ITEM_NOT_ALLOWED — 나눠 넣을 수 없는 항목(상세 deductionSplit.items 에 없음) · NEGATIVE_DEDUCTION_TOTAL — 나눠 넣은 뒤 공제액계가 0원보다 작은 장이 있음(정산 환급, 본문 payslipIds, dryRun 도, WHALEERP-826) · 플랫폼 계정의 X-Bp-Code-Id 누락"
           },
           "403": {
             "description": "급여명세서 관리의 해당 권한(조회 · 등록 · 수정) 없음 · 직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더"
@@ -12054,6 +12054,121 @@
           }
         ],
         "summary": "서브 이미지 하나 지우기. 뒤의 것이 한 칸씩 당겨진다. 이 점포의 이미 지운 서브 이미지면 204(두 번 눌러도 같다), 이 점포의 서브\n이미지가 아닌 id(대표 이미지 · 다른 점포 · 없는 id)는 404.",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/stores/{id}/notice": {
+      "put": {
+        "operationId": "StoresController_putNotice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveStoreNoticeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreNoticeResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 종료일이 시작일보다 앞섬 · 플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더 · 가맹 계정의 등록"
+          },
+          "404": {
+            "description": "없거나 지운 점포 · 볼 수 없는 점포(대상 BP 밖 포함) · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "폐점한 점포 · 소속 BP 미사용"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "점포 공지 저장(점포당 1건) — 없으면 등록, 있으면 바꾼다. 수정 권한이 있어야 한다.",
+        "tags": [
+          "Stores"
+        ]
+      },
+      "delete": {
+        "operationId": "StoresController_removeNotice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "플랫폼 계정의 X-Bp-Code-Id 누락"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP · 가맹 계정의 다른 BP · 형식이 틀린 헤더 · 가맹 계정의 등록"
+          },
+          "404": {
+            "description": "없거나 지운 점포 · 볼 수 없는 점포(대상 BP 밖 포함) · 플랫폼 계정의 X-Bp-Code-Id 가 없는 · 지운 · 플랫폼 BP 이거나 형식이 틀림(가드)"
+          },
+          "409": {
+            "description": "폐점한 점포 · 소속 BP 미사용"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "점포 공지 지우기. 공지가 없어도 204. 수정 권한이 있어야 한다.",
         "tags": [
           "Stores"
         ]
@@ -21514,7 +21629,14 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "적용 점포가 있음(폐점한 점포 포함)"
+            "description": "쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 폐점 점포만 남았으면 지운다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -21526,6 +21648,177 @@
           }
         ],
         "summary": "삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 지운다. 상품은 남는다.",
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
+    "/products/lists/{id}/products": {
+      "get": {
+        "operationId": "ProductListsController_products",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "상품명 · 상품 코드에서 찾는 글자 — 공백 · 대소문자를 무시하고 들어 있으면 나온다",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          },
+          {
+            "name": "unassignedOnly",
+            "required": false,
+            "in": "query",
+            "description": "true 면 미배정만 — 이 리스트의 카테고리 리스트에서 쓰는 분류에 배정되지 않은 상품. 카테고리 리스트가 없으면 늘 빈 목록",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "쪽 번호 — 1부터",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000000,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": true,
+            "in": "query",
+            "description": "한 쪽 건수 — 10 · 50 · 100, 기본 50",
+            "schema": {
+              "default": 50,
+              "type": "number",
+              "enum": [
+                10,
+                50,
+                100
+              ]
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductListProductPageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "담은 상품 쪽 조회 — 줄은 상세의 products 와 같다. 최근에 넣은 것이 위, 한 쪽 10 · 50 · 100건",
+        "tags": [
+          "ProductLists"
+        ]
+      },
+      "post": {
+        "operationId": "ProductListsController_addProducts",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddProductListProductsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddProductListProductsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "상품 일괄 담기 — 이미 담긴 상품은 건너뛴다. 없거나 다른 BP 의 상품이 섞이면 하나도 담지 않는다(404).",
         "tags": [
           "ProductLists"
         ]
@@ -21594,7 +21887,14 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+            "description": "비활성으로 바꾸는데 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -21861,6 +22161,24 @@
             "required": false,
             "in": "query",
             "description": "true 면 미배정만 — 표준 카테고리에 배정이 없거나 배정된 분류가 모두 미사용인 상품",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "productListId",
+            "required": false,
+            "in": "query",
+            "description": "상품 리스트 ID — 주면 각 줄에 그 리스트에 담겨 있는지(isInProductList)를 싣는다. 없거나 지웠거나 다른 BP · 표준 상품 리스트면 404",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "excludeInProductList",
+            "required": false,
+            "in": "query",
+            "description": "true 면 productListId 의 리스트에 이미 담긴 상품을 빼고 total 도 뺀 수로 센다 — productListId 없이는 400",
             "schema": {
               "type": "boolean"
             }
@@ -22861,7 +23179,14 @@
             "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "이미 있는 리스트명 · 그 사이 다른 관리자가 고침"
+            "description": "미사용으로 바꾸는데 연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -22922,7 +23247,14 @@
             "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+            "description": "연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -23839,7 +24171,14 @@
             "description": "없거나 지운 가격 리스트 · 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "보낸 updatedAt 뒤에 다른 관리자가 고침"
+            "description": "기본 줄이나 끝나지 않은 기간 줄로 선택한 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -23993,6 +24332,138 @@
         "summary": "프로모션 기간 저장. 종료일을 지난 날로 저장하면 곧바로 종료되어 다시 고칠 수 없다.",
         "tags": [
           "Prices"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}": {
+      "get": {
+        "operationId": "StoresController_store",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "점포 메인 머리 (픽업 API 4)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}/menus": {
+      "get": {
+        "operationId": "StoresController_menus",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreMenusResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "점포 메인 메뉴 목록 (픽업 API 5)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}/info": {
+      "get": {
+        "operationId": "StoresController_info",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreInfoResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "매장정보 (픽업 API 6)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/pickup/stores/{storeId}/menus/{productId}": {
+      "get": {
+        "operationId": "StoresController_menu",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupMenuDetailResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "메뉴 상세 (픽업 API 7)",
+        "tags": [
+          "Stores"
         ]
       }
     },
@@ -33045,6 +33516,23 @@
           "totalAmount"
         ]
       },
+      "PayslipHolidayDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "name": {
+            "type": "string",
+            "description": "휴일명(예: 성탄절)"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ]
+      },
       "PayslipWorkBreakdownDto": {
         "type": "object",
         "properties": {
@@ -33062,12 +33550,20 @@
           "isDifferentFromItems": {
             "type": "boolean",
             "description": "표 아래 「계산값 기준 내역이며 고친 금액과 다를 수 있습니다」를 보일지. 기본급 · 주휴수당 · 연장근로수당 줄 가운데 고친 값이 있거나,\nΣ 기본분 ≠ 기본급 계산값 · Σ 연장분 + Σ 앞 달 연장 가산 ≠ 연장근로수당 계산값 · Σ 주휴 ≠ 주휴수당 계산값이면 true(세 줄 가운데 없는 줄 ·\n계산값 null 도 true)"
+          },
+          "holidays": {
+            "description": "급여 기간(periodStartDate ~ periodEndDate) 안의 플랫폼 공식 휴일, date 순. 근무하지 않은 날도 들어 있다 — weeks[].days 에는 근무한 날만\n있다. BP · 점포 휴일은 넣지 않는다. 저장하지 않고 읽을 때마다 public_holidays 에서 가져온다(WHALEERP-825, S-DOVWAR)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayslipHolidayDto"
+            }
           }
         },
         "required": [
           "weeks",
           "totalAmount",
-          "isDifferentFromItems"
+          "isDifferentFromItems",
+          "holidays"
         ]
       },
       "PayslipSiblingDto": {
@@ -33762,8 +34258,8 @@
           "amount": {
             "type": "number",
             "nullable": true,
-            "description": "원, 0 이상. null 이면 미입력 — 시스템 계산 항목은 계산값으로 돌아간다",
-            "minimum": 0,
+            "description": "원. null 이면 미입력 — 시스템 계산 항목은 계산값으로 돌아간다. 음수는 정산 추가 공제 7개만(그 밖의 줄은 400 NEGATIVE_AMOUNT_NOT_ALLOWED), 공제액계가 0원보다 작으면 400 NEGATIVE_DEDUCTION_TOTAL(WHALEERP-826)",
+            "minimum": -100000000,
             "maximum": 100000000
           },
           "workMinutes": {
@@ -37441,6 +37937,28 @@
           "displayOrder"
         ]
       },
+      "StoreNoticeResponseDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "내용(줄바꿈 그대로)"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "시작일 YYYY-MM-DD"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "종료일 YYYY-MM-DD"
+          }
+        },
+        "required": [
+          "content",
+          "startDate",
+          "endDate"
+        ]
+      },
       "StoreBusinessHourResponseDto": {
         "type": "object",
         "properties": {
@@ -37746,6 +38264,21 @@
             "nullable": true,
             "description": "점포 소개(줄바꿈 그대로). 없으면 null."
           },
+          "snsUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "SNS URL. 없으면 null."
+          },
+          "notice": {
+            "nullable": true,
+            "description": "점포 공지 — 게시 기간과 상관없이 저장된 것. 없으면 null.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreNoticeResponseDto"
+              }
+            ]
+          },
           "businessHours": {
             "description": "영업시간 — 월~일 7행, 영업시간이 없으면 빈 목록",
             "type": "array",
@@ -37809,6 +38342,8 @@
           "image",
           "subImages",
           "introduction",
+          "snsUrl",
+          "notice",
           "businessHours",
           "breakTimes",
           "floors",
@@ -38174,6 +38709,13 @@
             "description": "점포 소개 — 500자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다). 운영 조건이 아니다.",
             "maxLength": 500
           },
+          "snsUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "SNS URL — http:// 또는 https:// 로 시작, 2048자. 빼거나 비우면 지운다. 운영 조건이 아니다.",
+            "example": "https://www.instagram.com/mori_coffee",
+            "maxLength": 2048
+          },
           "businessHours": {
             "description": "영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).\n저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.",
             "default": [],
@@ -38325,6 +38867,13 @@
             "nullable": true,
             "description": "점포 소개 — 500자, 줄바꿈은 그대로 둔다(앞뒤 공백만 뺀다). 운영 조건이 아니다.",
             "maxLength": 500
+          },
+          "snsUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "SNS URL — http:// 또는 https:// 로 시작, 2048자. 빼거나 비우면 지운다. 운영 조건이 아니다.",
+            "example": "https://www.instagram.com/mori_coffee",
+            "maxLength": 2048
           },
           "businessHours": {
             "description": "영업시간 — 비우거나(빈 목록, 기본) 월~일 일곱 요일을 함께 보낸다. 보낸 목록이 저장된 영업시간 전체가 된다(빼면 비운다).\n저장된 것과 같으면 다시 쓰지 않고 이력도 남지 않는다. 운영 조건이 아니다.",
@@ -38515,6 +39064,32 @@
         },
         "required": [
           "fileIds"
+        ]
+      },
+      "SaveStoreNoticeDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "내용 — 200자. 줄바꿈은 남기되 CRLF · CR 은 LF 로 맞추고, 앞뒤 공백을 뺀다",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "startDate": {
+            "type": "string",
+            "description": "시작일.",
+            "example": "2026-12-16"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "종료일 — 시작일과 같은 날 가능.",
+            "example": "2026-12-31"
+          }
+        },
+        "required": [
+          "content",
+          "startDate",
+          "endDate"
         ]
       },
       "FacilityGroup": {
@@ -47819,6 +48394,38 @@
           "storeTypeCode"
         ]
       },
+      "InUseStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "storeCode": {
+            "type": "string",
+            "example": "ST000001"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storeTypeCode": {
+            "type": "string",
+            "description": "공통코드 STORE_TYPE",
+            "example": "DIRECT"
+          },
+          "storeStatusCode": {
+            "type": "string",
+            "description": "공통코드 STORE_STATUS — 폐점은 오지 않는다",
+            "example": "OPERATING"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeCode",
+          "name",
+          "storeTypeCode",
+          "storeStatusCode"
+        ]
+      },
       "ProductListDetailResponseDto": {
         "type": "object",
         "properties": {
@@ -47832,11 +48439,20 @@
             "type": "boolean"
           },
           "products": {
-            "description": "담은 상품 — 최근에 넣은 것이 위",
+            "description": "담은 상품 전부 — 최근에 넣은 것이 위.",
+            "deprecated": true,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProductInProductListDto"
             }
+          },
+          "productCount": {
+            "type": "number",
+            "description": "담은 상품 수"
+          },
+          "unassignedCount": {
+            "type": "number",
+            "description": "담은 상품 중 미배정 수 — 카테고리 리스트가 없으면 0"
           },
           "categoryList": {
             "nullable": true,
@@ -47860,9 +48476,16 @@
               "$ref": "#/components/schemas/ProductStoreDto"
             }
           },
+          "inUseStores": {
+            "description": "쓰는 점포 — 적용 점포 중 폐점 · 삭제하지 않은 것, 이름순. 있으면 활성에서 비활성으로 바꾸기 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          },
           "isDeletable": {
             "type": "boolean",
-            "description": "지울 수 있는가 — 적용 점포가 있으면 false"
+            "description": "지울 수 있는가 — 쓰는 점포가 있으면 false. 폐점 점포만 남았으면 true"
           },
           "createdAt": {
             "format": "date-time",
@@ -47882,13 +48505,36 @@
           "name",
           "isActive",
           "products",
+          "productCount",
+          "unassignedCount",
           "categoryList",
           "priceLists",
           "stores",
+          "inUseStores",
           "isDeletable",
           "createdAt",
           "updatedAt",
           "updatedByName"
+        ]
+      },
+      "ProductListProductPageResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "담은 상품 — 최근에 넣은 것이 위. 줄 모양은 상세의 products 와 같다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductInProductListDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "조건에 맞는 전체 건수"
+          }
+        },
+        "required": [
+          "items",
+          "total"
         ]
       },
       "CreateProductListDto": {
@@ -47950,6 +48596,83 @@
           }
         },
         "required": [
+          "updatedAt"
+        ]
+      },
+      "ListInUseConflictResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "쓰는 점포가 있을 때만",
+            "example": "LIST_IN_USE_BY_STORES"
+          },
+          "stores": {
+            "description": "쓰는 점포 — 이름순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "AddProductListProductsDto": {
+        "type": "object",
+        "properties": {
+          "updatedAt": {
+            "type": "string",
+            "description": "상세에서 받은 updatedAt 그대로 — 보냈는데 그 사이 다른 관리자가 고쳤으면 409. 빼면 검사하지 않는다",
+            "pattern": "T.*(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "productIds": {
+            "description": "담을 상품 ID 1~500개 — 같은 ID 는 한 번만 센다. 이미 담긴 상품은 건너뛴다. 없거나 다른 BP 의 상품이 하나라도 있으면 아무것도 담지 않고 404",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 2147483647,
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "productIds"
+        ]
+      },
+      "AddProductListProductsResponseDto": {
+        "type": "object",
+        "properties": {
+          "addedCount": {
+            "type": "number",
+            "description": "새로 담은 상품 수"
+          },
+          "skippedCount": {
+            "type": "number",
+            "description": "이미 담겨 있어 건너뛴 상품 수(같은 ID 는 한 번만 센다)"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "리스트의 새 updatedAt — 새로 담은 것이 없으면 그대로다"
+          }
+        },
+        "required": [
+          "addedCount",
+          "skippedCount",
           "updatedAt"
         ]
       },
@@ -48032,6 +48755,10 @@
             "type": "string",
             "nullable": true,
             "description": "목록 이미지의 줄인 사본 주소(5분) — 이미지가 없거나 저장소가 없으면 null"
+          },
+          "isInProductList": {
+            "type": "boolean",
+            "description": "productListId 로 고른 상품 리스트에 담겨 있는가 — productListId 를 보낼 때만 있다"
           },
           "createdAt": {
             "format": "date-time",
@@ -49387,6 +50114,13 @@
               "$ref": "#/components/schemas/CategoryPoolProductDto"
             }
           },
+          "inUseStores": {
+            "description": "쓰는 점포 — 연결된 상품 리스트를 적용한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 사용에서 미사용으로 바꾸는 저장 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다. 표준 카테고리는 늘 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string",
@@ -49405,6 +50139,7 @@
           "productList",
           "categories",
           "products",
+          "inUseStores",
           "updatedAt",
           "updatedByName"
         ]
@@ -50173,6 +50908,13 @@
               "$ref": "#/components/schemas/PriceStoreDto"
             }
           },
+          "inUseStores": {
+            "description": "쓰는 점포 — 기본 줄이나 적용 기간이 끝나지 않은 기간 줄로 이 리스트를 선택한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InUseStoreDto"
+            }
+          },
           "items": {
             "description": "상품 리스트에 담은 상품 전부 — 먼저 등록한 상품이 위",
             "type": "array",
@@ -50220,6 +50962,7 @@
           "referencePriceListId",
           "isEditable",
           "stores",
+          "inUseStores",
           "items",
           "generalPriceLists",
           "priceListId",
@@ -50404,6 +51147,576 @@
           "updatedAt",
           "startDate",
           "endDate"
+        ]
+      },
+      "PickupStoreNoticeDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "example": "2026-12-16"
+          },
+          "endDate": {
+            "type": "string",
+            "example": "2026-12-31"
+          }
+        },
+        "required": [
+          "content",
+          "startDate",
+          "endDate"
+        ]
+      },
+      "PickupImageDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "PickupStoreResponseDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "introduction": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 소개 — 줄바꿈 그대로"
+          },
+          "notice": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupStoreNoticeDto"
+              }
+            ]
+          },
+          "images": {
+            "description": "대표 이미지 다음 서브 이미지를 정한 순서로. 비면 기본 그림",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupImageDto"
+            }
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수"
+          },
+          "favoriteCount": {
+            "type": "number"
+          },
+          "isFavorite": {
+            "type": "boolean",
+            "description": "내 찜 — 고객 인증이 붙기 전에는 늘 false"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "introduction",
+          "notice",
+          "images",
+          "isOpen",
+          "orderCount",
+          "favoriteCount",
+          "isFavorite"
+        ]
+      },
+      "PickupBadgeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "example": "#00875f"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ]
+      },
+      "PickupMenuDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "상품소개 — 비면 줄을 두지 않는다"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "목록 이미지의 썸네일 주소"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "적용 가격(부가세 포함) — 프로모션 → 일반 → 표준가격 (SMN-04)"
+          },
+          "listPriceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "프로모션 가격이 이 값보다 쌀 때만 취소선으로 보일 판매가. 아니면 null"
+          },
+          "isSoldOut": {
+            "type": "boolean",
+            "description": "일시품절 — 흐리게, 누를 수 없음 (SMN-05)"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBadgeDto"
+            }
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "description",
+          "imageUrl",
+          "priceAmount",
+          "listPriceAmount",
+          "isSoldOut",
+          "badges"
+        ]
+      },
+      "PickupMenuGroupDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "menus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuDto"
+            }
+          }
+        },
+        "required": [
+          "categoryId",
+          "name",
+          "menus"
+        ]
+      },
+      "PickupMenuSectionDto": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuGroupDto"
+            }
+          },
+          "categoryId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "menus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuDto"
+            }
+          }
+        },
+        "required": [
+          "groups",
+          "categoryId",
+          "name",
+          "menus"
+        ]
+      },
+      "PickupStoreMenusResponseDto": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuSectionDto"
+            }
+          },
+          "uncategorized": {
+            "description": "분류를 쓰지 않는 상품 리스트의 메뉴(상품 번호 순서). 보통은 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuDto"
+            }
+          }
+        },
+        "required": [
+          "sections",
+          "uncategorized"
+        ]
+      },
+      "PickupBusinessHourDto": {
+        "type": "object",
+        "properties": {
+          "dayOfWeek": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              }
+            ]
+          },
+          "isRegularHoliday": {
+            "type": "boolean"
+          },
+          "openTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "closeTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "isOpen24Hours": {
+            "type": "boolean"
+          },
+          "closesNextDay": {
+            "type": "boolean",
+            "description": "끝 시각이 다음 날"
+          }
+        },
+        "required": [
+          "dayOfWeek",
+          "isRegularHoliday",
+          "openTime",
+          "closeTime",
+          "isOpen24Hours",
+          "closesNextDay"
+        ]
+      },
+      "PickupBreakTimeDto": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "example": "15:00"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "16:00"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "PickupBreakTimesDto": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupBreakTimeDto"
+              }
+            ]
+          },
+          "weekend": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupBreakTimeDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "weekday",
+          "weekend"
+        ]
+      },
+      "StoreAmenityValue": {
+        "type": "string",
+        "enum": [
+          "PARKING",
+          "VALET_PARKING",
+          "WIFI",
+          "RESTROOM",
+          "SEPARATE_RESTROOMS",
+          "POWER_OUTLET",
+          "GROUP_SEATING",
+          "OUTDOOR_SEATING",
+          "HIGH_CHAIR",
+          "PET_FRIENDLY",
+          "NO_KIDS_ZONE",
+          "WHEELCHAIR_ACCESSIBLE",
+          "DELIVERY",
+          "DRIVE_THROUGH",
+          "RESERVATION",
+          "CORKAGE",
+          "PRIVATE_ROOM_RENTAL"
+        ]
+      },
+      "PickupAmenityDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreAmenityValue"
+              }
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ]
+      },
+      "PickupStoreInfoResponseDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bizCeoName": {
+            "type": "string",
+            "nullable": true
+          },
+          "bizRegistrationNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "하이픈 없는 10자리 (SIF-14)"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "description": "점포 주소 + 상세주소"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "웨일ERP 표기 그대로 (SIF-04)"
+          },
+          "businessHours": {
+            "description": "월~일. 넣지 않은 점포는 빈 목록",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBusinessHourDto"
+            }
+          },
+          "breakTimes": {
+            "$ref": "#/components/schemas/PickupBreakTimesDto"
+          },
+          "introduction": {
+            "type": "string",
+            "nullable": true
+          },
+          "notice": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupStoreNoticeDto"
+              }
+            ]
+          },
+          "amenities": {
+            "description": "enum 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupAmenityDto"
+            }
+          },
+          "snsUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "bizCeoName",
+          "bizRegistrationNumber",
+          "address",
+          "latitude",
+          "longitude",
+          "phone",
+          "businessHours",
+          "breakTimes",
+          "introduction",
+          "notice",
+          "amenities",
+          "snsUrl"
+        ]
+      },
+      "PickupOptionDto": {
+        "type": "object",
+        "properties": {
+          "productOptionId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "extraPriceAmount": {
+            "type": "number",
+            "description": "「+가격」 — 0 원은 「+0원」 (MNU-05)"
+          },
+          "maxQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "비면 수량을 선택하지 않는 옵션"
+          },
+          "defaultQuantity": {
+            "type": "number",
+            "nullable": true,
+            "description": "메뉴 가격에 든 기본 수량 (MNU-07)"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "선택한 채로 시작 (MNU-04)"
+          },
+          "isSoldOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productOptionId",
+          "name",
+          "extraPriceAmount",
+          "maxQuantity",
+          "defaultQuantity",
+          "isDefault",
+          "isSoldOut"
+        ]
+      },
+      "PickupOptionSetDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "isRequired": {
+            "type": "boolean",
+            "description": "「필수선택」 — 하나 이상 선택해야 장바구니에 넣는다"
+          },
+          "isMultiple": {
+            "type": "boolean",
+            "description": "체크박스, 아니면 라디오"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupOptionDto"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "isRequired",
+          "isMultiple",
+          "options"
+        ]
+      },
+      "PickupMenuDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "목록 이미지 원본의 주소"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBadgeDto"
+            }
+          },
+          "priceAmount": {
+            "type": "number"
+          },
+          "listPriceAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "isSoldOut": {
+            "type": "boolean"
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "점포가 영업중인지 — 준비중이면 [장바구니 담기]를 막는다 (SMN-06)"
+          },
+          "optionSets": {
+            "description": "활성인 SET 만 노출 순서로. 비면 옵션 영역을 두지 않는다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupOptionSetDto"
+            }
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "description",
+          "imageUrl",
+          "badges",
+          "priceAmount",
+          "listPriceAmount",
+          "isSoldOut",
+          "isOpen",
+          "optionSets"
         ]
       },
       "StoreProductStoreDto": {

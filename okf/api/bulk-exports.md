@@ -4,12 +4,12 @@ title: Bulk exports (직원 자료 일괄 저장)
 description: BP 마스터 · 가맹마스터가 업무 범위 직원의 근로계약서 · 출퇴근 기록 · 급여명세서 · 근무스케줄을 zip 하나로 받는다 — 1분 배치가 만들고 7일 보관, 같은 BP · 같은 권한 유형 · 점포를 모두 관리하는 마스터가 목록 · 내려받기를 쓰고, 알림은 없다.
 tags: [admin, staff, batch, storage, zip, team3]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T03:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-21T01:44:43Z }
 sources:
   - id: bulk-exports-service
     resource: ../../src/bulk-exports/bulk-exports.service.ts
     title: BulkExportsService — preview · request · list · download · processPending · purgeExpiredFiles · buildArchive
-    last_modified: 2026-12-10T02:58:15Z
+    last_modified: 2026-12-21T01:37:09Z
   - id: bulk-export-policy
     resource: ../../src/bulk-exports/bulk-export-policy.ts
     title: 담을 직원 · 범위 · 볼 수 있는가 · 파일 이름
@@ -89,10 +89,11 @@ list. Empty means every store the caller manages.
   점포 is named 「[본사] 상호」 in the paths and the CSVs' 점포 column, as on screen (`storeLabelOf`, WHALEERP-750);
   the payslip PDFs inside keep the plain 상호 — they are the same document the staff app exports.
   The payslip PDFs also hide the 4대보험 lines the contract did not check when they are blank or 0원 (a non-zero amount stays visible), as the staff app does — the archive reads
-  the period contracts' insurance checks once per pay period (`payslipInsuranceMany`, WHALEERP-756); only the two
-  booleans are read from `contracts`, nothing else. A part-timer payslip PDF also carries the 일자별 근무 내역 table
+  the period contracts' insurance checks in one query for the whole archive (`payslipInsuranceMany`, WHALEERP-756 · 828); besides the two
+  booleans it reads only what decides which contracts count for a sheet (period, status, end history, employment type, the staff member's retired date). A part-timer payslip PDF also carries the 일자별 근무 내역 table
   (WHALEERP-794) built from the stored `payslip_work_days` · `payslip_work_weeks` rows by the same `workBreakdownOf`
-  as the admin and staff detail responses — `DETAIL_SELECT` reads the two tables.
+  as the admin and staff detail responses — `DETAIL_SELECT` reads the two tables. Its 비고 column names the platform's official holidays
+  (「공휴일 · 성탄절」, WHALEERP-825): `publicHolidaysOf` reads `public_holidays` once for the span covering every sheet in the archive and filters per sheet.
   A payslip saved with 가산 off (`is_premium_applied = false`) carries the same 가산 미적용 note under the 지급 | 공제 table (above 「※ 계산 방법」) as the
   staff app's export (`isPremiumApplied` in `DETAIL_SELECT`, PAY-05, WHALEERP-813).
   Two stores whose folder names come out the same (same name, or a 본사 「[본사] 상호」 and a shop literally named so)

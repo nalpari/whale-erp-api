@@ -59,6 +59,7 @@ import {
 import {
   CreateStoreDto,
   ReorderStoreSubImagesDto,
+  SaveStoreNoticeDto,
   UpdateStoreDto,
   VerifyStoreBusinessDto,
 } from './dto/save-store.dto';
@@ -69,6 +70,7 @@ import {
   StoreHistoryListResponseDto,
   StoreImageResponseDto,
   StoreListResponseDto,
+  StoreNoticeResponseDto,
   StoreSubImageResponseDto,
   StoreTransitionCheckResponseDto,
   UpdateStoreResponseDto,
@@ -450,6 +452,38 @@ export class StoresController {
     const fileId = parseRouteId(rawFileId);
     if (fileId === null) throw new NotFoundException(SUB_IMAGE_NOT_FOUND);
     return this.management.removeSubImage(user.id, bp, storeId, fileId);
+  }
+
+  /** 점포 공지 저장(점포당 1건) — 없으면 등록, 있으면 바꾼다. 수정 권한이 있어야 한다. */
+  @Put(':id/notice')
+  @MenuPermission('update')
+  @ApiBadRequestResponse({
+    description: `입력 형식 · 종료일이 시작일보다 앞섬 · ${BP_MISSING_DESCRIPTION}`,
+  })
+  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  @ApiConflictResponse({ description: '폐점한 점포 · 소속 BP 미사용' })
+  putNotice(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Body() body: SaveStoreNoticeDto,
+  ): Promise<StoreNoticeResponseDto> {
+    return this.management.putNotice(user.id, bp, idOf(rawId), body);
+  }
+
+  /** 점포 공지 지우기. 공지가 없어도 204. 수정 권한이 있어야 한다. */
+  @Delete(':id/notice')
+  @MenuPermission('update')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ description: NOT_FOUND_DESCRIPTION })
+  @ApiConflictResponse({ description: '폐점한 점포 · 소속 BP 미사용' })
+  async removeNotice(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+  ): Promise<void> {
+    await this.management.removeNotice(user.id, bp, idOf(rawId));
   }
 }
 

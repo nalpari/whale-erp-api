@@ -6,7 +6,10 @@ import type {
 } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { matchesStoreScope } from '../stores/store-scope-type';
-import type { PayslipWorkBreakdownDto } from './dto/payslip.response.dto';
+import type {
+  PayslipHolidayDto,
+  PayslipWorkBreakdownDto,
+} from './dto/payslip.response.dto';
 import { mondayOf, type PayBreakdown, weekdayOf } from './pay-calculation';
 
 /** 날짜만 있는 값(@db.Date — Prisma 는 UTC 자정 Date)을 YYYY-MM-DD 로. */
@@ -72,6 +75,20 @@ export const taxableGrossOf = (
   lines
     .filter((l) => l.itemCategory === 'EARNING' && l.isTaxFree)
     .reduce((s, l) => s + (amountOf(l) ?? 0), 0);
+
+/**
+ * 마이너스(돌려받는 환급분) 금액을 받는 추가 공제 — 정산 7개만이다. 넣은 음수는 공제액계에 그대로 더하고, 공제액계가 0원보다 작으면
+ * 저장하지 않는다(실지급액 음수는 막지 않는다). 장기요양보험산정 · 퇴사자유보금 · 스톡옵션은 정산이 아니라 0 이상만(WHALEERP-826, S-LXEEFW)
+ */
+export const REFUNDABLE_ITEM_CODES: ReadonlySet<string> = new Set([
+  'YEAR_END_SETTLEMENT',
+  'YEAR_END_INCOME_TAX',
+  'YEAR_END_LOCAL_TAX',
+  'HEALTH_INSURANCE_SETTLEMENT',
+  'LONG_TERM_CARE_SETTLEMENT',
+  'EMPLOYMENT_INSURANCE_SETTLEMENT',
+  'NATIONAL_PENSION_SETTLEMENT',
+]);
 
 /** 3.3% 원천징수를 켜면 빠지는 기본 공제 — 3.3% 가 사업소득세 3% + 지방소득세 0.3% 라서다(PAY-03). */
 export const REPLACED_BY_WITHHOLDING = new Set([
@@ -320,10 +337,44 @@ export async function replaceWorkBreakdown(
 
 const sumOf = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
 
+type HolidayPeriod = { periodStartDate: Date; periodEndDate: Date };
+
+/**
+ * 명세서들의 급여 기간을 덮는 플랫폼 공식 휴일을 한 번에 읽고, 장마다 그 기간 안의 휴일을 돌려주는 함수를 준다(WHALEERP-825).
+ * 일자별 근무 내역 비고의 「공휴일 · 이름」 — 명세서에 저장하지 않고 읽을 때마다 가져온다(S-DOVWAR). BP · 점포 휴일은 넣지 않는다.
+ */
+export async function publicHolidaysOf(
+  prisma: Pick<PrismaService, 'publicHoliday'>,
+  payslips: readonly HolidayPeriod[],
+): Promise<(p: HolidayPeriod) => PayslipHolidayDto[]> {
+  if (payslips.length === 0) return () => [];
+  // 가장 이른 시작 ~ 가장 늦은 끝 — payslipInsuranceMany 와 같이, 인자 수 한도가 있는 Math.min(...배열) 대신 한 번 돌며 고른다
+  let from = payslips[0].periodStartDate;
+  let to = payslips[0].periodEndDate;
+  for (const p of payslips) {
+    if (p.periodStartDate < from) from = p.periodStartDate;
+    if (p.periodEndDate > to) to = p.periodEndDate;
+  }
+  const rows = await prisma.publicHoliday.findMany({
+    where: { holidayDate: { gte: from, lte: to } },
+    orderBy: { holidayDate: 'asc' },
+    select: { holidayDate: true, name: true },
+  });
+  const all = rows.map((r) => ({
+    date: dateOnly(r.holidayDate),
+    name: r.name,
+  }));
+  return (p) => {
+    const start = dateOnly(p.periodStartDate);
+    const end = dateOnly(p.periodEndDate);
+    return all.filter((h) => h.date >= start && h.date <= end);
+  };
+}
+
 /**
  * 응답의 workBreakdown — 저장된 주 줄이 없거나(정직원 · 세 금액 미계산 · 이 기능 전에 만든 명세서) 가리면(직원 앱 검토 중) null.
  * 날짜 줄을 그 주 월요일로 주에 넣고 요일 · 주 소계 · 주휴 시간(÷ 5) · 급여 소계 · 안내 여부를 셈한다 — 화면은 더하거나 곱하지 않는다.
- * `items` 는 그 명세서의 지급 항목(itemCode · 계산값 · 고친 값).
+ * `items` 는 그 명세서의 지급 항목(itemCode · 계산값 · 고친 값), `holidays` 는 그 장 급여 기간 안의 공식 휴일(publicHolidaysOf).
  */
 export function workBreakdownOf(
   rows: StoredWorkBreakdown,
@@ -332,7 +383,7 @@ export function workBreakdownOf(
     calculatedAmount: number | null;
     adjustedAmount: number | null;
   }[],
-  { hidden }: { hidden: boolean },
+  { hidden, holidays }: { hidden: boolean; holidays: PayslipHolidayDto[] },
 ): PayslipWorkBreakdownDto | null {
   if (hidden || rows.payslipWorkWeeks.length === 0) return null;
   const days = rows.payslipWorkDays.map((d) => {
@@ -371,6 +422,7 @@ export function workBreakdownOf(
     weeks,
     totalAmount: sumOf(weeks.map((w) => w.totalAmount)),
     isDifferentFromItems,
+    holidays,
   };
 }
 

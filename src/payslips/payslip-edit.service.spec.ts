@@ -621,6 +621,175 @@ describe('PayslipEditService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    // 정산 추가 공제 7개만 마이너스(환급)를 받고, 음수 그대로 공제액계에 더한다 — 공제액계가 0원보다 작으면 400, 실지급액 음수는
+    // 막지 않는다(WHALEERP-826, S-LXEEFW · 2026-12-21 사용자 결정)
+    describe('정산 환급(마이너스 금액, WHALEERP-826)', () => {
+      it('연말(중도)정산 −120,000원을 붙이면 공제액계에서 빼고 실지급액에 더한다', async () => {
+        await save({
+          isWithholdingApplied: false,
+          items: [
+            { payslipItemMasterId: 12, amount: 175_000 },
+            { payslipItemMasterId: 27, amount: 5_000 },
+            { payslipItemMasterId: 18, amount: -120_000 },
+          ],
+        });
+        // 음수를 실은 항목만 급여 항목으로 가린다
+        expect(call(prisma.payslipItemMaster.findMany)).toEqual({
+          where: { payslipItemMasterId: { in: [18] } },
+          select: { itemCode: true },
+        });
+        expect(prisma.payslipItem.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            payslipItemMasterId: 18,
+            adjustedAmount: -120_000,
+            isEntered: true,
+          }) as object,
+        });
+        // 공제 175,000 + 5,000 − 120,000 = 60,000
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_000_000,
+          totalDeductionAmount: 60_000,
+          netPayAmount: 940_000,
+        });
+      });
+
+      it('이미 붙은 정산 줄을 마이너스로 고치면 처리 이력에 「-120,000원」으로 남는다', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue([
+          ...lines(),
+          line(118, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT),
+        ]);
+        await save({
+          isWithholdingApplied: false,
+          items: [
+            { payslipItemMasterId: 12, amount: 175_000 },
+            { payslipItemMasterId: 27, amount: 5_000 },
+            { payslipItemMasterId: 18, amount: -120_000 },
+          ],
+        });
+        expect(prisma.payslipItem.update).toHaveBeenCalledWith({
+          where: { payslipItemId: 118 },
+          data: { adjustedAmount: -120_000, isEntered: true },
+        });
+        expect(logSummary()).toContain('연말(중도)정산 미입력 → -120,000원');
+        expect(call(prisma.payslip.update).data).toMatchObject({
+          totalDeductionAmount: 60_000,
+        });
+      });
+
+      it.each([
+        [12, 'NATIONAL_PENSION'],
+        [27, 'STOCK_OPTION'],
+        [28, 'BUSINESS_INCOME_TAX'],
+        [1, 'BASE_PAY'],
+        [8, 'BONUS'],
+        [25, 'LONG_TERM_CARE_ASSESSMENT'],
+      ])(
+        '정산이 아닌 칸(%s %s)의 마이너스는 400 NEGATIVE_AMOUNT_NOT_ALLOWED — 아무것도 고치지 않는다',
+        async (payslipItemMasterId, itemCode) => {
+          prisma.payslipItemMaster.findMany.mockResolvedValueOnce([
+            { itemCode },
+          ]);
+          await expect(
+            save({ items: [{ payslipItemMasterId, amount: -1 }] }),
+          ).rejects.toMatchObject({
+            response: {
+              code: 'NEGATIVE_AMOUNT_NOT_ALLOWED',
+              message: '정산 항목만 마이너스 금액을 넣을 수 있습니다.',
+            },
+          });
+          expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
+        },
+      );
+
+      it('정산 음수와 정산이 아닌 음수가 함께 오면 400 — 음수를 실은 항목을 모두 가린다', async () => {
+        prisma.payslipItemMaster.findMany.mockResolvedValueOnce([
+          { itemCode: 'YEAR_END_SETTLEMENT' },
+          { itemCode: 'BASE_PAY' },
+        ]);
+        await expect(
+          save({
+            items: [
+              { payslipItemMasterId: 18, amount: -120_000 },
+              { payslipItemMasterId: 1, amount: -1 },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          response: { code: 'NEGATIVE_AMOUNT_NOT_ALLOWED' },
+        });
+        expect(call(prisma.payslipItemMaster.findMany)).toMatchObject({
+          where: { payslipItemMasterId: { in: [18, 1] } },
+        });
+        expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('JSON -0 은 0 으로 받는다 — 음수 검사를 부르지 않고 처리 이력도 「0원」', async () => {
+        prisma.payslipItem.findMany.mockResolvedValue([
+          ...lines(),
+          line(118, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT),
+        ]);
+        await save({
+          isWithholdingApplied: false,
+          items: [
+            { payslipItemMasterId: 12, amount: 175_000 },
+            { payslipItemMasterId: 27, amount: 5_000 },
+            { payslipItemMasterId: 18, amount: -0 },
+          ],
+        });
+        expect(prisma.payslipItemMaster.findMany).not.toHaveBeenCalled();
+        expect(logSummary()).toContain('연말(중도)정산 미입력 → 0원');
+        expect(logSummary()).not.toContain('-0원');
+      });
+
+      it('환급이 공제보다 커서 공제액계가 0원보다 작으면 400 NEGATIVE_DEDUCTION_TOTAL', async () => {
+        await expect(
+          save({
+            isWithholdingApplied: false,
+            items: [
+              { payslipItemMasterId: 27, amount: 5_000 },
+              { payslipItemMasterId: 18, amount: -120_000 },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          response: {
+            code: 'NEGATIVE_DEDUCTION_TOTAL',
+            message: '공제액계는 0원보다 작을 수 없습니다.',
+          },
+        });
+        expect(prisma.payslip.update).not.toHaveBeenCalled();
+      });
+
+      it('공제액계가 딱 0원이면 저장한다', async () => {
+        await save({
+          isWithholdingApplied: false,
+          items: [
+            { payslipItemMasterId: 12, amount: 115_000 },
+            { payslipItemMasterId: 27, amount: 5_000 },
+            { payslipItemMasterId: 18, amount: -120_000 },
+          ],
+        });
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_000_000,
+          totalDeductionAmount: 0,
+          netPayAmount: 1_000_000,
+        });
+      });
+
+      it('실지급액이 0원보다 작아지는 것은 전과 같이 막지 않는다', async () => {
+        await save({
+          isWithholdingApplied: false,
+          items: [
+            { payslipItemMasterId: 12, amount: 1_200_000 },
+            { payslipItemMasterId: 27, amount: 5_000 },
+          ],
+        });
+        expect(call(prisma.payslip.update).data).toEqual({
+          grossPayAmount: 1_000_000,
+          totalDeductionAmount: 1_205_000,
+          netPayAmount: -205_000,
+        });
+      });
+    });
+
     // 식대 · 자가운전보조금은 월 비과세 상한(공통코드 TAX_FREE_LIMIT, 200,000원) 이하(WHALEERP-817). 고친 값만 본다 —
     // 근로계약에서 옮겨 온 기존 초과 값은 그대로 두고 다른 칸을 저장할 수 있다(2026-12-09 김민식, 기존 초과분 무시)
     describe('비과세 상한', () => {
@@ -1444,6 +1613,36 @@ describe('PayslipEditService', () => {
       expect(logSummary()).toBe(
         '출퇴근으로 다시 계산 · 기본급 900,000원 → 1,050,000원',
       );
+    });
+
+    it('다시 계산 뒤 공제액계가 0원보다 작으면 400 NEGATIVE_DEDUCTION_TOTAL — 합계 · 이력을 남기지 않는다(WHALEERP-826)', async () => {
+      // 3.3% 를 켜며 소득세가 숨는 것처럼, 다시 계산 뒤 보이는 공제보다 정산 환급이 큰 장
+      prisma.payslipItem.findMany.mockResolvedValue([
+        line(101, 'EARNING', '기본급', BASE, {
+          calculatedAmount: 1_000_000,
+          isEntered: true,
+        }),
+        line(127, 'ADDITIONAL', '스톡옵션', STOCK, {
+          adjustedAmount: 5_000,
+          isEntered: true,
+        }),
+        line(118, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT, {
+          adjustedAmount: -120_000,
+          isEntered: true,
+        }),
+      ]);
+      calculate.mockResolvedValue(pay({ basePay: 1_050_000 }));
+      // 어느 장 때문인지(고용 형태 · 기간)와 그 장 id 를 싣는다 — 고용 형태가 바뀌지 않았으니 이유 문장은 없다(S-LXEEFW 예외, 2026-12-22 재영)
+      await expect(recalculate()).rejects.toMatchObject({
+        response: {
+          code: 'NEGATIVE_DEDUCTION_TOTAL',
+          message:
+            '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+          payslipIds: [40],
+        },
+      });
+      expect(prisma.payslip.update).not.toHaveBeenCalled();
+      expect(prisma.payslipLog.create).not.toHaveBeenCalled();
     });
 
     it('상여 줄(종류 있는 줄 · 옛 줄)은 건드리지 않는다 — 비어 있어도 계약 금액으로 채우지 않는다(WHALEERP-796)', async () => {
@@ -2578,7 +2777,7 @@ describe('PayslipEditService', () => {
             ),
           } as never,
           savedItems(a.stored),
-          { hidden: false },
+          { hidden: false, holidays: [] },
         )!;
       const notRecalculated = () => {
         expect(calculate).not.toHaveBeenCalled();
@@ -3006,7 +3205,7 @@ describe('PayslipEditService', () => {
               .data as never,
           },
           savedItems(stored),
-          { hidden: false },
+          { hidden: false, holidays: [] },
         )!;
 
       it.each([
@@ -3817,6 +4016,63 @@ describe('PayslipEditService', () => {
             expect(summaryOf(40)).not.toMatch(/→ 미입력/);
           });
 
+          it('늘린 이웃 장에 정산 환급이 있어 원천징수를 비우면 공제액계가 0원 밑 — 400 에 그 이웃 장(저장된 기간)과 3.3% 를 되돌린 이유를 싣고 그 장 이력은 남기지 않는다(트랜잭션째 되돌아감)(S-LXEEFW 예외, 2026-12-22 재영)', async () => {
+            arrange(true);
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { payslipId?: number } }) =>
+                Promise.resolve(
+                  where.payslipId === 39
+                    ? [
+                        ...neighborLines(),
+                        line(218, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT, {
+                          adjustedAmount: -30_000,
+                          isEntered: true,
+                        }),
+                      ]
+                    : lines(),
+                ),
+            );
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                code: 'NEGATIVE_DEDUCTION_TOTAL',
+                message:
+                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다(고용 형태가 바뀐 구간을 합치면서 3.3% 원천징수를 미입력으로 되돌려 공제가 줄었습니다). 그 명세서의 정산 환급을 확인해 주세요.',
+                payslipIds: [39],
+              },
+            });
+            expect(summaryOf(39)).toBeUndefined();
+          });
+
+          it('늘린 이웃 장에서 되돌린 3.3% 줄이 0원이었으면 공제가 그대로라 400 에 이유를 붙이지 않는다', async () => {
+            arrange(true);
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { payslipId?: number } }) =>
+                Promise.resolve(
+                  where.payslipId === 39
+                    ? [
+                        ...neighborLines().map((l) =>
+                          l.itemCategory === 'WITHHOLDING'
+                            ? { ...l, adjustedAmount: 0 }
+                            : l,
+                        ),
+                        line(218, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT, {
+                          adjustedAmount: -30_000,
+                          isEntered: true,
+                        }),
+                      ]
+                    : lines(),
+                ),
+            );
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                code: 'NEGATIVE_DEDUCTION_TOTAL',
+                message:
+                  '10월 · 파트타이머(10/1 ~ 10/9) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+                payslipIds: [39],
+              },
+            });
+          });
+
           it('3.3% 를 끈 이웃 장은 원천징수 줄을 건드리지 않는다', async () => {
             arrange(false);
             await recalculate();
@@ -4193,6 +4449,181 @@ describe('PayslipEditService', () => {
             }),
           );
         });
+
+        // 고용 형태가 바뀌어 다시 계산이 공제액계 음수로 되돌아가면 장 이름은 저장된 형태 · 기간(되돌아가 그대로 남는 장)이고, 바뀌며
+        // 지운 3.3% 줄에 금액이 있었을 때만 이유를 붙인다 — 3.3% 가 꺼져 있었으면(줄이 숨어 있었음) 또는 0원이었으면 공제가 그대로다
+        // (S-LXEEFW 예외, 2026-12-22 재영)
+        it.each([
+          [
+            '3.3% 켬 · 3.3% 줄 30,000원',
+            true,
+            30_000,
+            '(고용 형태가 바뀌어 3.3% 원천징수 구성이 달라지면서 공제가 줄었습니다)',
+          ],
+          ['3.3% 켬 · 3.3% 줄 0원', true, 0, ''],
+          ['3.3% 끔 · 3.3% 줄 30,000원', false, 30_000, ''],
+        ])(
+          '파트(%s) → 정직원 재계약 뒤 정산 환급이 공제를 넘으면 400 — 저장된 장 이름 · 이유 여부',
+          async (_label, withholding, bizTax, reason) => {
+            prisma.payslip.findFirst.mockResolvedValue(
+              located({ isWithholdingApplied: withholding }),
+            );
+            segmentsOf.mockResolvedValue([
+              {
+                start: '2026-10-01',
+                end: '2026-10-31',
+                employmentType: 'FULL_TIME',
+                contractId: 8,
+                contractIds: [8],
+              },
+            ]);
+            const settlement = line(
+              118,
+              'ADDITIONAL',
+              '연말(중도)정산',
+              SETTLEMENT,
+              { adjustedAmount: -120_000, isEntered: true },
+            );
+            // 첫 줄 읽기는 형태를 바꾸기 전(3.3% 줄 있음), 그다음은 3.3% 줄을 지운 뒤
+            let reads = 0;
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { itemCategory?: string } }) =>
+                Promise.resolve(
+                  where.itemCategory === 'WITHHOLDING'
+                    ? WITHHOLDING_LINES
+                    : reads++ === 0
+                      ? [
+                          settlement,
+                          line(128, 'WITHHOLDING', '사업소득세(3%)', BIZ_TAX, {
+                            adjustedAmount: bizTax,
+                            isEntered: true,
+                          }),
+                        ]
+                      : [settlement],
+                ),
+            );
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                code: 'NEGATIVE_DEDUCTION_TOTAL',
+                message: `10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
+                payslipIds: [40],
+              },
+            });
+            expect(prisma.payslipLog.create).not.toHaveBeenCalled();
+          },
+        );
+
+        it('파트(3.3% 켬) → 정직원에서 3.3% 줄 30,000원이 빠져도 숨어 있던 소득세 40,000원이 다시 보여 공제가 늘었으면 400 에 이유를 붙이지 않는다', async () => {
+          segmentsOf.mockResolvedValue([
+            {
+              start: '2026-10-01',
+              end: '2026-10-31',
+              employmentType: 'FULL_TIME',
+              contractId: 8,
+              contractIds: [8],
+            },
+          ]);
+          const settlement = line(
+            118,
+            'ADDITIONAL',
+            '연말(중도)정산',
+            SETTLEMENT,
+            { adjustedAmount: -50_000, isEntered: true },
+          );
+          const incomeTax = line(116, 'BASIC', '소득세', INCOME_TAX, {
+            adjustedAmount: 40_000,
+            isEntered: true,
+          });
+          // 저장된 공제액계가 이미 음수인 장(826 이전 데이터)이라야 공제가 늘어도 400 이 난다 — 그때 이유를 잘못 붙이지 않는지 본다.
+          // 첫 줄 읽기는 형태를 바꾸기 전(3.3% 줄 있음, 소득세는 3.3% 로 숨음), 그다음은 3.3% 줄을 지운 뒤(소득세가 다시 보임)
+          let reads = 0;
+          prisma.payslipItem.findMany.mockImplementation(
+            ({ where }: { where: { itemCategory?: string } }) =>
+              Promise.resolve(
+                where.itemCategory === 'WITHHOLDING'
+                  ? WITHHOLDING_LINES
+                  : reads++ === 0
+                    ? [
+                        settlement,
+                        incomeTax,
+                        line(128, 'WITHHOLDING', '사업소득세(3%)', BIZ_TAX, {
+                          adjustedAmount: 30_000,
+                          isEntered: true,
+                        }),
+                      ]
+                    : [settlement, incomeTax],
+              ),
+          );
+          await expect(recalculate()).rejects.toMatchObject({
+            response: {
+              code: 'NEGATIVE_DEDUCTION_TOTAL',
+              message:
+                '10월 · 파트타이머(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다. 그 명세서의 정산 환급을 확인해 주세요.',
+              payslipIds: [40],
+            },
+          });
+        });
+
+        // 거꾸로 정직원 → 파트(3.3% 켬)면 소득세 · 지방소득세가 숨는다 — 숨은 소득세에 금액이 있었을 때만 이유를 붙인다(S-LXEEFW 예외)
+        it.each([
+          [
+            '소득세 30,000원',
+            30_000,
+            '(고용 형태가 바뀌어 3.3% 원천징수 구성이 달라지면서 공제가 줄었습니다)',
+          ],
+          ['소득세 0원', 0, ''],
+        ])(
+          '정직원(%s) → 파트(3.3% 켬) 재계약 뒤 정산 환급이 공제를 넘으면 400 — 저장된 장 이름 · 이유 여부',
+          async (_label, incomeTax, reason) => {
+            prisma.payslip.findFirst
+              .mockResolvedValueOnce(
+                located({
+                  contractId: 8,
+                  employmentType: 'FULL_TIME',
+                  isWithholdingApplied: false,
+                }),
+              )
+              // 그 달 1일보다 앞선 명세서 — 파트 · 3.3% 켬(초안 규칙으로 3.3% 가 켜진다)
+              .mockResolvedValueOnce({
+                isPremiumApplied: true,
+                isWithholdingApplied: true,
+                employmentType: 'PART_TIME',
+              });
+            segmentsOf.mockResolvedValue([
+              {
+                start: '2026-10-01',
+                end: '2026-10-31',
+                employmentType: 'PART_TIME',
+                contractId: 7,
+                contractIds: [7],
+              },
+            ]);
+            prisma.payslipItem.findMany.mockImplementation(
+              ({ where }: { where: { itemCategory?: string } }) =>
+                Promise.resolve(
+                  where.itemCategory === 'WITHHOLDING'
+                    ? WITHHOLDING_LINES
+                    : [
+                        line(116, 'BASIC', '소득세', INCOME_TAX, {
+                          adjustedAmount: incomeTax,
+                          isEntered: true,
+                        }),
+                        line(118, 'ADDITIONAL', '연말(중도)정산', SETTLEMENT, {
+                          adjustedAmount: -10_000,
+                          isEntered: true,
+                        }),
+                      ],
+                ),
+            );
+            await expect(recalculate()).rejects.toMatchObject({
+              response: {
+                code: 'NEGATIVE_DEDUCTION_TOTAL',
+                message: `10월 · 정직원(10/1 ~ 10/31) 명세서의 공제액계가 0원보다 작아 다시 계산할 수 없습니다${reason}. 그 명세서의 정산 환급을 확인해 주세요.`,
+                payslipIds: [40],
+              },
+            });
+          },
+        );
 
         it('거꾸로(정직원 초안 → 1일자 파트 재계약) — 파트로, 원천징수 줄을 미입력으로 붙이고 3.3% 는 초안 규칙(앞선 파트 명세서 값)', async () => {
           prisma.payslip.findFirst
@@ -5117,6 +5548,36 @@ describe('PayslipEditService', () => {
             payslipIds: [41],
           },
         });
+      });
+
+      it('정산 환급이 있는 장의 몫이 줄어 공제액계가 0원보다 작아지면 400 NEGATIVE_DEDUCTION_TOTAL(payslipIds) — dryRun 도, 아무것도 저장하지 않는다(WHALEERP-826)', async () => {
+        // 파트 장: 국민연금 100,000 + 연말정산 환급 −90,000 → 저장된 공제액계 10,000. 국민연금 150,000 을 나누면 이 장 몫 50,000 → −40,000
+        splitGroup.mockResolvedValue([
+          sheet({
+            totalDeductionAmount: 10_000,
+            payslipItems: [
+              lineOf(112, PENSION, '국민연금', {
+                isEntered: true,
+                adjustedAmount: 100_000,
+              }),
+              lineOf(116, INCOME_TAX, '소득세'),
+            ],
+          }),
+          ftSheet({ totalDeductionAmount: 30_000 }),
+        ]);
+        const totals = [{ payslipItemMasterId: 12, amount: 150_000 }];
+        for (const dryRun of [true, false])
+          await expect(split({ dryRun, totals })).rejects.toMatchObject({
+            response: {
+              statusCode: 400,
+              code: 'NEGATIVE_DEDUCTION_TOTAL',
+              message:
+                '10월 · 파트타이머(10/1 ~ 10/6) 명세서의 공제액계가 0원보다 작아집니다. 그 명세서의 정산 환급을 확인해 주세요.',
+              payslipIds: [40],
+            },
+          });
+        expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
+        expect(prisma.payslipItem.update).not.toHaveBeenCalled();
       });
 
       it('sheets 가 같은 달 장 목록과 다르면 409 SPLIT_SHEETS_MISMATCH', async () => {

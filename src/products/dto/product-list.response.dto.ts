@@ -6,6 +6,7 @@ import {
   ProductStoreDto,
   ProductTabCountsDto,
 } from './product.response.dto';
+import { InUseStoreDto } from './list-in-use.response.dto';
 
 export class CategoryListRefDto {
   categoryListId: number;
@@ -73,13 +74,22 @@ export class ProductListDetailResponseDto {
   productListId: number;
   name: string;
   isActive: boolean;
-  /** 담은 상품 — 최근에 넣은 것이 위 */
+  /**
+   * 담은 상품 전부 — 최근에 넣은 것이 위.
+   * @deprecated 담은 상품 쪽 조회(GET /products/lists/{id}/products)와 productCount · unassignedCount 로 옮긴 뒤 뺀다
+   */
   products: ProductInProductListDto[];
+  /** 담은 상품 수 */
+  productCount: number;
+  /** 담은 상품 중 미배정 수 — 카테고리 리스트가 없으면 0 */
+  unassignedCount: number;
   categoryList: CategoryListRefDto | null;
   priceLists: PriceListOfProductListDto[];
   /** 적용 점포 — 폐점한 점포는 조회만 */
   stores: ProductStoreDto[];
-  /** 지울 수 있는가 — 적용 점포가 있으면 false */
+  /** 쓰는 점포 — 적용 점포 중 폐점 · 삭제하지 않은 것, 이름순. 있으면 활성에서 비활성으로 바꾸기 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다 */
+  inUseStores: InUseStoreDto[];
+  /** 지울 수 있는가 — 쓰는 점포가 있으면 false. 폐점 점포만 남았으면 true */
   isDeletable: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -88,5 +98,21 @@ export class ProductListDetailResponseDto {
 
 export class CreateProductListResponseDto {
   productListId: number;
+  updatedAt: Date;
+}
+
+export class ProductListProductPageResponseDto {
+  /** 담은 상품 — 최근에 넣은 것이 위. 줄 모양은 상세의 products 와 같다 */
+  items: ProductInProductListDto[];
+  /** 조건에 맞는 전체 건수 */
+  total: number;
+}
+
+export class AddProductListProductsResponseDto {
+  /** 새로 담은 상품 수 */
+  addedCount: number;
+  /** 이미 담겨 있어 건너뛴 상품 수(같은 ID 는 한 번만 센다) */
+  skippedCount: number;
+  /** 리스트의 새 updatedAt — 새로 담은 것이 없으면 그대로다 */
   updatedAt: Date;
 }

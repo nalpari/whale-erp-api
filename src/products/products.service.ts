@@ -32,11 +32,13 @@ import { IMAGE_SELECT, ProductImagesService } from './product-images.service';
 import {
   categoriesOf,
   CATEGORY_SELECT,
+  editableList,
   findProduct,
   idsMatching,
   LIVE_STORE,
   PRICE_LIST_SELECT,
   priceListOf,
+  PRODUCT_LIST_NOT_FOUND,
   PRODUCT_NOT_FOUND,
   STORE_SELECT,
   tabCounts,
@@ -110,6 +112,14 @@ export class ProductsService {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const { page, pageSize, keyword, isActive, productType, categoryId } =
       query;
+    const { productListId, excludeInProductList } = query;
+    if (
+      productListId !== undefined &&
+      !(await this.prisma.productList.count({
+        where: { ...editableList(bpCodeId), productListId },
+      }))
+    )
+      throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
     const used = { category: { ...STANDARD, ...USED_CATEGORY } };
     const where: Prisma.ProductWhereInput = {
       bpCodeId,
@@ -122,6 +132,9 @@ export class ProductsService {
       }),
       AND: [
         query.unassignedOnly ? { categoryProducts: { none: used } } : {},
+        productListId !== undefined && excludeInProductList
+          ? { productListItems: { none: { productListId } } }
+          : {},
         categoryId
           ? {
               categoryProducts: {
@@ -172,11 +185,22 @@ export class ProductsService {
       }),
       this.prisma.product.count({ where }),
     ]);
-    const [counts, thumbnails] = await Promise.all([
+    const [counts, thumbnails, inList] = await Promise.all([
       tabCounts(this.prisma, bpCodeId),
       this.images.thumbnailUrls(
         rows.map((r) => r.productImageFiles[0]?.storageKey),
       ),
+      productListId !== undefined
+        ? this.prisma.productListItem
+            .findMany({
+              where: {
+                productListId,
+                productId: { in: rows.map((r) => r.productId) },
+              },
+              select: { productId: true },
+            })
+            .then((r) => new Set(r.map((i) => i.productId)))
+        : undefined,
     ]);
     const items = rows.map((row, i) => {
       const categories = categoriesOf(row.categoryProducts);
@@ -194,6 +218,7 @@ export class ProductsService {
         productListCount: row._count.productListItems,
         optionSetCount: row._count.productOptionSets,
         thumbnailUrl: thumbnails[i],
+        ...(inList && { isInProductList: inList.has(row.productId) }),
       };
     });
     return { items, total, counts };

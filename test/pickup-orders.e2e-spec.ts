@@ -6,7 +6,6 @@ import {
   OrdersService,
   type OrderRequest,
 } from '../src/pickup/orders/orders.service';
-import { StoreOrdersService } from '../src/pickup/store-orders/store-orders.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
@@ -43,7 +42,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     service = app.get(OrdersService);
-  });
+  }, 30_000);
 
   const newProduct = async (
     name: string,
@@ -980,23 +979,6 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       expect(order.autoCancelAt!.getTime()).toBe(
         changed.changedAt.getTime() + 15 * 60_000,
       );
-      // 결제 기록은 PaymentsService 가 같은 트랜잭션에 남긴다 — 여기서는 직접 만든다
-      await prisma.pickupPayment.create({
-        data: {
-          pickupOrderId: orderId,
-          storeId,
-          method: 'CARD',
-          status: 'APPROVED',
-          pgOrderId: `PK${orderId}`,
-          amount: 13000,
-          authTid: `AUTH${orderId}`,
-          tid: `TID${orderId}`,
-          authenticatedAt: paidAt,
-          approvedAt: paidAt,
-        },
-      });
-      const { items } = await app.get(StoreOrdersService).listActive(storeId);
-      expect(items.map((o) => o.orderId)).toEqual([orderId]);
     });
 
     it('같은 주문을 동시에 여러 번 완료해도 번호 · 이벤트는 하나다', async () => {

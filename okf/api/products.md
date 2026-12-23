@@ -4,20 +4,24 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T05:04:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T09:00:00Z }
 sources:
+  - id: list-in-use
+    resource: ../../src/products/list-in-use.ts
+    title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
+    last_modified: 2026-12-22T06:30:00Z
   - id: products-service
     resource: ../../src/products/products.service.ts
-    title: ProductsService — 목록 · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
-    last_modified: 2026-12-17T01:55:00Z
+    title: ProductsService — 목록(상품 리스트 포함 여부) · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
+    last_modified: 2026-12-22T01:40:00Z
   - id: product-save
     resource: ../../src/products/product-save.ts
     title: 상품 저장의 아래 줄 — 카테고리 · 뱃지 · 점포 · 세트 구성 · 옵션 묶음
     last_modified: 2026-12-17T02:45:00Z
   - id: product-parts
     resource: ../../src/products/product-parts.ts
-    title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 상품 잠그고 읽기 · 미배정 · 점포 고르기 · 가격 줄 지우기
-    last_modified: 2026-12-17T05:04:00Z
+    title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 상품 잠그고 읽기 · 고칠 수 있는 상품 리스트 · 미배정 · 점포 고르기 · 가격 줄 지우기
+    last_modified: 2026-12-22T01:40:00Z
   - id: product-rules
     resource: ../../src/products/product-rules.ts
     title: 구성 검사 · 추가 가격을 따로 바꿨는지 · 프로모션 상태
@@ -28,8 +32,8 @@ sources:
     last_modified: 2026-12-16T08:18:52Z
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
-    title: ProductListsService — 목록 · 상세 · 등록 · 이름 · 상태 · 상품 담기 · 점포 · 삭제
-    last_modified: 2026-12-17T01:55:00Z
+    title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
+    last_modified: 2026-12-22T09:00:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
@@ -41,7 +45,7 @@ sources:
   - id: product-lists-controller
     resource: ../../src/products/product-lists.controller.ts
     title: /products/lists 경로와 메뉴 권한
-    last_modified: 2026-12-16T08:18:52Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: products-module
     resource: ../../src/products/products.module.ts
     title: 컨트롤러 등록 순서
@@ -64,7 +68,7 @@ BP: the target BP of `X-Bp-Code-Id`, as for [option products](/api/option-produc
 
 | Route | Right | Notes |
 |---|---|---|
-| `GET /products` | read | `keyword` (name or code), `productType`, `categoryId`, `unassignedOnly`, `isActive`, `page`, `pageSize` 50 · 100. Newest first. `counts` is the two tabs' totals and ignores the filters |
+| `GET /products` | read | `keyword` (name or code), `productType`, `categoryId`, `unassignedOnly`, `isActive`, `page`, `pageSize` 50 · 100. Newest first. `counts` is the two tabs' totals and ignores the filters. `productListId` adds `isInProductList` to each row (404 for a list the caller cannot edit, the standard one included); `excludeInProductList=true` with it drops the products already in that list from the page and from `total` — without `productListId` it is 400 |
 | `GET /products/choices` | read | standard categories, active badges and options, open stores — so the form needs no right on those menus |
 | `GET /products/:id` | read | everything the detail and the form show |
 | `POST /products` | create | inactive, code PD+6 digits, joins the standard list |
@@ -74,6 +78,8 @@ BP: the target BP of `X-Bp-Code-Id`, as for [option products](/api/option-produc
 | `PUT · DELETE /products/:id/image` | update | one multipart `file`, JPG · PNG, 5MB |
 | `DELETE /products/:id` | delete | 409 once activated or while in a 세트 |
 | `GET · POST /products/lists`, `GET · PUT · DELETE /products/lists/:id`, `PATCH /:id/active` | as above | POST and PUT take the name only |
+| `GET /products/lists/:id/products` | read | the products in the list, rows shaped as the detail's `products`, same order (newest added first). `keyword`, `unassignedOnly`, `page`, `pageSize` 10 · 50 · 100 — 10 for the screen's fixed ten-row area |
+| `POST /products/lists/:id/products` | update | `{ productIds, updatedAt? }`, 1–500 ids → 201 `{ addedCount, skippedCount, updatedAt }`. Repeated ids count once, products already in are skipped; an id that is missing or another BP's makes the whole call 404 and adds nothing (one transaction). Nothing added → the same `updatedAt`. A list that is missing, deleted or standard is 404, a stale `updatedAt` 409 |
 | `PUT · DELETE /products/lists/:id/products/:productId` | update | add · remove, idempotent |
 | `PUT /products/lists/:id/stores` | update | every applied store |
 
@@ -122,10 +128,30 @@ deleted and remade.
 - **A save that changes `categoryIds` bumps the standard tree's `updatedAt`,** so an open category screen gets a 409 instead of undoing
   it; the other way round, see [Categories](/api/categories.md).
 - **Closed stores' mappings survive a save that leaves them out** (PL-3): the screen cannot offer them, so dropping them
-  would erase history. They still block deleting a list (PL-19), and nothing can unmap them, so **a list once applied to
-  a store that closed can never be deleted, only switched off**; the 409 says so. Removing the last open store of a product
+  would erase history, nothing can unmap them, not even deleting the list — and they **do not block** switching a list off or deleting it (below). Removing the last open store of a product
   that has only closed ones left is a 400. Switching a product to 전체 점포 is the exception: it deletes every mapping,
   closed stores' included — rows exist only while `is_all_stores` is false.
+- **A list's 쓰는 점포 are its applied stores that are not closed or deleted** (user decision 2026-12-22, replacing PL-19's
+  「a list once applied to a store that closed can never be deleted」). While there are any, 비활성 전환 (`PATCH :id/active` from
+  active to inactive) and 삭제 answer 409 `{ code: 'LIST_IN_USE_BY_STORES', message, stores }` — each store
+  `{ storeId, storeCode, name, storeTypeCode, storeStatusCode }`, name order — and the detail carries the same list as
+  `inUseStores` (`isDeletable` is its emptiness), so the screen can show the popup before the button is pressed. With only closed
+  stores left, deleting leaves those stores' mappings and schedule lines as they are — they are the record of what the store
+  sold before it closed (PL-3), and the list and its price lists are only marked deleted, so the rows still satisfy the foreign
+  keys. Their schedule lines keep pointing at the deleted price lists too — the one exception to clearing price list
+  columns on delete; a closed store never reopens and readers skip deleted lists. Their 카테고리 settings
+  (`store_category_settings`) are still deleted, since the 카테고리 lists are. Deleted stores' rows are cleared as before. The same rule
+  guards [카테고리 리스트](/api/categories.md) (through its 상품 리스트) and [가격 리스트](/api/prices.md) (`src/products/list-in-use.ts`).
+- **The list detail still carries every product** (`products`), next to `productCount` and `unassignedCount`. `products` is
+  deprecated: once 관리자 웹 reads `GET /products/lists/:id/products`, it goes, and the detail keeps only the counts — a list of
+  thousands made the detail heavy (front request, 2026-12-22). Ship the api first, then front, then drop the field.
+  The two counts are still taken from that full read; when `products` goes, they must become `count` queries or the detail stays
+  as heavy as before.
+- **Bulk add fails whole on a bad id** rather than skipping it: the popup only offers this BP's products, so an unknown id means
+  a stale screen or a deleted product, and a silent partial add would hide that. A product is deleted for real (PL-14), so
+  "deleted" and "missing" are the same 404.
+- **Rows of one bulk add usually share a `createdAt`** (one `INSERT`), and ties fall back to `productId` descending — the most
+  recently registered product first, not the order the popup picked them.
 - **Removing a product from a list** deletes the price lines of that list's live price lists, each amount written to `price_change_histories`, and
   its category assignments. Prices are not restored by adding it back.
 - **Deleting a product** removes every row that points at it, price history included, then the image files — after the

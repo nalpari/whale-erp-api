@@ -1,15 +1,19 @@
 ---
 type: API
 title: Prices
-description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 지움 표시이고 고른 점포의 선택을 푼다.
+description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 쓰는 점포가 없을 때만 되고, 지움 표시와 함께 점포에 저장된 선택을 해제한다.
 tags: [admin, base-info, prices, promotions, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T09:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-22T06:30:00Z }
 sources:
+  - id: list-in-use
+    resource: ../../src/products/list-in-use.ts
+    title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
+    last_modified: 2026-12-22T06:30:00Z
   - id: prices-service
     resource: ../../src/prices/prices.service.ts
     title: PricesService — 목록 · 선택칸 · 가격 표 · 상세 · 등록 · 가격 저장 · 기간 · 삭제
-    last_modified: 2026-12-17T05:04:00Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: price-histories-service
     resource: ../../src/prices/price-histories.service.ts
     title: PriceHistoriesService — 가격 변경 이력 조회
@@ -25,7 +29,7 @@ sources:
   - id: prices-controller
     resource: ../../src/prices/prices.controller.ts
     title: /prices 경로와 메뉴 권한
-    last_modified: 2026-12-17T04:34:00Z
+    last_modified: 2026-12-22T06:30:00Z
   - id: migration
     resource: ../../prisma/migrations/20261217131334_team1_prices_menu/migration.sql
     title: 메뉴 「가격 정보 관리」 켜기
@@ -78,7 +82,11 @@ Three tabs, one menu, `/prices`. The BP is the target BP of `X-Bp-Code-Id`; a pl
   without it a delete does not see another admin's save.
 - **Overlapping 프로모션 and repeated names are allowed** — the overlap is open question Q8, and the ERD asks for no unique name.
 - **There is no rename.** Neither the demo nor the 정책서 has one; name, type and 상품 리스트 stay as registered.
-- **Deleting clears what points at the list** — the stores' choice on every schedule line, and other 프로모션's 기준가격 (their
+- **A list in use cannot be deleted** (user decision 2026-12-22). Its 쓰는 점포 are the stores — not closed, not deleted — of the
+  schedule lines that chose it as 일반 or 프로모션 and whose 적용 기간 has not ended by the Korean date; the 기본 (`DEFAULT`) line has
+  no period and always counts. While there are any, `DELETE` answers 409 `{ code: 'LIST_IN_USE_BY_STORES', message, stores }`, and the
+  detail carries them as `inUseStores` (unlike `stores`, which lists every store that ever chose it, closed ones included).
+- **Deleting clears what points at the list** — the choice left on the remaining lines (closed stores, ended periods), and other 프로모션's 기준가격 (their
   `updatedAt` moves). The foreign keys cannot see a logical delete, so without this the deleted prices would go on applying.
   Lines and history stay. Taking a product out of the 상품 리스트 later writes no history for a deleted list.
 - **`SalesService` is five of the twelve `SERVICE` codes** — the ones that sell. Labels come from `GET /enums`, because the
