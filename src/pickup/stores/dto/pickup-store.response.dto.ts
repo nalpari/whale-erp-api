@@ -140,18 +140,18 @@ export class PickupOptionDto {
   name: string;
   /** 「+가격」 — 0 원은 「+0원」 (MNU-05) */
   extraPriceAmount: number;
-  /** 비면 수량을 고르지 않는 옵션 */
+  /** 비면 수량을 선택하지 않는 옵션 */
   maxQuantity: number | null;
   /** 메뉴 가격에 든 기본 수량 (MNU-07) */
   defaultQuantity: number | null;
-  /** 골라진 채로 시작 (MNU-04) */
+  /** 선택한 채로 시작 (MNU-04) */
   isDefault: boolean;
   isSoldOut: boolean;
 }
 
 export class PickupOptionSetDto {
   name: string;
-  /** 「필수선택」 — 하나 이상 골라야 담는다 */
+  /** 「필수선택」 — 하나 이상 선택해야 장바구니에 넣는다 */
   isRequired: boolean;
   /** 체크박스, 아니면 라디오 */
   isMultiple: boolean;

@@ -51100,7 +51100,7 @@
           "maxQuantity": {
             "type": "number",
             "nullable": true,
-            "description": "비면 수량을 고르지 않는 옵션"
+            "description": "비면 수량을 선택하지 않는 옵션"
           },
           "defaultQuantity": {
             "type": "number",
@@ -51109,7 +51109,7 @@
           },
           "isDefault": {
             "type": "boolean",
-            "description": "골라진 채로 시작 (MNU-04)"
+            "description": "선택한 채로 시작 (MNU-04)"
           },
           "isSoldOut": {
             "type": "boolean"
@@ -51133,7 +51133,7 @@
           },
           "isRequired": {
             "type": "boolean",
-            "description": "「필수선택」 — 하나 이상 골라야 담는다"
+            "description": "「필수선택」 — 하나 이상 선택해야 장바구니에 넣는다"
           },
           "isMultiple": {
             "type": "boolean",
