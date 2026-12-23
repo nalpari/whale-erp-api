@@ -135,6 +135,20 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         createdBy: adminId,
       },
     });
+  /** 같은 BP 의 운영 점포 하나 더 — 좌표 · 사진 · 설정 행 · 상품 리스트 없음. 시험이 끝나면 지운다 */
+  const secondStore = async () =>
+    (
+      await prisma.store.create({
+        data: {
+          storeCode: await freeStoreCode(prisma),
+          bpCodeId,
+          storeTypeCode: 'DIRECT',
+          name: '픽업 2호점',
+          address: '서울 중구 세종대로 2',
+          storeStatusCode: 'OPERATING',
+        },
+      })
+    ).storeId;
   const heartbeat = (secondsAgo: number) =>
     prisma.pickupStoreSetting.update({
       where: { storeId },
@@ -670,6 +684,38 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       ]);
     });
 
+    it('점포마다 따로 센다 — 좌표 · 설정 행이 없는 점포는 null · 준비중이다', async () => {
+      await prisma.pickupStoreFavorite.create({
+        data: { customerId: 1, storeId },
+      });
+      await order('PICKED_UP');
+      const other = await secondStore();
+      try {
+        const rows = (
+          await get<PickupStoreSummaryDto[]>('/pickup/stores')
+        ).filter((s) => s.storeId === storeId || s.storeId === other);
+        expect(rows).toEqual([
+          expect.objectContaining({
+            storeId,
+            isOpen: true,
+            favoriteCount: 1,
+            orderCount: 1,
+          }),
+          {
+            storeId: other,
+            name: '픽업 2호점',
+            latitude: null,
+            longitude: null,
+            isOpen: false,
+            favoriteCount: 0,
+            orderCount: 0,
+          },
+        ]);
+      } finally {
+        await prisma.store.delete({ where: { storeId: other } });
+      }
+    });
+
     it('연결 신호가 1분을 넘으면 준비중, 운영 중이 아니면 목록에 없다', async () => {
       await heartbeat(70);
       expect((await listed())[0]).toMatchObject({
@@ -717,6 +763,34 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       ]);
     });
 
+    it('여러 점포면 받은 순서대로, 사진은 제 점포 것이다', async () => {
+      await prisma.storeImageFile.create({
+        data: {
+          storeId,
+          imageKind: 'MAIN',
+          fileName: 'm.jpg',
+          fileType: 'JPG',
+          sizeBytes: 1,
+          storageKey: `stores/${storeId}/m.jpg`,
+        },
+      });
+      const other = await secondStore();
+      try {
+        expect(
+          (
+            await get<PickupStoreCardDto[]>(
+              `/pickup/stores/cards?ids=${other},${storeId}`,
+            )
+          ).map((c) => [c.storeId, c.imageUrl]),
+        ).toEqual([
+          [other, null],
+          [storeId, `thumb:stores/${storeId}/m.jpg`],
+        ]);
+      } finally {
+        await prisma.store.delete({ where: { storeId: other } });
+      }
+    });
+
     it('메뉴 · 사진이 없으면 빈 값이다', async () => {
       expect(
         await get<PickupStoreCardDto[]>(`/pickup/stores/cards?ids=${storeId}`),
@@ -738,6 +812,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         '?ids=a',
         '?ids=1.5',
         '?ids=0',
+        '?ids=2147483648',
         `?ids=${ids21}`,
       ])
         await get(`/pickup/stores/cards${q}`, 400);

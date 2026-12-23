@@ -73,19 +73,24 @@ export class AddressSearchService {
       keyword,
       resultType: 'json',
     });
-    let body: JusoResponse;
+    let response: Response;
     try {
-      const response = await fetch(`${JUSO_ENDPOINT}?${params}`, {
+      response = await fetch(`${JUSO_ENDPOINT}?${params}`, {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      body = (await response.json()) as JusoResponse;
     } catch (error) {
       this.logger.error(`주소 검색 API 에 닿지 못했다: ${messageOf(error)}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    const common = body.results?.common;
-    if (!common) {
+    if (!response.ok) {
+      this.logger.error(`주소 검색 API 오류 HTTP ${response.status}`);
+      throw new BadGatewayException(SEARCH_FAILED);
+    }
+    const body = (await response
+      .json()
+      .catch(() => null)) as JusoResponse | null;
+    const common = body?.results?.common;
+    if (!common?.errorCode) {
       this.logger.error('주소 검색 응답 모양이 다르다');
       throw new BadGatewayException(SEARCH_FAILED);
     }
@@ -101,11 +106,14 @@ export class AddressSearchService {
       throw new BadGatewayException(SEARCH_FAILED);
     }
     // 그 밖의 E 코드는 검색어 문제다(E0006 시도만 · E0008 한 글자 · E0009 숫자만 등) — 원문 안내를 그대로 준다
-    if (code !== '0')
+    if (code !== '0') {
+      // 새 설정 오류 코드가 생겨도 흔적이 남게 코드만 남긴다(검색어는 남기지 않는다)
+      this.logger.warn(`주소 검색 오류 ${code}`);
       throw new BadRequestException(common.errorMessage || SEARCH_FAILED);
+    }
     return {
       total: Number(common.totalCount) || 0,
-      items: (body.results?.juso ?? []).map((j) => ({
+      items: (body?.results?.juso ?? []).map((j) => ({
         zipCode: j.zipNo ?? '',
         roadAddress: j.roadAddr ?? '',
         // 참고항목이 붙은 roadAddr 로 대신하지 않는다(카카오가 못 찾는다) — 없으면 비우고 지번으로 묻는다

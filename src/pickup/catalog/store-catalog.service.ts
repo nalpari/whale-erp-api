@@ -107,13 +107,14 @@ export type CatalogStoreCard = {
 };
 
 /** 앱에 보이는 점포 조건 (SMN-11) — 구독은 isSubscribed 가 따로 본다. */
-const visibleStoreWhere = (storeId?: number | { in: number[] }) =>
-  ({
-    storeId,
-    isDeleted: false,
-    isHq: false,
-    storeStatusCode: 'OPERATING',
-  }) satisfies Prisma.StoreWhereInput;
+const VISIBLE_STORE = {
+  isDeleted: false,
+  isHq: false,
+  storeStatusCode: 'OPERATING',
+} satisfies Prisma.StoreWhereInput;
+/** 번호를 꼭 받는다 — 빠지면 Prisma 가 조건을 버려 아무 점포나 준다. */
+const visibleStoreWhere = (storeId: number | { in: number[] }) =>
+  ({ storeId, ...VISIBLE_STORE }) satisfies Prisma.StoreWhereInput;
 
 /** 대표 → 서브, 정한 순서 (SMN-12). enum 순서가 MAIN · SUB 다. */
 const IMAGE_ORDER = [
@@ -141,7 +142,7 @@ export class StoreCatalogService {
   /** 홈 목록 — 앱에 보이는 점포 전체 (SMN-11 · F-STRLST). 점포 번호 순서. */
   async findVisibleStores(): Promise<CatalogStoreSummary[]> {
     const stores = await this.prisma.store.findMany({
-      where: visibleStoreWhere(),
+      where: VISIBLE_STORE,
       orderBy: { storeId: 'asc' },
       select: { storeId: true, name: true, latitude: true, longitude: true },
     });

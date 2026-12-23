@@ -4,16 +4,16 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 찜 표, 주소 검색 요청 제한.
 tags: [pickup, stores, catalog, menus, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-23T06:17:41Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-23T08:10:15Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
-    title: StoresController — /pickup/stores 네 경로
-    last_modified: 2026-12-23T06:17:41Z
+    title: StoresController — /pickup/stores 경로
+    last_modified: 2026-12-23T08:10:15Z
   - id: stores-service
     resource: ../../src/pickup/stores/stores.service.ts
     title: StoresService — 영업중 · 찜 수 · 주문수 · 이미지 주소
-    last_modified: 2026-12-23T06:17:41Z
+    last_modified: 2026-12-23T08:10:15Z
   - id: store-open
     resource: ../../src/pickup/stores/store-open.ts
     title: isOpenForBusiness — 화면의 영업중
@@ -21,11 +21,11 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-23T06:17:41Z
+    last_modified: 2026-12-23T08:10:15Z
   - id: menu-sections
     resource: ../../src/pickup/catalog/menu-sections.ts
     title: 메뉴 목록 순서
-    last_modified: 2026-12-23T06:17:41Z
+    last_modified: 2026-12-23T08:10:15Z
   - id: api-switch
     resource: ../../src/pickup/pickup-api-switch.ts
     title: 운영 스위치 PICKUP_API_ENABLED
@@ -33,11 +33,11 @@ sources:
   - id: address-search
     resource: ../../src/pickup/addresses/address-search.ts
     title: AddressSearchService — 도로명주소 API · 카카오 주소 검색
-    last_modified: 2026-12-23T08:30:00Z
+    last_modified: 2026-12-23T08:10:15Z
   - id: addresses-controller
     resource: ../../src/pickup/addresses/addresses.controller.ts
     title: AddressesController — /pickup/addresses 와 요청 제한
-    last_modified: 2026-12-23T08:30:00Z
+    last_modified: 2026-12-23T08:10:15Z
   - id: favorites-migration
     resource: ../../prisma/migrations/20261223150000_team3_pickup_store_favorites/migration.sql
     title: 점포 찜 표
@@ -46,8 +46,8 @@ sources:
 
 # 경로
 
-모두 `@Public()` 이다. 앱에 보이지 않는 점포(운영 아님 · 본사 점포 · 지움 · 구독 안 함, SMN-11)와 메뉴(노출 조건 SMN-01)는 404 다.
-번호가 integer 범위 밖이거나 숫자가 아니면 DB 에 묻지 않고 404 다.[^stores-controller]
+모두 `@Public()` 이다. 점포 하나를 여는 경로(4 ~ 7)는 앱에 보이지 않는 점포(운영 아님 · 본사 점포 · 지움 · 구독 안 함, SMN-11)와 메뉴(노출 조건 SMN-01)가 404 고,
+번호가 integer 범위 밖이거나 숫자가 아니면 DB 에 묻지 않고 404 다. 목록 · 카드(1 · 2)는 그런 점포를 404 없이 빼고, 카드의 번호가 틀리면 400 이다.[^stores-controller]
 
 | # | 경로 | 주는 것 |
 |---|---|---|

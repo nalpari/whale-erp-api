@@ -112,8 +112,9 @@ describe('AddressSearchService', () => {
         .mockImplementationOnce(() => juso('-999'))
         .mockImplementationOnce(() => Promise.reject(new Error('timeout')))
         .mockImplementationOnce(() => json({}))
-        .mockImplementationOnce(() => json({}, 500));
-      for (let i = 0; i < 4; i += 1)
+        .mockImplementationOnce(() => json({}, 500))
+        .mockImplementationOnce(() => json({ results: { common: {} } }));
+      for (let i = 0; i < 5; i += 1)
         await expect(service.search('세종대로', 1)).rejects.toBeInstanceOf(
           BadGatewayException,
         );
