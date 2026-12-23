@@ -53,24 +53,34 @@ export async function inUseStoresOfPriceList(
   return db.store.findMany({
     where: {
       ...OPEN,
-      productListSchedules: {
-        some: {
-          AND: [
-            { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
-            {
-              OR: [
-                { generalPriceListId: priceListId },
-                { promotionPriceListId: priceListId },
+      OR: [
+        {
+          productListSchedules: {
+            some: {
+              AND: [
+                { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
+                { OR: priceListIs(priceListId) },
               ],
             },
-          ],
+          },
         },
-      },
+        // 익일부터 복사한 날의 오늘 기본은 이력에 있다
+        {
+          productListScheduleHistories: {
+            some: { endDate: { gte: today }, OR: priceListIs(priceListId) },
+          },
+        },
+      ],
     },
     orderBy: ORDER,
     select: SELECT,
   });
 }
+
+const priceListIs = (priceListId: number) => [
+  { generalPriceListId: priceListId },
+  { promotionPriceListId: priceListId },
+];
 
 /** 쓰는 점포가 있으면 409 `LIST_IN_USE_BY_STORES` 와 그 점포들. */
 export function assertNotInUse(stores: InUseStoreDto[], message: string): void {

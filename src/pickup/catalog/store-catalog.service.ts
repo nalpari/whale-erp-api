@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma, StoreAmenityValue } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
+import { historyOnWhere } from '../../store-products/base-history';
 import {
   type BusinessHourPlan,
   hhmmOf,
@@ -488,6 +489,12 @@ async function findSchedule(
         endDate: { gte: today },
       },
       orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
+      include,
+    })) ??
+    // 지난 기본 — 익일부터 복사한 날의 오늘은 바뀌기 전 기본이다(PL-3)
+    (await prisma.productListScheduleHistory.findFirst({
+      where: historyOnWhere(storeId, today),
+      orderBy: { endDate: 'asc' },
       include,
     })) ??
     (await prisma.productListSchedule.findFirst({

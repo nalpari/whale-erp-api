@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-23
+* **Update**: [Store products](/api/store-products.md) — 기본 상품 리스트 이력(1팀 결정 2026-12-23, PL-3): 기본을 바꾸면 바뀌기 전 기본을 `product_list_schedule_histories` 에 마지막으로 쓴 날까지로 저장(점포 적용 저장은 오늘부터, 다른 점포에 복사는 적용 시작일부터 — 원본의 이력은 복사하지 않음). `GET /store-products/:storeId` 응답에 `baseHistories`, 상품 줄 조회는 이력이 품은 날의 기본을 이력으로, 픽업 카탈로그는 기간 → 오늘의 이력 → 기본 순. 같은 문서에 앞서 커밋한 지난 날짜 검사(`pastError`)와 복사 `applyFrom`(TODAY · TOMORROW)도 적었다. [Prices](/api/prices.md) — 쓰는 점포에 오늘 이후까지의 기본 이력 포함. [Team 1 physical schema](/domain/team1-physical-schema.md) — 1팀 모델 59, SQL 전용 제약 139(CHECK 2 더함), 외래키 `created_by` SQL 전용. 마이그레이션 `20261223160000_team1_product_list_schedule_histories` — 머지 뒤 `db:deploy` 필요. openapi 갱신.
 * **Creation**: [Pickup store screens](/api/pickup-stores.md) — 첫 `/pickup` 경로 네 개(점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세), 운영 스위치 `PICKUP_API_ENABLED`, 점포 찜 표(`20261223150000_team3_pickup_store_favorites`). [Pickup order creation](/api/pickup-orders.md) 은 카탈로그가 판매가 · 기본 선택을 더 주고 구독을 임시 함수로 보는 것만 반영 — 주문 금액은 그대로. [Naming conventions](/conventions/naming.md) 에 `/pickup` 경로 규칙. openapi 갱신.
 
 ## 2026-12-22

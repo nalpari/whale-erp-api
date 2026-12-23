@@ -51834,6 +51834,42 @@
           "promotionPriceListName"
         ]
       },
+      "BaseHistoryDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "productListName": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD — 비면 처음부터"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "generalPriceListName": {
+            "type": "string",
+            "nullable": true
+          },
+          "promotionPriceListName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "productListId",
+          "productListName",
+          "startDate",
+          "endDate",
+          "generalPriceListName",
+          "promotionPriceListName"
+        ]
+      },
       "ApplyGeneralPriceListDto": {
         "type": "object",
         "properties": {
@@ -51944,6 +51980,13 @@
               "$ref": "#/components/schemas/ScheduleRowDto"
             }
           },
+          "baseHistories": {
+            "description": "종료일순 — 기본을 바꾸기 전에 쓴 기본들",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BaseHistoryDto"
+            }
+          },
           "choices": {
             "description": "표준 맨 위, 다음은 매핑된 활성 리스트 이름순",
             "type": "array",
@@ -51959,6 +52002,7 @@
           "updatedAt",
           "base",
           "periods",
+          "baseHistories",
           "choices"
         ]
       },

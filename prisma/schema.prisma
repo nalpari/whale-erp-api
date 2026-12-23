@@ -3385,6 +3385,7 @@ model Store {
   storeMasterDataSetting StoreMasterDataSetting? @relation("StoreMasterDataSettingsStore")
   storeProductLists      StoreProductList[]      @relation("StoreProductListsStore")
   productListSchedules   ProductListSchedule[]   @relation("ProductListSchedulesStore")
+  productListScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesStore")
   storeProductSettings   StoreProductSetting[]   @relation("StoreProductSettingsStore")
   storeCategorySettings  StoreCategorySetting[]  @relation("StoreCategorySettingsStore")
 
@@ -4574,6 +4575,7 @@ model ProductList {
   priceLists           PriceList[]           @relation("PriceListsProductList")
   storeProductLists    StoreProductList[]    @relation("StoreProductListsProductList")
   productListSchedules ProductListSchedule[] @relation("ProductListSchedulesProductList")
+  productListScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesProductList")
 
   @@index([bpCodeId], map: "product_lists_bp_code_id_idx")
   @@map("product_lists")
@@ -4735,6 +4737,8 @@ model PriceList {
   priceChangeHistories  PriceChangeHistory[]  @relation("PriceChangeHistoriesPriceList")
   generalSchedules      ProductListSchedule[] @relation("ProductListSchedulesGeneralPriceList")
   promotionSchedules    ProductListSchedule[] @relation("ProductListSchedulesPromotionPriceList")
+  generalScheduleHistories   ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesGeneralPriceList")
+  promotionScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesPromotionPriceList")
 
   @@index([bpCodeId], map: "price_lists_bp_code_id_idx")
   @@index([productListId], map: "price_lists_product_list_id_idx")
@@ -4897,6 +4901,41 @@ model ProductListSchedule {
   @@index([generalPriceListId], map: "product_list_schedules_general_price_list_id_idx")
   @@index([promotionPriceListId], map: "product_list_schedules_promotion_price_list_id_idx")
   @@map("product_list_schedules")
+}
+
+/// 기본 상품 리스트 이력 — 점포의 기본 상품 리스트 · 가격 리스트가 바뀌기 전 값과 그 값을 쓴 마지막 날(PL-3). 그 날을 품은 이력이
+/// 있으면 지난 날의 기본은 이력이고, 없으면 지금 기본 줄이다. 저장 · 다른 점포에 복사가 쓰고, 다른 점포에 복사하지 않는다.
+/// SQL 에만 있는 것: CHECK 2, 외래키 created_by.
+model ProductListScheduleHistory {
+  /// 기본 이력 ID
+  productListScheduleHistoryId Int       @id @default(autoincrement()) @map("product_list_schedule_history_id")
+  /// 점포 — stores FK
+  storeId                      Int       @map("store_id")
+  /// 상품 리스트 — product_lists FK. 그때의 기본 상품 리스트
+  productListId                Int       @map("product_list_id")
+  /// 일반 가격 리스트 — price_lists FK. 비면 표준가격
+  generalPriceListId           Int?      @map("general_price_list_id")
+  /// 프로모션 가격 리스트 — price_lists FK. 비면 일반 가격
+  promotionPriceListId         Int?      @map("promotion_price_list_id")
+  /// 시작일 — 비면 처음부터
+  startDate                    DateTime? @map("start_date") @db.Date
+  /// 종료일 — 이 날까지 이 기본을 썼다
+  endDate                      DateTime  @map("end_date") @db.Date
+  /// 등록 일시
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 등록자 — admin_accounts FK. 기본을 바꾼 사람
+  createdBy                    Int       @map("created_by")
+
+  store              Store       @relation("ProductListScheduleHistoriesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_store_id_fkey")
+  productList        ProductList @relation("ProductListScheduleHistoriesProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_product_list_id_fkey")
+  generalPriceList   PriceList?  @relation("ProductListScheduleHistoriesGeneralPriceList", fields: [generalPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_general_price_list_id_fkey")
+  promotionPriceList PriceList?  @relation("ProductListScheduleHistoriesPromotionPriceList", fields: [promotionPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_promotion_price_list_id_fkey")
+
+  @@index([storeId, endDate], map: "product_list_schedule_histories_store_id_end_date_idx")
+  @@index([productListId], map: "product_list_schedule_histories_product_list_id_idx")
+  @@index([generalPriceListId], map: "product_list_schedule_histories_general_price_list_id_idx")
+  @@index([promotionPriceListId], map: "product_list_schedule_histories_promotion_price_list_id_idx")
+  @@map("product_list_schedule_histories")
 }
 
 /// 점포 상품 설정 — 점포가 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.

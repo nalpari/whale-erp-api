@@ -36,6 +36,18 @@ export class ScheduleRowDto {
   promotionPriceListName: string | null;
 }
 
+/** 지난 기본 — 이 기간에는 이 상품 리스트 · 가격 리스트가 기본이었다(PL-3). 다음 이력이나 지금 기본은 종료일 다음 날부터다 */
+export class BaseHistoryDto {
+  productListId: number;
+  productListName: string;
+  /** YYYY-MM-DD — 비면 처음부터 */
+  startDate: string | null;
+  /** YYYY-MM-DD */
+  endDate: string;
+  generalPriceListName: string | null;
+  promotionPriceListName: string | null;
+}
+
 export class ApplyGeneralPriceListDto {
   priceListId: number;
   name: string;
@@ -71,6 +83,8 @@ export class StoreApplyResponseDto {
   base: ScheduleRowDto;
   /** 시작일순 */
   periods: ScheduleRowDto[];
+  /** 종료일순 — 기본을 바꾸기 전에 쓴 기본들 */
+  baseHistories: BaseHistoryDto[];
   /** 표준 맨 위, 다음은 매핑된 활성 리스트 이름순 */
   choices: ApplyChoiceDto[];
 }

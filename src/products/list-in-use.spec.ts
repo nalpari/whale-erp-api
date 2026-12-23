@@ -44,27 +44,40 @@ describe('쓰는 점포', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('가격 리스트 — 기본 줄은 늘, 기간 줄은 끝나지 않은 것만', async () => {
+  it('가격 리스트 — 기본 줄은 늘, 기간 줄과 기본 이력은 끝나지 않은 것만', async () => {
     const today = new Date('2026-12-22T00:00:00.000Z');
     await inUseStoresOfPriceList(db, 9, today);
-    const live = {
-      OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }],
-    };
+    const priceListIs = [
+      { generalPriceListId: 9 },
+      { promotionPriceListId: 9 },
+    ];
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           isDeleted: false,
           storeStatusCode: { not: 'CLOSED' },
-          productListSchedules: {
-            some: {
-              AND: [
-                live,
-                {
-                  OR: [{ generalPriceListId: 9 }, { promotionPriceListId: 9 }],
+          OR: [
+            {
+              productListSchedules: {
+                some: {
+                  AND: [
+                    {
+                      OR: [
+                        { listRole: 'DEFAULT' },
+                        { endDate: { gte: today } },
+                      ],
+                    },
+                    { OR: priceListIs },
+                  ],
                 },
-              ],
+              },
             },
-          },
+            {
+              productListScheduleHistories: {
+                some: { endDate: { gte: today }, OR: priceListIs },
+              },
+            },
+          ],
         },
       }),
     );

@@ -29,6 +29,7 @@ import type {
   ScheduleRowDto,
   StoreApplyResponseDto,
   StoreCategoriesResponseDto,
+  BaseHistoryDto,
   StoreCategoryDto,
   StoreProductRowsResponseDto,
   StoreProductStoreDto,
@@ -42,6 +43,7 @@ import {
   type CopyRow,
 } from './copy-rules';
 import { priceScheduleOn, scheduleError, type Choice } from './schedule-rules';
+import { historyOnWhere, recordBaseChanges } from './base-history';
 import {
   buildStoreProductRow,
   isHqLiveCategory,
@@ -107,6 +109,14 @@ const ROW_SELECT = {
   promotionPriceList: NAME,
 } satisfies Prisma.ProductListScheduleSelect;
 type Row = Prisma.ProductListScheduleGetPayload<{ select: typeof ROW_SELECT }>;
+const HISTORY_SELECT = {
+  productListId: true,
+  startDate: true,
+  endDate: true,
+  productList: NAME,
+  generalPriceList: NAME,
+  promotionPriceList: NAME,
+} satisfies Prisma.ProductListScheduleHistorySelect;
 
 /**
  * 관리자 웹 기초정보관리 「점포 상품 관리」(`/store-products`). 점포마다 어떤 상품 리스트 · 가격 리스트를 언제 쓰는지(점포 적용,
@@ -129,7 +139,7 @@ export class StoreProductsService {
       bp,
       storeId,
     );
-    const [standardId, rows, setting] = await Promise.all([
+    const [standardId, rows, setting, histories] = await Promise.all([
       this.standardListId(bpCodeId),
       this.prisma.productListSchedule.findMany({
         where: { storeId },
@@ -139,6 +149,11 @@ export class StoreProductsService {
       this.prisma.storeMasterDataSetting.findUnique({
         where: { storeId },
         select: { updatedAt: true },
+      }),
+      this.prisma.productListScheduleHistory.findMany({
+        where: { storeId },
+        orderBy: { endDate: 'asc' },
+        select: HISTORY_SELECT,
       }),
     ]);
     const choices = await choicesOf(this.prisma, bpCodeId, storeId, standardId);
@@ -152,6 +167,7 @@ export class StoreProductsService {
       // 옛 데이터라 기본 줄이 없으면 표준 상품 리스트로 보인다 — 읽기에서는 쓰지 않는다
       base: base ? rowOf(base) : standardRowOf(choices[0]),
       periods: rows.filter((r) => r.listRole === 'PERIOD').map(rowOf),
+      baseHistories: histories.map(historyOf),
       choices,
     };
   }
@@ -215,6 +231,23 @@ export class StoreProductsService {
         promotionPriceListId: row.promotionPriceListId ?? null,
         ...by,
       });
+      const savedBase = saved.find((row) => row.listRole === 'DEFAULT');
+      await recordBaseChanges(
+        tx,
+        [
+          {
+            storeId,
+            current: savedBase ?? null,
+            next: {
+              productListId: dto.base.productListId,
+              generalPriceListId: dto.base.generalPriceListId ?? null,
+              promotionPriceListId: dto.base.promotionPriceListId ?? null,
+            },
+          },
+        ],
+        kstToday(),
+        callerId,
+      );
       await tx.productListSchedule.deleteMany({ where: { storeId } });
       await tx.productListSchedule.createMany({
         data: [
@@ -255,16 +288,46 @@ export class StoreProductsService {
       productListId,
     );
     const today = dateOnly(kstToday());
-    const { priceDate, isApplied, schedule } = priceScheduleOn(
-      schedules.map((s) => ({
-        ...s,
-        startDate: dateOnly(s.startDate),
-        endDate: dateOnly(s.endDate),
-      })),
-      list,
-      today,
-      requestedDate,
-    );
+    const scheduleOn = (rows: typeof schedules, date?: string) =>
+      priceScheduleOn(
+        rows.map((s) => ({
+          ...s,
+          startDate: dateOnly(s.startDate),
+          endDate: dateOnly(s.endDate),
+        })),
+        list,
+        today,
+        date,
+      );
+    // 기준일을 품은 기본 이력이 있으면 그 날의 기본은 이력이다(PL-3). 기준일을 빼면 오늘 · 첫 기간 시작일이라 먼저 정한다
+    const first = scheduleOn(schedules, requestedDate);
+    const history = await this.prisma.productListScheduleHistory.findFirst({
+      where: historyOnWhere(storeId, parseDateOnly(first.priceDate)!),
+      orderBy: { endDate: 'asc' },
+      select: {
+        productListScheduleHistoryId: true,
+        productListId: true,
+        generalPriceList: PRICE_LIST_SELECT,
+        promotionPriceList: PRICE_LIST_SELECT,
+      },
+    });
+    const { priceDate, isApplied, schedule } = history
+      ? scheduleOn(
+          [
+            ...schedules.filter((s) => s.listRole !== 'DEFAULT'),
+            {
+              productListScheduleId: -history.productListScheduleHistoryId,
+              listRole: 'DEFAULT' as const,
+              productListId: history.productListId,
+              startDate: null,
+              endDate: null,
+              generalPriceList: history.generalPriceList,
+              promotionPriceList: history.promotionPriceList,
+            },
+          ],
+          first.priceDate,
+        )
+      : first;
     const general = livePriceList(schedule?.generalPriceList);
     const promotion = livePriceList(schedule?.promotionPriceList);
     const generalPriceListId = general?.priceListId ?? null;
@@ -711,6 +774,36 @@ export class StoreProductsService {
         ),
       }));
 
+      // 대상의 바뀌기 전 기본은 이력에 저장한다 — 원본의 이력은 복사하지 않는다(PL-3)
+      const targetBases = await tx.productListSchedule.findMany({
+        where: { storeId: { in: targetIds }, listRole: 'DEFAULT' },
+        select: {
+          storeId: true,
+          productListId: true,
+          generalPriceListId: true,
+          promotionPriceListId: true,
+        },
+      });
+      await recordBaseChanges(
+        tx,
+        plans.flatMap(({ targetId, rows }) => {
+          const next = rows.find((row: CopyRow) => row.listRole === 'DEFAULT');
+          if (!next) return [];
+          return [
+            {
+              storeId: targetId,
+              current: targetBases.find((b) => b.storeId === targetId) ?? null,
+              next: {
+                productListId: next.productListId,
+                generalPriceListId: next.generalPriceListId ?? null,
+                promotionPriceListId: next.promotionPriceListId ?? null,
+              },
+            },
+          ];
+        }),
+        from,
+        updatedBy,
+      );
       // 점포 적용 — 대상의 기본 줄 · 시작일부터의 기간을 한 번에 지우고, 걸친 기간은 전날로 끝낸 뒤 한 번에 넣는다
       await tx.productListSchedule.deleteMany({
         where: {
@@ -1192,6 +1285,21 @@ function rowOf(row: Row): ScheduleRowDto {
     generalPriceListId: row.generalPriceListId,
     generalPriceListName: row.generalPriceList?.name ?? null,
     promotionPriceListId: row.promotionPriceListId,
+    promotionPriceListName: row.promotionPriceList?.name ?? null,
+  };
+}
+
+function historyOf(
+  row: Prisma.ProductListScheduleHistoryGetPayload<{
+    select: typeof HISTORY_SELECT;
+  }>,
+): BaseHistoryDto {
+  return {
+    productListId: row.productListId,
+    productListName: row.productList.name,
+    startDate: dateOnly(row.startDate),
+    endDate: dateOnly(row.endDate),
+    generalPriceListName: row.generalPriceList?.name ?? null,
     promotionPriceListName: row.promotionPriceList?.name ?? null,
   };
 }

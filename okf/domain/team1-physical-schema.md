@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-22T07:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-23T08:30:00Z }
 sources:
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
@@ -44,8 +44,12 @@ sources:
     last_modified: 2026-10-07T00:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 69개 + 1팀 58개)
-    last_modified: 2026-12-22T07:30:00Z
+    title: Prisma 스키마 (3팀 69개 + 1팀 59개)
+    last_modified: 2026-12-23T08:30:00Z
+  - id: base-list-history-migration
+    resource: ../../prisma/migrations/20261223160000_team1_product_list_schedule_histories/migration.sql
+    title: 기본 상품 리스트 이력 표 · CHECK 2 · 외래키 5
+    last_modified: 2026-12-23T08:30:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -121,7 +125,7 @@ sources:
 27 models are in `prisma/schema.prisma` from the start — 28 since the excel download log
 (`20261028140448`, below), 30 since the facilities (`20261111153316`, below), 32 since the store
 operation info (`20261202001826`, below), 35 since the option products and badges
-(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261217091151`, below) — and three
+(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261217091151`, below), 59 since the base list history (`20261223160000`, below) — and three
 migrations carry the first 27 —
 `20261006000000_team1_initial` for the DDL, `20261006000100_team1_initial_data`
 for the 245 constant rows, and `20261006000200_team1_public_holidays` for the 1346
@@ -154,11 +158,11 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-137 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+139 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
 the 본사 점포 migration, six from the store operation info, two from the terms version management and two from
-the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters and four from the store SNS URL · notice, less the four of the initial DDL's
+the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters and four from the store SNS URL · notice and two from the base list history, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
@@ -301,6 +305,13 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   rule across rows — the previous day's next-day close not past today's open — is the app's
   (`planBusinessHours`). Checked on PGlite: every migration applies, the stores e2e passes, and inserts of each bad
   combination hit the named CHECK.[^store-business-hours-overnight-migration]
+- **기본 상품 리스트 이력** — `20261223160000_team1_product_list_schedule_histories` (1팀 decision 2026-12-23, PL-3,
+  [store products](/api/store-products.md)). `product_list_schedules` is unchanged; the new `product_list_schedule_histories` holds a
+  store's earlier base (상품 리스트 · 일반 · 프로모션 가격 리스트) with the last day it was used (`end_date`, NOT NULL) and its first day
+  (`start_date`, NULL = from the beginning). `schema.prisma` edited by hand (`ProductListScheduleHistory`). Two SQL-only CHECKs —
+  `product_list_schedule_histories_dates_order` (end not before start) and `_price_lists_not_same` — and the foreign key `created_by` →
+  `admin_accounts` is SQL-only too; the store, product list and both price lists are Prisma relations, all `RESTRICT`. Rows join end to
+  end per store; the app keeps that (`baseHistoryPlan`), not the database. Checked on PGlite: every migration applies.[^base-list-history-migration]
 - **점포 SNS URL · 점포 공지** — `20261218102353_team1_store_sns_url_notice` (2026-12-16, S-STRINF). Adds
   `stores.sns_url`, `notice_content`, `notice_start_date` and `notice_end_date`, all nullable, with four SQL-only CHECKs named as in
   front's ERD generator: `stores_sns_url_format`, `stores_notice_content_length` (1–200),
@@ -567,7 +578,8 @@ must be absent, and no lunar holiday may appear after 2050.
 
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
-[^prisma-schema]: Prisma 스키마 (3팀 69개 + 1팀 58개)
+[^prisma-schema]: Prisma 스키마 (3팀 69개 + 1팀 59개)
+[^base-list-history-migration]: 기본 상품 리스트 이력 표 · CHECK 2 · 외래키 5
 [^products-api-migration]: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
 [^base-info-products-migration]: 기초정보관리 나머지 표 22개
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설

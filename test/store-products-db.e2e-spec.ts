@@ -364,23 +364,47 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       ).toEqual([{ categoryId: standardCategory, isUsed: false }]);
   });
 
-  it('지난 기간 줄은 리스트가 꺼져 있어도 저장되고, 겹침은 그대로 400', async () => {
-    const { updatedAt } = await applyOf(mapped);
-    const past = { startDate: day(-30), endDate: day(-20) };
+  it('지난 기간 줄은 저장된 그대로만 다시 저장되고, 지난 날짜의 새 기간 · 겹침은 400', async () => {
+    // 지난 기간은 화면으로 새로 만들 수 없어(PL-4) 이미 저장된 줄로 넣는다
+    await prisma.productListSchedule.create({
+      data: {
+        storeId: mapped,
+        listRole: 'PERIOD',
+        productListId: summer,
+        startDate: new Date(`${day(-30)}T00:00:00.000Z`),
+        endDate: new Date(`${day(-20)}T00:00:00.000Z`),
+        createdBy: by,
+        updatedBy: by,
+      },
+    });
+    const saved = await applyOf(mapped);
+    const input = (row: StoreApplyResponseDto['base']) => ({
+      productListId: row.productListId,
+      ...(row.startDate && { startDate: row.startDate, endDate: row.endDate }),
+      generalPriceListId: row.generalPriceListId,
+      promotionPriceListId: row.promotionPriceListId,
+    });
+    const body = (extra: object[] = []) => ({
+      base: input(saved.base),
+      periods: [...saved.periods.map(input), ...extra],
+    });
     await call('put', `/store-products/${mapped}`, {
-      base: { productListId: summer },
-      periods: [{ ...past, productListId: summer }],
-      updatedAt,
+      ...body(),
+      updatedAt: saved.updatedAt,
     }).expect(200);
     const again = await applyOf(mapped);
-    await call('put', `/store-products/${mapped}`, {
-      base: { productListId: summer },
-      periods: [
-        { ...past, productListId: summer },
-        { productListId: summer, startDate: day(-25), endDate: day(5) },
-      ],
-      updatedAt: again.updatedAt,
-    }).expect(400);
+    for (const extra of [
+      { productListId: summer, startDate: day(-10), endDate: day(-5) },
+      { productListId: summer, startDate: day(-25), endDate: day(5) },
+    ])
+      await call('put', `/store-products/${mapped}`, {
+        ...body([extra]),
+        updatedAt: again.updatedAt,
+      }).expect(400);
+    // 다음 시험이 이 점포의 기간을 새로 쓰므로 넣은 지난 기간을 지운다
+    await prisma.productListSchedule.deleteMany({
+      where: { storeId: mapped, endDate: { lt: kstToday() } },
+    });
   });
 
   it('같은 리스트를 두 기간에 걸면 가격이 기준일을 따른다', async () => {
@@ -451,5 +475,36 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       'get',
       `${path}/products?productListId=${summer}&priceDate=2026-02-30`,
     ).expect(400);
+  });
+  it('기본을 바꾸면 바뀌기 전 기본이 이력에 저장되고, 익일부터 복사한 날의 오늘은 이력의 기본이다', async () => {
+    const before = await applyOf(mapped);
+    const standard = before.base.productListId;
+    expect(standard).not.toBe(summer);
+    const { updatedAt } = await applyOf(source);
+    await call('post', `/store-products/${source}/copy`, {
+      targetStoreIds: [mapped],
+      includeCategory: false,
+      includeSales: false,
+      applyFrom: 'TOMORROW',
+      updatedAt,
+    }).expect(200);
+    const after = await applyOf(mapped);
+    expect(after.base.productListId).toBe(summer);
+    // 지난 이력은 그대로, 오늘까지 쓴 표준이 한 줄 더해진다
+    expect(after.baseHistories.slice(0, -1)).toEqual(before.baseHistories);
+    expect(after.baseHistories.at(-1)).toMatchObject({
+      productListId: standard,
+      endDate: day(0),
+    });
+
+    // 오늘 기본은 아직 표준이라 여름은 걸려 있지 않다 — 기준일을 빼면 오늘로 본다
+    const today = (
+      await call(
+        'get',
+        `/store-products/${mapped}/products?productListId=${summer}`,
+      ).expect(200)
+    ).body as StoreProductRowsResponseDto;
+    expect(today.priceDate).toBe(day(0));
+    expect(today.priceSchedule).toBeNull();
   });
 });
