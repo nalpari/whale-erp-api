@@ -45,3 +45,25 @@ export function buildMenuSections<T>(
     }))
     .filter((s) => s.menus.length > 0 || s.groups.length > 0);
 }
+
+/**
+ * 점포 메인에 보이는 순서대로 한 줄로 — 1단계 분류마다 바로 배정한 메뉴 → 2단계 묶음, 그 뒤 분류 없는 메뉴.
+ * 여러 분류에 배정한 메뉴는 처음 나온 자리 하나만 남긴다. 홈 카드의 메뉴 이름(F-STRLST)이 앞 3개를 쓴다.
+ */
+export function menusInOrder<T extends { productId: number }>({
+  sections,
+  uncategorized,
+}: {
+  sections: MenuSection<T>[];
+  uncategorized: T[];
+}): T[] {
+  const all = [
+    ...sections.flatMap((s) => [
+      ...s.menus,
+      ...s.groups.flatMap((g) => g.menus),
+    ]),
+    ...uncategorized,
+  ];
+  // Map 은 처음 넣은 자리를 지킨다 — 같은 번호의 메뉴는 같은 값이다
+  return [...new Map(all.map((m) => [m.productId, m])).values()];
+}

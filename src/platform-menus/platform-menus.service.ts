@@ -60,7 +60,7 @@ const MENU_SELECT = {
 } as const satisfies Prisma.MenuSelect;
 type MenuRecord = Prisma.MenuGetPayload<{ select: typeof MENU_SELECT }>;
 
-/** 쓰기 트랜잭션 시간. 모든 쓰기가 메뉴 잠금에 줄을 서므로 기본값(대기 2초 · 실행 5초)보다 넉넉히 둔다(점포 등록과 같다). */
+/** 쓰기 트랜잭션 시간. 모든 쓰기가 메뉴 잠금에 줄을 서므로 기본값(대기 2초 · 실행 5초)보다 넉넉히 잡는다(점포 등록과 같다). */
 const MENU_WRITE_TX = { maxWait: 5_000, timeout: 15_000 };
 
 /**

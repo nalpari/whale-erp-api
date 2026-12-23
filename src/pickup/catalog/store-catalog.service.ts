@@ -7,7 +7,11 @@ import {
   hhmmOf,
   sortAmenities,
 } from '../../stores/store-operation-info';
-import { buildMenuSections, type MenuSection } from './menu-sections';
+import {
+  buildMenuSections,
+  type MenuSection,
+  menusInOrder,
+} from './menu-sections';
 
 /** 공통코드 SERVICE — 부가서비스별 가격 · 판매 상태에서 픽업오더의 값을 고른다. */
 const SERVICE_CODE = 'PICK_UP_ORDER';
@@ -84,14 +88,43 @@ export type CatalogMenus = {
   uncategorized: CatalogMenu[];
 };
 
+/** 홈 목록의 점포 하나 (F-STRLST). 거리 · 5km · 정렬은 앱이 이 좌표로 한다. */
+export type CatalogStoreSummary = {
+  storeId: number;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+};
+/** 홈 카드의 나머지 값 (F-STRLST). */
+export type CatalogStoreCard = {
+  storeId: number;
+  /** 도로명주소(상세주소 뺌) — 앱이 끝 괄호에서 동 단위 주소를 뽑는다 */
+  address: string | null;
+  /** 대표 이미지(없으면 서브 첫 장) */
+  image: CatalogFile | null;
+  /** 점포 메인에서 먼저 보이는 메뉴 이름 3개 */
+  menuNames: string[];
+};
+
 /** 앱에 보이는 점포 조건 (SMN-11) — 구독은 isSubscribed 가 따로 본다. */
-const visibleStoreWhere = (storeId: number) =>
-  ({
-    storeId,
-    isDeleted: false,
-    isHq: false,
-    storeStatusCode: 'OPERATING',
-  }) satisfies Prisma.StoreWhereInput;
+const VISIBLE_STORE = {
+  isDeleted: false,
+  isHq: false,
+  storeStatusCode: 'OPERATING',
+} satisfies Prisma.StoreWhereInput;
+/** 번호를 꼭 받는다 — 빠지면 Prisma 가 조건을 버려 아무 점포나 준다. */
+const visibleStoreWhere = (storeId: number | { in: number[] }) =>
+  ({ storeId, ...VISIBLE_STORE }) satisfies Prisma.StoreWhereInput;
+
+/** 홈 카드를 한 번에 읽는 점포 수 */
+const CARD_BATCH = 4;
+
+/** 대표 → 서브, 정한 순서 (SMN-12). enum 순서가 MAIN · SUB 다. */
+const IMAGE_ORDER = [
+  { imageKind: 'asc' },
+  { displayOrder: 'asc' },
+  { fileId: 'asc' },
+] satisfies Prisma.StoreImageFileOrderByWithRelationInput[];
 
 /** 픽업이 1팀 표(점포 · 상품 · 카테고리 · 가격 · 점포 적용)를 읽는 유일한 곳 (DC-PKTECH 4절). */
 @Injectable()
@@ -109,6 +142,70 @@ export class StoreCatalogService {
       : null;
   }
 
+  /** 홈 목록 — 앱에 보이는 점포 전체 (SMN-11 · F-STRLST). 점포 번호 순서. */
+  async findVisibleStores(): Promise<CatalogStoreSummary[]> {
+    const stores = await this.prisma.store.findMany({
+      where: VISIBLE_STORE,
+      orderBy: { storeId: 'asc' },
+      select: { storeId: true, name: true, latitude: true, longitude: true },
+    });
+    const subscribed = await Promise.all(
+      stores.map((s) => this.isSubscribed(s.storeId)),
+    );
+    return stores
+      .filter((_, i) => subscribed[i])
+      .map((s) => ({
+        storeId: s.storeId,
+        name: s.name,
+        latitude: s.latitude === null ? null : Number(s.latitude),
+        longitude: s.longitude === null ? null : Number(s.longitude),
+      }));
+  }
+
+  /**
+   * 홈 카드 — 앱에 보이지 않는 점포는 뺀다(순서는 StoresService 가 받은 대로 맞춘다). 메뉴 이름은 점포 메인과 같은 findMenus 에서 뽑는다.
+   * ponytail: 점포마다 findMenus 를 한 번씩 부른다(4곳씩). 500곳 시드에서 단건 약 100ms, 동시 10건이면 건마다 약 1초다 — 더 줄이려면 점포 묶음으로 읽는 함수로 바꾼다.
+   */
+  async findStoreCards(
+    storeIds: number[],
+    now: Date,
+  ): Promise<CatalogStoreCard[]> {
+    const stores = await this.prisma.store.findMany({
+      where: visibleStoreWhere({ in: storeIds }),
+      select: {
+        storeId: true,
+        bpCodeId: true,
+        address: true,
+        imageFiles: {
+          where: { isDeleted: false },
+          orderBy: IMAGE_ORDER,
+          take: 1,
+          select: { storageKey: true, fileName: true },
+        },
+      },
+    });
+    // 한 요청이 DB 연결을 여럿 잡지 않게 4곳씩 읽는다(연결 풀은 모든 모듈이 함께 쓴다)
+    const cards: (CatalogStoreCard | null)[] = [];
+    for (let i = 0; i < stores.length; i += CARD_BATCH) {
+      const batch = stores.slice(i, i + CARD_BATCH);
+      cards.push(
+        ...(await Promise.all(
+          batch.map(async (store) => {
+            if (!(await this.isSubscribed(store.storeId))) return null;
+            const menus = menusInOrder(await this.findMenus(store, now));
+            return {
+              storeId: store.storeId,
+              address: store.address,
+              image: store.imageFiles[0] ?? null,
+              menuNames: menus.slice(0, 3).map((m) => m.name),
+            };
+          }),
+        )),
+      );
+    }
+    return cards.filter((c) => c !== null);
+  }
+
   /** 점포 메인 · 매장정보의 점포 값. 앱에 보이지 않는 점포는 null. */
   async findStoreDetail(
     storeId: number,
@@ -118,14 +215,9 @@ export class StoreCatalogService {
       where: visibleStoreWhere(storeId),
       include: {
         businessProfile: true,
-        // enum 순서가 MAIN · SUB 라 대표 다음 서브가 정한 순서로 온다
         imageFiles: {
           where: { isDeleted: false },
-          orderBy: [
-            { imageKind: 'asc' },
-            { displayOrder: 'asc' },
-            { fileId: 'asc' },
-          ],
+          orderBy: IMAGE_ORDER,
           select: { storageKey: true, fileName: true },
         },
         businessHours: { orderBy: { dayOfWeek: 'asc' } },
@@ -456,7 +548,10 @@ export class StoreCatalogService {
     );
   }
 
-  /** 픽업오더 구독 — 구독 표가 생기면 여기만 바꾼다. 그 전에는 모두 구독으로 본다(숨긴 찜 FAV-05 도 이것으로 가른다). */
+  /**
+   * 픽업오더 구독 — 구독 표가 생기면 여기만 바꾼다. 그 전에는 모두 구독으로 본다(숨긴 찜 FAV-05 도 이것으로 가른다).
+   * 표를 읽게 되면 홈 목록 · 카드가 점포 수만큼 부르므로 번호 묶음을 한 번에 보는 꼴로 바꾼다.
+   */
   private isSubscribed(storeId: number): Promise<boolean> {
     void storeId;
     return Promise.resolve(true);

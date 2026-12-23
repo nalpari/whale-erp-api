@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-23
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 홈 목록 · 카드(`GET /pickup/stores` · `/pickup/stores/cards`)와 주소 검색 · 좌표(`/pickup/addresses`, 같은 IP 경로마다 분당 30건, `JUSO_API_KEY` · `KAKAO_REST_API_KEY` 는 `.env.example` 에 이름만). 영업중 · 주문수 · 찜 수를 점포 묶음으로 읽는 곳을 하나씩(`openStoreIds` · `countsOf`)으로 모음. 분류를 쓰지 않는 상품 리스트의 순서가 명세(SMN-03 상품 등록순)와 같다고 고침. openapi 갱신, 마이그레이션 없음.
 * **Creation**: [Pickup store screens](/api/pickup-stores.md) — 첫 `/pickup` 경로 네 개(점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세), 운영 스위치 `PICKUP_API_ENABLED`, 점포 찜 표(`20261223150000_team3_pickup_store_favorites`). [Pickup order creation](/api/pickup-orders.md) 은 카탈로그가 판매가 · 기본 선택을 더 주고 구독을 임시 함수로 보는 것만 반영 — 주문 금액은 그대로. [Naming conventions](/conventions/naming.md) 에 `/pickup` 경로 규칙. openapi 갱신.
 
 ## 2026-12-22
