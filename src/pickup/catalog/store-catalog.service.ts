@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma, StoreAmenityValue } from '@prisma/client';
+import { containsText } from '../../common/contains-text';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
 import {
@@ -88,9 +89,10 @@ export type CatalogMenus = {
   uncategorized: CatalogMenu[];
 };
 
-/** 홈 목록의 점포 하나 (F-STRLST). 거리 · 5km · 정렬은 앱이 이 좌표로 한다. */
+/** 홈 목록 · 검색 · 찜의 점포 하나 (F-STRLST). 거리 · 5km · 정렬은 앱이 이 좌표로 한다. */
 export type CatalogStoreSummary = {
   storeId: number;
+  bpCodeId: number;
   name: string;
   latitude: number | null;
   longitude: number | null;
@@ -116,9 +118,6 @@ const VISIBLE_STORE = {
 const visibleStoreWhere = (storeId: number | { in: number[] }) =>
   ({ storeId, ...VISIBLE_STORE }) satisfies Prisma.StoreWhereInput;
 
-/** 홈 카드를 한 번에 읽는 점포 수 */
-const CARD_BATCH = 4;
-
 /** 대표 → 서브, 정한 순서 (SMN-12). enum 순서가 MAIN · SUB 다. */
 const IMAGE_ORDER = [
   { imageKind: 'asc' },
@@ -142,29 +141,61 @@ export class StoreCatalogService {
       : null;
   }
 
-  /** 홈 목록 — 앱에 보이는 점포 전체 (SMN-11 · F-STRLST). 점포 번호 순서. */
-  async findVisibleStores(): Promise<CatalogStoreSummary[]> {
-    const stores = await this.prisma.store.findMany({
-      where: VISIBLE_STORE,
+  /**
+   * 앱에 보이는 점포 (SMN-11) — 홈 목록은 전체, 검색은 점포명 · BP 로, 찜은 번호로 좁힌다. 점포 번호 순서.
+   * 점포명은 대소문자를 가리지 않고 포함 여부로 찾는다. 트랜잭션 안에서는 db 로 tx 를 넘겨 연결을 하나만 쓴다.
+   */
+  async findVisibleStores(
+    filter: { name?: string; storeIds?: number[]; bpCodeIds?: number[] } = {},
+    db: Pick<Prisma.TransactionClient, 'store'> = this.prisma,
+  ): Promise<CatalogStoreSummary[]> {
+    const stores = await db.store.findMany({
+      where: {
+        ...VISIBLE_STORE,
+        ...(filter.name !== undefined && {
+          name: containsText(filter.name),
+        }),
+        ...(filter.storeIds && { storeId: { in: filter.storeIds } }),
+        ...(filter.bpCodeIds && { bpCodeId: { in: filter.bpCodeIds } }),
+      },
       orderBy: { storeId: 'asc' },
-      select: { storeId: true, name: true, latitude: true, longitude: true },
+      select: {
+        storeId: true,
+        bpCodeId: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+      },
     });
-    const subscribed = await Promise.all(
-      stores.map((s) => this.isSubscribed(s.storeId)),
-    );
-    return stores
-      .filter((_, i) => subscribed[i])
-      .map((s) => ({
-        storeId: s.storeId,
-        name: s.name,
-        latitude: s.latitude === null ? null : Number(s.latitude),
-        longitude: s.longitude === null ? null : Number(s.longitude),
-      }));
+    return (await this.subscribedOf(stores)).map((s) => ({
+      storeId: s.storeId,
+      bpCodeId: s.bpCodeId,
+      name: s.name,
+      latitude: s.latitude === null ? null : Number(s.latitude),
+      longitude: s.longitude === null ? null : Number(s.longitude),
+    }));
   }
 
   /**
-   * 홈 카드 — 앱에 보이지 않는 점포는 뺀다(순서는 StoresService 가 받은 대로 맞춘다). 메뉴 이름은 점포 메인과 같은 findMenus 에서 뽑는다.
-   * ponytail: 점포마다 findMenus 를 한 번씩 부른다(4곳씩). 500곳 시드에서 단건 약 100ms, 동시 10건이면 건마다 약 1초다 — 더 줄이려면 점포 묶음으로 읽는 함수로 바꾼다.
+   * 이름에 검색어가 든 상품(대소문자 무시) — 메뉴 검색이 계산할 메뉴를 먼저 좁힌다. 노출 여부는 findMenusOfStores 가 본다.
+   * bpCodeIds 를 주면 그 BP 의 상품만.
+   */
+  async findProductsByName(
+    name: string,
+    bpCodeIds?: number[],
+  ): Promise<{ productId: number; bpCodeId: number }[]> {
+    return this.prisma.product.findMany({
+      where: {
+        name: containsText(name),
+        ...(bpCodeIds && { bpCodeId: { in: bpCodeIds } }),
+      },
+      select: { productId: true, bpCodeId: true },
+    });
+  }
+
+  /**
+   * 홈 카드 — 앱에 보이지 않는 점포는 뺀다(순서는 StoresService 가 받은 대로 맞춘다).
+   * 메뉴 이름은 점포 메인과 같은 순서로 findMenusOfStores 에서 뽑는다 — 점포 수와 상관없이 쿼리 수가 같다.
    */
   async findStoreCards(
     storeIds: number[],
@@ -184,26 +215,213 @@ export class StoreCatalogService {
         },
       },
     });
-    // 한 요청이 DB 연결을 여럿 잡지 않게 4곳씩 읽는다(연결 풀은 모든 모듈이 함께 쓴다)
-    const cards: (CatalogStoreCard | null)[] = [];
-    for (let i = 0; i < stores.length; i += CARD_BATCH) {
-      const batch = stores.slice(i, i + CARD_BATCH);
-      cards.push(
-        ...(await Promise.all(
-          batch.map(async (store) => {
-            if (!(await this.isSubscribed(store.storeId))) return null;
-            const menus = menusInOrder(await this.findMenus(store, now));
-            return {
-              storeId: store.storeId,
-              address: store.address,
-              image: store.imageFiles[0] ?? null,
-              menuNames: menus.slice(0, 3).map((m) => m.name),
-            };
-          }),
-        )),
+    const subscribed = await this.subscribedOf(stores);
+    const menus = await this.findMenusOfStores(subscribed, now);
+    return subscribed.map((store) => ({
+      storeId: store.storeId,
+      address: store.address,
+      image: store.imageFiles[0] ?? null,
+      menuNames: menusInOrder(menus.get(store.storeId)!)
+        .slice(0, 3)
+        .map((m) => m.name),
+    }));
+  }
+
+  /**
+   * 여러 점포의 점포 메인 메뉴 목록 — findMenus 와 같은 결과를 점포 수와 상관없이 일정한 쿼리 수로 낸다(카드 · 검색).
+   * productIds 를 주면 그 메뉴만 계산한다 — 순서는 점포 메인 순서 그대로다.
+   */
+  async findMenusOfStores(
+    stores: Pick<CatalogStore, 'storeId' | 'bpCodeId'>[],
+    now: Date,
+    productIds?: number[],
+  ): Promise<Map<number, CatalogMenus>> {
+    const result = new Map<number, CatalogMenus>();
+    if (!stores.length) return result;
+    const today = kstToday(now);
+    const storeIds = stores.map((s) => s.storeId);
+    const schedules = await findSchedules(this.prisma, storeIds, today);
+    const plans = stores.map((store) => {
+      const schedule = schedules.get(store.storeId) ?? null;
+      const list = schedule?.productList;
+      const mapping = list?.storeProductLists.find(
+        (m) => m.storeId === store.storeId,
       );
-    }
-    return cards.filter((c) => c !== null);
+      const usesCategories =
+        !!list && (list.isStandard || mapping?.isCategoryUsed !== false);
+      return { store, schedule, list, mapping, usesCategories };
+    });
+    const lists = plans.flatMap((p) => (p.list ? [p.list] : []));
+    const listIds = [...new Set(lists.map((l) => l.productListId))];
+    const [categories, listItems] = await Promise.all([
+      this.prisma.category.findMany({
+        where: {
+          isActive: true,
+          categoryList: {
+            bpCodeId: { in: stores.map((s) => s.bpCodeId) },
+            isActive: true,
+            OR: [{ isStandard: true }, { productListId: { in: listIds } }],
+          },
+        },
+        include: {
+          categoryList: {
+            select: { bpCodeId: true, isStandard: true, productListId: true },
+          },
+          storeCategorySettings: {
+            where: { storeId: { in: storeIds }, isUsed: false },
+            select: { storeId: true },
+          },
+          parentCategory: {
+            select: {
+              isActive: true,
+              storeCategorySettings: {
+                where: { storeId: { in: storeIds }, isUsed: false },
+                select: { storeId: true },
+              },
+            },
+          },
+          categoryProducts: {
+            ...(productIds && { where: { productId: { in: productIds } } }),
+            orderBy: [{ displayOrder: 'asc' }, { productId: 'asc' }],
+            select: { productId: true },
+          },
+        },
+      }),
+      this.prisma.productListItem.findMany({
+        where: {
+          productListId: { in: listIds },
+          ...(productIds && { productId: { in: productIds } }),
+        },
+        orderBy: { productId: 'asc' },
+        select: { productListId: true, productId: true },
+      }),
+    ]);
+    const itemsOf = groupBy(listItems, (i) => i.productListId);
+    // 점포 미사용 설정 — 분류 자신과 부모의 것을 분류 번호로 한 번 묶는다
+    const storesOf = (settings: { storeId: number }[]) =>
+      new Set(settings.map((x) => x.storeId));
+    const unusedIn = new Map(
+      categories.map((c) => [c.categoryId, storesOf(c.storeCategorySettings)]),
+    );
+    const parentUnusedIn = new Map(
+      categories.map((c) => [
+        c.categoryId,
+        storesOf(c.parentCategory?.storeCategorySettings ?? []),
+      ]),
+    );
+    const wanted = productIds && new Set(productIds);
+    const only = (ids: number[]) =>
+      wanted ? ids.filter((id) => wanted.has(id)) : ids;
+    // 점포마다 쓰는 분류와 계산할 메뉴 — usedCategoryWhere 와 같은 조건을 메모리에서 본다
+    const perStore = plans.map((plan) => {
+      const { store, list, usesCategories } = plan;
+      const used =
+        list && usesCategories
+          ? categories.filter(
+              (c) =>
+                c.categoryList.bpCodeId === store.bpCodeId &&
+                (list.isStandard
+                  ? c.categoryList.isStandard
+                  : c.categoryList.productListId === list.productListId) &&
+                !unusedIn.get(c.categoryId)?.has(store.storeId) &&
+                (c.parentCategoryId === null ||
+                  (!!c.parentCategory?.isActive &&
+                    !parentUnusedIn.get(c.categoryId)?.has(store.storeId))),
+            )
+          : [];
+      const uncategorizedIds =
+        list && !usesCategories
+          ? only(
+              (itemsOf.get(list.productListId) ?? []).map((i) => i.productId),
+            )
+          : [];
+      const ids = [
+        ...used.flatMap((c) =>
+          only(c.categoryProducts.map((p) => p.productId)),
+        ),
+        ...uncategorizedIds,
+      ];
+      return { ...plan, used, uncategorizedIds, ids };
+    });
+    const allIds = [...new Set(perStore.flatMap((p) => p.ids))];
+    const usedCategoryIds = new Set(
+      perStore.flatMap((p) => p.used.map((c) => c.categoryId)),
+    );
+    const priceListIds = [
+      ...new Set(
+        perStore.flatMap((p) => {
+          const { promotionId, generalId } = priceIdsOf(p.schedule, today);
+          return [promotionId, generalId].filter((id) => id !== null);
+        }),
+      ),
+    ];
+    const products = allIds.length
+      ? await this.prisma.product.findMany({
+          where: { productId: { in: allIds } },
+          include: productInclude({
+            storeIds,
+            productListIds: listIds,
+            priceListIds,
+            category: { categoryId: { in: [...usedCategoryIds] } },
+            changedSettingsOnly: true,
+          }),
+        })
+      : [];
+    const productOf = new Map(products.map((p) => [p.productId, p]));
+    // 점포 × 메뉴마다 관계 줄 전체를 훑지 않게 상품마다 점포 번호로 한 번 묶는다
+    const settingsOf = new Map(
+      products.map((p) => [
+        p.productId,
+        groupBy(p.storeProductSettings, (x) => x.storeId),
+      ]),
+    );
+    const mappedOf = new Map(
+      products.map((p) => [
+        p.productId,
+        new Set(p.productStoreMappings.map((m) => m.storeId)),
+      ]),
+    );
+    const visibleOf = perStore.map(
+      ({ store, schedule, list, mapping, used, ids }) => {
+        const usedIds = new Set(used.map((c) => c.categoryId));
+        return ids.flatMap((id) => {
+          const row = productOf.get(id);
+          if (!row || row.bpCodeId !== store.bpCodeId) return [];
+          const product = catalogProductOf(row, {
+            storeId: store.storeId,
+            settings: settingsOf.get(id)?.get(store.storeId) ?? [],
+            isStoreMapped: !!mappedOf.get(id)?.has(store.storeId),
+            list,
+            mapping,
+            ...priceIdsOf(schedule, today),
+            isUsedCategory: (categoryId) => usedIds.has(categoryId),
+          });
+          return product.isVisible ? [product] : [];
+        });
+      },
+    );
+    const extraOf = await this.menuExtrasOf([
+      ...new Set(visibleOf.flat().map((p) => p.productId)),
+    ]);
+    perStore.forEach(({ store, used, uncategorizedIds }, i) => {
+      const menus = new Map(
+        visibleOf[i].map((p) => [p.productId, withExtras(p, extraOf)]),
+      );
+      result.set(store.storeId, {
+        sections: buildMenuSections(
+          used.map((c) => ({
+            categoryId: c.categoryId,
+            parentCategoryId: c.parentCategoryId,
+            name: c.name,
+            displayOrder: c.displayOrder,
+            productIds: c.categoryProducts.map((p) => p.productId),
+          })),
+          (id) => menus.get(id),
+        ),
+        uncategorized: uncategorizedIds.flatMap((id) => menus.get(id) ?? []),
+      });
+    });
+    return result;
   }
 
   /** 점포 메인 · 매장정보의 점포 값. 앱에 보이지 않는 점포는 null. */
@@ -368,8 +586,19 @@ export class StoreCatalogService {
   ): Promise<Map<number, CatalogMenu>> {
     const products = await this.productsOf(store, schedule, productIds, today);
     const visible = [...products.values()].filter((p) => p.isVisible);
+    const extraOf = await this.menuExtrasOf(visible.map((p) => p.productId));
+    return new Map(
+      visible.map((product) => [
+        product.productId,
+        withExtras(product, extraOf),
+      ]),
+    );
+  }
+
+  /** 메뉴 목록 · 상세에만 보일 값 — 설명 · 이미지 한 장 · 활성 뱃지 */
+  private async menuExtrasOf(productIds: number[]) {
     const extras = await this.prisma.product.findMany({
-      where: { productId: { in: visible.map((p) => p.productId) } },
+      where: { productId: { in: productIds } },
       select: {
         productId: true,
         description: true,
@@ -387,22 +616,7 @@ export class StoreCatalogService {
         },
       },
     });
-    const extraOf = new Map(extras.map((e) => [e.productId, e]));
-    return new Map(
-      visible.map((product) => {
-        const extra = extraOf.get(product.productId);
-        return [
-          product.productId,
-          {
-            ...product,
-            description: extra?.description ?? null,
-            image: extra?.productImageFiles[0] ?? null,
-            badges:
-              extra?.productBadgeMappings.map((m) => m.productBadge) ?? [],
-          },
-        ];
-      }),
-    );
+    return new Map(extras.map((e) => [e.productId, e]));
   }
 
   private async productsOf(
@@ -413,138 +627,31 @@ export class StoreCatalogService {
   ): Promise<Map<number, CatalogProduct>> {
     const { storeId, bpCodeId } = store;
     const list = schedule?.productList;
-    const isStandard = list?.isStandard ?? false;
-    const activeId = (
-      priceList:
-        | {
-            priceListId: number;
-            isDeleted: boolean;
-            startDate: Date | null;
-            endDate: Date | null;
-          }
-        | null
-        | undefined,
-    ) => {
-      if (!priceList || priceList.isDeleted) return null;
-      const { startDate, endDate } = priceList;
-      const started = !startDate || startDate <= today;
-      const ended = !!endDate && endDate < today;
-      return started && !ended ? priceList.priceListId : null;
-    };
-    const promotionId = activeId(schedule?.promotionPriceList);
-    const generalId = activeId(schedule?.generalPriceList);
-    const priceListIds = [promotionId, generalId].filter((id) => id !== null);
-
+    const ids = priceIdsOf(schedule, today);
     const products = await this.prisma.product.findMany({
       where: { bpCodeId, productId: { in: productIds } },
-      include: {
-        productStoreMappings: { where: { storeId } },
-        productListItems: {
-          where: { productListId: list?.productListId ?? 0 },
-        },
-        categoryProducts: {
-          where: { category: usedCategoryWhere(store, list) },
-        },
-        priceListItems: {
-          where: { priceListId: { in: priceListIds } },
-          include: {
-            priceListItemServicePrices: {
-              where: { serviceCode: SERVICE_CODE },
-            },
-          },
-        },
-        storeProductSettings: {
-          where: { storeId },
-          include: {
-            storeProductServiceSettings: {
-              where: { serviceCode: SERVICE_CODE },
-            },
-          },
-        },
-        // 연결 상품별 묶음은 픽업오더에서 쓰지 않는다 (MNU-06)
-        productOptionSets: {
-          where: { isActive: true, productComponentId: null },
-          orderBy: [{ displayOrder: 'asc' }, { productOptionSetId: 'asc' }],
-          include: {
-            productOptions: {
-              where: {
-                isActive: true,
-                optionProduct: { isActive: true, isDeleted: false },
-              },
-              orderBy: [{ displayOrder: 'asc' }, { productOptionId: 'asc' }],
-              include: { optionProduct: true },
-            },
-          },
-        },
-      },
+      include: productInclude({
+        storeIds: [storeId],
+        productListIds: [list?.productListId ?? 0],
+        priceListIds: [ids.promotionId, ids.generalId].filter(
+          (id) => id !== null,
+        ),
+        category: usedCategoryWhere(store, list),
+      }),
     });
-
     const mapping = list?.storeProductLists[0];
     return new Map(
-      products.map((product) => {
-        const settingOf = (productOptionId: number | null) => {
-          const setting = product.storeProductSettings.find(
-            (row) => row.productOptionId === productOptionId,
-          );
-          return {
-            isSoldOut: setting?.isSoldOut ?? false,
-            isOnSale: setting?.storeProductServiceSettings[0]?.isOnSale ?? true,
-          };
-        };
-        const own = settingOf(null);
-        const isMapped = isStandard
-          ? product.isAllStores || product.productStoreMappings.length > 0
-          : !!mapping && product.productListItems.length > 0;
-        const isCategorized =
-          (!isStandard && mapping?.isCategoryUsed === false) ||
-          product.categoryProducts.length > 0;
-        // 비어 있으면 다음 순위 가격, 0 은 무료다 (PL-33)
-        const priceOf = (id: number | null) => {
-          const item = product.priceListItems.find((i) => i.priceListId === id);
-          return (
-            item?.priceListItemServicePrices[0]?.priceAmount ??
-            item?.basePriceAmount
-          );
-        };
-        const promotion = priceOf(promotionId);
-        const listPrice = priceOf(generalId) ?? product.standardPriceAmount;
-        return [
-          product.productId,
-          {
-            productId: product.productId,
-            name: product.name,
-            isTaxFree: product.taxType !== 'TAXABLE',
-            priceAmount: promotion ?? listPrice,
-            // 프로모션이 더 비싸도 적용은 프로모션이다. 취소선은 더 쌀 때만 (SMN-04)
-            listPriceAmount:
-              promotion != null && promotion < listPrice ? listPrice : null,
-            isVisible:
-              product.isActive &&
-              !!list?.isActive &&
-              !list.isDeleted &&
-              isMapped &&
-              isCategorized &&
-              own.isOnSale,
-            isSoldOut: own.isSoldOut,
-            optionSets: product.productOptionSets.map((set) => ({
-              name: set.name,
-              isRequired: set.isRequired,
-              isMultiple: set.isMultiple,
-              options: set.productOptions
-                .filter((o) => settingOf(o.productOptionId).isOnSale)
-                .map((o) => ({
-                  productOptionId: o.productOptionId,
-                  name: o.optionProduct.name,
-                  extraPriceAmount: o.extraPriceAmount,
-                  maxQuantity: o.maxQuantity,
-                  defaultQuantity: o.defaultQuantity,
-                  isDefault: o.isDefault,
-                  isSoldOut: settingOf(o.productOptionId).isSoldOut,
-                })),
-            })),
-          },
-        ];
-      }),
+      products.map((product) => [
+        product.productId,
+        catalogProductOf(product, {
+          storeId,
+          list,
+          mapping,
+          ...ids,
+          // 분류는 쿼리가 이미 이 점포가 쓰는 것만 골랐다
+          isUsedCategory: () => true,
+        }),
+      ]),
     );
   }
 
@@ -555,6 +662,16 @@ export class StoreCatalogService {
   private isSubscribed(storeId: number): Promise<boolean> {
     void storeId;
     return Promise.resolve(true);
+  }
+
+  /** 구독한 점포만, 받은 순서대로 */
+  private async subscribedOf<T extends { storeId: number }>(
+    stores: T[],
+  ): Promise<T[]> {
+    const subscribed = await Promise.all(
+      stores.map((s) => this.isSubscribed(s.storeId)),
+    );
+    return stores.filter((_, i) => subscribed[i]);
   }
 }
 
@@ -592,6 +709,244 @@ async function findSchedule(
   );
 }
 type Schedule = Awaited<ReturnType<typeof findSchedule>>;
+type ScheduleList = NonNullable<Schedule>['productList'];
+
+/** 여러 점포의 findSchedule — 같은 규칙(기간 리스트 가운데 늦게 시작한 것, 없으면 기본)으로 점포마다 하나 */
+async function findSchedules(
+  prisma: PrismaService,
+  storeIds: number[],
+  today: Date,
+): Promise<Map<number, NonNullable<Schedule>>> {
+  const rows = await prisma.productListSchedule.findMany({
+    where: {
+      storeId: { in: storeIds },
+      OR: [
+        {
+          listRole: 'PERIOD',
+          startDate: { lte: today },
+          endDate: { gte: today },
+        },
+        { listRole: 'DEFAULT' },
+      ],
+    },
+    orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
+    include: {
+      productList: {
+        include: {
+          storeProductLists: { where: { storeId: { in: storeIds } } },
+        },
+      },
+      generalPriceList: true,
+      promotionPriceList: true,
+    },
+  });
+  const byStore = new Map<number, NonNullable<Schedule>>();
+  for (const role of ['PERIOD', 'DEFAULT'] as const)
+    for (const row of rows)
+      if (row.listRole === role && !byStore.has(row.storeId))
+        byStore.set(row.storeId, row);
+  return byStore;
+}
+
+/** 오늘 쓰는 프로모션 · 일반 가격 리스트 — 지워졌거나 기간 밖이면 null */
+function priceIdsOf(schedule: Schedule, today: Date) {
+  const activeId = (
+    priceList:
+      | {
+          priceListId: number;
+          isDeleted: boolean;
+          startDate: Date | null;
+          endDate: Date | null;
+        }
+      | null
+      | undefined,
+  ) => {
+    if (!priceList || priceList.isDeleted) return null;
+    const { startDate, endDate } = priceList;
+    const started = !startDate || startDate <= today;
+    const ended = !!endDate && endDate < today;
+    return started && !ended ? priceList.priceListId : null;
+  };
+  return {
+    promotionId: activeId(schedule?.promotionPriceList),
+    generalId: activeId(schedule?.generalPriceList),
+  };
+}
+
+/** 메뉴 값을 정할 때 읽는 상품 관계 — 점포 · 리스트 조건은 부르는 쪽이 넣는다(점포 하나 또는 여럿). */
+function productInclude(w: {
+  storeIds: number[];
+  productListIds: number[];
+  priceListIds: number[];
+  category: Prisma.CategoryWhereInput;
+  /** 기본값(품절 아님 · 판매)과 다른 설정 줄만 — 같은 줄은 결과를 바꾸지 않는다(묶음 읽기) */
+  changedSettingsOnly?: boolean;
+}) {
+  return {
+    productStoreMappings: { where: { storeId: { in: w.storeIds } } },
+    productListItems: { where: { productListId: { in: w.productListIds } } },
+    categoryProducts: { where: { category: w.category } },
+    priceListItems: {
+      where: { priceListId: { in: w.priceListIds } },
+      include: {
+        priceListItemServicePrices: { where: { serviceCode: SERVICE_CODE } },
+      },
+    },
+    storeProductSettings: {
+      where: {
+        storeId: { in: w.storeIds },
+        ...(w.changedSettingsOnly && {
+          OR: [
+            { isSoldOut: true },
+            {
+              storeProductServiceSettings: {
+                some: { serviceCode: SERVICE_CODE, isOnSale: false },
+              },
+            },
+          ],
+        }),
+      },
+      include: {
+        storeProductServiceSettings: { where: { serviceCode: SERVICE_CODE } },
+      },
+    },
+    // 연결 상품별 묶음은 픽업오더에서 쓰지 않는다 (MNU-06)
+    productOptionSets: {
+      where: { isActive: true, productComponentId: null },
+      orderBy: [{ displayOrder: 'asc' }, { productOptionSetId: 'asc' }],
+      include: {
+        productOptions: {
+          where: {
+            isActive: true,
+            optionProduct: { isActive: true, isDeleted: false },
+          },
+          orderBy: [{ displayOrder: 'asc' }, { productOptionId: 'asc' }],
+          include: { optionProduct: true },
+        },
+      },
+    },
+  } satisfies Prisma.ProductInclude;
+}
+type ProductRow = Prisma.ProductGetPayload<{
+  include: ReturnType<typeof productInclude>;
+}>;
+
+/**
+ * 한 점포에서의 메뉴 값 — 노출 조건 다섯 가지(SMN-01) · 가격 순위(SMN-04) · 품절 · 옵션.
+ * 관계 줄은 여러 점포 것이 섞여 올 수 있어 여기서 이 점포 것만 본다.
+ */
+function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const group = out.get(key);
+    if (group) group.push(row);
+    else out.set(key, [row]);
+  }
+  return out;
+}
+
+function catalogProductOf(
+  product: ProductRow,
+  ctx: {
+    storeId: number;
+    /** 이 점포의 설정 줄 · 매핑 여부를 미리 묶어 왔으면 그것을 쓴다(묶음 읽기) */
+    settings?: ProductRow['storeProductSettings'];
+    isStoreMapped?: boolean;
+    list: ScheduleList | undefined;
+    mapping: { isCategoryUsed: boolean } | undefined;
+    promotionId: number | null;
+    generalId: number | null;
+    isUsedCategory: (categoryId: number) => boolean;
+  },
+): CatalogProduct {
+  const { storeId, list, mapping } = ctx;
+  const isStandard = list?.isStandard ?? false;
+  const settings =
+    ctx.settings ??
+    product.storeProductSettings.filter((row) => row.storeId === storeId);
+  const settingOf = (productOptionId: number | null) => {
+    const setting = settings.find(
+      (row) => row.productOptionId === productOptionId,
+    );
+    return {
+      isSoldOut: setting?.isSoldOut ?? false,
+      isOnSale: setting?.storeProductServiceSettings[0]?.isOnSale ?? true,
+    };
+  };
+  const own = settingOf(null);
+  const isMapped = isStandard
+    ? product.isAllStores ||
+      (ctx.isStoreMapped ??
+        product.productStoreMappings.some((m) => m.storeId === storeId))
+    : !!mapping &&
+      product.productListItems.some(
+        (i) => i.productListId === list?.productListId,
+      );
+  const isCategorized =
+    (!isStandard && mapping?.isCategoryUsed === false) ||
+    product.categoryProducts.some((c) => ctx.isUsedCategory(c.categoryId));
+  // 비어 있으면 다음 순위 가격, 0 은 무료다 (PL-33)
+  const priceOf = (id: number | null) => {
+    const item = product.priceListItems.find((i) => i.priceListId === id);
+    return (
+      item?.priceListItemServicePrices[0]?.priceAmount ?? item?.basePriceAmount
+    );
+  };
+  const promotion = priceOf(ctx.promotionId);
+  const listPrice = priceOf(ctx.generalId) ?? product.standardPriceAmount;
+  return {
+    productId: product.productId,
+    name: product.name,
+    isTaxFree: product.taxType !== 'TAXABLE',
+    priceAmount: promotion ?? listPrice,
+    // 프로모션이 더 비싸도 적용은 프로모션이다. 취소선은 더 쌀 때만 (SMN-04)
+    listPriceAmount:
+      promotion != null && promotion < listPrice ? listPrice : null,
+    isVisible:
+      product.isActive &&
+      !!list?.isActive &&
+      !list.isDeleted &&
+      isMapped &&
+      isCategorized &&
+      own.isOnSale,
+    isSoldOut: own.isSoldOut,
+    optionSets: product.productOptionSets.map((set) => ({
+      name: set.name,
+      isRequired: set.isRequired,
+      isMultiple: set.isMultiple,
+      options: set.productOptions
+        .filter((o) => settingOf(o.productOptionId).isOnSale)
+        .map((o) => ({
+          productOptionId: o.productOptionId,
+          name: o.optionProduct.name,
+          extraPriceAmount: o.extraPriceAmount,
+          maxQuantity: o.maxQuantity,
+          defaultQuantity: o.defaultQuantity,
+          isDefault: o.isDefault,
+          isSoldOut: settingOf(o.productOptionId).isSoldOut,
+        })),
+    })),
+  };
+}
+
+type MenuExtra = {
+  description: string | null;
+  productImageFiles: CatalogFile[];
+  productBadgeMappings: { productBadge: { name: string; color: string } }[];
+};
+function withExtras(
+  product: CatalogProduct,
+  extraOf: Map<number, MenuExtra>,
+): CatalogMenu {
+  const extra = extraOf.get(product.productId);
+  return {
+    ...product,
+    description: extra?.description ?? null,
+    image: extra?.productImageFiles[0] ?? null,
+    badges: extra?.productBadgeMappings.map((m) => m.productBadge) ?? [],
+  };
+}
 
 /**
  * 점포가 쓰는 분류 — 노출 상품 리스트의 카테고리(표준이면 표준 카테고리)에서 활성이고 점포가 미사용으로 하지 않은 것.

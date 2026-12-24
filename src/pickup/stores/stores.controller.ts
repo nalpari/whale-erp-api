@@ -7,11 +7,20 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiTooManyRequestsResponse } from '@nestjs/swagger';
+import {
+  ApiHeader,
+  ApiOperation,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
 import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Public } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
+import {
+  DEV_CUSTOMER_HEADER,
+  PickupCustomer,
+} from '../customer/dev-customer.guard';
 import { PickupStoreCardsQueryDto } from './dto/pickup-store-cards.query.dto';
+import { PickupSearchQueryDto } from './dto/pickup-store-search.query.dto';
 import {
   PickupMenuDetailResponseDto,
   PickupStoreInfoResponseDto,
@@ -19,6 +28,7 @@ import {
   PickupStoreCardListResponseDto,
   PickupStoreListResponseDto,
   PickupStoreResponseDto,
+  PickupStoreSearchResponseDto,
 } from './dto/pickup-store.response.dto';
 import {
   MENU_NOT_FOUND,
@@ -26,7 +36,7 @@ import {
   StoresService,
 } from './stores.service';
 
-/** 한도를 넘었을 때의 문구만 바꾼다. */
+/** 한도를 넘었을 때의 문구만 바꾼다. 카드 · 검색이 같이 쓰되 경로마다 따로 센다. */
 @Injectable()
 export class StoreCardsThrottlerGuard extends ThrottlerGuard {
   protected getErrorMessage(): Promise<string> {
@@ -61,10 +71,32 @@ export class StoresController {
     return this.stores.cards(ids);
   }
 
+  // :storeId 보다 먼저 둔다. 전국 점포의 메뉴를 읽어 카드처럼 같은 IP 는 분당 120건까지(확정 아님) — 앱은 [검색하기]를 누를 때만 부른다
+  @ApiOperation({ summary: '점포 · 메뉴 검색 (픽업 API 3)' })
+  @ApiTooManyRequestsResponse({ description: '같은 IP 의 분당 한도(120건)' })
+  @UseGuards(StoreCardsThrottlerGuard)
+  @Throttle({ ip: { limit: 120, ttl: 60_000 } })
+  @SkipThrottle({ account: true })
+  @Get('search')
+  search(
+    @Query() { q }: PickupSearchQueryDto,
+  ): Promise<PickupStoreSearchResponseDto> {
+    return this.stores.search(q ?? '');
+  }
+
+  // 임시 고객 가드를 붙이지 않는다 — 비회원도 열고, 고객 번호를 받을 수 있을 때만 내 찜 여부를 본다
   @ApiOperation({ summary: '점포 메인 머리 (픽업 API 4)' })
+  @ApiHeader({
+    name: DEV_CUSTOMER_HEADER,
+    required: false,
+    description: '임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다',
+  })
   @Get(':storeId')
-  store(@Param('storeId') storeId: string): Promise<PickupStoreResponseDto> {
-    return this.stores.store(idOf(storeId, STORE_NOT_FOUND));
+  store(
+    @Param('storeId') storeId: string,
+    @PickupCustomer() customerId: number | null,
+  ): Promise<PickupStoreResponseDto> {
+    return this.stores.store(idOf(storeId, STORE_NOT_FOUND), customerId);
   }
 
   @ApiOperation({ summary: '점포 메인 메뉴 목록 (픽업 API 5)' })

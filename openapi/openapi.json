@@ -24397,6 +24397,42 @@
         ]
       }
     },
+    "/pickup/stores/search": {
+      "get": {
+        "operationId": "StoresController_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 50,
+              "example": "아메리카노",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreSearchResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "같은 IP 의 분당 한도(120건)"
+          }
+        },
+        "summary": "점포 · 메뉴 검색 (픽업 API 3)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
     "/pickup/stores/{storeId}": {
       "get": {
         "operationId": "StoresController_store",
@@ -24405,6 +24441,15 @@
             "name": "storeId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -24526,6 +24571,124 @@
         "summary": "메뉴 상세 (픽업 API 7)",
         "tags": [
           "Stores"
+        ]
+      }
+    },
+    "/pickup/me/favorites": {
+      "get": {
+        "operationId": "FavoritesController_list",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 50,
+              "example": "아메리카노",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupFavoriteListResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          }
+        },
+        "summary": "내 찜 목록 (픽업 API 8)",
+        "tags": [
+          "Favorites"
+        ]
+      }
+    },
+    "/pickup/me/favorites/{storeId}": {
+      "put": {
+        "operationId": "FavoritesController_add",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          },
+          "409": {
+            "description": "보이는 찜이 이미 100개"
+          }
+        },
+        "summary": "찜 넣기 (픽업 API 9)",
+        "tags": [
+          "Favorites"
+        ]
+      },
+      "delete": {
+        "operationId": "FavoritesController_remove",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          }
+        },
+        "summary": "찜 빼기 (픽업 API 10)",
+        "tags": [
+          "Favorites"
         ]
       }
     },
@@ -51067,6 +51230,100 @@
           "total"
         ]
       },
+      "PickupSearchMenuDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "priceAmount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "priceAmount"
+        ]
+      },
+      "PickupMenuStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "description": "위도 — 비면 거리를 셀 수 없다"
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "favoriteCount": {
+            "type": "number",
+            "description": "찜 수"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수(전체 기간)"
+          },
+          "menu": {
+            "$ref": "#/components/schemas/PickupSearchMenuDto"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "latitude",
+          "longitude",
+          "isOpen",
+          "favoriteCount",
+          "orderCount",
+          "menu"
+        ]
+      },
+      "PickupMenuStoreListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuStoreDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "PickupStoreSearchResponseDto": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "$ref": "#/components/schemas/PickupStoreListResponseDto"
+          },
+          "menuStores": {
+            "$ref": "#/components/schemas/PickupMenuStoreListDto"
+          }
+        },
+        "required": [
+          "stores",
+          "menuStores"
+        ]
+      },
       "PickupStoreNoticeDto": {
         "type": "object",
         "properties": {
@@ -51635,6 +51892,72 @@
           "isSoldOut",
           "isOpen",
           "optionSets"
+        ]
+      },
+      "PickupFavoriteDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "description": "위도 — 비면 거리를 셀 수 없다"
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "favoriteCount": {
+            "type": "number",
+            "description": "찜 수"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수(전체 기간)"
+          },
+          "favoritedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "찜한 시각 — 최근 찜한 순 정렬에 쓴다 (FAV-10)"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "latitude",
+          "longitude",
+          "isOpen",
+          "favoriteCount",
+          "orderCount",
+          "favoritedAt"
+        ]
+      },
+      "PickupFavoriteListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupFavoriteDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
         ]
       },
       "AddressSearchRequestDto": {

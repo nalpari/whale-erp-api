@@ -1,19 +1,19 @@
 ---
 type: Service
 title: Pickup store screens
-description: 픽업오더 고객 앱의 홈 목록 · 카드 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 찜 표, 주소 검색 요청 제한.
-tags: [pickup, stores, catalog, menus, addresses, public]
+description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 임시 고객 가드). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
+tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-23T08:30:26Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
     title: StoresController — /pickup/stores 경로
-    last_modified: 2026-12-23T08:30:26Z
+    last_modified: 2026-12-24T02:09:55Z
   - id: stores-service
     resource: ../../src/pickup/stores/stores.service.ts
-    title: StoresService — 영업중 · 찜 수 · 주문수 · 이미지 주소
-    last_modified: 2026-12-23T08:30:26Z
+    title: StoresService — 영업중 · 찜 수 · 주문수 · 이미지 주소 · 검색
+    last_modified: 2026-12-24T02:09:55Z
   - id: store-open
     resource: ../../src/pickup/stores/store-open.ts
     title: isOpenForBusiness — 화면의 영업중
@@ -21,7 +21,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-23T08:30:26Z
+    last_modified: 2026-12-24T02:09:55Z
   - id: menu-sections
     resource: ../../src/pickup/catalog/menu-sections.ts
     title: 메뉴 목록 순서
@@ -38,6 +38,14 @@ sources:
     resource: ../../src/pickup/addresses/addresses.controller.ts
     title: AddressesController — /pickup/addresses 와 요청 제한
     last_modified: 2026-12-23T08:10:15Z
+  - id: favorites-service
+    resource: ../../src/pickup/favorites/favorites.service.ts
+    title: FavoritesService — 내 찜 목록 · 넣기 · 빼기, 100개 제한
+    last_modified: 2026-12-24T02:09:55Z
+  - id: dev-customer-guard
+    resource: ../../src/pickup/customer/dev-customer.guard.ts
+    title: DevCustomerGuard — 임시 고객 가드
+    last_modified: 2026-12-24T02:09:55Z
   - id: favorites-migration
     resource: ../../prisma/migrations/20261223150000_team3_pickup_store_favorites/migration.sql
     title: 점포 찜 표
@@ -53,13 +61,17 @@ sources:
 |---|---|---|
 | 1 | `GET /pickup/stores` | `{ items, total }` — 앱에 보이는 점포 전체(점포 번호 순서, 쪽을 나누지 않아 total 은 items 수): 점포명 · 좌표 · 영업중 · 찜 수 · 픽업완료 주문수. 거리 · 5km · 정렬은 앱이 한다(고객 위치를 보내지 않는다, MBR-46) |
 | 2 | `GET /pickup/stores/cards?ids=1,2,…` | `{ items, total }` — 받은 순서대로 카드의 나머지: 대표 이미지(없으면 서브 첫 장) 썸네일 · 도로명주소(상세 뺌) · 점포 메인에서 먼저 보이는 메뉴 이름 3개. 20곳까지, 같은 번호는 한 번(`?ids=1&ids=2` 꼴도 받는다), 보이지 않는 점포는 404 대신 뺀다. 같은 IP 는 분당 120건(확정 아님, `StoreCardsThrottlerGuard`) |
-| 4 | `GET /pickup/stores/:storeId` | 점포명 · 소개 · 오늘의 공지 · 사진(대표 → 서브 순서, 원본 주소) · 영업중 · 픽업완료 주문수 · 찜 수 · 내 찜(지금은 늘 false) |
+| 3 | `GET /pickup/stores/search?q=` | `{ stores, menuStores }`(둘 다 `{ items, total }`) — [매장] 점포명에 검색어가 든 점포, [메뉴] 메뉴명에 검색어가 든 노출 메뉴를 파는 점포마다 한 줄 + 대표 메뉴 `menu: { name, priceAmount }`. 줄은 1번과 같은 값이고 사진 · 주소는 2번으로 받는다. 대소문자 무시 포함 검색(`%` · `_` · `\` 는 글자 그대로), 앞뒤 공백을 지운 검색어가 비면 빈 결과, 다듬은 뒤 50자를 넘거나 NUL 문자가 있으면 400. 같은 IP 분당 120건(확정 아님) |
+| 4 | `GET /pickup/stores/:storeId` | 점포명 · 소개 · 오늘의 공지 · 사진(대표 → 서브 순서, 원본 주소) · 영업중 · 픽업완료 주문수 · 찜 수 · 내 찜(임시 고객 가드가 받는 고객이면 그 고객의 찜, 아니면 false — 401 을 주지 않는다) |
 | 5 | `GET /pickup/stores/:storeId/menus` | 1단계 분류(탭)마다 바로 배정한 메뉴 → 2단계 분류 묶음. 메뉴 줄은 썸네일 주소 · 설명 · 적용 가격 · 판매가 · 품절 · 뱃지 |
 | 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
 | 7 | `GET /pickup/stores/:storeId/menus/:productId` | 메뉴 줄 값 + 원본 이미지 주소 · 옵션 SET(필수 · 다중 · 기본 선택 · 기본 수량 · 품절) · 영업중 |
+| 8 | `GET /pickup/me/favorites?q=` | `{ items, total }` — 보이는 내 찜 전체(숨긴 찜이 다시 보이면 100개를 넘을 수 있다), 최근 찜한 순. 줄은 1번 값 + `favoritedAt`. 검색어가 있으면 점포명이나 그 점포의 노출 메뉴명에 든 찜만(FAV-17), 다듬은 뒤 50자를 넘거나 NUL 문자가 있으면 400. 아래 「즐겨찾기」 |
+| 9 | `PUT /pickup/me/favorites/:storeId` | 찜 넣기 204. 이미 있으면(숨긴 찜이어도) 204, 보이지 않는 점포 404, 보이는 찜이 100개면 409 |
+| 10 | `DELETE /pickup/me/favorites/:storeId` | 찜 빼기 204. 없어도 · 숨긴 점포여도 204 |
 | 11 | `POST /pickup/addresses/search` `{ keyword, page }` · `POST /pickup/addresses/coordinates` `{ roadAddress, jibunAddress }` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 조회라 200. 아래 「주소 검색」 |
 
-`cards` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 「cards」가 점포 번호로 잡혀 404 다.
+`cards` · `search` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 점포 번호로 잡혀 404 다. 8 ~ 10 만 `@Public()` 에 임시 고객 가드를 더 건다.
 
 # 알아 둘 것
 
@@ -69,9 +81,13 @@ sources:
 - **주문수 · 찜 수는 `StoresService.countsOf` 하나가 센다.** 주문수는 전체 기간의 `PICKED_UP` 만이다(취소 · 진행 중 제외). 홈 목록과 점포 메인이 같은 함수를 쓴다.
   요청마다 `groupBy` 로 센다 — 목록이 200ms 를 넘으면 점포별 칸으로 쌓는다(`ponytail:` 표시).[^stores-service]
 - **카드의 메뉴 이름은 점포 메인 메뉴 목록에서 뽑는다.** `findMenus` 결과를 `menusInOrder`(1단계마다 바로 배정 → 2단계 묶음 → 분류 없는 메뉴, 같은 메뉴는 처음 자리만)로 펴서 앞 3개다. 점포 메인 이미지 서명도 같은 함수로 한 번씩만 한다.[^menu-sections]
-  점포마다 `findMenus` 를 부르되 4곳씩 읽는다 — 요청 하나가 모든 모듈이 함께 쓰는 DB 연결 풀을 여럿 잡지 않게 한다.
-  점포 500곳 × 메뉴 100개 시드에서 카드 20곳이 로컬 단건 약 100ms, 동시 10건이면 건마다 약 1초다. 더 줄이려면 점포 묶음으로 읽는 함수로 바꾼다(`ponytail:` 표시).
-  로그인 없이 열리는 경로라 같은 IP 는 분당 120건까지다. 통신사 망은 여러 고객이 IP 하나를 함께 써서 주소 검색(30건)보다 넉넉히 잡는다. 확정한 값이 아니다.
+- **카드 · 검색은 `findMenusOfStores` 로 점포 여러 곳의 메뉴를 한 번에 읽는다.** 스케줄 · 분류 · 상품 리스트 · 상품(가격 · 품절 · 판매 · 매핑 포함) · 설명 · 이미지 · 뱃지를 점포 수와 상관없이 한 번씩 읽고,
+  노출 · 가격 계산은 `findMenus` 와 같은 `catalogProductOf` · `buildMenuSections` 를 지난다. e2e 가 점포마다 `findMenus` 와 결과가 같은지 비교한다.
+  상품마다 설정 · 매핑 줄을 점포 번호로 한 번 묶어 점포 × 메뉴마다 훑지 않고, 설정 줄은 기본값(품절 아님 · 판매)과 다른 것만 읽는다 — 같은 줄은 결과를 바꾸지 않는다. `productIds`(검색)를 주면 분류 · 리스트 줄도 그 메뉴로 좁혀 읽는다.
+  점포 500곳 × 메뉴 100개 시드에서 카드 20곳이 동시 10건 건마다 약 250 ~ 300ms, 전국 메뉴 검색이 약 300ms 다(점포마다 읽으면 약 12초). BP 한 곳에 점포 500곳이 몰리고 한 글자 검색어가 메뉴 대부분에 맞으면 동시 10건 건마다 약 460 ~ 510ms 다.[^store-catalog]
+  로그인 없이 열리는 경로라 같은 IP 는 경로마다 분당 120건까지다. 통신사 망은 여러 고객이 IP 하나를 함께 써서 주소 검색(30건)보다 넉넉히 잡는다. 확정한 값이 아니다.
+- **검색은 메뉴명이 맞는 상품을 DB 에서 먼저 거른다.** 그 상품의 BP 점포만 묶음 함수로 계산하고 맞은 노출 메뉴가 있는 점포만 남긴다.
+  대표 메뉴는 맞은 메뉴 가운데 이름이 검색어와 똑같은 것(대소문자 무시)이다. 똑같은 것이 둘 이상이면 그중 점포 메인에서 앞의 것, 없으면 맞은 메뉴 가운데 점포 메인에서 앞의 것이다(F-STRSCH).[^stores-service]
 - **메뉴 상세는 담기 전 확인과 같은 함수를 지난다.** 노출 · 가격 · 품절 · 옵션은 `StoreCatalogService.findProducts` 와 같은 `productsOf` 다.
   주문 쪽 결과를 바꾸지 않으려고 설명 · 이미지 · 뱃지는 노출된 메뉴에만 따로 한 번 읽는다.[^store-catalog]
 - **온도(HOT · ICE)는 따로 칸이 없다.** 사업자가 상품 뱃지로 붙이면 다른 뱃지와 똑같이 `badges` 로 나간다(MNU-01).
@@ -83,8 +99,7 @@ sources:
 - **이미지 주소는 300초 서명 주소다.** 서명이 실패하거나 저장소 설정이 없으면 null 이고 앱은 기본 그림을 보인다. 실패는 요청마다 warn 한 줄이다. 운영에서 저장소 설정이 없으면 기동 때 warn 을 한 번 남긴다.
 - **점포 전화번호는 DB 에 숫자만 있다.** 관리자 웹처럼 하이픈을 넣어 보이는 것은 앱이 한다(SIF-04).
 - **픽업오더 구독은 `isSubscribed` 하나가 본다.** 구독 표가 없어 지금은 모두 참이다. 표가 생기면 이 함수만 바꾼다 — 주문의 `findStore` 도 같이 따른다.
-- **찜 수는 `pickup_store_favorites` 를 바로 센다.** 표만 먼저 만들었고 넣고 빼는 API 는 고객 인증과 함께 붙인다. `customer_id` 에는
-  외래키가 없다(고객 표가 아직 없다).[^favorites-migration]
+- **찜 수는 `pickup_store_favorites` 를 바로 센다.** `customer_id` 에는 외래키가 없다(고객 표가 아직 없다).[^favorites-migration]
 
 # 운영 스위치
 
@@ -106,9 +121,13 @@ sources:
   `PickupModule` 에 따로 등록하지 않는다. IP 는 `TRUST_PROXY` 가 믿을 때만 앞단이 넘긴 실제 IP 다 — 아니면 모든 고객이 한 칸을 나눠 쓴다.[^addresses-controller]
   하루 전체 사용 상한은 없다. 운영에서 열기 전에 카카오 한도를 확인하고 정한다(미정).
 
-# 아직 없는 것
+# 즐겨찾기
 
-- 검색 · 찜 넣기/빼기(픽업 API 3 · 8 ~ 10), 고객 인증과 내 찜 여부.
+- **고객은 임시 고객 가드로 받는다.** 고객 표 · 고객 인증이 생기기 전까지 `APP_ENV` 가 `local` · `dev` · `test` 로 분명히 적혀 있고 운영(`isProduction`)이 아닐 때만
+  헤더 `X-Pickup-Dev-Customer` 의 번호(1 ~ 2147483647)를 고객 번호로 받는다. 그 밖은 8 ~ 10 이 401 「로그인이 필요합니다.」다. 고객 인증이 들어오면 임시 가드는 바로 떼고, 8 ~ 10 은 `@Public()` 을 떼어 고객 인증으로, 4 는 토큰이 있을 때만 읽는 장치로 바꾼다(전역 인증 가드는 `@Public()` 경로에서 토큰을 읽지 않는다).[^dev-customer-guard]
+- **숨긴 찜(FAV-05)은 지우지 않는다.** 앱에 보이지 않게 된 점포의 찜은 목록과 100개 개수에서 빠지고, 다시 보이면 돌아온다. 빼기는 노출을 보지 않아 숨긴 찜도 뺀다.
+- **100개 제한은 보이는 찜만 센다.** 넣기는 고객마다 `pg_advisory_xact_lock` 으로 잠근 트랜잭션에서 이미 있는지 먼저 보고(있으면 개수와 상관없이 204), 그다음 점포 노출과 개수를 같은 연결로 한 번에 읽는다.
+  숨긴 찜이 다시 보여 100개를 넘으면 그대로 두고 새로 넣기만 막는다.[^favorites-service]
 
 [^stores-controller]: StoresController
 [^stores-service]: StoresService
@@ -117,5 +136,7 @@ sources:
 [^menu-sections]: 메뉴 목록 순서
 [^api-switch]: 운영 스위치 PICKUP_API_ENABLED
 [^favorites-migration]: 점포 찜 표
+[^favorites-service]: FavoritesService
+[^dev-customer-guard]: DevCustomerGuard
 [^address-search]: AddressSearchService
 [^addresses-controller]: AddressesController — /pickup/addresses 와 요청 제한
