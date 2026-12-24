@@ -24762,6 +24762,330 @@
         ]
       }
     },
+    "/pickup/me/cart": {
+      "get": {
+        "description": "앱에 보이지 않는 점포 · 지워진 메뉴 · 운영을 멈춘 옵션을 정리하고 notices 로 알린다. 품절 · 주문받기 · 가격은 보지 않는다.",
+        "operationId": "CartsController_open",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          }
+        },
+        "summary": "장바구니 열기",
+        "tags": [
+          "Carts"
+        ]
+      },
+      "put": {
+        "description": "기기 장바구니가 비었으면 서버 장바구니를 그대로 쓴다. 둘 다 있으면 기기 장바구니로 바꾸고 CART_REPLACED 를 알린다.",
+        "operationId": "CartsController_replace",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          }
+        },
+        "summary": "로그인 때 기기 장바구니 옮기기",
+        "tags": [
+          "Carts"
+        ]
+      }
+    },
+    "/pickup/me/cart/items": {
+      "post": {
+        "operationId": "CartsController_add",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCartItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          },
+          "404": {
+            "description": "STORE_NOT_FOUND — 앱에 보이지 않는 점포"
+          },
+          "409": {
+            "description": "CART_OTHER_STORE(cartStoreId) · CART_FULL · STORE_NOT_OPEN · LINE_NOT_ORDERABLE(issues)"
+          }
+        },
+        "summary": "담기",
+        "tags": [
+          "Carts"
+        ]
+      }
+    },
+    "/pickup/me/cart/items/{cartItemId}": {
+      "patch": {
+        "operationId": "CartsController_changeQuantity",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cartItemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCartQuantityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          },
+          "404": {
+            "description": "CART_ITEM_NOT_FOUND"
+          }
+        },
+        "summary": "수량 바꾸기",
+        "tags": [
+          "Carts"
+        ]
+      },
+      "delete": {
+        "operationId": "CartsController_remove",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cartItemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          },
+          "404": {
+            "description": "CART_ITEM_NOT_FOUND"
+          }
+        },
+        "summary": "지우기",
+        "tags": [
+          "Carts"
+        ]
+      }
+    },
+    "/pickup/me/cart/items/{cartItemId}/options": {
+      "put": {
+        "description": "바꾼 결과가 다른 줄과 같으면 그 줄을 이 줄에 합친다.",
+        "operationId": "CartsController_changeOptions",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cartItemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCartOptionsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          },
+          "404": {
+            "description": "CART_ITEM_NOT_FOUND · STORE_NOT_FOUND"
+          },
+          "409": {
+            "description": "LINE_NOT_ORDERABLE(issues)"
+          }
+        },
+        "summary": "옵션 바꾸기",
+        "tags": [
+          "Carts"
+        ]
+      }
+    },
+    "/pickup/cart/check": {
+      "post": {
+        "description": "회원 장바구니를 열 때와 같은 정리를 한 줄을 준다. 아무것도 저장하지 않는다.",
+        "operationId": "GuestCartController_check",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CartDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "비회원 장바구니 확인",
+        "tags": [
+          "GuestCart"
+        ]
+      }
+    },
     "/pickup/pos/auth/erp-login": {
       "post": {
         "operationId": "PosAuthController_erpLogin",
@@ -52189,6 +52513,327 @@
         "required": [
           "latitude",
           "longitude"
+        ]
+      },
+      "CartOptionDto": {
+        "type": "object",
+        "properties": {
+          "productOptionId": {
+            "type": "number"
+          },
+          "optionName": {
+            "type": "string",
+            "description": "지금 이름. 판매를 멈춘 옵션이면 담을 때의 이름"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "addedAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "이 옵션이 메뉴 1개에 더하는 금액(원, MNU-05). 셈할 수 없으면 null"
+          }
+        },
+        "required": [
+          "productOptionId",
+          "optionName",
+          "quantity",
+          "addedAmount"
+        ]
+      },
+      "CartLineDto": {
+        "type": "object",
+        "properties": {
+          "cartItemId": {
+            "type": "number",
+            "nullable": true,
+            "description": "회원 장바구니의 줄 ID — 비회원 확인에서는 null"
+          },
+          "productId": {
+            "type": "number"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "지금 적용 가격(원)"
+          },
+          "listPriceAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "할인가가 있을 때 취소선으로 보일 판매가(원). 없으면 null"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartOptionDto"
+            }
+          },
+          "lineAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "(가격 + 옵션 금액) × 수량. 걸린 것이 있으면 null"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "OPTION_UNAVAILABLE",
+                "OPTION_INVALID"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cartItemId",
+          "productId",
+          "productName",
+          "quantity",
+          "priceAmount",
+          "listPriceAmount",
+          "options",
+          "lineAmount",
+          "issues"
+        ]
+      },
+      "CartNoticeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "PRODUCT_REMOVED",
+              "STORE_UNAVAILABLE",
+              "OPTION_REMOVED",
+              "QUANTITY_CAPPED",
+              "CART_REPLACED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "앱이 그대로 보일 문구. 여러 줄이면 줄바꿈으로 잇는다"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "CartDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number",
+            "nullable": true,
+            "description": "비었으면 null"
+          },
+          "lines": {
+            "description": "최근 담은 줄이 위",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartLineDto"
+            }
+          },
+          "totalAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "줄 금액 합계(원). 셈할 수 없는 줄이 있으면 null"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartNoticeDto"
+            }
+          }
+        },
+        "required": [
+          "storeId",
+          "lines",
+          "totalAmount",
+          "notices"
+        ]
+      },
+      "DeviceCartOptionDto": {
+        "type": "object",
+        "properties": {
+          "optionName": {
+            "type": "string",
+            "description": "담을 때의 옵션명 — 지운 옵션을 알릴 때만 쓴다",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "productOptionId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "number",
+            "description": "옵션 수량 — 수량을 정하지 않는 옵션은 1. 옵션마다의 최대 수량은 서비스가 메뉴 값으로 본다",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "optionName",
+          "productOptionId",
+          "quantity"
+        ]
+      },
+      "DeviceCartLineDto": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "uniqueItems": true,
+            "maxItems": 50,
+            "description": "같은 productOptionId 는 한 번만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceCartOptionDto"
+            }
+          },
+          "productId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "productName": {
+            "type": "string",
+            "description": "담을 때의 메뉴명 — 뺀 메뉴를 알릴 때만 쓴다",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "quantity": {
+            "type": "number",
+            "description": "1~20",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "options",
+          "productId",
+          "productName",
+          "quantity"
+        ]
+      },
+      "DeviceCartDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceCartLineDto"
+            }
+          },
+          "storeId": {
+            "type": "number",
+            "nullable": true,
+            "description": "줄이 있으면 필수. 빈 장바구니는 null 이어도 된다",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "lines",
+          "storeId"
+        ]
+      },
+      "CartOptionInputDto": {
+        "type": "object",
+        "properties": {
+          "productOptionId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "number",
+            "description": "옵션 수량 — 수량을 정하지 않는 옵션은 1. 옵션마다의 최대 수량은 서비스가 메뉴 값으로 본다",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "productOptionId",
+          "quantity"
+        ]
+      },
+      "AddCartItemDto": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "uniqueItems": true,
+            "maxItems": 50,
+            "description": "같은 productOptionId 는 한 번만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartOptionInputDto"
+            }
+          },
+          "storeId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "productId": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "number",
+            "description": "1~20",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "replaceOtherStore": {
+            "type": "boolean",
+            "description": "다른 점포 메뉴가 장바구니에 있을 때 앞의 메뉴를 모두 지운 뒤 넣는다 — 409 CART_OTHER_STORE 뒤 고객이 [담기]를 누르면 true 로 다시 보낸다"
+          }
+        },
+        "required": [
+          "options",
+          "storeId",
+          "productId",
+          "quantity"
+        ]
+      },
+      "ChangeCartQuantityDto": {
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "description": "1~20",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "quantity"
+        ]
+      },
+      "ChangeCartOptionsDto": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "uniqueItems": true,
+            "maxItems": 50,
+            "description": "같은 productOptionId 는 한 번만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartOptionInputDto"
+            }
+          }
+        },
+        "required": [
+          "options"
         ]
       },
       "PosErpLoginDto": {

@@ -58,7 +58,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Staff app versions](/api/staff-app-versions.md) - 직원 앱의 최소 · 최신 버전(안드로이드 · 아이폰 따로): 로그인 없는 GET /public-staff-app-versions, 배포 없이 SQL 로 바꾸는 법과 최소 버전을 올리기 전 확인할 것.
 * [Pickup store screens](/api/pickup-stores.md) - 픽업오더 고객 앱의 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 API(/pickup/stores, 로그인 없음), 영업중 1분 기준, 운영에서 /pickup 을 막는 PICKUP_API_ENABLED, 찜 표.
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
-* [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니, 담기 · 합치기(20개 · 20줄 · 한 점포) · 고치기, 열 때 되돌아오지 않는 변경만 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인과 같은 트랜잭션에서 비우기, 7일 보관(pickup-cart-purge). 경로는 아직 없다.
+* [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니, 담기 · 합치기(20개 · 20줄 · 한 점포) · 고치기, 열 때 되돌아오지 않는 변경만 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인과 같은 트랜잭션에서 비우기, 7일 보관(pickup-cart-purge). 경로 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
 

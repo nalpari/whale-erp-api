@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto';
 import { HttpException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { CartsService } from '../src/pickup/carts/carts.service';
 import type {
@@ -12,7 +14,7 @@ import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
 
 // 담기 · 합치기는 메뉴 값을 1팀 표에서 읽고, 같은 회원의 동시 담기는 잠금으로 차례를 지켜야 해 진짜 PostgreSQL 로 돌린다.
 describe('픽업 장바구니 (e2e, DB)', () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let prisma: PrismaService;
   let service: CartsService;
   let bpCodeId: number;
@@ -721,6 +723,215 @@ describe('픽업 장바구니 (e2e, DB)', () => {
         notices: [{ code: 'OPTION_REMOVED' }],
       });
       expect(await cartRow()).toBeNull();
+    });
+  });
+
+  describe('경로 (HTTP)', () => {
+    const http = () => request(app.getHttpServer());
+    const me = (
+      method: 'get' | 'put' | 'post' | 'patch' | 'delete',
+      path: string,
+    ) =>
+      http()
+        [method](`/pickup/me/cart${path}`)
+        .set('X-Pickup-Dev-Customer', String(customerId));
+    const coffeeBody = (data: object = {}) => ({
+      storeId,
+      productId: coffee,
+      quantity: 2,
+      options: [{ productOptionId: shot, quantity: 3 }],
+      ...data,
+    });
+
+    it('고객 번호가 없으면 401 이다', async () => {
+      await http().get('/pickup/me/cart').expect(401);
+      await http().post('/pickup/me/cart/items').send(coffeeBody()).expect(401);
+    });
+
+    it('담고 열고 수량 · 옵션을 바꾸고 지운다', async () => {
+      const added = await me('post', '/items').send(coffeeBody()).expect(200);
+      const cartItemId = (added.body as { lines: { cartItemId: number }[] })
+        .lines[0].cartItemId;
+      expect(added.body).toMatchObject({ storeId, totalAmount: 10000 });
+      expect((await me('get', '').expect(200)).body).toEqual(added.body);
+
+      expect(
+        (
+          await me('patch', `/items/${cartItemId}`)
+            .send({ quantity: 3 })
+            .expect(200)
+        ).body,
+      ).toMatchObject({ lines: [{ quantity: 3, lineAmount: 15000 }] });
+      expect(
+        (
+          await me('put', `/items/${cartItemId}/options`)
+            .send({ options: [] })
+            .expect(200)
+        ).body,
+      ).toMatchObject({ lines: [{ options: [], lineAmount: 12000 }] });
+      expect(
+        (await me('delete', `/items/${cartItemId}`).expect(200)).body,
+      ).toMatchObject({
+        storeId: null,
+        lines: [],
+      });
+    });
+
+    it('다른 점포 메뉴가 있으면 409 와 장바구니 점포를 주고, replaceOtherStore 로 바꾼다', async () => {
+      await me('post', '/items').send(coffeeBody()).expect(200);
+      const other = coffeeBody({
+        storeId: otherStoreId,
+        productId: milk,
+        options: [],
+      });
+      expect(
+        (await me('post', '/items').send(other).expect(409)).body,
+      ).toMatchObject({
+        code: 'CART_OTHER_STORE',
+        cartStoreId: storeId,
+      });
+      expect(
+        (
+          await me('post', '/items')
+            .send({ ...other, replaceOtherStore: true })
+            .expect(200)
+        ).body,
+      ).toMatchObject({ storeId: otherStoreId });
+    });
+
+    it.each([
+      ['수량 0', () => coffeeBody({ quantity: 0 })],
+      ['수량 21', () => coffeeBody({ quantity: 21 })],
+      [
+        '같은 옵션 두 번',
+        () =>
+          coffeeBody({
+            options: [
+              { productOptionId: shot, quantity: 1 },
+              { productOptionId: shot, quantity: 2 },
+            ],
+          }),
+      ],
+      [
+        '옵션 수량 0',
+        () => coffeeBody({ options: [{ productOptionId: shot, quantity: 0 }] }),
+      ],
+      ['모르는 칸', () => coffeeBody({ price: 100 })],
+      ['옵션 없음', () => ({ storeId, productId: coffee, quantity: 1 })],
+    ])('담기 요청이 틀리면 400 이다 — %s', async (_, body) => {
+      // 본문은 준비가 끝난 뒤 만든다 — 표를 만들 때는 점포 · 메뉴 번호가 아직 0 이다
+      await me('post', '/items').send(body()).expect(400);
+      expect(await cartRow()).toBeNull();
+    });
+
+    it('빈 기기 장바구니는 점포 없이 보내도 되고, 서버 장바구니를 그대로 쓴다', async () => {
+      await add(line(coffee));
+      expect(
+        (await me('put', '').send({ storeId: null, lines: [] }).expect(200))
+          .body,
+      ).toMatchObject({ storeId, lines: [{ productId: coffee }], notices: [] });
+      expect(
+        (
+          await http()
+            .post('/pickup/cart/check')
+            .send({ storeId: null, lines: [] })
+            .expect(200)
+        ).body,
+      ).toEqual({ storeId: null, lines: [], totalAmount: null, notices: [] });
+      await me('put', '').send({ storeId: 'abc', lines: [] }).expect(400);
+      await me('put', '').send({ lines: [] }).expect(400);
+      await me('put', '')
+        .send({
+          storeId: null,
+          lines: [
+            { productId: milk, productName: '우유', quantity: 1, options: [] },
+          ],
+        })
+        .expect(400);
+    });
+
+    it('배열 안에 배열을 보내면 400 이다', async () => {
+      await me('post', '/items')
+        .send(
+          coffeeBody({ options: [[{ productOptionId: shot, quantity: 1 }]] }),
+        )
+        .expect(400);
+      await http()
+        .post('/pickup/cart/check')
+        .send({ storeId, lines: [[]] })
+        .expect(400);
+      await me('put', '')
+        .send({ storeId, lines: [[]] })
+        .expect(400);
+    });
+
+    it('옵션 바꾸기 · 기기 줄 이름이 틀리면 400 이다', async () => {
+      const { lines } = await add(line(coffee));
+      const id = lines[0].cartItemId!;
+      await me('put', `/items/${id}/options`)
+        .send({
+          options: [
+            { productOptionId: shot, quantity: 1 },
+            { productOptionId: shot, quantity: 2 },
+          ],
+        })
+        .expect(400);
+      await me('put', `/items/${id}/options`)
+        .send({ options: [{ productOptionId: shot, quantity: 0 }] })
+        .expect(400);
+      await me('put', '')
+        .send({
+          storeId,
+          lines: [
+            {
+              productId: milk,
+              productName: '우\u0000유',
+              quantity: 1,
+              options: [],
+            },
+          ],
+        })
+        .expect(400);
+      await me('delete', '/items/abc').expect(404);
+    });
+
+    it('줄 번호가 숫자가 아니면 404, 수량 범위 밖이면 400 이다', async () => {
+      await me('patch', '/items/abc').send({ quantity: 1 }).expect(404);
+      await me('patch', '/items/1').send({ quantity: 21 }).expect(400);
+    });
+
+    it('기기 장바구니는 21줄이면 400 이고, 비회원 확인은 로그인 없이 저장하지 않고 준다', async () => {
+      const deviceLine = (quantity: number) => ({
+        productId: milk,
+        productName: '우유',
+        quantity,
+        options: [],
+      });
+      await me('put', '')
+        .send({
+          storeId,
+          lines: Array.from({ length: 21 }, () => deviceLine(1)),
+        })
+        .expect(400);
+      const checked = await http()
+        .post('/pickup/cart/check')
+        .send({ storeId, lines: [deviceLine(2)] })
+        .expect(200);
+      expect(checked.body).toMatchObject({
+        storeId,
+        lines: [
+          { cartItemId: null, productId: milk, quantity: 2, lineAmount: 6000 },
+        ],
+        notices: [],
+      });
+      expect(await cartRow()).toBeNull();
+      expect(
+        (
+          await me('put', '')
+            .send({ storeId, lines: [deviceLine(2)] })
+            .expect(200)
+        ).body,
+      ).toMatchObject({ storeId, lines: [{ productId: milk }], notices: [] });
     });
   });
 });
