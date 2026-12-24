@@ -11,7 +11,11 @@ import type {
   PickupStoreCardListResponseDto,
   PickupStoreListResponseDto,
   PickupStoreResponseDto,
+  PickupStoreSearchResponseDto,
 } from '../src/pickup/stores/dto/pickup-store.response.dto';
+import type { PickupFavoriteListResponseDto } from '../src/pickup/favorites/dto/pickup-favorite.response.dto';
+import { menusInOrder } from '../src/pickup/catalog/menu-sections';
+import { StoreCatalogService } from '../src/pickup/catalog/store-catalog.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { STORAGE } from '../src/storage/storage.module';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
@@ -55,6 +59,18 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
 
   const get = async <T>(path: string, status = 200) =>
     (await request(app.getHttpServer()).get(path).expect(status)).body as T;
+  /** 임시 고객 가드 헤더를 붙여 부른다 */
+  const asCustomer = (
+    method: 'get' | 'put' | 'delete',
+    path: string,
+    customer: string | number = 1,
+  ) =>
+    request(app.getHttpServer())
+      [method](path)
+      .set('X-Pickup-Dev-Customer', String(customer));
+  const post = async <T>(path: string, body: object, status = 200) =>
+    (await request(app.getHttpServer()).post(path).send(body).expect(status))
+      .body as T;
   /** 홈 목록 · 카드의 items — total 은 items 수인지 함께 본다 */
   const itemsOf = async <T extends { items: unknown[]; total: number }>(
     path: string,
@@ -143,20 +159,23 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         createdBy: adminId,
       },
     });
+  /** 시험 안에서 더 만든 점포 — afterEach 가 지운다 */
+  let extraStores: number[] = [];
   /** 같은 BP 의 운영 점포 하나 더 — 좌표 · 사진 · 설정 행 · 상품 리스트 없음. 시험이 끝나면 지운다 */
-  const secondStore = async () =>
-    (
-      await prisma.store.create({
-        data: {
-          storeCode: await freeStoreCode(prisma),
-          bpCodeId,
-          storeTypeCode: 'DIRECT',
-          name: '픽업 2호점',
-          address: '서울 중구 세종대로 2',
-          storeStatusCode: 'OPERATING',
-        },
-      })
-    ).storeId;
+  const secondStore = async (name = '픽업 2호점') => {
+    const { storeId: id } = await prisma.store.create({
+      data: {
+        storeCode: await freeStoreCode(prisma),
+        bpCodeId,
+        storeTypeCode: 'DIRECT',
+        name,
+        address: '서울 중구 세종대로 2',
+        storeStatusCode: 'OPERATING',
+      },
+    });
+    extraStores.push(id);
+    return id;
+  };
   const heartbeat = (secondsAgo: number) =>
     prisma.pickupStoreSetting.update({
       where: { storeId },
@@ -244,7 +263,8 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
 
   afterEach(async () => {
     if (!prisma || !bpCodeId) return;
-    const ofStore = { storeId };
+    const ofStore = { storeId: { in: [storeId, ...extraStores] } };
+    extraStores = [];
     await prisma.pickupOrder.deleteMany({ where: { bpCodeId } });
     await prisma.pickupStoreFavorite.deleteMany({ where: ofStore });
     await prisma.pickupStoreSetting.deleteMany({ where: ofStore });
@@ -859,6 +879,578 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     });
   });
 
+  /** 묶음 함수가 점포별 findMenus 와 같은 결과인지 — 노출 · 가격 · 취소선 · 뱃지 · 순서를 통째로 비교한다 */
+  const expectSameMenus = async (storeIds: number[]) => {
+    const catalog = app.get(StoreCatalogService);
+    const stores = await prisma.store.findMany({
+      where: { storeId: { in: storeIds } },
+      select: { storeId: true, bpCodeId: true },
+    });
+    const now = new Date();
+    const batch = await catalog.findMenusOfStores(stores, now);
+    // 검색처럼 메뉴 몇 개만 주면 그 메뉴만, 점포 메인 순서대로 나온다
+    const some = [coffee, tea, hidden];
+    const picked = await catalog.findMenusOfStores(stores, now, some);
+    for (const store of stores) {
+      const full = await catalog.findMenus(store, now);
+      expect(batch.get(store.storeId)).toEqual(full);
+      expect(menusInOrder(picked.get(store.storeId)!)).toEqual(
+        menusInOrder(full).filter((m) => some.includes(m.productId)),
+      );
+    }
+    return batch;
+  };
+  const standardListId = async () =>
+    (
+      await prisma.productList.findFirstOrThrow({
+        where: { bpCodeId, isStandard: true },
+      })
+    ).productListId;
+  const unusedIn = (store: number, categoryId: number) =>
+    prisma.storeCategorySetting.create({
+      data: { storeId: store, categoryId, isUsed: false, updatedBy: adminId },
+    });
+
+  describe('점포 묶음 메뉴 (카드 · 검색)', () => {
+    it('여러 점포를 한 번에 읽어도 점포마다 findMenus 와 같다 — 점포별 품절 · 판매 · 분류 미사용 · 매핑 · 프로모션 · 분류 없는 리스트', async () => {
+      const only2 = await newProduct('2호점 전용', 5000);
+      await prisma.product.update({
+        where: { productId: only2 },
+        data: { isAllStores: false },
+      });
+      const drinks = await newCategory('음료', 1, [latte]);
+      const coffees = await newCategory(
+        '커피',
+        2,
+        [coffee, only2, latte],
+        drinks,
+      );
+      const teas = await newCategory('차', 1, [tea], drinks);
+      await newCategory('디저트', 2, [hidden]);
+      await setStoreProduct(hidden, { isOnSale: false });
+      await setStoreProduct(tea, { isSoldOut: true });
+      // 기본값과 같은 설정 줄(품절 아님 · 판매) — 묶음 읽기는 읽지 않아도 결과가 같아야 한다
+      await setStoreProduct(latte, { isSoldOut: false, isOnSale: true });
+      await unusedIn(storeId, coffees);
+      // 프로모션은 1호점 스케줄에만
+      const { priceListId } = await prisma.priceList.create({
+        data: {
+          bpCodeId,
+          productListId: await standardListId(),
+          priceListType: 'PROMOTION',
+          name: '프로모션',
+          createdBy: adminId,
+          startDate: today,
+          endDate: today,
+        },
+      });
+      await prisma.priceListItem.createMany({
+        data: [
+          [latte, 3900],
+          [tea, 3200],
+        ].map(([productId, basePriceAmount]) => ({
+          priceListId,
+          productId,
+          basePriceAmount,
+          createdBy: adminId,
+        })),
+      });
+      await prisma.productListSchedule.updateMany({
+        where: { storeId },
+        data: { promotionPriceListId: priceListId },
+      });
+      const { productBadgeId } = await prisma.productBadge.create({
+        data: { bpCodeId, name: 'NEW', color: '#000000' },
+      });
+      await prisma.productBadgeMapping.create({
+        data: { productId: latte, productBadgeId, createdBy: adminId },
+      });
+      await addImage(coffee);
+
+      // 2호점: 같은 표준 리스트, 아메리카노 판매 안 함, 차 분류 미사용, 전용 메뉴 매핑
+      const second = await secondStore();
+      await prisma.productListSchedule.create({
+        data: {
+          storeId: second,
+          productListId: await standardListId(),
+          listRole: 'DEFAULT',
+        },
+      });
+      const { storeProductSettingId } = await prisma.storeProductSetting.create(
+        {
+          data: { storeId: second, productId: coffee, updatedBy: adminId },
+        },
+      );
+      await prisma.storeProductServiceSetting.create({
+        data: {
+          storeProductSettingId,
+          serviceCode: 'PICK_UP_ORDER',
+          isOnSale: false,
+          updatedBy: adminId,
+        },
+      });
+      await unusedIn(second, teas);
+      await prisma.productStoreMapping.create({
+        data: { productId: only2, storeId: second, createdBy: adminId },
+      });
+
+      // 3호점: 분류를 쓰지 않는 상품 리스트
+      const third = await secondStore('픽업 3호점');
+      const { productListId: plain } = await prisma.productList.create({
+        data: {
+          bpCodeId,
+          name: '분류 없음',
+          isActive: true,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListItem.createMany({
+        data: [tea, latte].map((productId) => ({
+          productListId: plain,
+          productId,
+          createdBy: adminId,
+        })),
+      });
+      await prisma.storeProductList.create({
+        data: {
+          storeId: third,
+          productListId: plain,
+          isCategoryUsed: false,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListSchedule.create({
+        data: { storeId: third, productListId: plain, listRole: 'DEFAULT' },
+      });
+      // 4호점: 상품 리스트 없음
+      const fourth = await secondStore('픽업 4호점');
+      // 5호점: 오늘 기간 리스트(분류를 쓰는 비표준 리스트)가 기본 리스트를 이긴다
+      const fifth = await secondStore('픽업 5호점');
+      const { productListId: period } = await prisma.productList.create({
+        data: {
+          bpCodeId,
+          name: '기간',
+          isActive: true,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListItem.createMany({
+        data: [tea, coffee].map((productId) => ({
+          productListId: period,
+          productId,
+          createdBy: adminId,
+        })),
+      });
+      const { categoryListId: periodCategories } =
+        await prisma.categoryList.create({
+          data: {
+            bpCodeId,
+            productListId: period,
+            categoryListCode: 'CT000002',
+            name: '기간 카테고리',
+            createdBy: adminId,
+          },
+        });
+      const { categoryId: periodCategory } = await prisma.category.create({
+        data: {
+          categoryListId: periodCategories,
+          depth: 1,
+          categoryCode: 'SC9001',
+          name: '기간 메뉴',
+          displayOrder: 1,
+          createdBy: adminId,
+        },
+      });
+      await prisma.categoryProduct.createMany({
+        data: [coffee, tea].map((productId, i) => ({
+          categoryId: periodCategory,
+          productId,
+          displayOrder: i + 1,
+          createdBy: adminId,
+        })),
+      });
+      await prisma.productListSchedule.createMany({
+        data: [
+          {
+            storeId: fifth,
+            productListId: await standardListId(),
+            listRole: 'DEFAULT',
+          },
+          {
+            storeId: fifth,
+            productListId: period,
+            listRole: 'PERIOD',
+            startDate: today,
+            endDate: today,
+            createdBy: adminId,
+          },
+        ],
+      });
+      await prisma.storeProductList.create({
+        data: { storeId: fifth, productListId: period, createdBy: adminId },
+      });
+      // 6호점: 2단계 분류의 부모(음료)를 쓰지 않는다
+      const sixth = await secondStore('픽업 6호점');
+      await prisma.productListSchedule.create({
+        data: {
+          storeId: sixth,
+          productListId: await standardListId(),
+          listRole: 'DEFAULT',
+        },
+      });
+      await unusedIn(sixth, drinks);
+
+      const batch = await expectSameMenus([
+        storeId,
+        second,
+        third,
+        fourth,
+        fifth,
+        sixth,
+      ]);
+      const names = (id: number) =>
+        menusInOrder(batch.get(id)!).map((m) => [m.name, m.priceAmount]);
+      expect(names(storeId)).toEqual([
+        ['라떼', 3900],
+        ['녹차', 3200],
+      ]);
+      expect(names(second)).toEqual([
+        ['라떼', 4500],
+        ['2호점 전용', 5000],
+        // 판매 안 함은 1호점에서만 껐다
+        ['판매 안 함', 1000],
+      ]);
+      expect(names(third)).toEqual([
+        ['라떼', 4500],
+        ['녹차', 3000],
+      ]);
+      expect(batch.get(fourth)).toEqual({ sections: [], uncategorized: [] });
+      expect(names(fifth)).toEqual([
+        ['아메리카노', 4000],
+        ['녹차', 3000],
+      ]);
+      expect(names(sixth)).toEqual([['판매 안 함', 1000]]);
+    });
+  });
+
+  describe('점포 · 메뉴 검색 (API 3)', () => {
+    const search = (q: string, status = 200) =>
+      get<PickupStoreSearchResponseDto>(
+        `/pickup/stores/search?q=${encodeURIComponent(q)}`,
+        status,
+      );
+
+    it('점포명이 맞는 점포와 맞은 노출 메뉴를 파는 점포를 따로 주고, 대표 메뉴는 이름이 똑같은 것(대소문자 무시) · 없으면 점포 메인에서 앞의 맞은 메뉴다', async () => {
+      const vanilla = await newProduct('Vanilla Latte', 5000);
+      const plain = await newProduct('latte', 4200);
+      const upper = await newProduct('LATTE', 4300);
+      // 아메리카노가 맨 앞이지만 검색어에 맞지 않아 대표가 되지 못한다
+      await newCategory('커피', 1, [coffee, vanilla, plain, upper]);
+      const second = await secondStore();
+      await prisma.productListSchedule.create({
+        data: {
+          storeId: second,
+          productListId: await standardListId(),
+          listRole: 'DEFAULT',
+        },
+      });
+      // 2호점에서는 이름이 똑같은 두 메뉴를 팔지 않는다
+      for (const productId of [plain, upper]) {
+        const { storeProductSettingId } =
+          await prisma.storeProductSetting.create({
+            data: { storeId: second, productId, updatedBy: adminId },
+          });
+        await prisma.storeProductServiceSetting.create({
+          data: {
+            storeProductSettingId,
+            serviceCode: 'PICK_UP_ORDER',
+            isOnSale: false,
+            updatedBy: adminId,
+          },
+        });
+      }
+      await prisma.pickupStoreFavorite.create({
+        data: { customerId: 7, storeId },
+      });
+
+      const body = await search(' LaTtE ');
+      expect(body.stores).toEqual({ items: [], total: 0 });
+      expect(body.menuStores.total).toBe(2);
+      expect(body.menuStores.items).toEqual([
+        {
+          storeId,
+          name: '픽업 1호점',
+          latitude: 37.5665,
+          longitude: 126.978,
+          isOpen: true,
+          favoriteCount: 1,
+          orderCount: 0,
+          // 똑같은 이름이 둘이면 점포 메인에서 앞의 것
+          menu: { name: 'latte', priceAmount: 4200 },
+        },
+        {
+          storeId: second,
+          name: '픽업 2호점',
+          latitude: null,
+          longitude: null,
+          isOpen: false,
+          favoriteCount: 0,
+          orderCount: 0,
+          menu: { name: 'Vanilla Latte', priceAmount: 5000 },
+        },
+      ]);
+      await expectSameMenus([storeId, second]);
+    });
+
+    it('점포명으로 찾고, 노출 조건에 빠진 메뉴 · 본사 점포는 찾지 않는다', async () => {
+      await newCategory('디저트', 1, [hidden]);
+      await setStoreProduct(hidden, { isOnSale: false });
+      // 다른 시험 파일도 「픽업」 점포를 만들어 들어 있는지만 본다. 본사 점포 이름은 「픽업 BP」다
+      const ids = (await search('픽업')).stores.items.map((s) => s.storeId);
+      expect(ids).toContain(storeId);
+      expect(ids).not.toContain(hqStoreId);
+      expect((await search('판매 안')).menuStores).toEqual({
+        items: [],
+        total: 0,
+      });
+    });
+
+    it('다듬은 검색어가 비면 빈 결과, %·_ 는 글자 그대로 찾고, 50자를 넘으면 400 이다', async () => {
+      const empty = {
+        stores: { items: [], total: 0 },
+        menuStores: { items: [], total: 0 },
+      };
+      expect(await search('   ')).toEqual(empty);
+      expect(await get('/pickup/stores/search')).toEqual(empty);
+      const juice = await newProduct('100% 주스', 5000);
+      await newCategory('커피', 1, [coffee, juice]);
+      const underscore = await secondStore('언더_바');
+      // 와일드카드로 읽히면 모든 메뉴 · 점포가 맞는다 — 글자 그대로만 맞아야 한다
+      const percent = await search('0%');
+      expect(percent.stores.total).toBe(0);
+      expect(
+        percent.menuStores.items.map((s) => [s.storeId, s.menu.name]),
+      ).toEqual([[storeId, '100% 주스']]);
+      const under = await search('_');
+      expect(under.stores.items.map((s) => s.storeId)).toEqual([underscore]);
+      expect(under.menuStores.total).toBe(0);
+      await search('가'.repeat(51), 400);
+      // 앞뒤 공백은 지운 뒤 센다 · NUL 은 400
+      expect(await search(` ${'가'.repeat(50)} `)).toEqual(empty);
+      await get('/pickup/stores/search?q=a%00b', 400);
+    });
+
+    it('같은 IP 는 분당 120건까지고 넘으면 429 다', async () => {
+      // 검색 경로의 칸은 앞 검색 시험들도 쓴다 — 그만큼 빨리 닿는다
+      let status = 0;
+      for (let i = 0; i < 121 && status !== 429; i += 1)
+        ({ status } = await request(app.getHttpServer()).get(
+          '/pickup/stores/search?q=x',
+        ));
+      expect(status).toBe(429);
+      expect(
+        await get<{ message: string }>('/pickup/stores/search?q=x', 429),
+      ).toMatchObject({
+        message: '요청이 많아 잠시 뒤에 다시 불러올 수 있습니다.',
+      });
+    });
+  });
+
+  describe('즐겨찾기 (API 8 ~ 10) · 내 찜 여부 (API 4)', () => {
+    const saved = { ...process.env };
+    afterEach(() => {
+      process.env = { ...saved };
+    });
+    const favoritesOf = async (customer: number | string, q?: string) => {
+      const list = (
+        await asCustomer(
+          'get',
+          `/pickup/me/favorites${q === undefined ? '' : `?q=${encodeURIComponent(q)}`}`,
+          customer,
+        ).expect(200)
+      ).body as PickupFavoriteListResponseDto;
+      expect(list.total).toBe(list.items.length);
+      return list.items;
+    };
+
+    it('찜을 넣고 빼며, 같은 점포를 다시 넣어도 하나이고, 점포 메인의 내 찜 여부 · 찜 수가 따라 바뀐다', async () => {
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
+      expect(
+        await prisma.pickupStoreFavorite.count({ where: { customerId: 1 } }),
+      ).toBe(1);
+      const [item] = await favoritesOf(1);
+      expect(item).toMatchObject({
+        storeId,
+        name: '픽업 1호점',
+        latitude: 37.5665,
+        longitude: 126.978,
+        isOpen: true,
+        favoriteCount: 1,
+        orderCount: 0,
+      });
+      expect(Number.isNaN(Date.parse(String(item.favoritedAt)))).toBe(false);
+
+      const head = async (customer?: number) =>
+        (
+          await (
+            customer === undefined
+              ? request(app.getHttpServer()).get(`/pickup/stores/${storeId}`)
+              : asCustomer('get', `/pickup/stores/${storeId}`, customer)
+          ).expect(200)
+        ).body as PickupStoreResponseDto;
+      expect(await head(1)).toMatchObject({
+        isFavorite: true,
+        favoriteCount: 1,
+      });
+      expect(await head(2)).toMatchObject({ isFavorite: false });
+      expect(await head()).toMatchObject({ isFavorite: false });
+
+      await asCustomer('delete', `/pickup/me/favorites/${storeId}`).expect(204);
+      await asCustomer('delete', `/pickup/me/favorites/${storeId}`).expect(204);
+      expect(await favoritesOf(1)).toEqual([]);
+      expect(await head(1)).toMatchObject({
+        isFavorite: false,
+        favoriteCount: 0,
+      });
+    });
+
+    it('임시 가드는 APP_ENV 가 local · dev · test 일 때만 번호를 받고, 아니면 401 — 점포 메인은 헤더를 읽지 않는다', async () => {
+      await prisma.pickupStoreFavorite.create({
+        data: { customerId: 1, storeId },
+      });
+      await request(app.getHttpServer())
+        .get('/pickup/me/favorites')
+        .expect(401);
+      for (const bad of ['', 'abc', '0', '2147483648'])
+        await asCustomer('get', '/pickup/me/favorites', bad).expect(401);
+      process.env.APP_ENV = 'dev';
+      await asCustomer('get', '/pickup/me/favorites').expect(200);
+      for (const env of ['', 'staging', 'prod']) {
+        process.env.APP_ENV = env;
+        process.env.PICKUP_API_ENABLED = 'true';
+        await asCustomer('get', '/pickup/me/favorites').expect(401);
+        await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(401);
+        expect(
+          (await asCustomer('get', `/pickup/stores/${storeId}`).expect(200))
+            .body,
+        ).toMatchObject({ isFavorite: false });
+      }
+      // APP_ENV 가 test 여도 NODE_ENV 가 운영이면 받지 않는다
+      process.env.APP_ENV = 'test';
+      process.env.NODE_ENV = 'production';
+      await asCustomer('get', '/pickup/me/favorites').expect(401);
+      expect(
+        (await asCustomer('get', `/pickup/stores/${storeId}`).expect(200)).body,
+      ).toMatchObject({ isFavorite: false });
+    });
+
+    it('앱에 보이지 않는 점포는 넣을 수 없고(404), 숨긴 찜은 목록에서 빠져도 뺄 수 있다', async () => {
+      await asCustomer('put', `/pickup/me/favorites/${hqStoreId}`).expect(404);
+      await asCustomer('put', '/pickup/me/favorites/abc').expect(404);
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
+      await prisma.store.update({
+        where: { storeId },
+        data: { storeStatusCode: 'CLOSED' },
+      });
+      expect(await favoritesOf(1)).toEqual([]);
+      // 이미 찜한 점포는 숨겨져도 넣기가 그대로 성공이다
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
+      await asCustomer('delete', `/pickup/me/favorites/${storeId}`).expect(204);
+      expect(
+        await prisma.pickupStoreFavorite.count({ where: { storeId } }),
+      ).toBe(0);
+    });
+
+    it('검색어가 점포명이나 노출 메뉴명에 든 찜만 주고, 비었으면 전체다', async () => {
+      await newCategory('커피', 1, [coffee]);
+      await newCategory('디저트', 2, [hidden]);
+      await setStoreProduct(hidden, { isOnSale: false });
+      const second = await secondStore('바다 2호점');
+      await prisma.pickupStoreFavorite.createMany({
+        data: [
+          { customerId: 1, storeId, createdAt: new Date(Date.now() - 60_000) },
+          { customerId: 1, storeId: second },
+        ],
+      });
+      const ids = async (q?: string) =>
+        (await favoritesOf(1, q)).map((f) => f.storeId);
+      // 최근 찜한 순
+      expect(await ids()).toEqual([second, storeId]);
+      expect(await ids('  ')).toEqual([second, storeId]);
+      expect(await ids('바다')).toEqual([second]);
+      expect(await ids('아메리')).toEqual([storeId]);
+      expect(await ids('판매 안')).toEqual([]);
+      await asCustomer(
+        'get',
+        `/pickup/me/favorites?q=${encodeURIComponent('가'.repeat(51))}`,
+      ).expect(400);
+      // 앞뒤 공백은 지운 뒤 센다 · NUL 은 400
+      expect(await ids(` ${'가'.repeat(50)} `)).toEqual([]);
+      await asCustomer('get', '/pickup/me/favorites?q=a%00b').expect(400);
+    });
+
+    it('보이는 찜이 100개면 새 점포는 409, 이미 찜한 점포는 204 — 숨긴 찜은 세지 않고, 동시에 넣어도 100개를 넘지 않는다', async () => {
+      const codes = new Set<string>();
+      while (codes.size < 101) codes.add(await freeStoreCode(prisma));
+      await prisma.store.createMany({
+        data: [...codes].map((storeCode, i) => ({
+          storeCode,
+          bpCodeId,
+          storeTypeCode: 'DIRECT',
+          name: `찜 ${i}`,
+          storeStatusCode: 'OPERATING',
+        })),
+      });
+      const many = (
+        await prisma.store.findMany({
+          where: { storeCode: { in: [...codes] } },
+          orderBy: { storeId: 'asc' },
+          select: { storeId: true },
+        })
+      ).map((s) => s.storeId);
+      extraStores.push(...many);
+      const [a, b, ...rest] = many;
+      // 1호점 + 98곳 = 99개
+      await prisma.pickupStoreFavorite.createMany({
+        data: [storeId, ...rest.slice(0, 98)].map((id) => ({
+          customerId: 1,
+          storeId: id,
+        })),
+      });
+      const statuses = (
+        await Promise.all(
+          [a, b].map((id) => asCustomer('put', `/pickup/me/favorites/${id}`)),
+        )
+      )
+        .map((r) => r.status)
+        .sort();
+      expect(statuses).toEqual([204, 409]);
+      const next = rest[98];
+      const full = await asCustomer(
+        'put',
+        `/pickup/me/favorites/${next}`,
+      ).expect(409);
+      expect(full.body).toMatchObject({
+        message: '즐겨찾기는 100개까지 넣을 수 있습니다.',
+      });
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
+      // 1호점을 숨기면 99개라 하나 더 넣는다
+      await prisma.store.update({
+        where: { storeId },
+        data: { storeStatusCode: 'CLOSED' },
+      });
+      await asCustomer('put', `/pickup/me/favorites/${next}`).expect(204);
+      // 다시 보이면 101개 — 그대로 두고, 이미 찜한 점포는 204, 새 점포는 409
+      await prisma.store.update({
+        where: { storeId },
+        data: { storeStatusCode: 'OPERATING' },
+      });
+      expect(await favoritesOf(1)).toHaveLength(101);
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
+    });
+  });
+
   describe('주소 검색 (API 11)', () => {
     const saved = { ...process.env };
     let fetchMock: jest.SpyInstance;
@@ -872,7 +1464,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       fetchMock.mockRestore();
     });
 
-    it('토큰 없이 바깥 API 를 대신 불러 결과만 주고, 검색어 오류는 원문 안내로 400 이다', async () => {
+    it('토큰 없이 본문으로 받아 바깥 API 를 대신 불러 결과만 200 으로 주고, 검색어 오류는 우리 문구로 400 이다', async () => {
       fetchMock
         .mockResolvedValueOnce(
           Response.json({
@@ -898,9 +1490,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
           }),
         );
       expect(
-        await get(
-          `/pickup/addresses?keyword=${encodeURIComponent('세종대로 110')}`,
-        ),
+        await post('/pickup/addresses/search', { keyword: '세종대로 110' }),
       ).toEqual({
         total: 1,
         items: [
@@ -914,36 +1504,52 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         ],
       });
       expect(
-        await get<{ message: string }>(
-          `/pickup/addresses?keyword=${encodeURIComponent('세 종')}&page=2`,
+        await post<{ message: string }>(
+          '/pickup/addresses/search',
+          { keyword: '세 종', page: 2 },
           400,
         ),
-      ).toMatchObject({ message: '한 글자 오류' });
-      await get('/pickup/addresses', 400);
-      await get('/pickup/addresses?keyword=ab&page=0', 400);
+      ).toMatchObject({ message: '검색어가 한 글자입니다.' });
+      await post('/pickup/addresses/search', {}, 400);
+      await post('/pickup/addresses/search', { keyword: 'ab', page: 0 }, 400);
+      // 예전 GET 주소는 없다 — 검색어가 URL 에 실리지 않는다
+      await get(`/pickup/addresses?keyword=ab`, 404);
     });
 
     it('키가 없으면 503 이다', async () => {
       delete process.env.JUSO_API_KEY;
-      await get('/pickup/addresses?keyword=ab', 503);
+      await post('/pickup/addresses/search', { keyword: 'ab' }, 503);
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('같은 IP 는 분당 30건까지고 31번째는 429 다', async () => {
       // 좌표 경로의 칸은 이 시험만 쓴다 — 주소가 없는 400 도 한 건으로 센다
-      const first = await get<{ message: string }>(
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ documents: [{ x: '126.978', y: '37.5665' }] }),
+      );
+      expect(
+        await post('/pickup/addresses/coordinates', {
+          roadAddress: '서울특별시 중구 세종대로 110',
+        }),
+      ).toEqual({ latitude: 37.5665, longitude: 126.978 });
+      const second = await post<{ message: string }>(
         '/pickup/addresses/coordinates',
+        {},
         400,
       );
-      expect(first.message).toBe('도로명주소나 지번주소가 없습니다.');
-      for (let i = 1; i < 30; i += 1)
-        await get('/pickup/addresses/coordinates', 400);
+      expect(second.message).toBe('도로명주소나 지번주소가 없습니다.');
+      for (let i = 2; i < 30; i += 1)
+        await post('/pickup/addresses/coordinates', {}, 400);
       expect(
-        await get<{ message: string }>('/pickup/addresses/coordinates', 429),
+        await post<{ message: string }>(
+          '/pickup/addresses/coordinates',
+          {},
+          429,
+        ),
       ).toMatchObject({
         message: '요청이 많아 잠시 뒤에 다시 검색할 수 있습니다.',
       });
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 

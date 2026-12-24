@@ -12,6 +12,7 @@ import {
   ACCESS_DENIED_MESSAGE,
   PASSWORD_CHANGE_REQUIRED_MESSAGE,
 } from './access-messages';
+import { PosSessionService } from '../pos/session/pos-session.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 describe('JwtAuthGuard', () => {
@@ -19,6 +20,8 @@ describe('JwtAuthGuard', () => {
   let jwt: { verifyAsync: jest.Mock };
   let sessions: { isActive: jest.Mock };
   let adminSessions: { findActive: jest.Mock };
+  let posJwt: { verifyAsync: jest.Mock };
+  let posSessions: { findActive: jest.Mock };
   let reflector: Reflector;
   let request: { headers: Record<string, string>; user?: unknown };
   let metadata: Record<string, unknown>;
@@ -48,6 +51,14 @@ describe('JwtAuthGuard', () => {
         .fn()
         .mockResolvedValue({ isPasswordChangeRequired: false }),
     };
+    posJwt = {
+      verifyAsync: jest.fn().mockRejectedValue(new Error('invalid signature')),
+    };
+    posSessions = {
+      findActive: jest
+        .fn()
+        .mockResolvedValue({ accountKind: 'ERP', adminAccountId: 3 }),
+    };
     reflector = {
       getAllAndOverride: jest.fn((key: string) => metadata[key]),
     } as unknown as Reflector;
@@ -56,6 +67,8 @@ describe('JwtAuthGuard', () => {
       reflector,
       sessions as unknown as AuthSessionService,
       adminSessions as unknown as AdminSessionService,
+      posJwt as unknown as JwtService,
+      posSessions as unknown as PosSessionService,
     );
   });
 
@@ -240,6 +253,78 @@ describe('JwtAuthGuard', () => {
       await guard.canActivate(context());
 
       expect(sessions.isActive).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('store 토큰', () => {
+    const payload = { sub: 5, type: 'store', typ: 'access', sid: 31 };
+
+    beforeEach(() => {
+      jwt.verifyAsync.mockRejectedValue(new Error('invalid signature'));
+      posJwt.verifyAsync.mockResolvedValue(payload);
+      metadata.userTypes = ['store'];
+    });
+
+    it("@UserTypes('store') 경로를 통과하고 세션의 점포 · 계정을 싣는다", async () => {
+      await expect(guard.canActivate(context())).resolves.toBe(true);
+      expect(posSessions.findActive).toHaveBeenCalledWith(31, 5);
+      expect(request.user).toEqual({
+        type: 'store',
+        storeId: 5,
+        sid: 31,
+        accountKind: 'ERP',
+        adminAccountId: 3,
+      });
+    });
+
+    it('@UserTypes 가 없는 기존 경로는 403', async () => {
+      delete metadata.userTypes;
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        new ForbiddenException(ACCESS_DENIED_MESSAGE),
+      );
+    });
+
+    it('관리자 · 직원 경로는 403', async () => {
+      metadata.userTypes = ['admin', 'account'];
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('sid 가 있어도 typ 이 access 가 아니면 401', async () => {
+      posJwt.verifyAsync.mockResolvedValue({ ...payload, typ: 'refresh' });
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        new UnauthorizedException('액세스 토큰이 아닙니다.'),
+      );
+      expect(posSessions.findActive).not.toHaveBeenCalled();
+    });
+
+    it('종료 · 만료된 점포 세션은 401', async () => {
+      posSessions.findActive.mockResolvedValue(null);
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('관리자 · 직원 키로 서명한 store 토큰은 401', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(posSessions.findActive).not.toHaveBeenCalled();
+    });
+
+    it('POS 키로 서명한 admin 토큰은 401', async () => {
+      posJwt.verifyAsync.mockResolvedValue({
+        ...payload,
+        type: 'admin',
+        loginId: 'whaleadmin',
+      });
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(adminSessions.findActive).not.toHaveBeenCalled();
     });
   });
 });

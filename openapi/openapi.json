@@ -24397,6 +24397,42 @@
         ]
       }
     },
+    "/pickup/stores/search": {
+      "get": {
+        "operationId": "StoresController_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 50,
+              "example": "아메리카노",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreSearchResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "같은 IP 의 분당 한도(120건)"
+          }
+        },
+        "summary": "점포 · 메뉴 검색 (픽업 API 3)",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
     "/pickup/stores/{storeId}": {
       "get": {
         "operationId": "StoresController_store",
@@ -24405,6 +24441,15 @@
             "name": "storeId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -24529,32 +24574,138 @@
         ]
       }
     },
-    "/pickup/addresses": {
+    "/pickup/me/favorites": {
       "get": {
-        "operationId": "AddressesController_search",
+        "operationId": "FavoritesController_list",
         "parameters": [
           {
-            "name": "keyword",
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
             "required": true,
-            "in": "query",
             "schema": {
-              "maxLength": 200,
               "type": "string"
             }
           },
           {
-            "name": "page",
+            "name": "q",
             "required": false,
             "in": "query",
-            "description": "한 쪽 10건, 1부터",
             "schema": {
-              "minimum": 1,
-              "maximum": 100,
-              "default": 1,
-              "type": "number"
+              "maxLength": 50,
+              "example": "아메리카노",
+              "type": "string"
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupFavoriteListResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          }
+        },
+        "summary": "내 찜 목록 (픽업 API 8)",
+        "tags": [
+          "Favorites"
+        ]
+      }
+    },
+    "/pickup/me/favorites/{storeId}": {
+      "put": {
+        "operationId": "FavoritesController_add",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          },
+          "409": {
+            "description": "보이는 찜이 이미 100개"
+          }
+        },
+        "summary": "찜 넣기 (픽업 API 9)",
+        "tags": [
+          "Favorites"
+        ]
+      },
+      "delete": {
+        "operationId": "FavoritesController_remove",
+        "parameters": [
+          {
+            "name": "x-pickup-dev-customer",
+            "in": "header",
+            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "고객 번호를 받을 수 없다"
+          }
+        },
+        "summary": "찜 빼기 (픽업 API 10)",
+        "tags": [
+          "Favorites"
+        ]
+      }
+    },
+    "/pickup/addresses/search": {
+      "post": {
+        "operationId": "AddressesController_search",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressSearchRequestDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -24577,29 +24728,19 @@
       }
     },
     "/pickup/addresses/coordinates": {
-      "get": {
+      "post": {
         "operationId": "AddressesController_coordinates",
-        "parameters": [
-          {
-            "name": "roadAddress",
-            "required": false,
-            "in": "query",
-            "description": "검색 결과의 roadAddressBase",
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
-            }
-          },
-          {
-            "name": "jibunAddress",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressCoordinateRequestDto"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "",
@@ -24618,6 +24759,302 @@
         "summary": "주소의 좌표 (픽업 API 11)",
         "tags": [
           "Addresses"
+        ]
+      }
+    },
+    "/pickup/pos/auth/erp-login": {
+      "post": {
+        "operationId": "PosAuthController_erpLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosErpLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSessionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_CREDENTIALS` — 아이디 · 비밀번호 불일치",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ACCOUNT_UNAVAILABLE` · `PASSWORD_CHANGE_REQUIRED` · `STORE_NOT_MANAGED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`LOGIN_BUSY` — 다른 처리와 겹쳐 로그인하지 못했다. 다시 시도한다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LOGIN_LOCKED` 와 `lockExpiresAt` — 계정 잠금. `code` 가 없으면 요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "웨일ERP 아이디 · 비밀번호 · 점포코드로 로그인한다. 관리하는 점포여야 한다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
+    },
+    "/pickup/pos/auth/refresh": {
+      "post": {
+        "operationId": "PosAuthController_refresh",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosRefreshDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSessionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`SESSION_EXPIRED` — 끝났거나 만료된 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "재발급 토큰으로 접근 토큰을 새로 받는다. 자동 로그인 재개도 이것이다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
+    },
+    "/pickup/pos/auth/logout": {
+      "post": {
+        "operationId": "PosAuthController_logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "이 접속을 끝낸다. 접근 토큰이 바로 401 이 된다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
+    },
+    "/pickup/pos/order-settings": {
+      "get": {
+        "operationId": "OrderSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettingsResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "지금 값. 저장한 적이 없으면 기본값이고 `updatedAt` 이 null 이다.",
+        "tags": [
+          "OrderSettings"
+        ]
+      },
+      "patch": {
+        "operationId": "OrderSettingsController_patch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchOrderSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettingsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "빈 본문 · 입력 검사 실패 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "보낸 칸만 저장하고 저장 뒤의 전체 값을 돌려준다.",
+        "tags": [
+          "OrderSettings"
         ]
       }
     }
@@ -35517,7 +35954,7 @@
             "description": "잘못 올린 계약 바로잡기(WHALEERP-156) — 종이 계약 등록에서만 쓴다(그 밖이면 400). 종이 계약은 서명 완료 계약을 대체하지 않고,\n같은 점포 · 같은 번호에 기간이 겹치는 서명 완료 계약이 있으면 409(code SIGNED_CONTRACT_OVERLAP)다. 잘못 올린 계약을 고치려면\n이 값을 켜고 그 409 의 contracts id 를 모두 replaceContractIds 로 넣어 다시 보낸다 — 서명 완료 계약도 곧바로 종료한다(수정\n권한). 재계약이 아니다 — previousContractId 와 함께 보낼 수 없고(400), 직전 계약을 저절로 찾지 않는다. 사유는 받지 않는다."
           },
           "replaceContractIds": {
-            "description": "대체할 진행 중 계약(WHALEERP-129). 같은 점포에 같은 번호의 진행 중 계약(작성 중 · 서명 요청 전 · 서명 대기 · 수정 요청)이\n있으면 409(code CONTRACT_IN_PROGRESS)가 그 목록(id · 상태 · 직원 이름 · 계약 기간)을 준다. 관리자가 대체를 확인하면\n그 id 를 모두 넣어 다시 보낸다 — 작성 중 계약은 지우고 서명 요청 전 · 서명 대기 · 수정 요청은 종료한다. 종이 계약 바로잡기\n(correctSignedContracts)면 서명 완료도 묻고 종료한다. 서명 완료는 같은 번호로 퇴직 · 재입사가 되풀이되면 쌓이므로 상한을 넉넉히 둔다 — 409 목록을 모두\n다시 보낼 수 없으면 그 번호로는 종이 계약을 등록할 수 없다(api #49 리뷰, WHALEERP-600).",
+            "description": "대체할 진행 중 계약(WHALEERP-129). 같은 점포에 같은 번호의 진행 중 계약(작성 중 · 서명 요청 전 · 서명 대기 · 수정 요청)이\n있으면 409(code CONTRACT_IN_PROGRESS)가 그 목록(id · 상태 · 직원 이름 · 계약 기간)을 준다. 관리자가 대체를 확인하면\n그 id 를 모두 넣어 다시 보낸다 — 작성 중 계약은 지우고 서명 요청 전 · 서명 대기 · 수정 요청은 종료한다. 종이 계약 바로잡기\n(correctSignedContracts)면 서명 완료도 묻고 종료한다. 서명 완료는 같은 번호로 퇴직 · 재입사가 되풀이되면 쌓이므로 상한을 넉넉히 잡는다 — 409 목록을 모두\n다시 보낼 수 없으면 그 번호로는 종이 계약을 등록할 수 없다(api #49 리뷰, WHALEERP-600).",
             "maxItems": 200,
             "type": "array",
             "items": {
@@ -36105,7 +36542,7 @@
             "description": "외국인 여부 — 체크하지 않으면 내국인(false). 본인 대조에 쓴다(WHALEERP-125)"
           },
           "replaceContractIds": {
-            "description": "대체할 진행 중 계약(WHALEERP-129). 같은 점포에 같은 번호의 진행 중 계약(작성 중 · 서명 요청 전 · 서명 대기 · 수정 요청)이\n있으면 409(code CONTRACT_IN_PROGRESS)가 그 목록(id · 상태 · 직원 이름 · 계약 기간)을 준다. 관리자가 대체를 확인하면\n그 id 를 모두 넣어 다시 보낸다 — 작성 중 계약은 지우고 서명 요청 전 · 서명 대기 · 수정 요청은 종료한다. 종이 계약 바로잡기\n(correctSignedContracts)면 서명 완료도 묻고 종료한다. 서명 완료는 같은 번호로 퇴직 · 재입사가 되풀이되면 쌓이므로 상한을 넉넉히 둔다 — 409 목록을 모두\n다시 보낼 수 없으면 그 번호로는 종이 계약을 등록할 수 없다(api #49 리뷰, WHALEERP-600).",
+            "description": "대체할 진행 중 계약(WHALEERP-129). 같은 점포에 같은 번호의 진행 중 계약(작성 중 · 서명 요청 전 · 서명 대기 · 수정 요청)이\n있으면 409(code CONTRACT_IN_PROGRESS)가 그 목록(id · 상태 · 직원 이름 · 계약 기간)을 준다. 관리자가 대체를 확인하면\n그 id 를 모두 넣어 다시 보낸다 — 작성 중 계약은 지우고 서명 요청 전 · 서명 대기 · 수정 요청은 종료한다. 종이 계약 바로잡기\n(correctSignedContracts)면 서명 완료도 묻고 종료한다. 서명 완료는 같은 번호로 퇴직 · 재입사가 되풀이되면 쌓이므로 상한을 넉넉히 잡는다 — 409 목록을 모두\n다시 보낼 수 없으면 그 번호로는 종이 계약을 등록할 수 없다(api #49 리뷰, WHALEERP-600).",
             "maxItems": 200,
             "type": "array",
             "items": {
@@ -50905,6 +51342,100 @@
           "total"
         ]
       },
+      "PickupSearchMenuDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "priceAmount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "priceAmount"
+        ]
+      },
+      "PickupMenuStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "description": "위도 — 비면 거리를 셀 수 없다"
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "favoriteCount": {
+            "type": "number",
+            "description": "찜 수"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수(전체 기간)"
+          },
+          "menu": {
+            "$ref": "#/components/schemas/PickupSearchMenuDto"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "latitude",
+          "longitude",
+          "isOpen",
+          "favoriteCount",
+          "orderCount",
+          "menu"
+        ]
+      },
+      "PickupMenuStoreListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupMenuStoreDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "PickupStoreSearchResponseDto": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "$ref": "#/components/schemas/PickupStoreListResponseDto"
+          },
+          "menuStores": {
+            "$ref": "#/components/schemas/PickupMenuStoreListDto"
+          }
+        },
+        "required": [
+          "stores",
+          "menuStores"
+        ]
+      },
       "PickupStoreNoticeDto": {
         "type": "object",
         "properties": {
@@ -51475,6 +52006,91 @@
           "optionSets"
         ]
       },
+      "PickupFavoriteDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "description": "웨일ERP 점포명"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "description": "위도 — 비면 거리를 셀 수 없다"
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중"
+          },
+          "favoriteCount": {
+            "type": "number",
+            "description": "찜 수"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "픽업완료 주문 수(전체 기간)"
+          },
+          "favoritedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "찜한 시각 — 최근 찜한 순 정렬에 쓴다 (FAV-10)"
+          }
+        },
+        "required": [
+          "storeId",
+          "name",
+          "latitude",
+          "longitude",
+          "isOpen",
+          "favoriteCount",
+          "orderCount",
+          "favoritedAt"
+        ]
+      },
+      "PickupFavoriteListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupFavoriteDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "AddressSearchRequestDto": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "page": {
+            "type": "number",
+            "description": "한 쪽 10건, 1부터",
+            "default": 1,
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      },
       "AddressItemDto": {
         "type": "object",
         "properties": {
@@ -51524,6 +52140,20 @@
           "total"
         ]
       },
+      "AddressCoordinateRequestDto": {
+        "type": "object",
+        "properties": {
+          "roadAddress": {
+            "type": "string",
+            "description": "검색 결과의 roadAddressBase",
+            "maxLength": 200
+          },
+          "jibunAddress": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
       "AddressCoordinateResponseDto": {
         "type": "object",
         "properties": {
@@ -51538,6 +52168,373 @@
           "latitude",
           "longitude"
         ]
+      },
+      "PosErpLoginDto": {
+        "type": "object",
+        "properties": {
+          "loginId": {
+            "type": "string",
+            "description": "관리자 로그인ID. 대소문자를 구분한다.",
+            "maxLength": 20
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "storeCode": {
+            "type": "string",
+            "description": "점포코드(ST000001). 앞뒤 공백과 대소문자는 가리지 않는다.",
+            "maxLength": 20
+          },
+          "deviceUid": {
+            "type": "string",
+            "description": "PC 식별값 — 매장 프로그램이 처음 실행 때 만들어 저장한다.",
+            "format": "uuid"
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Windows 컴퓨터 이름.",
+            "maxLength": 64,
+            "pattern": "^.{0,64}$"
+          }
+        },
+        "required": [
+          "loginId",
+          "password",
+          "storeCode",
+          "deviceUid"
+        ]
+      },
+      "PosAccountKind": {
+        "type": "string",
+        "enum": [
+          "STORE",
+          "ERP"
+        ]
+      },
+      "PosSessionStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "storeCode": {
+            "type": "string"
+          },
+          "storeName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeCode",
+          "storeName"
+        ]
+      },
+      "PosSessionAccountDto": {
+        "type": "object",
+        "properties": {
+          "adminAccountId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleTypeCode": {
+            "type": "string",
+            "description": "권한 유형 — 공통코드 `ROLE_TYPE`."
+          }
+        },
+        "required": [
+          "adminAccountId",
+          "name",
+          "roleTypeCode"
+        ]
+      },
+      "PosSubscriptionDto": {
+        "type": "object",
+        "properties": {
+          "endDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "구독 종료일(YYYY-MM-DD). 지금은 늘 null(무기한)."
+          },
+          "lastUsableAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "renewalNoticeDays": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "endDate",
+          "lastUsableAt",
+          "renewalNoticeDays"
+        ]
+      },
+      "PosSessionResponseDto": {
+        "type": "object",
+        "properties": {
+          "accountKind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosAccountKind"
+              }
+            ]
+          },
+          "store": {
+            "$ref": "#/components/schemas/PosSessionStoreDto"
+          },
+          "account": {
+            "nullable": true,
+            "description": "웨일ERP 계정만. 점포번호 계정이면 null.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosSessionAccountDto"
+              }
+            ]
+          },
+          "accessToken": {
+            "type": "string",
+            "description": "Authorization: Bearer &lt;accessToken&gt;. 15분 뒤 만료된다."
+          },
+          "accessTokenExpiresAt": {
+            "type": "string",
+            "description": "한국 시각 +09:00."
+          },
+          "refreshToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "재발급 응답에서는 null — 쓰던 것을 계속 쓴다."
+          },
+          "refreshTokenExpiresAt": {
+            "type": "string",
+            "description": "마지막 사용부터 웨일ERP 계정 1시간, 점포번호 계정 30일."
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/PosSubscriptionDto"
+          }
+        },
+        "required": [
+          "accountKind",
+          "store",
+          "account",
+          "accessToken",
+          "accessTokenExpiresAt",
+          "refreshToken",
+          "refreshTokenExpiresAt",
+          "subscription"
+        ]
+      },
+      "PosValidationErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message",
+          "error"
+        ]
+      },
+      "PosErrorCode": {
+        "type": "string",
+        "enum": [
+          "INVALID_CREDENTIALS",
+          "ACCOUNT_UNAVAILABLE",
+          "PASSWORD_CHANGE_REQUIRED",
+          "STORE_NOT_MANAGED",
+          "LOGIN_LOCKED",
+          "SESSION_EXPIRED",
+          "LOGIN_BUSY"
+        ]
+      },
+      "PosErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosErrorCode"
+              }
+            ]
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "lockExpiresAt": {
+            "type": "string",
+            "description": "`LOGIN_LOCKED` 에만 있다. 한국 시각 +09:00."
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
+        ]
+      },
+      "PosRefreshDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "NextPickupNumberRangeDto": {
+        "type": "object",
+        "properties": {
+          "startsOn": {
+            "type": "string",
+            "description": "이 번호대를 쓰기 시작하는 날(YYYY-MM-DD, 한국 날짜)."
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "startsOn",
+          "start",
+          "end"
+        ]
+      },
+      "PickupNumberRangeResponseDto": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "OrderSettingsResponseDto": {
+        "type": "object",
+        "properties": {
+          "nextPickupNumberRange": {
+            "nullable": true,
+            "description": "내일 0시부터 쓸 번호대. 바뀐 것이 없으면 null.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NextPickupNumberRangeDto"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "한국 시각 +09:00. 저장한 적이 없으면 null."
+          },
+          "autoCancelMinutes": {
+            "type": "number"
+          },
+          "minPickupMinutes": {
+            "type": "number"
+          },
+          "pickupNumberRange": {
+            "description": "오늘 쓰는 번호대.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupNumberRangeResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nextPickupNumberRange",
+          "updatedAt",
+          "autoCancelMinutes",
+          "minPickupMinutes",
+          "pickupNumberRange"
+        ]
+      },
+      "PickupNumberRangeDto": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "description": "1~9999."
+          },
+          "end": {
+            "type": "number",
+            "description": "1~9999. 시작보다 크고, 번호가 100개 이상이어야 한다."
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "PatchOrderSettingsDto": {
+        "type": "object",
+        "properties": {
+          "autoCancelMinutes": {
+            "type": "number",
+            "description": "미접수 자동 취소 시간(분) — 5~30, 5분 단위.",
+            "enum": [
+              5,
+              10,
+              15,
+              20,
+              25,
+              30
+            ]
+          },
+          "minPickupMinutes": {
+            "type": "number",
+            "description": "도착 최소 시간(분) — 5~30, 5분 단위.",
+            "enum": [
+              5,
+              10,
+              15,
+              20,
+              25,
+              30
+            ]
+          },
+          "pickupNumberRange": {
+            "description": "픽업번호 번호대 — 내일(한국 날짜) 0시부터 쓴다.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupNumberRangeDto"
+              }
+            ]
+          }
+        }
       }
     }
   }

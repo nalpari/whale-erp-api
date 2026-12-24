@@ -4,7 +4,7 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-18T02:12:28Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
@@ -46,7 +46,7 @@ JSON and TypeScript, `kebab-case` in URLs and filenames. Prisma's `@map` /
 without leaking it into responses.
 
 **No abbreviations.** Not `emp`, `ctr`, `att`. The only exceptions are `id`, `url`,
-`bp`, `hq`, `faq`, `todo`, `rrn` (주민등록번호), `biz` (사업자), `ceo` (대표자), `admin` (관리자), and `sns` (SNS — 점포 SNS URL, 2026-12-18).
+`bp`, `hq`, `faq`, `todo`, `rrn` (주민등록번호), `biz` (사업자), `ceo` (대표자), `admin` (관리자), `sns` (SNS — 점포 SNS URL, 2026-12-18), `pos` (매장 프로그램) and `uid` (`device_uid`, 2026-12-23).
 
 A new concept gets its Korean 표준 표기 into the glossary first, then a row here.
 
@@ -160,7 +160,7 @@ pluralised at the next ERD regeneration.
 | 대상 | 규칙 | 예 |
 |---|---|---|
 | 경로 | kebab-case 복수 명사, 동사 금지 | `GET /staff-members/:id/contracts` |
-| 픽업오더 경로 | 코드는 `src/pickup/` 아래, 경로는 `/pickup/` 아래(나중에 서버를 나눌 수 있게). 운영에서는 `PICKUP_API_ENABLED=true` 일 때만 열린다 | `GET /pickup/stores/:storeId/menus` |
+| 픽업오더 경로 | 코드는 `src/pickup/` 아래, 경로는 `/pickup/` 아래(나중에 서버를 나눌 수 있게). 운영에서는 `PICKUP_API_ENABLED=true` 일 때만 열린다. 매장 프로그램(POS) 코드는 `src/pos/` 아래이고 경로는 `/pickup/pos/` 다 | `GET /pickup/stores/:storeId/menus` |
 | 상태를 바꾸는 동작 | 하위 경로 + POST | `POST /contracts/:id/resend`, `POST /payslips/:id/cancel-confirmation` |
 | 쿼리 파라미터 | camelCase | `?storeId=3&from=2026-09-01` |
 | JSON 필드 | camelCase, DB 컬럼명을 그대로 노출하지 않음 | `{ startDate, isProxyEntry }` |
@@ -412,6 +412,7 @@ tokens for 15 minutes and refresh tokens for 7 days, for both clients. 직원 �
 keeps a login for 30 days after last use (2026-09-17). **The three stay
 different — not something to align (재영, 2026-10-02).** Do not "fix" one to
 match another.
+| 매장 프로그램 접속 · PC · PC 잠금 | `pos_session` · `pos_device` · `pos_login_attempt` | 새 표는 `pos_*`(2026-12-23). PC 는 `device_uid` |
 
 ## BP · 점포
 

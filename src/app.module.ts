@@ -44,6 +44,7 @@ import { AttendanceModule } from './attendance/attendance.module';
 import { MyProfileModule } from './my-profile/my-profile.module';
 import { HomeModule } from './home/home.module';
 import { PickupModule } from './pickup/pickup.module';
+import { PosModule } from './pos/pos.module';
 
 @Module({
   imports: [
@@ -96,6 +97,7 @@ import { PickupModule } from './pickup/pickup.module';
     CategoriesModule,
     PricesModule,
     PickupModule,
+    PosModule,
   ],
   controllers: [AppController],
   providers: [

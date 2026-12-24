@@ -2476,6 +2476,61 @@ model PickupStoreFavorite {
   @@map("pickup_store_favorites")
 }
 
+// 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
+// SQL 에만 있는 것: CHECK 2, 1팀 외래키 1(store_id).
+
+/// 회원 장바구니 — 회원마다 하나, 한 점포 메뉴만 담는다. 마지막으로 바꾼 때부터 7일이 지나면 지운다
+model PickupCart {
+  /// 고객 — customers 표가 생기면 외래키를 건다
+  customerId Int      @id @map("customer_id")
+  /// 담은 메뉴의 점포
+  storeId    Int      @map("store_id")
+  /// 처음 담은 시각
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 마지막으로 바꾼 시각 — 7일 보관의 기준
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  items PickupCartItem[]
+
+  @@index([updatedAt], map: "pickup_carts_updated_at_idx")
+  @@map("pickup_carts")
+}
+
+/// 장바구니 한 줄 — 같은 메뉴 · 같은 옵션(옵션 · 옵션 수량이 모두 같음)은 한 줄로 합친다 (S-MDCART)
+model PickupCartItem {
+  /// 장바구니 줄 ID
+  pickupCartItemId Int      @id @default(autoincrement()) @map("pickup_cart_item_id")
+  /// 장바구니(고객)
+  customerId       Int      @map("customer_id")
+  /// 상품 — products 의 값만 둔다. 지워진 메뉴는 장바구니를 열 때 뺀다
+  productId        Int      @map("product_id")
+  /// 수량 — 1~20
+  quantity         Int
+  /// 담은 시각 — 최근 담은 줄이 위다
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  cart    PickupCart             @relation(fields: [customerId], references: [customerId], onDelete: Cascade, onUpdate: NoAction, map: "pickup_cart_items_customer_id_fkey")
+  options PickupCartItemOption[]
+
+  @@index([customerId], map: "pickup_cart_items_customer_id_idx")
+  @@map("pickup_cart_items")
+}
+
+/// 장바구니 줄의 옵션 — 줄 수량 모두에 같게 적용한다
+model PickupCartItemOption {
+  /// 장바구니 줄
+  pickupCartItemId Int @map("pickup_cart_item_id")
+  /// 상품 옵션 — product_options 의 값만 둔다. 운영을 멈춘 옵션은 장바구니를 열 때 지운다
+  productOptionId  Int @map("product_option_id")
+  /// 옵션 수량
+  quantity         Int @default(1)
+
+  item PickupCartItem @relation(fields: [pickupCartItemId], references: [pickupCartItemId], onDelete: Cascade, onUpdate: NoAction, map: "pickup_cart_item_options_pickup_cart_item_id_fkey")
+
+  @@id([pickupCartItemId, productOptionId])
+  @@map("pickup_cart_item_options")
+}
+
 /// 점포 · 영업일별 번호 발급 기록 (S-OCNUMB). 영업일은 결제 시각의 한국 날짜다
 model PickupNumberCounter {
   /// 점포
@@ -2776,6 +2831,73 @@ model PayslipWorkWeek {
 
   @@unique([payslipId, weekStartDate], map: "payslip_work_weeks_payslip_id_week_start_date_key")
   @@map("payslip_work_weeks")
+}
+
+// 매장 프로그램(POS) 접속 · PC · PC 잠금(20261223161555_team3_pos_sessions). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서
+// 손으로 썼다. store_id · admin_account_id 외래키와 CHECK 4개는 마이그레이션 SQL 에만 있다.
+
+enum PosAccountKind {
+  STORE
+  ERP
+
+  @@map("pos_account_kind")
+}
+
+enum PosSessionRevokeReason {
+  LOGOUT
+  PASSWORD_CHANGED
+  SUBSCRIPTION_ENDED
+  STORE_CLOSED
+  ACCOUNT_UNAVAILABLE
+  STORE_NOT_MANAGED
+
+  @@map("pos_session_revoke_reason")
+}
+
+model PosSession {
+  posSessionId     Int                     @id @default(autoincrement()) @map("pos_session_id")
+  storeId          Int                     @map("store_id")
+  deviceUid        String                  @map("device_uid") @db.Uuid
+  accountKind      PosAccountKind          @map("account_kind")
+  /// 웨일ERP 계정이면 그 관리자, 점포번호 계정이면 NULL
+  adminAccountId   Int?                    @map("admin_account_id")
+  /// 재발급 토큰 뒷부분의 sha256. 원문은 저장하지 않는다
+  refreshTokenHash String                  @map("refresh_token_hash")
+  issuedAt         DateTime                @default(now()) @map("issued_at") @db.Timestamptz(3)
+  lastUsedAt       DateTime                @map("last_used_at") @db.Timestamptz(3)
+  expiresAt        DateTime                @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime?               @map("revoked_at") @db.Timestamptz(3)
+  revokeReason     PosSessionRevokeReason? @map("revoke_reason")
+
+  @@unique([refreshTokenHash], map: "pos_sessions_refresh_token_hash_key")
+  @@index([storeId], map: "pos_sessions_store_id_idx")
+  @@index([adminAccountId], map: "pos_sessions_admin_account_id_idx")
+  @@map("pos_sessions")
+}
+
+model PosDevice {
+  storeId         Int       @map("store_id")
+  deviceUid       String    @map("device_uid") @db.Uuid
+  deviceName      String    @default("") @map("device_name")
+  lastRunUid      String?   @map("last_run_uid") @db.Uuid
+  endedRunUids    String[]  @default([]) @map("ended_run_uids") @db.Uuid
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// 그 점포에 이 PC 가 처음 로그인한 시각
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([storeId, deviceUid], map: "pos_devices_pkey")
+  @@map("pos_devices")
+}
+
+model PosLoginAttempt {
+  storeId       Int       @map("store_id")
+  deviceUid     String    @map("device_uid") @db.Uuid
+  failedCount   Int       @default(0) @map("failed_count")
+  lockExpiresAt DateTime? @map("lock_expires_at") @db.Timestamptz(3)
+
+  @@id([storeId, deviceUid], map: "pos_login_attempts_pkey")
+  @@map("pos_login_attempts")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

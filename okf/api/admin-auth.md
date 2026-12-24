@@ -4,7 +4,7 @@ title: Admin authentication
 description: 관리자 웹 login (1팀 admin_accounts) — login · refresh · logout over admin_sessions, temporary-password login, 아이디 찾기 (masked login id), GET /auth/admin/login-info for the screen, the per-request menu-permission guard, the public 공통코드 API (platform BP only), a platform user's stores and 공통코드 of a picked BP, the store list version (`stores-version`, `me/stores`) the header store picker refreshes by, and the login info version (`me/login-info-version`) the screen re-reads login-info by.
 tags: [auth, jwt, security, session, admin, codes]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T02:45:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 sources:
   - id: access-messages
     resource: ../../src/auth/access-messages.ts
@@ -17,7 +17,7 @@ sources:
   - id: admin-auth-service
     resource: ../../src/auth/admin-auth.service.ts
     title: 관리자 웹 login · refresh · logout · signup-session
-    last_modified: 2026-11-17T06:50:00Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: password
     resource: ../../src/auth/password.ts
     title: verifyPassword — scrypt 형식이 아닌 저장값('!')도 더미 해시로 한 번 대조
@@ -61,11 +61,11 @@ sources:
   - id: admin-password-change-service
     resource: ../../src/auth/admin-password-change.service.ts
     title: POST /auth/admin/password-change — 강제 비밀번호 변경 + 약관 동의
-    last_modified: 2026-10-29T05:17:36Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: admin-my-password-service
     resource: ../../src/auth/admin-my-password.service.ts
     title: POST /auth/admin/me/password-change · me/password-verifications — 마이페이지 내 비밀번호 변경 · 현재 비밀번호 확인
-    last_modified: 2026-10-29T05:17:36Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: admin-password-policy
     resource: ../../src/auth/admin-password-policy.ts
     title: 1팀 비밀번호 정책(PL-QSBSYY) 검사와 문구
@@ -155,6 +155,11 @@ Lock → id · password → account status → forced change (front `auth.md`).
   `updatedAt` check with 409 (2026-10-27). Only a real database shows Prisma
   leaving the column alone, so the e2e suites (`test/admin-auth.e2e-spec.ts`,
   `test/admin-temporary-password.e2e-spec.ts`) pin it; mocks only see the payload.
+
+매장 프로그램의 웨일ERP 계정 로그인([POS authentication](/api/pos-auth.md))이 이 판정을 `verifyCredentials` ·
+`confirmUnderLock` 으로 같이 쓴다. 여기를 바꾸면 그쪽도 바뀌고, 실패 횟수 · 잠금 · 로그인 이력을 함께 쓴다. 비밀번호 본인 변경 · 강제 변경 · 초기화는 **관리자 웹 접속은 유지하고**
+그 계정의 `pos_sessions`(ERP)만 같은 트랜잭션에서 끝낸다 — 매장 PC 에 남은 접속을 막는다. 회원 탈퇴는 둘 다 끝낸다
+(`revokeErpPosSessions`).
 
 # Signup auto-login (「웨일ERP 시작하기」)
 
@@ -330,8 +335,9 @@ forced popup above. `AdminMyPasswordService.change` (`admin-my-password.service.
   it is not the 3팀 직원 앱 string (`지금 비밀번호가 맞지 않습니다.`) despite
   meaning the same thing.
 - On success: new hash, `admin_change_histories` gets 「비밀번호 · 변경」 (no
-  value, same no-value rule as the forced path). **No session is touched** —
-  this spec's outcome keeps every device signed in (the forced path *does*
+  value, same no-value rule as the forced path). **No 관리자 웹 session is touched**
+  (the account's ERP POS sessions are revoked, [POS authentication](/api/pos-auth.md)) —
+  this spec's outcome keeps every 관리자 웹 device signed in (the forced path *does*
   stretch `admin_sessions` by the temporary password's expiry when one was
   used to sign in; this path has no such step to run, not "the same thing").
 - Any unused 찾기용 `TEMPORARY` temporary password for this account is

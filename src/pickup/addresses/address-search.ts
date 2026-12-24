@@ -1,5 +1,5 @@
 // 주소 검색 · 좌표 — 관리자 웹(whale-erp-front src/lib/address-search.ts)과 같은 바깥 API · 같은 키를 쓴다 (F-LOCSET).
-// 키는 서버에만 둔다. 검색어와 고른 주소는 저장하지도 로그에 남기지도 않는다(F-LOCSET:70) — 로그에는 오류 코드만 남긴다.
+// 키는 서버에만 둔다. 검색어와 고른 주소는 저장하지도 로그에 남기지도 않는다(F-LOCSET:70) — 로그에는 오류 코드만 남긴다(바깥 API 의 오류 문구에도 검색어가 실릴 수 있다).
 import {
   BadGatewayException,
   BadRequestException,
@@ -23,20 +23,39 @@ export const COORDINATE_UNAVAILABLE = '지금은 주소의 위치를 찾을 수 
 export const COORDINATE_NOT_FOUND = '이 주소의 위치를 찾지 못했습니다.';
 export const COORDINATE_FAILED = '주소의 위치를 확인하지 못했습니다.';
 
+/**
+ * 도로명주소 검색어 오류(E 코드)에 고객이 보는 우리 문구 — 도로명주소가 준 문구는 고객에게 넘기지 않는다.
+ * 코드의 뜻은 도로명주소 개발자센터 안내를 따랐다. 표에 없는 E 코드는 KEYWORD_REJECTED 다.
+ */
+export const KEYWORD_ERRORS: Record<string, string> = {
+  E0005: '검색어가 없습니다.',
+  E0006: '시·도나 시·군·구 이름만으로는 주소를 찾을 수 없습니다.',
+  E0008: '검색어가 한 글자입니다.',
+  E0009: '숫자만으로는 주소를 찾을 수 없습니다.',
+  E0010: '검색어가 너무 깁니다.',
+  E0011: '검색어의 숫자가 너무 깁니다.',
+  E0012: '특수문자와 숫자만으로는 주소를 찾을 수 없습니다.',
+  E0013: '검색어에 쓸 수 없는 낱말이나 특수문자가 있습니다.',
+  E0015: '검색 결과가 너무 많습니다.',
+};
+export const KEYWORD_REJECTED = '이 검색어로는 주소를 찾을 수 없습니다.';
+
 type JusoResponse = {
   results?: {
-    common?: { errorCode?: string; errorMessage?: string; totalCount?: string };
-    juso?:
-      | {
-          zipNo?: string;
-          roadAddr?: string;
-          roadAddrPart1?: string;
-          jibunAddr?: string;
-          bdNm?: string;
-        }[]
-      | null;
+    common?: {
+      errorCode?: unknown;
+      totalCount?: string;
+    };
+    juso?: unknown;
   };
 };
+
+type JusoItem = Record<
+  'zipNo' | 'roadAddr' | 'roadAddrPart1' | 'jibunAddr' | 'bdNm',
+  unknown
+>;
+/** 글자가 아닌 칸은 빈 글자로 준다 */
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 @Injectable()
 export class AddressSearchService {
@@ -81,11 +100,11 @@ export class AddressSearchService {
       return null;
     })) as JusoResponse | null;
     const common = body?.results?.common;
-    if (!common?.errorCode) {
+    const code = common?.errorCode;
+    if (typeof code !== 'string' || !code) {
       this.logger.error('주소 검색 응답 모양이 다르다');
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    const code = common.errorCode;
     // 승인키 오류(E0001) · 기간이 지난 개발 승인키(E0014) — 고객이 고칠 수 없는 설정 오류다
     if (code === 'E0001' || code === 'E0014') {
       this.logger.error(`주소 검색 승인키 오류 ${code}`);
@@ -96,21 +115,34 @@ export class AddressSearchService {
       this.logger.error(`주소 검색 시스템 오류 ${code}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    // 그 밖의 E 코드는 검색어 문제다(E0006 시도만 · E0008 한 글자 · E0009 숫자만 등) — 원문 안내를 그대로 준다
-    if (code !== '0') {
-      // 새 설정 오류 코드가 생겨도 흔적이 남게 코드만 남긴다(검색어는 남기지 않는다)
+    // E 코드는 검색어 문제다 — 우리 문구로 바꿔 준다
+    if (/^E\d{4}$/.test(code)) {
       this.logger.warn(`주소 검색 오류 ${code}`);
-      throw new BadRequestException(common.errorMessage || SEARCH_FAILED);
+      throw new BadRequestException(KEYWORD_ERRORS[code] ?? KEYWORD_REJECTED);
+    }
+    const found = body?.results?.juso ?? [];
+    const totalCount = common?.totalCount;
+    if (
+      code !== '0' ||
+      typeof totalCount !== 'string' ||
+      !/^\d+$/.test(totalCount) ||
+      !Array.isArray(found) ||
+      found.some(
+        (j: unknown) => !j || typeof j !== 'object' || Array.isArray(j),
+      )
+    ) {
+      this.logger.error(`주소 검색 응답 모양이 다르다 ${code}`);
+      throw new BadGatewayException(SEARCH_FAILED);
     }
     return {
-      total: Number(common.totalCount) || 0,
-      items: (body?.results?.juso ?? []).map((j) => ({
-        zipCode: j.zipNo ?? '',
-        roadAddress: j.roadAddr ?? '',
+      total: Number(totalCount),
+      items: (found as JusoItem[]).map((j) => ({
+        zipCode: text(j.zipNo),
+        roadAddress: text(j.roadAddr),
         // 참고항목이 붙은 roadAddr 로 대신하지 않는다(카카오가 못 찾는다) — 없으면 비우고 지번으로 묻는다
-        roadAddressBase: j.roadAddrPart1 ?? '',
-        jibunAddress: j.jibunAddr ?? '',
-        buildingName: j.bdNm ?? '',
+        roadAddressBase: text(j.roadAddrPart1),
+        jibunAddress: text(j.jibunAddr),
+        buildingName: text(j.bdNm),
       })),
     };
   }

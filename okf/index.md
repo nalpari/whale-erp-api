@@ -20,6 +20,8 @@ responses is the [staff member list](/api/staff-members.md).
 * [BP signup (관리자 웹 회원가입)](/api/admin-signup.md) - POST /auth/signup creates a BP and its BP 마스터 in one transaction, records the two 약관 agreements, mails after commit, and returns a 10-minute signup token; 사업자 인증 and the session exchange come later.
 * [Public 약관 API](/api/terms-versions.md) - GET /public-terms-versions (list) and /{termsTypeCode} (with Markdown body) without login; tabs follow 공통코드 TERMS_TYPE and the version shown is the one signup records.
 * [이용약관 관리](/api/terms-version-management.md) - 관리자 웹 플랫폼 「이용약관 관리」(/terms-versions): 유형별 버전 목록 · 상세 · 등록 · 시행 예정만 수정 · 삭제, 버전별 동의 이력(관리자 · 직원 · 위치정보), 매시 도는 배치 terms-version-activate 가 시행일이 온 버전으로 적용 버전을 바꾸고 간주 동의(약관변경)를 남긴다.
+* [POS order settings](/api/pos-order-settings.md) - 매장 프로그램의 주문 설정 조회 · 부분 저장(/pickup/pos/order-settings), 번호대는 다음 0시부터, 설정 행 잠금.
+* [POS authentication](/api/pos-auth.md) - 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃(/pickup/pos/auth), store 토큰(POS_JWT_SECRET), pos_sessions.
 * [Admin authentication](/api/admin-auth.md) - 관리자 웹 login over admin_sessions, temporary-password issuance and login, login-info (account · menus · stores · codes) fetched once per login, per-request menu-permission guard, the public 공통코드 API (platform BP only), and the 플랫폼 마스터's BP store list.
 * [Kakao Alimtalk (Bizppurio)](/api/alimtalk.md) - Shared AlimtalkService reading ALIMTALK rows of notification_templates, one alimtalk_send_logs row per attempt, SMS fallback; accepted is not delivered, and templates must match Kakao exactly.
 * [Mail (Gmail SMTP)](/api/mail.md) - Shared MailService: fills an EMAIL template's HTML, sends through Gmail, and logs every attempt to mail_send_logs with caller-chosen masking.
@@ -55,6 +57,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Attendance](/api/attendance.md) - 직원 근무 앱 출퇴근(WHALEERP-207): GET /me/attendance · POST check-in · check-out(고른 근무지, 반경 100m 고정, 계정 행 잠금, 좌표 없이 확인 필요 사유만, 열린 출근은 계정에 하나, 계약 기간 밖 출근 422), 확인 필요 사유(반경 밖 출근 · 반경 밖 퇴근 · 위치 조작 감지, 위치 오차 초과는 안 씀), 3년 보존 뒤 파기 배치 attendance-purge(수신 시각 기준, 짝 출근 · 확인자료 연결을 비우고 보정 이력과 함께 지움).
 * [Pickup store screens](/api/pickup-stores.md) - 픽업오더 고객 앱의 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 API(/pickup/stores, 로그인 없음), 영업중 1분 기준, 운영에서 /pickup 을 막는 PICKUP_API_ENABLED, 찜 표.
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
+* [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니 표, 결제 승인과 같은 트랜잭션에서 비우기, 마지막으로 바꾼 때부터 7일 보관(pickup-cart-purge). 담기 · 고치기와 경로는 아직 없다.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
 
@@ -71,7 +74,7 @@ responses is the [staff member list](/api/staff-members.md).
 # Domain
 
 * [Team 1 physical schema](/domain/team1-physical-schema.md) - The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
-* [Team 3 physical schema](/domain/team3-physical-schema.md) - The PostgreSQL schema for 3팀's 48 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
+* [Team 3 physical schema](/domain/team3-physical-schema.md) - The PostgreSQL schema for 3팀's 73 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 
 # Not yet written
 

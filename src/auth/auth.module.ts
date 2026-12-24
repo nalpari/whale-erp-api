@@ -8,6 +8,7 @@ import { AdminSessionModule } from '../admin-session/admin-session.module';
 import { BusinessVerificationService } from '../admin-signup/business-verification.service';
 import { CodesModule } from '../codes/codes.module';
 import { optionalMailServiceProvider } from '../mail/mail.module';
+import { PosSessionModule } from '../pos/session/pos-session.module';
 import { NtsModule } from '../nts/nts.module';
 import { StoreClosingsModule } from '../store-closings/store-closings.module';
 import { AdminAuthController } from './admin-auth.controller';
@@ -51,6 +52,7 @@ import { AUTH_THROTTLERS } from './throttle';
   imports: [
     AuthSessionModule,
     AdminSessionModule,
+    PosSessionModule,
     AdminScopeModule,
     CodesModule,
     // 내 BP 사업자정보 재인증(S-UOJVUR)이 가입과 같은 국세청 클라이언트를 쓴다.
@@ -116,7 +118,8 @@ import { AUTH_THROTTLERS } from './throttle';
   ],
   // 관리자 회원가입이 가입 완료 토큰을 같은 키로 서명한다. 키를 읽는 곳을 하나로 둔다.
   // 직원 앱 가입(StaffSignupModule)이 가입과 함께 연 접속 상태로 로그인 응답을 만든다
-  exports: [JwtModule, AccountAuthService],
+  // 매장 프로그램(PosModule)의 웨일ERP 계정 로그인이 관리자 웹과 같은 잠금 · 비밀번호 판정을 쓴다
+  exports: [JwtModule, AccountAuthService, AdminAuthService],
 })
 export class AuthModule implements OnModuleInit {
   /**

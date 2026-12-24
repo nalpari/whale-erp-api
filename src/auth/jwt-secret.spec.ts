@@ -14,6 +14,12 @@ describe('readJwtSecret', () => {
     }
   });
 
+  it('키 이름을 받으면 그 이름으로 알린다', () => {
+    expect(() => readJwtSecret(undefined, 'POS_JWT_SECRET')).toThrow(
+      /POS_JWT_SECRET/,
+    );
+  });
+
   it('짧은 키는 거절한다', () => {
     // HS256 은 어떤 길이의 키도 받아들인다. 1바이트짜리로도 서명·검증이
     // 되므로, 막지 않으면 토큰 하나만 손에 넣고 키를 깨서 위조할 수 있다.

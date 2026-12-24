@@ -561,4 +561,50 @@ describe('AdminAuthService', () => {
       expect(sessions.issue).not.toHaveBeenCalled();
     });
   });
+
+  describe('confirmUnderLock — 확인하는 사이 바뀐 것', () => {
+    const confirm = (
+      current: Record<string, unknown>,
+      verified: Parameters<AdminAuthService['confirmUnderLock']>[2] = {
+        kind: 'own',
+      },
+    ) => {
+      prisma.adminAccount.findUniqueOrThrow.mockResolvedValue(account(current));
+      return service.confirmUnderLock(prisma as never, account(), verified);
+    };
+
+    it('미사용이 됐으면 inactive', async () => {
+      await expect(confirm({ accountStatusCode: 'INACTIVE' })).resolves.toEqual(
+        { kind: 'inactive' },
+      );
+    });
+
+    it('잠겼으면 locked 와 풀리는 시각', async () => {
+      const lockExpiresAt = new Date(Date.now() + MIN);
+      await expect(
+        confirm({ failedLoginCount: 5, lockExpiresAt }),
+      ).resolves.toEqual({ kind: 'locked', lockExpiresAt });
+    });
+
+    it('임시 비밀번호가 그 사이 만료됐으면 stale', async () => {
+      prisma.temporaryPassword.findUnique.mockResolvedValue(
+        temp({ expiresAt: new Date(Date.now() - 1) }),
+      );
+      await expect(
+        confirm({}, { kind: 'temporary', temporaryPasswordId: 5 }),
+      ).resolves.toEqual({ kind: 'stale' });
+    });
+  });
+
+  it('verifyCredentials — 다섯 번째로 틀리면 풀리는 시각을 함께 준다', async () => {
+    const row = account({ failedLoginCount: 4 });
+    prisma.adminAccount.findUnique.mockResolvedValue(row);
+    prisma.adminAccount.findUniqueOrThrow.mockResolvedValue(row);
+    await expect(
+      service.verifyCredentials('bpmaster1', 'wrong', null),
+    ).resolves.toEqual({
+      kind: 'locked',
+      lockExpiresAt: expect.any(Date) as Date,
+    });
+  });
 });
