@@ -166,14 +166,46 @@ describe('매장 프로그램 주문 설정 (e2e, DB)', () => {
         autoCancelMinutes: 30,
         nextPickupNumberStart: 100,
         nextPickupNumberEnd: 299,
+        nextPickupNumberDate: kstToday(),
       });
     }
   });
 
-  it('새 번호대 — 오늘 결제는 옛 번호대, 내일 결제는 새 번호대', async () => {
+  /** 결제 때와 같이 설정을 읽어 그 시각의 번호를 발급한다. */
+  async function numberAt(paidAt: Date) {
+    const orders = app.get(OrdersService, { strict: false });
+    const setting = await prisma.pickupStoreSetting.findUniqueOrThrow({
+      where: { storeId: store.storeId },
+    });
+    const issued = await prisma.$transaction((tx) =>
+      orders['issueNumbers'](tx, setting, paidAt),
+    );
+    return issued.pickupNumber;
+  }
+
+  it('오늘 번호가 나가기 전에 저장하면 그날 첫 결제부터 새 번호대다', async () => {
     const res = await patch(await tokenOf('STORE'), {
       pickupNumberRange: { start: 100, end: 299 },
     }).expect(200);
+
+    expect(res.body).toMatchObject({
+      pickupNumberRange: { start: 100, end: 299 },
+      nextPickupNumberRange: null,
+    });
+    // 0시 뒤에 늦게 발급되는 어제 결제는 옛 번호대다.
+    await expect(numberAt(addDays(new Date(), -1))).resolves.toBe(900);
+    await expect(numberAt(new Date())).resolves.toBe(100);
+  });
+
+  it('결제 뒤에 저장하면 오늘은 옛 번호대, 내일은 새 번호대', async () => {
+    const token = await tokenOf('STORE');
+    await patch(token, { autoCancelMinutes: 20 }).expect(200);
+    await expect(numberAt(new Date())).resolves.toBe(900);
+
+    const res = await patch(token, {
+      pickupNumberRange: { start: 100, end: 299 },
+    }).expect(200);
+
     const tomorrow = addDays(kstToday(), 1);
     expect(res.body).toMatchObject({
       pickupNumberRange: { start: 900, end: 999 },
@@ -183,17 +215,8 @@ describe('매장 프로그램 주문 설정 (e2e, DB)', () => {
         startsOn: tomorrow.toISOString().slice(0, 10),
       },
     });
-
-    const setting = (await rowOf())!;
-    const orders = app.get(OrdersService, { strict: false });
-    const numberAt = (paidAt: Date) =>
-      prisma.$transaction((tx) => orders['issueNumbers'](tx, setting, paidAt));
-    await expect(numberAt(new Date())).resolves.toMatchObject({
-      pickupNumber: 900,
-    });
-    await expect(numberAt(addDays(new Date(), 1))).resolves.toMatchObject({
-      pickupNumber: 100,
-    });
+    await expect(numberAt(new Date())).resolves.toBe(901);
+    await expect(numberAt(addDays(new Date(), 1))).resolves.toBe(100);
   });
 
   it.each([

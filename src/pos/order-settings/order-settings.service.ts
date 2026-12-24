@@ -86,8 +86,17 @@ export class OrderSettingsService {
 
       let numbers: Prisma.PickupStoreSettingUpdateInput = {};
       if (pickupNumberRange) {
-        // 오늘 번호대를 현재 값으로 적으면 지난 예약이 함께 옮겨진다. 이미 나간 번호와 겹치지 않게 새 값은 내일부터다.
-        const [start, end] = pickupNumberRangeOf(setting, today);
+        const issued = await tx.pickupNumberCounter.findUnique({
+          where: { storeId_businessDate: { storeId, businessDate: today } },
+          select: { storeId: true },
+        });
+        // 새 값은 오늘 번호가 나가기 전이면 오늘부터, 나갔으면 겹치지 않게 내일부터다. 그 전날 번호대를 현재 값으로
+        // 적으면 지난 예약이 함께 옮겨지고, 0시 뒤에 늦게 발급되는 어제 결제는 옛 번호대를 쓴다.
+        const startsOn = issued ? addDays(today, 1) : today;
+        const [start, end] = pickupNumberRangeOf(
+          setting,
+          addDays(startsOn, -1),
+        );
         const isSame =
           pickupNumberRange.start === start && pickupNumberRange.end === end;
         numbers = {
@@ -95,7 +104,7 @@ export class OrderSettingsService {
           pickupNumberEnd: end,
           nextPickupNumberStart: isSame ? null : pickupNumberRange.start,
           nextPickupNumberEnd: isSame ? null : pickupNumberRange.end,
-          nextPickupNumberDate: isSame ? null : addDays(today, 1),
+          nextPickupNumberDate: isSame ? null : startsOn,
         };
       }
       // undefined 인 칸은 Prisma 가 쓰지 않는다.

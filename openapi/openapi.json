@@ -52446,7 +52446,7 @@
         "properties": {
           "nextPickupNumberRange": {
             "nullable": true,
-            "description": "내일 0시부터 쓸 번호대. 바뀐 것이 없으면 null.",
+            "description": "내일 0시부터 쓸 번호대. 바뀐 것이 없거나 바로 적용했으면 null.",
             "type": "object",
             "allOf": [
               {
@@ -52527,7 +52527,7 @@
             ]
           },
           "pickupNumberRange": {
-            "description": "픽업번호 번호대 — 내일(한국 날짜) 0시부터 쓴다.",
+            "description": "픽업번호 번호대 — 오늘(한국 날짜) 픽업번호가 나가기 전이면 바로, 나간 뒤면 내일 0시부터 쓴다.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/PickupNumberRangeDto"
