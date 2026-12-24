@@ -44,10 +44,11 @@ export class CustomerTermsService {
 
   /** 가장 최근에 동의한 버전. 동의한 적이 없으면 null 이다. */
   async agreedVersion(
+    tx: Prisma.TransactionClient,
     customerId: number,
     type: PickupTermsType,
   ): Promise<string | null> {
-    const latest = await this.prisma.customerTermsAgreement.findFirst({
+    const latest = await tx.customerTermsAgreement.findFirst({
       where: { customerId, termsVersion: { termsTypeCode: type } },
       orderBy: [{ agreedAt: 'desc' }, { customerTermsAgreementId: 'desc' }],
       select: { termsVersion: { select: { version: true } } },
