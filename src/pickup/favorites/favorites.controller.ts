@@ -11,12 +11,14 @@ import {
 } from '@nestjs/common';
 import {
   ApiConflictResponse,
+  ApiHeader,
   ApiOperation,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Public } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
 import {
+  DEV_CUSTOMER_HEADER,
   DevCustomerGuard,
   PickupCustomer,
 } from '../customer/dev-customer.guard';
@@ -28,6 +30,11 @@ import { FavoritesService } from './favorites.service';
 /** 내 즐겨찾기 (F-FAVSTR) — 회원만. 고객 인증이 생기기 전에는 임시 고객 가드로 받는다. */
 @Public()
 @UseGuards(DevCustomerGuard)
+@ApiHeader({
+  name: DEV_CUSTOMER_HEADER,
+  required: true,
+  description: '임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다',
+})
 @ApiUnauthorizedResponse({ description: '고객 번호를 받을 수 없다' })
 @Controller('pickup/me/favorites')
 export class FavoritesController {

@@ -7,11 +7,18 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiTooManyRequestsResponse } from '@nestjs/swagger';
+import {
+  ApiHeader,
+  ApiOperation,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
 import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Public } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
-import { PickupCustomer } from '../customer/dev-customer.guard';
+import {
+  DEV_CUSTOMER_HEADER,
+  PickupCustomer,
+} from '../customer/dev-customer.guard';
 import { PickupStoreCardsQueryDto } from './dto/pickup-store-cards.query.dto';
 import { PickupSearchQueryDto } from './dto/pickup-store-search.query.dto';
 import {
@@ -79,6 +86,11 @@ export class StoresController {
 
   // 임시 고객 가드를 붙이지 않는다 — 비회원도 열고, 고객 번호를 받을 수 있을 때만 내 찜 여부를 본다
   @ApiOperation({ summary: '점포 메인 머리 (픽업 API 4)' })
+  @ApiHeader({
+    name: DEV_CUSTOMER_HEADER,
+    required: false,
+    description: '임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다',
+  })
   @Get(':storeId')
   store(
     @Param('storeId') storeId: string,
