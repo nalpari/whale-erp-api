@@ -888,10 +888,16 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     });
     const now = new Date();
     const batch = await catalog.findMenusOfStores(stores, now);
-    for (const store of stores)
-      expect(batch.get(store.storeId)).toEqual(
-        await catalog.findMenus(store, now),
+    // 검색처럼 메뉴 몇 개만 주면 그 메뉴만, 점포 메인 순서대로 나온다
+    const some = [coffee, tea, hidden];
+    const picked = await catalog.findMenusOfStores(stores, now, some);
+    for (const store of stores) {
+      const full = await catalog.findMenus(store, now);
+      expect(batch.get(store.storeId)).toEqual(full);
+      expect(menusInOrder(picked.get(store.storeId)!)).toEqual(
+        menusInOrder(full).filter((m) => some.includes(m.productId)),
       );
+    }
     return batch;
   };
   const standardListId = async () =>
@@ -923,6 +929,8 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       await newCategory('디저트', 2, [hidden]);
       await setStoreProduct(hidden, { isOnSale: false });
       await setStoreProduct(tea, { isSoldOut: true });
+      // 기본값과 같은 설정 줄(품절 아님 · 판매) — 묶음 읽기는 읽지 않아도 결과가 같아야 한다
+      await setStoreProduct(latte, { isSoldOut: false, isOnSale: true });
       await unusedIn(storeId, coffees);
       // 프로모션은 1호점 스케줄에만
       const { priceListId } = await prisma.priceList.create({
@@ -1227,6 +1235,9 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       expect(under.stores.items.map((s) => s.storeId)).toEqual([underscore]);
       expect(under.menuStores.total).toBe(0);
       await search('가'.repeat(51), 400);
+      // 앞뒤 공백은 지운 뒤 센다 · NUL 은 400
+      expect(await search(` ${'가'.repeat(50)} `)).toEqual(empty);
+      await get('/pickup/stores/search?q=a%00b', 400);
     });
 
     it('같은 IP 는 분당 120건까지고 넘으면 429 다', async () => {
@@ -1374,6 +1385,9 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         'get',
         `/pickup/me/favorites?q=${encodeURIComponent('가'.repeat(51))}`,
       ).expect(400);
+      // 앞뒤 공백은 지운 뒤 센다 · NUL 은 400
+      expect(await ids(` ${'가'.repeat(50)} `)).toEqual([]);
+      await asCustomer('get', '/pickup/me/favorites?q=a%00b').expect(400);
     });
 
     it('보이는 찜이 100개면 새 점포는 409, 이미 찜한 점포는 204 — 숨긴 찜은 세지 않고, 동시에 넣어도 100개를 넘지 않는다', async () => {
