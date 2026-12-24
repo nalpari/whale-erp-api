@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 * **Update**: [Notifications API](/api/notifications-api.md) — 직원 앱 푸시 발송과 결과 기록(WHALEERP-261). 10초마다 발송 대기 줄을 Firebase 로 보내고 `sent_at` · `result` 를 채운다. 없는 토큰은 삭제, 10분 지난 발송 대기 줄은 보내지 않고 정리. 새 환경 값 `FIREBASE_SERVICE_ACCOUNT`(비면 발송만 쉰다), 부분 인덱스 `20261224161445_team3_push_pending_index`(열 추가 없음). [Authentication](/api/auth.md) · [Contracts API](/api/contracts-api.md) · [TO-DO](/api/todos.md) · [Work schedules](/api/work-schedules.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) 갱신. openapi 변경 없음.
+* **Creation**: [Customers](/api/customers.md) — 관리자 웹 회원 정보 관리 `GET /customers` · `GET /customers/{id}`(WHALEERP-784). `20261224153000_team3_customer_view_logs` 가 열람 기록 표를 만들고 메뉴 MN000201 · MN000202(/customers)를 켠다. openapi 갱신.
 * **Update**: [Authentication](/api/auth.md) — 직원 앱 푸시 토큰 등록 `PUT /me/push-token`(WHALEERP-321). 토큰은 로그인 접속 하나에 잇고, 접속이 끝나거나 같은 기기에 다른 사람이 로그인하면 서버가 삭제한다(`20261224150253_team3_auth_session_push_token`, `auth_sessions` 두 칸 · CHECK 2 · 인덱스 2). 같은 기기에 더 나중 로그인이 있으면 앞 접속의 등록은 409. [Team 3 physical schema](/domain/team3-physical-schema.md) · [Notifications API](/api/notifications-api.md) 갱신. openapi 갱신.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 오늘(한국 날짜) 픽업번호가 나가기 전에 저장한 번호대는 바로 적용(WHALEERP-839, 2026-12-24 사용자). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Staff app versions](/api/staff-app-versions.md) — PR 전 코드리뷰 반영: 막는 화면은 [업데이트] 버튼으로 스토어를 연다는 것, 이미 막힌 앱은 읽지 못해도 막힘이 유지되어 풀려면 행을 지우지 말고 `min_version` 을 내린다는 것을 적었다.
