@@ -1110,9 +1110,10 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     it('점포명으로 찾고, 노출 조건에 빠진 메뉴 · 본사 점포는 찾지 않는다', async () => {
       await newCategory('디저트', 1, [hidden]);
       await setStoreProduct(hidden, { isOnSale: false });
-      const body = await search('픽업');
-      expect(body.stores.items.map((s) => s.storeId)).toEqual([storeId]);
-      expect(body.stores.total).toBe(1);
+      // 다른 시험 파일도 「픽업」 점포를 만들어 들어 있는지만 본다. 본사 점포 이름은 「픽업 BP」다
+      const ids = (await search('픽업')).stores.items.map((s) => s.storeId);
+      expect(ids).toContain(storeId);
+      expect(ids).not.toContain(hqStoreId);
       expect((await search('판매 안')).menuStores).toEqual({
         items: [],
         total: 0,
