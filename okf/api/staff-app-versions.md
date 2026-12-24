@@ -4,7 +4,7 @@ title: Staff app versions (직원 앱 버전 기준)
 description: GET /public-staff-app-versions — 안드로이드 · 아이폰 각각의 최소 · 최신 버전. 로그인 없이 읽고, 값은 배포 없이 SQL 로 바꾼다. 최소 버전을 잘못 올리면 모든 직원이 앱을 못 쓴다.
 tags: [staff-app, public, version]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T04:36:07Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T05:05:38Z }
 sources:
   - id: staff-app-versions-service
     resource: ../../src/staff-app-versions/staff-app-versions.service.ts
@@ -30,9 +30,9 @@ sources:
 
 판정은 앱이 한다.
 
-- 앱 버전 < `minVersion` → 화면 전체를 막고 스토어로 보낸다.
+- 앱 버전 < `minVersion` → 화면 전체를 막고 [업데이트] 버튼만 둔다(누르면 스토어).
 - `minVersion` ≤ 앱 버전 < `latestVersion` → 하루 한 번 안내만 한다.
-- 응답이 없거나 해당 플랫폼이 null 이면 막지 않고 앱을 연다. 서버 장애가 출퇴근을 막으면 안 되기 때문이다.
+- 응답이 없거나 해당 플랫폼이 null 이면 막지 않고 앱을 연다. 서버 장애가 출퇴근을 막으면 안 되기 때문이다. 다만 이미 막힌 채 켜져 있는 앱은 읽지 못하면 막은 채로 둔다 — 막힘을 풀려면 행을 지우지 말고 `min_version` 을 내린다.
 
 # 값 바꾸기
 
