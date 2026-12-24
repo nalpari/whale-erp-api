@@ -79,7 +79,7 @@ export function scheduleError(
         i > 0 &&
         (promo.endDate < row.startDate! || promo.startDate > row.endDate!)
       )
-        return '기간과 겹치지 않는 프로모션은 고를 수 없습니다.';
+        return '기간과 겹치지 않는 프로모션은 선택할 수 없습니다.';
     }
   }
   const sorted = [...periods].sort((a, b) =>

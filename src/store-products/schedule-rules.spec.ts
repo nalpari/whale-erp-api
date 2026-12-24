@@ -95,7 +95,7 @@ describe('scheduleError', () => {
       check(base, [
         period('2027-01-01', '2027-01-10', { promotionPriceListId: 30 }),
       ]),
-    ).toBe('기간과 겹치지 않는 프로모션은 고를 수 없습니다.');
+    ).toBe('기간과 겹치지 않는 프로모션은 선택할 수 없습니다.');
   });
 
   it('기본 줄 프로모션은 기간 검사 없음', () => {
