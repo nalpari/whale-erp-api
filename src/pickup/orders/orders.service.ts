@@ -106,7 +106,7 @@ export class OrdersService {
     const { customerId } = customer;
     const orderId = await this.prisma.$transaction(async (tx) => {
       // 회원마다 결제 대기 주문은 하나다 — 여러 기기가 함께 만들어도 차례로 버리고 만든다 (ORD-02)
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pickup_orders:customer:${customerId}`}, 0))`;
+      await this.lockCustomer(tx, customerId);
       // 잠금을 얻은 뒤의 시각이라야 앞 기기가 만든 주문보다 늦다
       const now = new Date();
       await this.abandonPending(tx, { customerId }, now);
@@ -146,6 +146,15 @@ export class OrdersService {
       return order.pickupOrderId;
     });
     return { orderId, paymentAmount: amounts.paymentAmount };
+  }
+
+  /** 탈퇴하는 회원의 결제 대기 주문을 모두 버린다. 주문 생성과 같은 잠금을 써서 동시에 만든 주문도 버린다. */
+  async abandonAllPending(
+    tx: Prisma.TransactionClient,
+    customerId: number,
+  ): Promise<void> {
+    await this.lockCustomer(tx, customerId);
+    await this.abandonPending(tx, { customerId }, new Date());
   }
 
   /** 결제 실패 화면의 [주문 취소] — 결제 대기 주문을 결제 실패로 남긴다 (S-PYFAIL). 이미 버렸으면 그대로 둔다. */
@@ -373,6 +382,13 @@ export class OrdersService {
   }
 
   /** 조건에 맞는 결제 대기 주문을 결제 실패로 바꾸고, 바꾼 것이 있는지 돌려준다. */
+  private async lockCustomer(
+    tx: Prisma.TransactionClient,
+    customerId: number,
+  ): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pickup_orders:customer:${customerId}`}, 0))`;
+  }
+
   private async abandonPending(
     tx: Prisma.TransactionClient,
     where: Prisma.PickupOrderWhereInput,
