@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 점포 · 메뉴 검색(`GET /pickup/stores/search`, 같은 IP 분당 120건 확정 아님)과 내 즐겨찾기(`/pickup/me/favorites` 목록 · 넣기 · 빼기, 100개 제한 · 숨긴 찜 제외), 점포 메인 내 찜 여부. 고객 인증 전까지 임시 고객 가드(`X-Pickup-Dev-Customer`, local · dev · test 만). 카드 · 검색이 점포 묶음으로 메뉴를 읽음(`findMenusOfStores`). openapi 갱신, 마이그레이션 없음.
+* **Creation**: [Pickup carts](/api/pickup-carts.md) — 회원 장바구니 표 3개(`20261224104655_team3_pickup_carts`), 결제 승인 때 `completePayment` 가 같은 트랜잭션에서 회원 장바구니를 비움, 7일 지난 장바구니를 지우는 크론 `pickup-cart-purge`. [Pickup order creation](/api/pickup-orders.md) 갱신. 3팀 모델 수 76 으로 맞춤([Team 1 physical schema](/domain/team1-physical-schema.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · CLAUDE.md).
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 주소 검색 · 좌표를 `POST /pickup/addresses/search` · `/coordinates`(본문으로 받음, 200)로 바꿈 — 검색어와 선택한 주소가 접속 기록에 남지 않게. 도로명주소 검색어 오류는 원문 대신 우리 문구(`KEYWORD_ERRORS`), 오류 코드가 글자가 아니거나 결과 목록 모양이 다르면 502. 하루 사용 상한은 미정. openapi 갱신.
 * **Update**: [POS authentication](/api/pos-auth.md) — 로그인이 두 번 교착하거나 시간을 넘기면 409 `LOGIN_BUSY`(로그인 문구). openapi 갱신.
 
