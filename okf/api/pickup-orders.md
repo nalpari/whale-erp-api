@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:10:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T02:15:00Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -72,8 +72,9 @@ sources:
 
 # 매장 쪽은 이 저장소의 픽업 범위가 아니다
 
-접수 뒤 처리(접수 · 제조완료 · 픽업완료 · 거부 · 점포 취소 · 재제조), 주문받기 ON/OFF · 연결 신호, 미접수 자동 취소, 점포 주문 설정 변경,
+접수 뒤 처리(접수 · 제조완료 · 픽업완료 · 거부 · 점포 취소 · 재제조), 주문받기 ON/OFF · 연결 신호, 미접수 자동 취소,
 SSE 는 매장 쪽 담당이 만든다. 한때 있던 코드와 표는 `20261222135322_team3_pickup_drop_store_side` 에서 걷어 냈다(2026-12-22).[^drop-store-side-migration]
+점포 주문 설정 변경은 [POS order settings](/api/pos-order-settings.md) 에 있다.
 남겨 둔 것과 그 까닭:
 
 - **주문 표 7개**(주문 · 메뉴 · 옵션 · 상태 이력 · 이벤트 · 클레임 · 클레임 메뉴) — 주문 생성 · 결제 · 고객 취소가 쓴다.[^pickup-orders-migration]
