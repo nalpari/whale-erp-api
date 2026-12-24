@@ -1,6 +1,5 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { CustomerWithdrawalReason } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { CustomerWithdrawalReason, Prisma } from '@prisma/client';
 import { INVALID_SESSION_MESSAGE } from '../../auth-session/auth-session.service';
 import { hashPassword, verifyPassword } from '../../auth/password';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -69,12 +68,22 @@ export class CustomerProfileService {
   }
 
   async consents(customerId: number): Promise<CustomerConsentsResponseDto> {
-    const row = await this.active(this.prisma, customerId);
-    return {
-      marketingPush: row.marketingPushAgreed === true,
-      marketingSms: row.marketingSmsAgreed === true,
-      location: row.locationAgreed === true,
-    };
+    // 동의 상태와 약관 버전을 같은 시점의 값으로 읽는다.
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await this.active(tx, customerId);
+        return {
+          marketingPush: row.marketingPushAgreed === true,
+          marketingSms: row.marketingSmsAgreed === true,
+          location: row.locationAgreed === true,
+          locationChangedAt: row.locationChangedAt,
+          locationTermsVersion: row.locationAgreed
+            ? await this.terms.agreedVersion(tx, customerId, 'PICKUP_LOCATION')
+            : null,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   /** 바꾼 일시를 준다(MBR-44). 동의하면 화면에 보인 약관 버전을 함께 저장한다(MBR-46 · 49). */
