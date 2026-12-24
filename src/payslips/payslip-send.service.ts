@@ -162,7 +162,7 @@ function sendFailure(reason: PayslipSendFailure) {
  * 급여명세서 발송 · 재발송 (WHALEERP-231). 확정한 명세서를 직원 앱 계정의 이메일로 보낸다(EMAIL_PAYSLIP_SENT, 전에 보낸 적이
  * 있으면 EMAIL_PAYSLIP_RESENT) — 메일의 버튼은 직원 앱 명세서 상세(`/pay/{id}`)로 가고, 그 명세서 PDF(직원 앱 내보내기와 같은 것)를
  * 첨부한다(PAY-08, WHALEERP-766 — PDF 를 만들지 못하면 첨부 없이 보내고 처리 이력 문구에 사유를 남긴다). 발송 완료로 옮기면서 직원 알림(알림함 줄과
- * 앱 푸시 발송 대기, PUSH_PAYSLIP_SENT · RESENT, #259)도 만든다 — 실제 앱 푸시는 아직 없다(기기 토큰 · FCM, #261 · #321).
+ * 앱 푸시 발송 대기, PUSH_PAYSLIP_SENT · RESENT, #259)도 만든다 — 커밋되면 PushSendService 가 보낸다(#261).
  * 급여 지급은 하지 않는다.
  *
  * 한 장을 보내는 순서: 읽은 상태 · updatedAt 을 조건으로, 발송 중 표시(sendingStartedAt)가 빈 것만 표시를 채워 잡는다

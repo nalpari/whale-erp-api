@@ -265,6 +265,40 @@ export class AuthSessionService {
   }
 
   /**
+   * 이 계정에 앱 푸시를 보낼 기기들. 만료된 접속은 끝난 것이 아니라 토큰이 있어 만료도 함께 본다. 보내기 직전에 부른다 — 그사이
+   * 로그아웃했거나 다른 사람이 로그인했으면 빠진다.
+   */
+  async pushTokensOf(
+    accountId: number,
+  ): Promise<{ authSessionId: number; pushToken: string }[]> {
+    const sessions = await this.prisma.authSession.findMany({
+      where: {
+        accountId,
+        pushToken: { not: null },
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        account: { status: { not: 'WITHDRAWN' } },
+      },
+      select: { authSessionId: true, pushToken: true },
+    });
+    return sessions.map(({ authSessionId, pushToken }) => ({
+      authSessionId,
+      pushToken: pushToken!,
+    }));
+  }
+
+  /** Firebase 가 없는 토큰이라고 답했다. 보내는 사이 새 토큰을 등록했으면 그것은 그대로 둔다. */
+  async clearPushToken(
+    authSessionId: number,
+    pushToken: string,
+  ): Promise<void> {
+    await this.prisma.authSession.updateMany({
+      where: { authSessionId, pushToken },
+      data: NO_PUSH,
+    });
+  }
+
+  /**
    * 접속 상태 하나를 종료한다. 로그아웃이 부른다 — 그 기기의 접속만 끊고 다른
    * 기기는 그대로 둔다. 이미 종료됐거나 없어도 던지지 않는다. 로그아웃은 다시
    * 불러도 같은 결과여야 하고, 같은 요청이 겹쳐 와도 하나가 500 이 되면 안 된다.
