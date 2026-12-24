@@ -442,6 +442,9 @@ describe('직원 앱 회원 탈퇴 (e2e, DB)', () => {
     });
     const first = await session(a.accountId, 'a');
     const second = await session(a.accountId, 'b');
+    await app
+      .get(AuthSessionService)
+      .setPushToken(first.sid, a.accountId, `wd-e2e-${a.accountId}`, 'IOS');
 
     await eligibility(first.token)
       .expect(200)
@@ -540,12 +543,13 @@ describe('직원 앱 회원 탈퇴 (e2e, DB)', () => {
         })
       ).candidateAccountId,
     ).toBeNull();
-    // 모든 기기의 접속이 끝났다 — 기기 식별 정보도 비었다
+    // 모든 기기의 접속이 끝났다 — 기기 식별 정보 · 앱 푸시 토큰도 비었다
     const sessions = await prisma.authSession.findMany({ where });
     expect(sessions).toHaveLength(2);
     for (const s of sessions) {
       expect(s.revokedAt).not.toBeNull();
       expect(s.deviceIdentifier).toBeNull();
+      expect(s.pushToken).toBeNull();
     }
     await eligibility(first.token).expect(401);
     await eligibility(second.token).expect(401);

@@ -4,7 +4,7 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T01:01:50Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:20:00Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
@@ -136,8 +136,16 @@ sources:
     last_modified: 2026-10-13T07:21:55Z
   - id: auth-session-service
     resource: ../../src/auth-session/auth-session.service.ts
-    title: Per-device sessions (issue · validate · isActive · revoke · revokeAll keeping one)
-    last_modified: 2026-10-29T05:17:36Z
+    title: Per-device sessions (issue · validate · isActive · setPushToken · revoke · revokeAll keeping one)
+    last_modified: 2026-12-24T06:08:00Z
+  - id: my-push-token-controller
+    resource: ../../src/auth-session/my-push-token.controller.ts
+    title: PUT /me/push-token (WHALEERP-321)
+    last_modified: 2026-12-24T06:08:00Z
+  - id: auth-session-push-token
+    resource: ../../prisma/migrations/20261224150253_team3_auth_session_push_token/migration.sql
+    title: 접속의 앱 푸시 토큰 칸 · CHECK 2 · 인덱스 2
+    last_modified: 2026-12-24T06:08:00Z
 ---
 
 # What it is
@@ -285,6 +293,36 @@ and an `updateMany` with no `authSessionId` would end every session there is.
 
 Rows are never deleted: `auth_sessions` has a `revoked_at` column and no
 deletion flag, and the history is wanted.
+
+## The app push token belongs to a session
+
+`PUT /me/push-token { token, platform }` (직원 앱 token only, 204) stores the
+Firebase token on the **session the access token names** (`sid`), not on the
+account (WHALEERP-321, 2026-12-24 재영).[^my-push-token-controller] 직원 웹 gets
+the token from the app and calls this after every login and whenever the token
+changes; repeating it is safe. `platform` is `ANDROID` or `IOS`.
+
+There is **no delete route**. The server clears the token itself:
+
+- **The session ends** — logout, a new login on the same device, 비밀번호 재설정,
+  비밀번호 변경 (other devices), 탈퇴. Every write of `revoked_at` clears both
+  columns, and a CHECK refuses a revoked row that still has a token, so a new
+  way of ending sessions cannot forget it.[^auth-session-push-token]
+- **Another person logs in on the same device** (`device_identifier`): the
+  earlier person's token is cleared at login, before the new one is registered.
+  Their session itself is not ended — so a **late registration from it is
+  refused with 409** whenever a later session exists on that device, even one
+  already logged out. Otherwise it would take the token back and the earlier
+  person's 급여 · 근무 알림 would show on someone else's phone. Login and
+  registration on one device take turns on an advisory lock.
+- **The same token is registered by another session**: it moves there. A token
+  is on one session at most (partial unique index); registrations of one token
+  take turns on an advisory lock, and the rows are locked in id order, so two
+  sessions swapping tokens at once do not deadlock.
+
+An **expired** session is not revoked, so its token stays in the row. Whatever
+sends pushes must also filter `expires_at > now()`. Sending, and clearing a token
+Firebase reports as unregistered, are not built yet (WHALEERP-261).
 
 `JWT_SECRET` has no default **and is checked for length** — 32 bytes minimum,
 enforced in `readJwtSecret`.[^jwt-secret] HS256 accepts a key of any size and
@@ -894,7 +932,9 @@ counted under a row lock. Like this login it does not rotate refresh tokens.
 [^auth-types]: UserType slot and token payload (sid)
 [^account-auth-service]: 직원 근무 앱 login · refresh · logout
 [^attempt-lock]: Failed-attempt lock rule (5 wrong, 5 minutes)
-[^auth-session-service]: Per-device sessions (issue · validate · isActive · revoke)
+[^auth-session-service]: Per-device sessions (issue · validate · isActive · setPushToken · revoke)
+[^my-push-token-controller]: PUT /me/push-token (WHALEERP-321)
+[^auth-session-push-token]: 접속의 앱 푸시 토큰 칸 · CHECK 2 · 인덱스 2
 [^password-reset-service]: PIN password reset (request · verify · reset)
 [^password-policy]: New-password rule (WHALEERP-192)
 [^email-find-service]: E-mail find with a per-phone attempt lock (WHALEERP-178)
