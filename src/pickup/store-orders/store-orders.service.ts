@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { PickupRemakeFaultType, Prisma } from '@prisma/client';
+import { toKstIso } from '../../pos/to-kst-iso';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstDayStart, kstToday } from '../../staff-members/kst-date';
 import { RefundsService } from '../refunds/refunds.service';
@@ -80,7 +81,7 @@ export class StoreOrdersService {
     return {
       items: orders.map(toStoreOrder),
       total: orders.length,
-      serverTime: now.toISOString(),
+      serverTime: toKstIso(now),
     };
   }
 

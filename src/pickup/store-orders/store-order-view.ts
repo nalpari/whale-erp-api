@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { toKstIso } from '../../pos/to-kst-iso';
 import type {
   StoreOrderDto,
   StoreOrderStatus,
@@ -29,7 +30,8 @@ const CANCELED_BY = {
   CUSTOMER: 'CUSTOMER',
 } as const;
 
-const iso = (at: Date | null) => at?.toISOString() ?? null;
+// 매장 프로그램 경로(/pickup/pos)의 규칙대로 한국 시각 +09:00 · 밀리초를 쓴다 — 주문내역 상세와 같은 모양이어야 한다
+const iso = (at: Date | null) => (at ? toKstIso(at) : null);
 
 /** 결제가 끝난 주문만 넣는다 — 번호 · 결제 시각은 그때 함께 생긴다(CHECK pickup_orders_paid_check). */
 export function toStoreOrder(order: StoreOrderRow): StoreOrderDto {
@@ -42,15 +44,15 @@ export function toStoreOrder(order: StoreOrderRow): StoreOrderDto {
       order.refund?.status === 'COMPLETED'
         ? 'REFUNDED'
         : (order.status as StoreOrderStatus),
-    paidAt: order.paidAt!.toISOString(),
-    arrivalAt: order.arrivalAt!.toISOString(),
+    paidAt: toKstIso(order.paidAt!),
+    arrivalAt: toKstIso(order.arrivalAt!),
     autoCancelAt:
       order.status === 'WAITING_ACCEPTANCE' ? iso(order.autoCancelAt) : null,
     acceptedAt: iso(order.acceptedAt),
     readyAt: iso(order.readyAt),
     pickedUpAt: iso(order.pickedUpAt),
     claimDeadlineAt: iso(claimDeadlineOf(order)),
-    updatedAt: order.updatedAt.toISOString(),
+    updatedAt: toKstIso(order.updatedAt),
     requestNote: order.requestNote,
     customer: {
       maskedName: maskCustomerName(order.customerName),
@@ -81,14 +83,14 @@ export function toStoreOrder(order: StoreOrderRow): StoreOrderDto {
     refundedAt: iso(order.refund?.completedAt ?? null),
     cancellation: order.canceledAt
       ? {
-          canceledAt: order.canceledAt.toISOString(),
+          canceledAt: toKstIso(order.canceledAt),
           canceledBy: CANCELED_BY[order.cancelActor!],
           reason: order.cancelReason!,
         }
       : null,
     remakes: order.claims.map((claim) => ({
       remakeId: claim.pickupClaimId,
-      createdAt: claim.createdAt.toISOString(),
+      createdAt: toKstIso(claim.createdAt),
       reason: claim.reason,
       faultType: claim.faultType!,
       items: claim.items.map((item) => ({
