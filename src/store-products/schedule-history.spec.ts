@@ -289,7 +289,7 @@ describe('rewriteSchedules', () => {
         row.listRole === 'PERIOD' ? null : { ...row, productListId: 1 },
       9,
     );
-    // 끝나지 않은 줄(기본이거나 종료일 >= 오늘)이 있는 점포만 찾는다
+    // 끝나지 않은 줄(종료일이 없거나 오늘 이후)이 있는 점포만 찾는다
     expect(tx.productListSchedule.findMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -297,10 +297,7 @@ describe('rewriteSchedules', () => {
           AND: [
             { productListId: 6 },
             {
-              OR: [
-                { listRole: 'DEFAULT' },
-                { endDate: { gte: d('2026-12-24') } },
-              ],
+              OR: [{ endDate: null }, { endDate: { gte: d('2026-12-24') } }],
             },
           ],
         },

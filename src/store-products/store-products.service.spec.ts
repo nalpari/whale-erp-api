@@ -1,7 +1,7 @@
 import type { AdminScopeService } from '../admin-scope/admin-scope.service';
 import { dateOnly } from '../common/date-only';
 import type { PrismaService } from '../prisma/prisma.service';
-import { addDays, kstDayStart, kstToday } from '../staff-members/kst-date';
+import { addDays, kstToday } from '../staff-members/kst-date';
 import type {
   SaveStoreApplyDto,
   StoreProductSettingInputDto,
@@ -98,6 +98,41 @@ describe('StoreProductsService.saveApply', () => {
     startDate: new Date('2099-12-20T00:00:00.000Z'),
     endDate: new Date('2099-12-31T00:00:00.000Z'),
   };
+
+  describe('예정된 기본(익일부터 복사)이 있을 때 — A안(2026-12-24)', () => {
+    const day = (n: number) => addDays(kstToday(), n);
+    // 지난 기본(10) · 오늘 기본(11, 오늘 끝남) · 예정된 기본(12, 익일부터)
+    const rows = () => [
+      { ...savedDefault(5, 10), endDate: day(-3) as Date | null },
+      { ...savedDefault(6, 11), startDate: day(-2), endDate: day(0) },
+      { ...savedDefault(5, 12), startDate: day(1) },
+    ];
+
+    it('기본을 그대로 두고 저장하면 예정된 기본도 그대로', async () => {
+      tx.productListSchedule.findMany.mockResolvedValue(rows());
+      await save(dto({ base: { productListId: 6 }, periods: [] }));
+      expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+      expect(tx.productListSchedule.createMany).not.toHaveBeenCalled();
+    });
+
+    it('기본을 바꿔 저장하면 오늘부터 새 기본, 예정된 기본은 없어진다 — 새 기본은 오늘 기본의 시작일을 잇는다', async () => {
+      tx.productListSchedule.findMany.mockResolvedValue(rows());
+      await save(dto({ base: { productListId: 5 }, periods: [] }));
+      expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
+        where: { productListScheduleId: { in: [11, 12] } },
+      });
+      const [{ data: added }] = tx.productListSchedule.createMany.mock
+        .calls[0] as [{ data: Record<string, unknown>[] }];
+      expect(added).toEqual([
+        expect.objectContaining({
+          listRole: 'DEFAULT',
+          productListId: 5,
+          startDate: day(-2),
+          endDate: null,
+        }),
+      ]);
+    });
+  });
 
   it('바뀐 줄만 교체한다 — 바뀌기 전 기본은 적용 시작과 함께 이력에 등록한 뒤 지운다', async () => {
     tx.productListSchedule.findMany.mockResolvedValue([
@@ -611,33 +646,42 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       });
     });
 
-    it('기준일을 빼도 오늘이 끝날 때의 줄을 본다 — 익일부터 복사한 날', async () => {
-      const tomorrow = kstDayStart(addDays(kstToday(), 1));
+    it('익일부터 복사한 날 — 오늘은 오늘 끝나는 기본, 예정된 기본 리스트는 그 시작일(익일)의 가격', async () => {
+      const today = kstToday();
+      const tomorrow = addDays(today, 1);
+      const now = new Date();
       prisma.productListSchedule.findMany.mockResolvedValue([
-        {
-          productListScheduleId: 2,
-          listRole: 'DEFAULT',
-          createdAt: tomorrow,
-          productListId: 6,
-          generalPriceList: null,
-          promotionPriceList: null,
-        },
-      ]);
-      // 오늘 기본은 아직 리스트 5 다 — 리스트 6 은 오늘 걸려 있지 않다
-      prisma.productListScheduleHistory.findMany.mockResolvedValue([
         {
           productListScheduleId: 1,
           listRole: 'DEFAULT',
-          appliedAt: OLD,
-          createdAt: tomorrow,
+          startDate: null,
+          endDate: today,
+          createdAt: now,
           productListId: 5,
           generalPriceList: null,
           promotionPriceList: null,
         },
+        {
+          productListScheduleId: 2,
+          listRole: 'DEFAULT',
+          startDate: tomorrow,
+          endDate: null,
+          createdAt: now,
+          productListId: 6,
+          generalPriceList: priceList(11),
+          promotionPriceList: null,
+        },
       ]);
-      const res = await rows(6);
-      expect(res).toMatchObject({
-        priceDate: dateOnly(kstToday()),
+      expect(await rows(6)).toMatchObject({
+        priceDate: dateOnly(tomorrow),
+        priceSchedule: {
+          listRole: 'DEFAULT',
+          startDate: dateOnly(tomorrow),
+          generalPriceListName: '가격11',
+        },
+      });
+      // 오늘을 기준일로 보면 리스트 6 은 아직 걸려 있지 않다
+      expect(await rows(6, dateOnly(today))).toMatchObject({
         priceSchedule: null,
       });
     });
@@ -1490,11 +1534,11 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       expect(tx.storeProductSetting.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('익일부터 — 대상의 바뀐 줄만 익일 한국 0시로 이력에 기록하고 교체한다, 원본 이력은 읽지 않는다', async () => {
+    it('익일부터 — 대상의 오늘 줄은 오늘로 끝내고 새 줄은 익일부터, 바뀐 줄만 지금 시각으로 이력에 기록한다, 원본 이력은 읽지 않는다', async () => {
       const sourceRows = (await tx.productListSchedule.findMany()) as unknown[];
       const OLD = new Date('2026-12-01T00:00:00Z');
       const today = kstToday();
-      const at = kstDayStart(addDays(today, 1));
+      const tomorrow = addDays(today, 1);
       const row = (over: object) => ({
         listRole: 'DEFAULT',
         startDate: null,
@@ -1540,7 +1584,7 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
           productListScheduleId: id,
           storeId: 4,
           appliedAt: OLD,
-          createdAt: at,
+          createdAt: expect.any(Date) as unknown,
           createdBy: 1,
           ...over,
         });
@@ -1559,26 +1603,38 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [
         [{ data: Record<string, unknown>[] }],
       ];
-      // 걸친 기간은 오늘로 끝낸 새 줄, 원본의 기본 · 기간 — 모두 익일 0시부터다. 점포 5 는 그대로
+      // 오늘 기본 · 걸친 기간은 오늘로 끝낸 새 줄, 원본의 기본은 익일부터 · 기간은 그대로. 점포 5 는 같은 표준 기본이 이어져
+      // 줄이 그대로다(이력 없음)
       expect(data).toEqual([
         expect.objectContaining({
           storeId: 4,
-          listRole: 'PERIOD',
+          listRole: 'DEFAULT',
           productListId: 6,
+          generalPriceListId: 11,
+          startDate: null,
           endDate: today,
-          createdAt: at,
         }),
         expect.objectContaining({
           storeId: 4,
           listRole: 'DEFAULT',
           productListId: 1,
+          startDate: tomorrow,
+          endDate: null,
         }),
         expect.objectContaining({
           storeId: 4,
           listRole: 'PERIOD',
           productListId: 6,
+          endDate: today,
+        }),
+        expect.objectContaining({
+          storeId: 4,
+          listRole: 'PERIOD',
+          productListId: 6,
+          startDate: new Date('2099-12-20T00:00:00Z'),
         }),
       ]);
+      expect(new Set(data.map((r) => r.createdAt)).size).toBe(1);
     });
 
     it('카테고리 — 대상에 남은 리스트의 isCategoryUsed 와 그 분류 · 표준 분류의 설정을 원본으로 덮는다', async () => {

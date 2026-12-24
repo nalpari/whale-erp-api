@@ -44,7 +44,7 @@ describe('쓰는 점포', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('가격 리스트 — 기본 줄은 늘, 기간 줄과 기본 이력은 끝나지 않은 것만', async () => {
+  it('가격 리스트 — 끝나지 않은 줄(종료일 없음 · 오늘 이후)과 오늘 바뀐 이력만', async () => {
     const today = new Date('2026-12-22T00:00:00.000Z');
     await inUseStoresOfPriceList(db, 9, today);
     const priceListIs = [
@@ -62,10 +62,7 @@ describe('쓰는 점포', () => {
                 some: {
                   AND: [
                     {
-                      OR: [
-                        { listRole: 'DEFAULT' },
-                        { endDate: { gte: today } },
-                      ],
+                      OR: [{ endDate: null }, { endDate: { gte: today } }],
                     },
                     { OR: priceListIs },
                   ],
@@ -78,10 +75,7 @@ describe('쓰는 점포', () => {
                   createdAt: { gte: new Date('2026-12-21T15:00:00.000Z') },
                   AND: [
                     {
-                      OR: [
-                        { listRole: 'DEFAULT' },
-                        { endDate: { gte: today } },
-                      ],
+                      OR: [{ endDate: null }, { endDate: { gte: today } }],
                     },
                     { OR: priceListIs },
                   ],

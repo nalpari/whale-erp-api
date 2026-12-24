@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T08:30:00Z }
 sources:
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
@@ -50,6 +50,10 @@ sources:
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 77개 + 1팀 61개)
     last_modified: 2026-12-24T06:00:00Z
+  - id: base-dates-migration
+    resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
+    title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
+    last_modified: 2026-12-24T08:30:00Z
   - id: store-product-settings-per-list-migration
     resource: ../../prisma/migrations/20261224153154_team1_store_product_settings_per_list/migration.sql
     title: 점포 상품 설정에 상품 리스트 칸 · 고유 키 교체 · 리스트별 복제
@@ -57,7 +61,7 @@ sources:
   - id: base-list-history-migration
     resource: ../../prisma/migrations/20261224152155_team1_product_list_schedule_histories/migration.sql
     title: 상품 리스트 일정 변경 이력 표 · CHECK 3 · 외래키 5
-    last_modified: 2026-12-24T06:00:00Z
+    last_modified: 2026-12-24T08:30:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -325,6 +329,13 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   the 2026-12-23 version (`20261223160000`) was rewritten instead of adding a migration, and renamed to sort after main's
   last migration. Checked on PGlite: every migration applies and the
   store products e2e passes.[^base-list-history-migration]
+- **기본 줄에 시작일 · 종료일** — `20261224163801_team1_product_list_schedule_base_dates` (user decision 2026-12-24, [store products](/api/store-products.md)). Sales read the
+  schedule table by date only, so a copy 「익일부터」 ends today's base row today and starts the new one tomorrow instead of writing a
+  future `created_at`. `product_list_schedules_list_role_fields` is widened in place (a DEFAULT row may have dates, end not before start)
+  and `product_list_schedules_store_id_default_key` is rebuilt with `AND end_date IS NULL` (one open base per store) — same counts. That
+  base rows join without gap or overlap is the app's (`isBaseChain`). The history table's `_list_role_fields` was widened the same way in
+  `20261224152155` itself, which was not applied anywhere yet. Every existing row already fits. Checked on PGlite: every migration applies
+  and the store products e2e passes.[^base-dates-migration]
 - **점포 상품 설정을 상품 리스트별로** — `20261224153154_team1_store_product_settings_per_list` (user decision 2026-12-24, [store products](/api/store-products.md)).
   `store_product_settings.product_list_id` (NOT NULL, foreign key to `product_lists`, a Prisma relation, `RESTRICT`, standard list
   included) and the unique `store_product_settings_store_list_product_option_key (store_id, product_list_id, product_id,
@@ -615,6 +626,7 @@ must be absent, and no lunar holiday may appear after 2050.
 [^base-info-histories-migration]: 상품 · 가격 리스트 변경 이력 표 · 가격 변경 이력 칸 4개 · CHECK 9개 · 지금 값 이관
 [^base-list-history-migration]: 상품 리스트 일정 변경 이력 표 · CHECK 3 · 외래키 5
 [^store-product-settings-per-list-migration]: 점포 상품 설정에 상품 리스트 칸 · 고유 키 교체 · 리스트별 복제
+[^base-dates-migration]: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
 [^products-api-migration]: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
 [^base-info-products-migration]: 기초정보관리 나머지 표 22개
 [^store-operation-info-migration]: 점포 운영정보 — 소개 · 대표/서브 이미지 · 영업시간 · 편의시설

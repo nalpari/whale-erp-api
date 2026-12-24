@@ -18,7 +18,7 @@ CREATE TABLE "product_list_schedule_histories" (
 
     CONSTRAINT "product_list_schedule_histories_pkey" PRIMARY KEY ("product_list_schedule_history_id")
 );
-ALTER TABLE "product_list_schedule_histories" ADD CONSTRAINT "product_list_schedule_histories_list_role_fields" CHECK (("list_role" = 'DEFAULT' AND "start_date" IS NULL AND "end_date" IS NULL) OR ("list_role" = 'PERIOD' AND "start_date" IS NOT NULL AND "end_date" IS NOT NULL AND "end_date" >= "start_date"));
+ALTER TABLE "product_list_schedule_histories" ADD CONSTRAINT "product_list_schedule_histories_list_role_fields" CHECK (("list_role" = 'DEFAULT' AND ("start_date" IS NULL OR "end_date" IS NULL OR "end_date" >= "start_date")) OR ("list_role" = 'PERIOD' AND "start_date" IS NOT NULL AND "end_date" IS NOT NULL AND "end_date" >= "start_date"));
 ALTER TABLE "product_list_schedule_histories" ADD CONSTRAINT "product_list_schedule_histories_applied_before_created" CHECK ("applied_at" <= "created_at");
 ALTER TABLE "product_list_schedule_histories" ADD CONSTRAINT "product_list_schedule_histories_price_lists_not_same" CHECK ("general_price_list_id" <> "promotion_price_list_id");
 CREATE INDEX "product_list_schedule_histories_store_id_created_at_idx" ON "product_list_schedule_histories" ("store_id", "created_at");
@@ -39,8 +39,8 @@ COMMENT ON COLUMN "product_list_schedule_histories"."list_role" IS '노출 역�
 COMMENT ON COLUMN "product_list_schedule_histories"."product_list_id" IS '상품 리스트 — product_lists FK';
 COMMENT ON COLUMN "product_list_schedule_histories"."general_price_list_id" IS '일반 가격 리스트 — price_lists FK. 비면 표준가격';
 COMMENT ON COLUMN "product_list_schedule_histories"."promotion_price_list_id" IS '프로모션 가격 리스트 — price_lists FK. 비면 일반 가격';
-COMMENT ON COLUMN "product_list_schedule_histories"."start_date" IS '시작일 — 기간만';
-COMMENT ON COLUMN "product_list_schedule_histories"."end_date" IS '종료일 — 기간만';
+COMMENT ON COLUMN "product_list_schedule_histories"."start_date" IS '시작일 — 기간은 필수, 기본은 익일부터 복사로 생긴 줄만';
+COMMENT ON COLUMN "product_list_schedule_histories"."end_date" IS '종료일 — 기간은 필수, 기본은 익일부터 복사로 끝난 줄만';
 COMMENT ON COLUMN "product_list_schedule_histories"."applied_at" IS '적용 시작 일시 — 원래 줄의 등록 일시';
-COMMENT ON COLUMN "product_list_schedule_histories"."created_at" IS '등록 일시 — 일정이 바뀐 때 = 적용 끝. 익일부터 복사하면 익일 한국 0시';
+COMMENT ON COLUMN "product_list_schedule_histories"."created_at" IS '등록 일시 — 일정이 바뀐 실제 시각 = 적용 끝';
 COMMENT ON COLUMN "product_list_schedule_histories"."created_by" IS '등록자 — admin_accounts FK. 일정을 바꾼 사람';

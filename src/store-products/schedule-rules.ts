@@ -14,7 +14,7 @@ export type Choice = {
   promotions: { id: number; startDate: string; endDate: string }[];
 };
 
-/** 지금 저장돼 있는 줄 — 날짜는 'YYYY-MM-DD', 기본 줄은 null */
+/** 지금 저장돼 있는 줄 — 날짜는 'YYYY-MM-DD'. 기본 줄은 비어 있으면 그쪽으로 열려 있다(익일부터 복사로 날짜가 생긴다) */
 export type SavedSchedule = {
   listRole: 'DEFAULT' | 'PERIOD';
   productListId: number;
@@ -24,6 +24,7 @@ export type SavedSchedule = {
   promotionPriceListId: number | null;
 };
 
+// 기본은 날짜를 보내지 않는다 — 저장된 기본 줄과 리스트 · 가격이 같으면 같은 줄이다
 const sameAsSaved = (
   row: ScheduleInput,
   isBase: boolean,
@@ -31,8 +32,8 @@ const sameAsSaved = (
 ) =>
   saved.listRole === (isBase ? 'DEFAULT' : 'PERIOD') &&
   saved.productListId === row.productListId &&
-  saved.startDate === (isBase ? null : (row.startDate ?? null)) &&
-  saved.endDate === (isBase ? null : (row.endDate ?? null)) &&
+  (isBase || saved.startDate === (row.startDate ?? null)) &&
+  (isBase || saved.endDate === (row.endDate ?? null)) &&
   saved.generalPriceListId === (row.generalPriceListId ?? null) &&
   saved.promotionPriceListId === (row.promotionPriceListId ?? null);
 
@@ -163,10 +164,10 @@ type DatedSchedule = Pick<
 > & { productListScheduleId: number };
 
 /**
- * 가격 기준일에 이 상품 리스트가 걸려 있는가와 그 줄. 그 날을 품은 기간 줄이 기본 줄보다 먼저고, 겹치면 늦게 시작한 줄이다
- * (픽업의 base-info/store-schedule scheduleOn 과 같은 규칙 — 그쪽이 바뀌면 같이 바꾼다). 기본 줄이 없는 옛 데이터는 표준을
- * 기본으로 본다(isApplied 인데 schedule 은 null). 기준일을 빼면 기본 리스트는 오늘, 기간 리스트는 첫 기간의 시작일.
- * 이 점포에 적용된 리스트만 넘긴다.
+ * 가격 기준일에 이 상품 리스트가 걸려 있는가와 그 줄. 그 날을 품은 기간 줄이 그 날을 품은 기본 줄보다 먼저고, 겹치면 늦게 시작한
+ * 줄이다(픽업의 base-info/store-schedule pickOnDate 와 같은 규칙 — 그쪽이 바뀌면 같이 바꾼다). 기본 줄이 없는 옛 데이터는 표준을
+ * 기본으로 본다(isApplied 인데 schedule 은 null). 기준일을 빼면 오늘의 기본 리스트는 오늘, 그 밖은 이 리스트의 첫 줄의 시작일
+ * (예정된 기본이면 그 시작일). 이 점포에 적용된 리스트만 넘긴다.
  */
 export function priceScheduleOn<T extends DatedSchedule>(
   schedules: T[],
@@ -179,20 +180,26 @@ export function priceScheduleOn<T extends DatedSchedule>(
   schedule: T | null;
 } {
   const isThis = (s: T) => s.productListId === list.productListId;
-  const base = schedules.find((s) => s.listRole === 'DEFAULT');
-  const isBase = base ? isThis(base) : list.isStandard;
-  const periods = schedules
-    .filter((s) => s.listRole === 'PERIOD')
-    .sort(
-      (a, b) =>
-        a.startDate!.localeCompare(b.startDate!) ||
-        a.productListScheduleId - b.productListScheduleId,
-    );
-  const date = priceDate ?? (isBase ? today : periods.find(isThis)!.startDate!);
-  const period = periods.findLast(
-    (s) => s.startDate! <= date && date <= s.endDate!,
+  const coversDay = (s: T, day: string) =>
+    (s.startDate ?? '') <= day && (s.endDate === null || day <= s.endDate);
+  const bases = schedules.filter((s) => s.listRole === 'DEFAULT');
+  const baseOn = (day: string) => bases.find((s) => coversDay(s, day));
+  const isBaseOn = (day: string) => {
+    const base = baseOn(day);
+    return base ? isThis(base) : !bases.length && list.isStandard;
+  };
+  const sorted = [...schedules].sort(
+    (a, b) =>
+      (a.startDate ?? '').localeCompare(b.startDate ?? '') ||
+      a.productListScheduleId - b.productListScheduleId,
   );
-  const isApplied = period ? isThis(period) : isBase;
+  const periods = sorted.filter((s) => s.listRole === 'PERIOD');
+  const date =
+    priceDate ??
+    (isBaseOn(today) ? today : (sorted.find(isThis)?.startDate ?? today));
+  const period = periods.findLast((s) => coversDay(s, date));
+  const base = baseOn(date);
+  const isApplied = period ? isThis(period) : isBaseOn(date);
   return {
     priceDate: date,
     isApplied,

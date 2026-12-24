@@ -4,7 +4,7 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 임시 고객 가드). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T08:30:00Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
@@ -21,7 +21,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-24T02:40:00Z
+    last_modified: 2026-12-24T08:30:00Z
   - id: menu-sections
     resource: ../../src/pickup/catalog/menu-sections.ts
     title: 메뉴 목록 순서
@@ -81,6 +81,8 @@ sources:
 - **주문수 · 찜 수는 `StoresService.countsOf` 하나가 센다.** 주문수는 전체 기간의 `PICKED_UP` 만이다(취소 · 진행 중 제외). 홈 목록과 점포 메인이 같은 함수를 쓴다.
   요청마다 `groupBy` 로 센다 — 목록이 200ms 를 넘으면 점포별 칸으로 쌓는다(`ponytail:` 표시).[^stores-service]
 - **카드의 메뉴 이름은 점포 메인 메뉴 목록에서 뽑는다.** `findMenus` 결과를 `menusInOrder`(1단계마다 바로 배정 → 2단계 묶음 → 분류 없는 메뉴, 같은 메뉴는 처음 자리만)로 펴서 앞 3개다. 점포 메인 이미지 서명도 같은 함수로 한 번씩만 한다.[^menu-sections]
+- **오늘 파는 상품 리스트는 점포 적용 표(`product_list_schedules`)만 날짜로 정한다**(2026-12-24 사용자 결정) — 오늘(한국 날짜)이 든 기간 줄,
+  없으면 오늘이 든 기본 줄(`pickOnDate`, [store products](/api/store-products.md)). 일정 변경 이력은 읽지 않는다. 품절 · 판매 채널도 그 리스트의 설정이다.
 - **카드 · 검색은 `findMenusOfStores` 로 점포 여러 곳의 메뉴를 한 번에 읽는다.** 스케줄 · 분류 · 상품 리스트 · 상품(가격 · 품절 · 판매 · 매핑 포함) · 설명 · 이미지 · 뱃지를 점포 수와 상관없이 한 번씩 읽고,
   노출 · 가격 계산은 `findMenus` 와 같은 `catalogProductOf` · `buildMenuSections` 를 지난다. e2e 가 점포마다 `findMenus` 와 결과가 같은지 비교한다.
   상품마다 설정 · 매핑 줄을 점포 번호로 한 번 묶어 점포 × 메뉴마다 훑지 않고, 설정 줄은 기본값(품절 아님 · 판매)과 다른 것만 읽는다 — 같은 줄은 결과를 바꾸지 않는다. `productIds`(검색)를 주면 분류 · 리스트 줄도 그 메뉴로 좁혀 읽는다.

@@ -90,10 +90,15 @@ export class StoreApplyResponseDto {
   isClosed: boolean;
   /** 점포 적용 버전 — 저장할 때 그대로 보낸다. 한 번도 저장하지 않았으면 null */
   updatedAt: string | null;
+  /** 오늘 파는 기본 — 익일부터 복사한 날에는 종료일이 오늘이다 */
   base: ScheduleRowDto;
+  /**
+   * 예정된 기본(시작일 > 오늘) — 익일부터 복사로 생긴다, 시작일순. 기본을 바꿔 저장하면 모두 없어진다(화면이 먼저 알린다)
+   */
+  plannedBases: ScheduleRowDto[];
   /** 시작일순 */
   periods: ScheduleRowDto[];
-  /** 종료일순 — 기본을 바꾸기 전에 쓴 기본들 */
+  /** 종료일순 — 기본을 바꾸기 전에 쓴 기본들(이력과 끝난 기본 줄) */
   baseHistories: BaseHistoryDto[];
   /** 표준 맨 위, 다음은 매핑된 활성 리스트 이름순 */
   choices: ApplyChoiceDto[];

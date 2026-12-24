@@ -3,10 +3,7 @@ import type { Prisma, StoreAmenityValue } from '@prisma/client';
 import { containsText } from '../../common/contains-text';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
-import {
-  scheduleOnDate,
-  storeSchedules,
-} from '../../store-products/schedule-history';
+import { coversWhere, pickOnDate } from '../../base-info/store-schedule';
 import {
   type BusinessHourPlan,
   hhmmOf,
@@ -705,36 +702,25 @@ export class StoreCatalogService {
 }
 
 /**
- * 오늘 노출되는 상품 리스트 — 기간 안인 기간 리스트, 없으면 기본 리스트 (SMN-01).
- * 기간이 겹칠 때의 규칙은 1팀 미정(문의 Q9)이라 늦게 시작한 것을 쓴다.
+ * 오늘 노출되는 상품 리스트 — 오늘(한국 날짜)이 든 기간 리스트, 없으면 오늘이 든 기본 리스트 (SMN-01). 점포 적용 표만 읽는다 —
+ * 이력은 기록이다(PL-3). 익일부터 복사한 날의 오늘은 오늘 끝나는 기존 기본 줄이다.
  */
 async function findSchedule(prisma: PrismaService, storeId: number, now: Date) {
-  const include = {
-    productList: {
-      include: { storeProductLists: { where: { storeId } } },
-    },
-    generalPriceList: true,
-    promotionPriceList: true,
-  };
-  // 주문 시각(now)에 적용 중인 줄 — 익일부터 복사한 날의 오늘은 이력에 있는 바뀌기 전 줄이다(PL-3)
-  return scheduleOnDate(
-    await storeSchedules(prisma, storeId, include, now),
-    kstToday(now),
-  );
+  return (await findSchedules(prisma, [storeId], now)).get(storeId) ?? null;
 }
 type Schedule = Awaited<ReturnType<typeof findSchedule>>;
 type ScheduleList = NonNullable<Schedule>['productList'];
 
-/** 여러 점포의 findSchedule — 같은 규칙(시각 now 에 적용 중인 줄 가운데 오늘의 줄)으로 점포마다 하나 */
+/** 여러 점포의 findSchedule — 같은 규칙(pickOnDate)으로 점포마다 하나 */
 async function findSchedules(
   prisma: PrismaService,
   storeIds: number[],
   now: Date,
-): Promise<Map<number, NonNullable<Schedule>>> {
-  const rows = await storeSchedules(
-    prisma,
-    storeIds,
-    {
+) {
+  const today = kstToday(now);
+  const rows = await prisma.productListSchedule.findMany({
+    where: { storeId: { in: storeIds }, ...coversWhere(today) },
+    include: {
       productList: {
         include: {
           storeProductLists: { where: { storeId: { in: storeIds } } },
@@ -743,12 +729,10 @@ async function findSchedules(
       generalPriceList: true,
       promotionPriceList: true,
     },
-    now,
-  );
-  const today = kstToday(now);
-  const byStore = new Map<number, NonNullable<Schedule>>();
+  });
+  const byStore = new Map<number, (typeof rows)[number]>();
   for (const storeId of storeIds) {
-    const row = scheduleOnDate(
+    const row = pickOnDate(
       rows.filter((r) => r.storeId === storeId),
       today,
     );

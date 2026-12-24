@@ -9,16 +9,13 @@ import type { Prisma } from '@prisma/client';
 import { AdminScopeService } from '../admin-scope/admin-scope.service';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
+import { covers, isBaseChain } from '../base-info/store-schedule';
 import { dateOnly } from '../common/date-only';
 import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
 import { promotionStatusOf } from '../products/product-rules';
 import { ensureStandardLists } from '../products/standard-lists';
-import {
-  kstDayStart,
-  kstToday,
-  parseDateOnly,
-} from '../staff-members/kst-date';
+import { kstToday, parseDateOnly } from '../staff-members/kst-date';
 import { SALES_SERVICES } from '../prices/price-rules';
 import type {
   CopyStoreApplyDto,
@@ -42,8 +39,9 @@ import type {
 import {
   applyFromDate,
   copySchedules,
-  dayBefore,
   fromDate,
+  keptTargetRows,
+  mergeBases,
   type CopyRow,
 } from './copy-rules';
 import { priceScheduleOn, scheduleError, type Choice } from './schedule-rules';
@@ -53,6 +51,7 @@ import {
   replaceSchedules,
   SAVED_SCHEDULE_SELECT,
   scheduleOnDate,
+  scheduleValueOf,
   storeSchedules,
   type ScheduleValue,
 } from './schedule-history';
@@ -165,7 +164,10 @@ export class StoreProductsService {
       storeSchedules(this.prisma, storeId, HISTORY_INCLUDE),
     ]);
     const choices = await choicesOf(this.prisma, bpCodeId, storeId, standardId);
-    const base = rows.find((r) => r.listRole === 'DEFAULT');
+    const today = kstToday();
+    // 오늘 파는 기본과 익일부터 복사로 예정된 기본 — 끝난 기본 줄은 지난 기본(baseHistories)에 보인다
+    const bases = rows.filter((r) => r.listRole === 'DEFAULT');
+    const base = bases.find((r) => covers(r, today));
     const isClosed = store.storeStatusCode === CLOSED;
     return {
       store,
@@ -174,16 +176,23 @@ export class StoreProductsService {
       updatedAt: setting?.updatedAt.toISOString() ?? null,
       // 옛 데이터라 기본 줄이 없으면 표준 상품 리스트로 보인다 — 읽기에서는 쓰지 않는다
       base: base ? rowOf(base) : standardRowOf(choices[0]),
+      plannedBases: bases
+        .filter((r) => r.startDate && r.startDate > today)
+        .map(rowOf),
       periods: rows.filter((r) => r.listRole === 'PERIOD').map(rowOf),
       baseHistories: baseSpans(
         histories.filter((r) => r.listRole === 'DEFAULT'),
-        kstToday(),
+        today,
       ).map(historyOf),
       choices,
     };
   }
 
-  /** 점포 적용 저장 — 그 점포의 노출 줄을 통째로 바꾼다. */
+  /**
+   * 점포 적용 저장 — 그 점포의 노출 줄을 통째로 바꾼다. 기본은 오늘 파는 기본이다 — 끝난 기본 줄은 그대로 두고, 값이 그대로면
+   * 예정된 기본도 그대로, 바뀌면 오늘부터 새 기본을 쓰고 예정된 기본은 없앤다(2026-12-24 사용자 결정 A안). 새 기본은 오늘 기본의
+   * 시작일을 잇는다.
+   */
   async saveApply(
     callerId: number,
     bp: TargetBpContext,
@@ -232,29 +241,44 @@ export class StoreProductsService {
         generalPriceListId: row.generalPriceListId ?? null,
         promotionPriceListId: row.promotionPriceListId ?? null,
       });
+      const todayDate = parseDateOnly(today)!;
+      const bases = saved.filter((r) => r.listRole === 'DEFAULT');
+      const current = bases.find((r) => covers(r, todayDate));
+      const base = valueOf(dto.base);
+      const keepsBase =
+        !!current &&
+        current.productListId === base.productListId &&
+        current.generalPriceListId === base.generalPriceListId &&
+        current.promotionPriceListId === base.promotionPriceListId;
+      const next: ScheduleValue[] = [
+        ...(keepsBase
+          ? bases
+              .filter((r) => !r.endDate || r.endDate >= todayDate)
+              .map(scheduleValueOf)
+          : [
+              {
+                ...base,
+                listRole: 'DEFAULT' as const,
+                startDate: current?.startDate ?? null,
+                endDate: null,
+              },
+            ]),
+        ...bases
+          .filter((r) => r.endDate && r.endDate < todayDate)
+          .map(scheduleValueOf),
+        ...dto.periods.map((row) => ({
+          ...valueOf(row),
+          listRole: 'PERIOD' as const,
+          startDate: parseDateOnly(row.startDate!),
+          endDate: parseDateOnly(row.endDate!),
+        })),
+      ];
+      if (!isBaseChain(next))
+        throw new Error(`기본 줄이 이어지지 않는다 storeId=${storeId}`);
       // 바뀐 줄만 교체 — 바뀌기 전 줄은 이력에 저장한다(PL-3)
       await replaceSchedules(
         tx,
-        [
-          {
-            storeId,
-            saved,
-            next: [
-              {
-                ...valueOf(dto.base),
-                listRole: 'DEFAULT',
-                startDate: null,
-                endDate: null,
-              },
-              ...dto.periods.map((row) => ({
-                ...valueOf(row),
-                listRole: 'PERIOD' as const,
-                startDate: parseDateOnly(row.startDate!),
-                endDate: parseDateOnly(row.endDate!),
-              })),
-            ],
-          },
-        ],
+        [{ storeId, saved, next }],
         new Date(),
         callerId,
       );
@@ -786,9 +810,10 @@ export class StoreProductsService {
         ),
       }));
 
-      // 점포 적용 — 대상의 지난 기간은 그대로, 걸친 기간은 전날로 끝내고, 기본 줄 · 시작일부터의 기간은 원본 것으로. 바뀐 줄만
-      // 교체하고 바뀌기 전 줄은 대상의 이력에 저장한다 — 원본의 이력은 복사하지 않는다(PL-3). 익일부터면 익일 한국 0시에 바뀐다
-      const at = from > kstToday() ? kstDayStart(from) : new Date();
+      // 점포 적용 — 대상의 from 전 날은 그대로, 걸친 줄은 전날로 끝내고(keptTargetRows), from 부터는 원본 것으로. 익일부터면
+      // 오늘은 지금 줄로 팔고 익일부터 새 줄로 판다 — 날짜로 정한다. 바뀐 줄만 교체하고 바뀌기 전 줄은 대상의 이력에 저장한다
+      // (원본의 이력은 복사하지 않는다, PL-3)
+      const today = kstToday();
       const targetRows = await tx.productListSchedule.findMany({
         where: { storeId: { in: targetIds } },
         select: { ...SAVED_SCHEDULE_SELECT, storeId: true },
@@ -797,19 +822,24 @@ export class StoreProductsService {
         tx,
         plans.map(({ targetId, rows }) => {
           const saved = targetRows.filter((r) => r.storeId === targetId);
-          const kept: ScheduleValue[] = saved
-            .filter((r) => r.listRole === 'PERIOD' && r.startDate! < from)
-            .map((r) => ({
-              listRole: r.listRole,
-              productListId: r.productListId,
-              generalPriceListId: r.generalPriceListId,
-              promotionPriceListId: r.promotionPriceListId,
-              startDate: r.startDate,
-              endDate: r.endDate! >= from ? dayBefore(from) : r.endDate,
-            }));
-          return { storeId: targetId, saved, next: [...kept, ...rows] };
+          const { kept, baseStart } = keptTargetRows(saved, from, today);
+          const firstBase = rows
+            .filter((r) => r.listRole === 'DEFAULT')
+            .sort(
+              (a, b) =>
+                (a.startDate?.getTime() ?? -1) - (b.startDate?.getTime() ?? -1),
+            )[0];
+          const next = mergeBases([
+            ...kept,
+            ...rows.map((r) =>
+              r === firstBase ? { ...r, startDate: baseStart } : r,
+            ),
+          ]);
+          if (!isBaseChain(next))
+            throw new Error(`기본 줄이 이어지지 않는다 storeId=${targetId}`);
+          return { storeId: targetId, saved, next };
         }),
-        at,
+        new Date(),
         updatedBy,
       );
 

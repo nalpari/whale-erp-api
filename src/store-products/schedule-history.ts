@@ -1,4 +1,5 @@
 import type { Prisma, ProductListRole } from '@prisma/client';
+import { covers, isEnded, notEndedWhere } from '../base-info/store-schedule';
 import { addDays, kstDayStart, kstToday } from '../staff-members/kst-date';
 
 /** 점포 적용 한 줄의 값 — 이 여섯이 모두 같으면 같은 줄이다 */
@@ -10,7 +11,7 @@ export type ScheduleValue = {
   startDate: Date | null;
   endDate: Date | null;
 };
-/** 지금 저장된 줄 — created_at 이 적용 시작이다(줄 내용을 제자리에서 바꾸지 않는다) */
+/** 지금 저장된 줄 — created_at 은 그 줄을 등록한 실제 시각이다(줄 내용을 제자리에서 바꾸지 않는다). 언제 파는지는 날짜가 정한다 */
 export type SavedScheduleRow = ScheduleValue & {
   productListScheduleId: number;
   createdAt: Date;
@@ -53,7 +54,7 @@ export function schedulePlan<T extends ScheduleValue>(
 
 /**
  * 점포마다 점포 적용 줄을 next 로 — 바뀐 줄만 교체한다(PL-3). 없어지는 줄은 이력(applied_at = 원래 등록 일시, created_at = at)에
- * 등록한 뒤 지우고, 새 줄은 created_at = at 으로 넣는다. at 에 아직 적용되지 않은 줄(익일부터 복사한 줄)은 쓴 적이 없어 이력 없이 지운다.
+ * 등록한 뒤 지우고, 새 줄은 created_at = at 으로 넣는다. at 은 실제 바뀐 시각이다 — 같은 시각에 넣은 줄은 이력 없이 지운다.
  */
 export async function replaceSchedules(
   tx: Prisma.TransactionClient,
@@ -101,7 +102,7 @@ export async function replaceSchedules(
   if (adds.length) await tx.productListSchedule.createMany({ data: adds });
 }
 
-const valueOf = (r: ScheduleValue): ScheduleValue => ({
+export const scheduleValueOf = (r: ScheduleValue): ScheduleValue => ({
   listRole: r.listRole,
   productListId: r.productListId,
   generalPriceListId: r.generalPriceListId,
@@ -112,8 +113,8 @@ const valueOf = (r: ScheduleValue): ScheduleValue => ({
 
 /**
  * where 에 걸린 줄이 있는 점포들의 점포 적용 줄을 fix 로 고친다 — null 이면 지우고, 값이면 그 값으로(바뀐 줄만 교체, 이력 등록).
- * 끝난 기간 줄(종료일이 오늘 한국 날짜 전)은 지난 기록이라 그대로 둔다 — 삭제된 리스트 · 가격 리스트를 가리켜도 유지한다.
- * shortcut: 아직 적용되지 않은 줄(익일부터 복사)을 고치면 고친 줄이 지금부터 적용된다 — 그런 줄은 막기 조건으로 생기지 않는다고 본다.
+ * 끝난 줄(종료일이 오늘 한국 날짜 전 — 기간 줄과 익일부터 복사로 끝난 기본 줄)은 지난 기록이라 그대로 유지한다 — 삭제된 리스트 ·
+ * 가격 리스트를 가리켜도 유지한다. fix 는 날짜를 바꾸지 않아야 한다(기본 줄끼리 이어짐).
  */
 export async function rewriteSchedules(
   tx: Prisma.TransactionClient,
@@ -122,15 +123,8 @@ export async function rewriteSchedules(
   by: number,
 ): Promise<void> {
   const today = kstToday();
-  const isEnded = (r: ScheduleValue) =>
-    r.listRole === 'PERIOD' && r.endDate! < today;
   const hit = await tx.productListSchedule.findMany({
-    where: {
-      AND: [
-        where,
-        { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
-      ],
-    },
+    where: { AND: [where, notEndedWhere(today)] },
     select: { storeId: true },
     distinct: ['storeId'],
   });
@@ -148,8 +142,8 @@ export async function rewriteSchedules(
         storeId,
         saved: rows,
         next: rows.flatMap((r) => {
-          const next = isEnded(r) ? r : fix(r);
-          return next ? [valueOf(next)] : [];
+          const next = isEnded(r, today) ? r : fix(r);
+          return next ? [scheduleValueOf(next)] : [];
         }),
       };
     }),
@@ -168,8 +162,8 @@ export type TimedSchedule = {
 };
 
 /**
- * 날짜 date 의 줄 — date 를 품은 기간 줄, 없으면 기본 줄. 여럿이면 적용 시작이 늦은 줄, 같으면 늦게 시작한 기간 · 나중 줄
- * (priceScheduleOn 과 같은 규칙).
+ * 날짜 date 의 줄 — date 를 품은 기간 줄, 없으면 date 를 품은 기본 줄. 여럿이면 적용 시작이 늦은 줄, 같으면 늦게 시작한 기간 ·
+ * 나중 줄(판매의 pickOnDate 와 같은 규칙에 시각을 더한 것 — 지난 일정을 보일 때만 쓴다).
  */
 export function scheduleOnDate<T extends TimedSchedule>(
   rows: T[],
@@ -186,7 +180,7 @@ export function scheduleOnDate<T extends TimedSchedule>(
       (r) =>
         r.listRole === 'PERIOD' && r.startDate! <= date && date <= r.endDate!,
     ) ??
-    ordered.find((r) => r.listRole === 'DEFAULT') ??
+    ordered.find((r) => r.listRole === 'DEFAULT' && covers(r, date)) ??
     null
   );
 }
@@ -262,24 +256,26 @@ type BaseRow = TimedSchedule & {
   promotionPriceListId: number | null;
 };
 /**
- * 지난 기본 — 첫 이력의 적용 시작일부터 오늘까지, 날마다 그 날이 끝날 때의 기본(scheduleOnDate)을 정해 같은 값끼리 이어 묶는다.
- * 지금 기본 줄이 정한 날은 뺀다. 첫 구간의 시작일은 null(처음부터). 기본 줄만 넘긴다.
+ * 지난 기본 — 이력과 끝난 기본 줄(익일부터 복사로 끝난 줄)의 첫 적용 시작일부터 오늘까지, 날마다 그 날이 끝날 때의 기본
+ * (scheduleOnDate)을 정해 같은 값끼리 이어 묶는다. 끝나지 않은 기본 줄(지금 · 예정)이 정한 날은 뺀다. 첫 구간의 시작일은
+ * null(처음부터). 기본 줄만 넘긴다.
  * shortcut: 날마다 줄을 다 훑는다(날 수 × 줄 수) — 이력이 몇 년 · 수백 줄로 쌓이면 바뀐 날만 보도록 바꾼다
  */
 export function baseSpans<T extends BaseRow>(
   rows: T[],
   today: Date,
 ): { row: T; startDate: Date | null; endDate: Date }[] {
-  const histories = rows.filter((r) => r.isHistory);
-  if (!histories.length) return [];
+  const isPast = (r: T) => r.isHistory || isEnded(r, today);
+  const past = rows.filter(isPast);
+  if (!past.length) return [];
   let day = kstToday(
-    new Date(Math.min(...histories.map((r) => r.appliedAt.getTime()))),
+    new Date(Math.min(...past.map((r) => r.appliedAt.getTime()))),
   );
   const spans: { row: T; startDate: Date | null; endDate: Date }[] = [];
   let open: (typeof spans)[number] | null = null;
   for (; day <= today; day = addDays(day, 1)) {
     const row = scheduleOnDate(appliedAt(rows, dayEnd(day)), day);
-    if (!row?.isHistory) {
+    if (!row || !isPast(row)) {
       open = null;
       continue;
     }

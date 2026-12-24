@@ -53623,7 +53623,19 @@
             "description": "점포 적용 버전 — 저장할 때 그대로 보낸다. 한 번도 저장하지 않았으면 null"
           },
           "base": {
-            "$ref": "#/components/schemas/ScheduleRowDto"
+            "description": "오늘 파는 기본 — 익일부터 복사한 날에는 종료일이 오늘이다",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleRowDto"
+              }
+            ]
+          },
+          "plannedBases": {
+            "description": "예정된 기본(시작일 > 오늘) — 익일부터 복사로 생긴다, 시작일순. 기본을 바꿔 저장하면 모두 없어진다(화면이 먼저 알린다)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleRowDto"
+            }
           },
           "periods": {
             "description": "시작일순",
@@ -53633,7 +53645,7 @@
             }
           },
           "baseHistories": {
-            "description": "종료일순 — 기본을 바꾸기 전에 쓴 기본들",
+            "description": "종료일순 — 기본을 바꾸기 전에 쓴 기본들(이력과 끝난 기본 줄)",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BaseHistoryDto"
@@ -53653,6 +53665,7 @@
           "isClosed",
           "updatedAt",
           "base",
+          "plannedBases",
           "periods",
           "baseHistories",
           "choices"

@@ -3,6 +3,8 @@ import {
   copySchedules,
   dayBefore,
   fromDate,
+  keptTargetRows,
+  mergeBases,
   type CopySourceRow,
 } from './copy-rules';
 
@@ -141,6 +143,20 @@ describe('fromDate — 적용 시작일부터 옮긴다(2026-12-23)', () => {
     ]);
   });
 
+  it('기본 줄도 날짜로 — 끝난 기본은 빼고, 예정된 기본은 그대로 옮긴다', () => {
+    const ended = { ...base, endDate: d('2026-12-22') };
+    const current = {
+      ...base,
+      startDate: d('2026-12-23'),
+      endDate: d('2026-12-25'),
+    };
+    const planned = { ...base, startDate: d('2026-12-26') };
+    expect(fromDate([ended, current, planned], today)).toEqual([
+      current,
+      planned,
+    ]);
+  });
+
   it('익일부터 — 오늘 끝나는 기간도 빼고, 걸친 기간은 익일부터', () => {
     const from = applyFromDate('TOMORROW', today);
     expect(from).toEqual(d('2026-12-24'));
@@ -154,5 +170,97 @@ describe('fromDate — 적용 시작일부터 옮긴다(2026-12-23)', () => {
         from,
       ),
     ).toEqual([period('2026-12-24', '2027-01-05')]);
+  });
+});
+
+describe('keptTargetRows — 대상 점포에서 유지되는 줄', () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`);
+  const today = d('2026-12-24');
+  const tomorrow = d('2026-12-25');
+  const value = (
+    listRole: 'DEFAULT' | 'PERIOD',
+    productListId: number,
+    startDate: string | null,
+    endDate: string | null,
+  ) => ({
+    listRole,
+    productListId,
+    generalPriceListId: null,
+    promotionPriceListId: null,
+    startDate: startDate ? d(startDate) : null,
+    endDate: endDate ? d(endDate) : null,
+  });
+
+  it('익일부터 — 오늘 기본은 오늘로 끝내고, 새 기본은 익일부터', () => {
+    expect(
+      keptTargetRows(
+        [
+          value('DEFAULT', 1, null, null),
+          value('PERIOD', 6, '2026-12-20', '2026-12-31'),
+          value('PERIOD', 7, '2027-01-05', '2027-01-10'),
+        ],
+        tomorrow,
+        today,
+      ),
+    ).toEqual({
+      kept: [
+        value('DEFAULT', 1, null, '2026-12-24'),
+        value('PERIOD', 6, '2026-12-20', '2026-12-24'),
+      ],
+      baseStart: tomorrow,
+    });
+  });
+
+  it('같은 날 두 번 익일부터 — 오늘로 끝난 기본은 그대로, 예정된 기본은 바뀐다', () => {
+    expect(
+      keptTargetRows(
+        [
+          value('DEFAULT', 1, null, '2026-12-24'),
+          value('DEFAULT', 2, '2026-12-25', null),
+        ],
+        tomorrow,
+        today,
+      ),
+    ).toEqual({
+      kept: [value('DEFAULT', 1, null, '2026-12-24')],
+      baseStart: tomorrow,
+    });
+  });
+
+  it('오늘부터 — 오늘 기본과 예정된 기본은 바뀌고, 새 기본이 오늘 기본의 시작일을 잇는다', () => {
+    expect(
+      keptTargetRows(
+        [
+          value('DEFAULT', 1, null, '2026-12-20'),
+          value('DEFAULT', 2, '2026-12-21', '2026-12-26'),
+          value('DEFAULT', 3, '2026-12-27', null),
+        ],
+        today,
+        today,
+      ),
+    ).toEqual({
+      kept: [value('DEFAULT', 1, null, '2026-12-20')],
+      baseStart: d('2026-12-21'),
+    });
+  });
+});
+
+describe('mergeBases', () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`);
+  const b = (productListId: number, s: string | null, e: string | null) => ({
+    listRole: 'DEFAULT' as const,
+    productListId,
+    generalPriceListId: null,
+    promotionPriceListId: null,
+    startDate: s ? d(s) : null,
+    endDate: e ? d(e) : null,
+  });
+  it('붙어 있는 같은 기본은 하나로, 다른 기본은 그대로', () => {
+    expect(
+      mergeBases([b(1, null, '2026-12-24'), b(1, '2026-12-25', null)]),
+    ).toEqual([b(1, null, null)]);
+    expect(
+      mergeBases([b(1, null, '2026-12-24'), b(2, '2026-12-25', null)]),
+    ).toEqual([b(1, null, '2026-12-24'), b(2, '2026-12-25', null)]);
   });
 });

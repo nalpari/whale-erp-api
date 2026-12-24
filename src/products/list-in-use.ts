@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { notEndedWhere } from '../base-info/store-schedule';
 import { kstDayStart } from '../staff-members/kst-date';
 import type { InUseStoreDto } from './dto/list-in-use.response.dto';
 
@@ -43,8 +44,9 @@ export async function inUseStoresOfProductList(
 }
 
 /**
- * 가격 리스트를 쓰는 점포 — 일반이나 프로모션으로 고른 노출 줄 중 적용 기간이 끝나지 않은 줄의 점포. 기본 줄은 기간이 없어
- * 늘 든다. 오늘 바뀐 이력 줄도 든다. today 는 한국 날짜(kstToday)다.
+ * 가격 리스트를 쓰는 점포 — 일반이나 프로모션으로 선택한 노출 줄 중 끝나지 않은 줄(종료일이 없거나 오늘 이후 — 지금 · 예정된 기본
+ * 줄도)의 점포. 익일부터 복사로 끝난 기본 줄만 건 가격 리스트는 쓰는 중이 아니다. 오늘 바뀐 이력 줄도 든다. today 는 한국
+ * 날짜(kstToday)다.
  */
 export async function inUseStoresOfPriceList(
   db: Db,
@@ -58,20 +60,17 @@ export async function inUseStoresOfPriceList(
         {
           productListSchedules: {
             some: {
-              AND: [
-                { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
-                { OR: priceListIs(priceListId) },
-              ],
+              AND: [notEndedWhere(today), { OR: priceListIs(priceListId) }],
             },
           },
         },
-        // 오늘 바뀐 줄은 오늘 앞서 판 주문에 쓰였을 수 있다(익일부터 복사한 날의 오늘 줄도) — 오늘 이후로 끝나는 줄만
+        // 오늘 바뀐 줄은 오늘 앞서 판 주문에 쓰였을 수 있다 — 오늘 이후로 끝나는 줄만
         {
           productListScheduleHistories: {
             some: {
               createdAt: { gte: kstDayStart(today) },
               AND: [
-                { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
+                { OR: [{ endDate: null }, { endDate: { gte: today } }] },
                 { OR: priceListIs(priceListId) },
               ],
             },

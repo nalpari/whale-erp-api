@@ -16,6 +16,7 @@ import type {
   StoreProductRowsResponseDto,
   StoreProductStoresResponseDto,
 } from '../src/store-products/dto/store-product.response.dto';
+import { StoreCatalogService } from '../src/pickup/catalog/store-catalog.service';
 import {
   scheduleOnDate,
   storeSchedules,
@@ -592,7 +593,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     await save(null);
   });
 
-  it('기본을 바꾸면 바뀌기 전 기본이 이력에 저장되고, 익일부터 복사한 날의 오늘은 이력의 기본이다', async () => {
+  it('익일부터 복사하면 오늘 기본은 오늘로 끝나고 새 기본은 익일부터 — 지난 기본은 그대로', async () => {
     const before = await applyOf(mapped);
     const standard = before.base.productListId;
     expect(standard).not.toBe(summer);
@@ -605,23 +606,127 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       updatedAt,
     }).expect(200);
     const after = await applyOf(mapped);
-    expect(after.base.productListId).toBe(summer);
-    // 지난 이력은 그대로, 오늘까지 쓴 표준이 한 줄 더해진다
-    expect(after.baseHistories.slice(0, -1)).toEqual(before.baseHistories);
-    expect(after.baseHistories.at(-1)).toMatchObject({
+    expect(after.base).toMatchObject({
       productListId: standard,
       endDate: day(0),
     });
+    expect(after.plannedBases).toEqual([
+      expect.objectContaining({
+        listRole: 'DEFAULT',
+        productListId: summer,
+        startDate: day(1),
+        endDate: null,
+      }),
+    ]);
+    expect(after.baseHistories).toEqual(before.baseHistories);
 
-    // 오늘 기본은 아직 표준이라 여름은 걸려 있지 않다 — 기준일을 빼면 오늘로 본다
-    const today = (
-      await call(
-        'get',
-        `/store-products/${mapped}/products?productListId=${summer}`,
-      ).expect(200)
-    ).body as StoreProductRowsResponseDto;
-    expect(today.priceDate).toBe(day(0));
-    expect(today.priceSchedule).toBeNull();
+    // 예정된 기본 리스트는 기준일을 빼면 그 시작일(익일)의 가격이고, 오늘을 기준일로 보면 걸려 있지 않다
+    const rowsOn = async (priceDate?: string) =>
+      (
+        await call(
+          'get',
+          `/store-products/${mapped}/products?productListId=${summer}${priceDate ? `&priceDate=${priceDate}` : ''}`,
+        ).expect(200)
+      ).body as StoreProductRowsResponseDto;
+    expect(await rowsOn()).toMatchObject({
+      priceDate: day(1),
+      priceSchedule: { listRole: 'DEFAULT', startDate: day(1) },
+    });
+    expect((await rowsOn(day(0))).priceSchedule).toBeNull();
+  });
+
+  it('판매는 일정 표만 읽는다 — 익일부터 복사한 날의 오늘은 기존 기본, 품절도 오늘 파는 리스트 것, 이력을 비워도 같다', async () => {
+    const target = await addStore('익일점');
+    await prisma.storeProductList.create({
+      data: { storeId: target, productListId: summer, createdBy: by },
+    });
+    const settings = (productListId: number, isSoldOut: boolean) =>
+      call('put', `/store-products/${target}/settings`, {
+        productListId,
+        items: [{ productId: latte, isSoldOut }],
+      }).expect(204);
+    await settings(standardId, true);
+    await settings(summer, false);
+    const copyTomorrow = async (from: number, to: number[]) =>
+      call('post', `/store-products/${from}/copy`, {
+        targetStoreIds: to,
+        includeCategory: false,
+        includeSales: false,
+        applyFrom: 'TOMORROW',
+        updatedAt: (await applyOf(from)).updatedAt,
+      }).expect(200);
+    await copyTomorrow(source, [target]);
+
+    const catalog = app.get(StoreCatalogService);
+    const store = { storeId: target, bpCodeId };
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const soldOut = async (at: Date) =>
+      (await catalog.findProducts(store, [latte], at)).get(latte)?.isSoldOut;
+    // 오늘은 표준(라떼 품절), 익일부터 여름(라떼 판매)
+    expect(await soldOut(new Date())).toBe(true);
+    expect(await soldOut(tomorrow)).toBe(false);
+    await prisma.productListScheduleHistory.deleteMany({
+      where: { storeId: target },
+    });
+    expect(await soldOut(new Date())).toBe(true);
+    expect(await soldOut(tomorrow)).toBe(false);
+
+    // 같은 날 다시 익일부터 복사해도 예정된 기본은 하나 — 오늘로 끝난 기본은 그대로
+    await copyTomorrow(source, [target]);
+    const bases = await prisma.productListSchedule.findMany({
+      where: { storeId: target, listRole: 'DEFAULT' },
+      orderBy: { productListScheduleId: 'asc' },
+    });
+    expect(
+      bases.map((r) => [
+        r.productListId,
+        dateOnly(r.startDate),
+        dateOnly(r.endDate),
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [standardId, null, day(0)],
+        [summer, day(1), null],
+      ]),
+    );
+    expect(bases).toHaveLength(2);
+
+    // 예정된 기본이 있는 점포를 원본으로 오늘부터 복사하면 대상에도 예정된 기본이 옮겨진다
+    const second = await addStore('복사점');
+    await prisma.storeProductList.create({
+      data: { storeId: second, productListId: summer, createdBy: by },
+    });
+    await call('post', `/store-products/${target}/copy`, {
+      targetStoreIds: [second],
+      includeCategory: false,
+      includeSales: false,
+      applyFrom: 'TODAY',
+      updatedAt: (await applyOf(target)).updatedAt,
+    }).expect(200);
+    const copied = await applyOf(second);
+    expect(copied.base).toMatchObject({
+      productListId: standardId,
+      startDate: null,
+      endDate: day(0),
+    });
+    expect(copied.plannedBases).toEqual([
+      expect.objectContaining({ productListId: summer, startDate: day(1) }),
+    ]);
+
+    // 기본을 바꿔 저장하면 오늘부터 새 기본, 예정된 기본은 없어진다(A안)
+    await call('put', `/store-products/${target}`, {
+      base: { productListId: summer },
+      periods: [],
+      updatedAt: (await applyOf(target)).updatedAt,
+    }).expect(200);
+    const saved = await applyOf(target);
+    expect(saved.base).toMatchObject({
+      productListId: summer,
+      startDate: null,
+      endDate: null,
+    });
+    expect(saved.plannedBases).toEqual([]);
+    expect(await soldOut(new Date())).toBe(false);
   });
 
   it('삭제된 리스트의 끝난 기간 줄은 그대로 보이고(삭제 표시), 선택지 · 상품 탭에서는 빠진다', async () => {
