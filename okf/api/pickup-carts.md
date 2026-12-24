@@ -1,10 +1,10 @@
 ---
 type: Service
 title: Pickup carts
-description: 픽업오더 회원 장바구니 — 회원마다 하나인 서버 장바구니, 담기 · 합치기 · 고치기, 열 때 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인 때 비우기, 7일 보관. 경로는 아직 없다.
+description: 픽업오더 회원 장바구니 — 회원마다 하나인 서버 장바구니, 담기 · 합치기 · 고치기, 열 때 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인 때 비우기, 7일 보관. 경로는 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 tags: [pickup, carts, orders]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T05:00:00Z }
 sources:
   - id: carts-migration
     resource: ../../prisma/migrations/20261224104655_team3_pickup_carts/migration.sql
@@ -18,6 +18,14 @@ sources:
     resource: ../../src/pickup/carts/carts.service.ts
     title: CartsService — 열기 · 확인 · 담기 · 고치기 · 지우기 · 바꾸기
     last_modified: 2026-12-24T02:40:00Z
+  - id: carts-controller
+    resource: ../../src/pickup/carts/carts.controller.ts
+    title: CartsController · GuestCartController — 장바구니 경로
+    last_modified: 2026-12-24T05:00:00Z
+  - id: carts-request-dto
+    resource: ../../src/pickup/carts/dto/cart.request.dto.ts
+    title: 장바구니 요청 검사
+    last_modified: 2026-12-24T05:00:00Z
   - id: cart-purge
     resource: ../../src/pickup/carts/cart-purge.ts
     title: 7일 지난 장바구니 지우기
@@ -45,6 +53,26 @@ sources:
 - 메뉴명 · 옵션명은 담을 때의 값을 저장하지만 뺀 것을 알릴 때만 쓴다 — 옵션 줄은 상품 수정에서 지워질 수 있어 그때는 이름을 다시 읽을 수
   없다. 보일 이름은 지금 값이다.[^cart-names-migration]
 - 상품 · 옵션에는 외래키가 없다(주문 표와 같은 방식). 장바구니를 지우면 줄 · 옵션은 외래키(`ON DELETE CASCADE`)로 함께 지워진다.
+
+# 경로
+
+| 경로 | 하는 일 |
+|---|---|
+| `GET /pickup/me/cart` | 장바구니 열기(`open`) |
+| `PUT /pickup/me/cart` | 로그인 때 기기 장바구니 옮기기(`replace`) |
+| `POST /pickup/me/cart/items` | 담기(`add`) — 200 |
+| `PATCH /pickup/me/cart/items/:cartItemId` | 수량 바꾸기 `{ quantity }` |
+| `PUT /pickup/me/cart/items/:cartItemId/options` | 옵션 바꾸기 `{ options }` — 그 줄의 옵션 전체 |
+| `DELETE /pickup/me/cart/items/:cartItemId` | 지우기 — 204 가 아니라 바뀐 장바구니를 준다 |
+| `POST /pickup/cart/check` | 비회원 장바구니 확인(`inspect`) — 로그인 없이, 200 |
+
+- `/pickup/me/cart` 는 찜과 같이 임시 고객 가드(`DevCustomerGuard`, 헤더 `x-pickup-dev-customer`)로 받는다 — 고객 인증이 들어오면
+  가드만 바꾼다. 응답은 모두 `CartDto` 다.[^carts-controller]
+- 요청 검사(400): 수량 1~20, 기기 장바구니 20줄, 한 줄 옵션 50개 · 같은 옵션 두 번 금지, 옵션 수량 1 이상, 기기 줄의 메뉴명 · 옵션명
+  1~200자(NUL 없음), 배열 안의 배열, 모르는 칸. 400 본문은 다른 경로와 같은 ValidationPipe 꼴(`message` 가 목록, `code` 없음)이라
+  앱은 HTTP 상태로 가른다. 옵션마다의 최대 수량은 메뉴 값을 아는 서비스가 본다(409 `LINE_NOT_ORDERABLE`).[^carts-request-dto]
+- 줄 번호가 숫자가 아니면 404 `CART_ITEM_NOT_FOUND` 다.
+- 기기 장바구니가 비었으면 `storeId` 는 null 이어도 된다(빈 장바구니 응답 그대로). 줄이 있으면 필수다.
 
 # CartsService
 
@@ -117,12 +145,14 @@ sources:
 
 # 아직 없는 것
 
-- 경로와 요청 검사(수량 1~20, 줄 수 20, 한 줄 안 옵션 중복 없음, 옵션 수량 1 이상, 기기 줄의 이름) — 고객 인증이 붙어야 연다.
-  서비스는 이 범위를 검사하지 않아, 넘치면 DB 오류(500)가 된다.
+- 고객 인증 — 들어오면 임시 고객 가드를 바꾼다. 서비스는 요청 범위를 다시 검사하지 않으므로, 다른 곳에서 서비스를 부를 때도 같은
+  검사를 거쳐야 한다(넘치면 DB 오류 500).
 - 같은 메뉴 담기 · 원터치 재주문(S-RESAME) — 같은 합치기 규칙을 쓴다.
 
 [^carts-migration]: 픽업오더 회원 장바구니 표
 [^cart-names-migration]: 장바구니에 담을 때의 메뉴명 · 옵션명
+[^carts-controller]: CartsController · GuestCartController — 장바구니 경로
+[^carts-request-dto]: 장바구니 요청 검사
 [^carts-service]: CartsService — 열기 · 확인 · 담기 · 고치기 · 지우기 · 바꾸기
 [^cart-purge]: 7일 지난 장바구니 지우기
 [^orders-service]: OrdersService.completePayment — 승인 때 장바구니 비우기

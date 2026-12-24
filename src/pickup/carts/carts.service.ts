@@ -151,8 +151,9 @@ export class CartsService {
   /** 비회원 장바구니 확인 — 회원 장바구니를 열 때와 같은 것을 보고 정리한 줄을 준다. 아무것도 저장하지 않는다. */
   async inspect(device: DeviceCart): Promise<CartDto> {
     const lines = device.lines.map((line) => ({ ...line, cartItemId: null }));
-    if (!lines.length) return emptyCart();
-    const result = await this.review(device.storeId, lines, new Date());
+    const { storeId } = device;
+    if (!lines.length || storeId === null) return emptyCart();
+    const result = await this.review(storeId, lines, new Date());
     return result ? result.view : emptyCart([storeUnavailable()]);
   }
 
@@ -328,12 +329,13 @@ export class CartsService {
    * 줄 수 · 수량 · 같은 줄 합치기는 기기가 담을 때 이미 지켰다고 보고, 줄 수 · 수량의 범위만 부르는 쪽이 검사한다.
    */
   async replace(customerId: number, device: DeviceCart): Promise<CartDto> {
-    if (!device.lines.length) return this.open(customerId);
+    const { storeId } = device;
+    if (!device.lines.length || storeId === null) return this.open(customerId);
     // 기기 줄을 먼저 정리해 본다 — 점포가 앱에 보이지 않거나 남는 줄이 없으면 바꾸지 않는다. 바꾼 뒤 열면 비워져
     // 서버 장바구니까지 잃는다
     const now = new Date();
     const checked = await this.review(
-      device.storeId,
+      storeId,
       device.lines.map((line) => ({ ...line, cartItemId: null })),
       now,
     );
@@ -342,7 +344,6 @@ export class CartsService {
       return this.open(customerId, checked.view.notices);
     const replaced = await this.prisma.$transaction(async (tx) => {
       const cart = await this.lock(tx, customerId, now);
-      const { storeId } = device;
       // 행은 두고 줄만 바꾼다(add 와 같은 까닭)
       if (cart) {
         await tx.pickupCartItem.deleteMany({ where: { customerId } });
