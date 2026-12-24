@@ -4,12 +4,12 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-22T05:00:56Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:10:00Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-22T05:00:56Z
+    last_modified: 2026-12-24T02:10:00Z
   - id: pickup-orders-migration
     resource: ../../prisma/migrations/20261216172800_team3_pickup_orders/migration.sql
     title: 픽업오더 주문 표
@@ -37,7 +37,8 @@ sources:
 1. `check` — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다(S-PYCHCK).
 2. `create` — 같은 확인을 다시 하고 주문을 결제 대기로 만든다. 걸리면 409 `ORDER_CHECK_FAILED` 와 확인 결과를 준다.
 3. `assertPayable` — PG 승인을 요청하기 직전 확인(S-PYAPPR). 가격은 보지 않는다.
-4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매긴다(S-OCAPPR · S-OCNUMB).
+4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매기고, 회원 장바구니를 비운다(S-OCAPPR · S-OCNUMB ·
+   [Pickup carts](/api/pickup-carts.md)).
 
 [주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 고객 취소(`cancel`)는
 [Pickup cancellation and refunds](/api/pickup-refunds.md) 에 있다.[^orders-service]
@@ -65,7 +66,7 @@ sources:
 
 - controller · 고객 인증, 요청 검사(메뉴 수량 1~20, 요청사항 80자). 서비스는 검사하지 않아 DB 오류(500)가 된다. 결제 금액이
   999,999,999원(이니시스 `P_AMT` 9자리)을 넘는 주문도 여기서 막는다.
-- 결제 대기 유효 시간, 장바구니 비우기, 최근 요청사항.
+- 결제 대기 유효 시간, 최근 요청사항.
 - 고객 표 — 주문자 이름 · 휴대전화번호를 부르는 쪽이 준다.
 - 픽업오더 구독 확인(SMN-11) — 구독 표가 없어 `StoreCatalogService.isSubscribed` 가 늘 참이다.
 
