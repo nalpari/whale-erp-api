@@ -10,6 +10,7 @@ import {
   type CatalogFile,
   type CatalogMenu,
   type CatalogStoreDetail,
+  type CatalogStoreSummary,
   StoreCatalogService,
 } from '../catalog/store-catalog.service';
 import { menusInOrder } from '../catalog/menu-sections';
@@ -22,6 +23,8 @@ import type {
   PickupStoreCardListResponseDto,
   PickupStoreResponseDto,
   PickupStoreListResponseDto,
+  PickupStoreSearchResponseDto,
+  PickupStoreSummaryDto,
 } from './dto/pickup-store.response.dto';
 import { isOpenForBusiness } from './store-open';
 
@@ -29,7 +32,7 @@ export const STORE_NOT_FOUND = '점포를 찾을 수 없습니다.';
 export const MENU_NOT_FOUND = '메뉴를 찾을 수 없습니다.';
 const AMENITY_LABELS = new Map(DB_ENUMS.StoreAmenity);
 
-/** 홈 목록 · 카드 · 점포 메인 · 매장정보 · 메뉴 상세 (API 1 · 2 · 4 ~ 7). 1팀 표는 StoreCatalogService 로만 읽는다. */
+/** 홈 목록 · 카드 · 검색 · 점포 메인 · 매장정보 · 메뉴 상세 (API 1 ~ 7). 1팀 표는 StoreCatalogService 로만 읽는다. */
 @Injectable()
 export class StoresService {
   private readonly logger = new Logger(StoresService.name);
@@ -46,17 +49,25 @@ export class StoresService {
       );
   }
 
+  /** 점포 메인 머리 (API 4) — customerId 가 있으면 내 찜 여부를 본다(비회원은 false). */
   async store(
     storeId: number,
+    customerId: number | null,
     now = new Date(),
   ): Promise<PickupStoreResponseDto> {
     const store = await this.detailOrThrow(storeId, now);
-    const [open, counts, images] = await Promise.all([
+    const [open, counts, images, favorite] = await Promise.all([
       this.openStoreIds([storeId], now),
       this.countsOf([storeId]),
       this.sign(store.images, (s, f) =>
         s.downloadUrl(f.storageKey, f.fileName),
       ),
+      customerId === null
+        ? null
+        : this.prisma.pickupStoreFavorite.findUnique({
+            where: { customerId_storeId: { customerId, storeId } },
+            select: { storeId: true },
+          }),
     ]);
     return {
       storeId,
@@ -66,24 +77,94 @@ export class StoresService {
       images: images.map((url) => ({ url })),
       isOpen: open.has(storeId),
       ...counts(storeId),
-      isFavorite: false,
+      isFavorite: !!favorite,
     };
   }
 
   /** 홈 목록 (API 1) — 앱에 보이는 점포 전체. 거리 · 5km · 정렬은 앱이 한다 (F-STRLST · MBR-46). */
   async list(now = new Date()): Promise<PickupStoreListResponseDto> {
-    const stores = await this.catalog.findVisibleStores();
+    const items = await this.summariesOf(
+      await this.catalog.findVisibleStores(),
+      now,
+    );
+    return { items, total: items.length };
+  }
+
+  /**
+   * 점포 · 메뉴 검색 (API 3, F-STRSCH) — [매장] 점포명에 검색어가 든 점포, [메뉴] 메뉴명에 검색어가 든 노출 메뉴를 파는 점포마다 한 줄.
+   * 거리 · 5km · 정렬은 앱이 한다. 다듬은 검색어가 비면 둘 다 빈 결과다.
+   */
+  async search(
+    rawQuery: string,
+    now = new Date(),
+  ): Promise<PickupStoreSearchResponseDto> {
+    const q = rawQuery.trim();
+    if (!q)
+      return {
+        stores: { items: [], total: 0 },
+        menuStores: { items: [], total: 0 },
+      };
+    const [named, products] = await Promise.all([
+      this.catalog.findVisibleStores({ name: q }),
+      this.catalog.findProductsByName(q),
+    ]);
+    const candidates = products.length
+      ? await this.catalog.findVisibleStores({
+          bpCodeIds: [...new Set(products.map((p) => p.bpCodeId))],
+        })
+      : [];
+    const menus = await this.catalog.findMenusOfStores(
+      candidates,
+      now,
+      products.map((p) => p.productId),
+    );
+    const representative = new Map(
+      candidates.flatMap((store) => {
+        const menu = representativeMenu(
+          menusInOrder(menus.get(store.storeId)!),
+          q,
+        );
+        return menu ? [[store.storeId, menu] as const] : [];
+      }),
+    );
+    const sold = candidates.filter((s) => representative.has(s.storeId));
+    const summaries = await this.summariesOf(
+      [...new Map([...named, ...sold].map((s) => [s.storeId, s])).values()],
+      now,
+    );
+    const summaryOf = new Map(summaries.map((s) => [s.storeId, s]));
+    const storeItems = named.map((s) => summaryOf.get(s.storeId)!);
+    const menuItems = sold.map((s) => {
+      const menu = representative.get(s.storeId)!;
+      return {
+        ...summaryOf.get(s.storeId)!,
+        menu: { name: menu.name, priceAmount: menu.priceAmount },
+      };
+    });
+    return {
+      stores: { items: storeItems, total: storeItems.length },
+      menuStores: { items: menuItems, total: menuItems.length },
+    };
+  }
+
+  /** 목록 한 줄 — 좌표 · 영업중 · 찜 수 · 주문수 (홈 · 검색 · 찜 목록이 같이 쓴다). 받은 순서대로. */
+  async summariesOf(
+    stores: CatalogStoreSummary[],
+    now: Date,
+  ): Promise<PickupStoreSummaryDto[]> {
     const ids = stores.map((s) => s.storeId);
     const [open, counts] = await Promise.all([
       this.openStoreIds(ids, now),
       this.countsOf(ids),
     ]);
-    const items = stores.map((s) => ({
-      ...s,
+    return stores.map((s) => ({
+      storeId: s.storeId,
+      name: s.name,
+      latitude: s.latitude,
+      longitude: s.longitude,
       isOpen: open.has(s.storeId),
       ...counts(s.storeId),
     }));
-    return { items, total: items.length };
   }
 
   /** 홈 카드 (API 2) — 받은 순서대로, 앱에 보이지 않는 점포는 뺀다. 사진은 썸네일이다. */
@@ -280,6 +361,18 @@ export class StoresService {
       );
     return urls;
   }
+}
+
+/**
+ * 대표 메뉴 (F-STRSCH) — 맞은 메뉴 가운데 이름이 검색어와 똑같은 것(대소문자 무시), 없으면 점포 메인에서 가장 앞의 것.
+ * menus 는 점포 메인 순서이고 검색어에 맞은 메뉴만 있다.
+ */
+export function representativeMenu<T extends { name: string }>(
+  menus: T[],
+  q: string,
+): T | undefined {
+  const lower = q.toLowerCase();
+  return menus.find((m) => m.name.toLowerCase() === lower) ?? menus[0];
 }
 
 function noticeOf({ notice }: CatalogStoreDetail): PickupStoreNoticeDto | null {
