@@ -2476,7 +2476,7 @@ model PickupStoreFavorite {
   @@map("pickup_store_favorites")
 }
 
-// 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
+// 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts, 이름 칸 20261224111128_team3_pickup_cart_names). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
 // SQL 에만 있는 것: CHECK 2, 1팀 외래키 1(store_id).
 
 /// 회원 장바구니 — 회원마다 하나, 한 점포 메뉴만 담는다. 마지막으로 바꾼 때부터 7일이 지나면 지운다
@@ -2504,6 +2504,8 @@ model PickupCartItem {
   customerId       Int      @map("customer_id")
   /// 상품 — products 의 값만 둔다. 지워진 메뉴는 장바구니를 열 때 뺀다
   productId        Int      @map("product_id")
+  /// 담을 때의 메뉴명 — 뺀 메뉴를 알릴 때만 쓴다. 보일 이름은 지금 값을 읽는다
+  productName      String   @map("product_name")
   /// 수량 — 1~20
   quantity         Int
   /// 담은 시각 — 최근 담은 줄이 위다
@@ -2519,11 +2521,13 @@ model PickupCartItem {
 /// 장바구니 줄의 옵션 — 줄 수량 모두에 같게 적용한다
 model PickupCartItemOption {
   /// 장바구니 줄
-  pickupCartItemId Int @map("pickup_cart_item_id")
+  pickupCartItemId Int    @map("pickup_cart_item_id")
   /// 상품 옵션 — product_options 의 값만 둔다. 운영을 멈춘 옵션은 장바구니를 열 때 지운다
-  productOptionId  Int @map("product_option_id")
+  productOptionId  Int    @map("product_option_id")
+  /// 담을 때의 옵션명 — 지운 옵션을 알릴 때만 쓴다(옵션 줄은 상품 수정에서 지워질 수 있다)
+  optionName       String @map("option_name")
   /// 옵션 수량
-  quantity         Int @default(1)
+  quantity         Int    @default(1)
 
   item PickupCartItem @relation(fields: [pickupCartItemId], references: [pickupCartItemId], onDelete: Cascade, onUpdate: NoAction, map: "pickup_cart_item_options_pickup_cart_item_id_fkey")
 

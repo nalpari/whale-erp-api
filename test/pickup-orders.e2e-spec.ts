@@ -992,8 +992,15 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
             items: {
               create: {
                 productId: coffee,
+                productName: '아메리카노',
                 quantity: 2,
-                options: { create: { productOptionId: shot, quantity: 3 } },
+                options: {
+                  create: {
+                    productOptionId: shot,
+                    optionName: '샷 추가',
+                    quantity: 3,
+                  },
+                },
               },
             },
           },
@@ -1021,7 +1028,9 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
         data: {
           customerId: n,
           storeId,
-          items: { create: { productId: milk, quantity: 1 } },
+          items: {
+            create: { productId: milk, productName: '우유', quantity: 1 },
+          },
         },
       });
       await complete(n, orderId, new Date());
@@ -1169,8 +1178,11 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
             items: {
               create: {
                 productId: coffee,
+                productName: '아메리카노',
                 quantity: 1,
-                options: { create: { productOptionId: shot } },
+                options: {
+                  create: { productOptionId: shot, optionName: '샷 추가' },
+                },
               },
             },
           },
