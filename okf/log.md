@@ -3,6 +3,8 @@
 ## 2026-12-24
 * **Creation**: [POS order settings](/api/pos-order-settings.md) — 매장 프로그램 주문 설정 조회 · 부분 저장(WHALEERP-834). openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 빈 본문 400 의 `message` 를 목록으로, 0시 경계의 알려진 한계. [POS authentication](/api/pos-auth.md) · [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」 서술을 갱신.
+* **Creation**: [Pickup carts](/api/pickup-carts.md) — 회원 장바구니 표 3개(`20261224104655_team3_pickup_carts`), 결제 승인 때 `completePayment` 가 같은 트랜잭션에서 회원 장바구니를 비움, 7일 지난 장바구니를 지우는 크론 `pickup-cart-purge`. [Pickup order creation](/api/pickup-orders.md) 갱신. 3팀 모델 수 76 으로 맞춤([Team 1 physical schema](/domain/team1-physical-schema.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · CLAUDE.md).
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 주소 검색 · 좌표를 `POST /pickup/addresses/search` · `/coordinates`(본문으로 받음, 200)로 바꿈 — 검색어와 선택한 주소가 접속 기록에 남지 않게. 도로명주소 검색어 오류는 원문 대신 우리 문구(`KEYWORD_ERRORS`), 오류 코드가 글자가 아니거나 결과 목록 모양이 다르면 502. 하루 사용 상한은 미정. openapi 갱신.
 * **Update**: [POS authentication](/api/pos-auth.md) — 로그인이 두 번 교착하거나 시간을 넘기면 409 `LOGIN_BUSY`(로그인 문구). openapi 갱신.
 
 ## 2026-12-23

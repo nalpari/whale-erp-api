@@ -24529,32 +24529,20 @@
         ]
       }
     },
-    "/pickup/addresses": {
-      "get": {
+    "/pickup/addresses/search": {
+      "post": {
         "operationId": "AddressesController_search",
-        "parameters": [
-          {
-            "name": "keyword",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "description": "한 쪽 10건, 1부터",
-            "schema": {
-              "minimum": 1,
-              "maximum": 100,
-              "default": 1,
-              "type": "number"
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressSearchRequestDto"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "",
@@ -24577,29 +24565,19 @@
       }
     },
     "/pickup/addresses/coordinates": {
-      "get": {
+      "post": {
         "operationId": "AddressesController_coordinates",
-        "parameters": [
-          {
-            "name": "roadAddress",
-            "required": false,
-            "in": "query",
-            "description": "검색 결과의 roadAddressBase",
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
-            }
-          },
-          {
-            "name": "jibunAddress",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressCoordinateRequestDto"
+              }
             }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "",
@@ -51771,6 +51749,25 @@
           "optionSets"
         ]
       },
+      "AddressSearchRequestDto": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "page": {
+            "type": "number",
+            "description": "한 쪽 10건, 1부터",
+            "default": 1,
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      },
       "AddressItemDto": {
         "type": "object",
         "properties": {
@@ -51819,6 +51816,20 @@
           "items",
           "total"
         ]
+      },
+      "AddressCoordinateRequestDto": {
+        "type": "object",
+        "properties": {
+          "roadAddress": {
+            "type": "string",
+            "description": "검색 결과의 roadAddressBase",
+            "maxLength": 200
+          },
+          "jibunAddress": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
       },
       "AddressCoordinateResponseDto": {
         "type": "object",

@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageModule } from '../storage/storage.module';
 import { AddressSearchService } from './addresses/address-search';
 import { AddressesController } from './addresses/addresses.controller';
+import { CartPurgeScheduler } from './carts/cart-purge';
 import { StoreCatalogService } from './catalog/store-catalog.service';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
@@ -59,6 +60,7 @@ import { StoresService } from './stores/stores.service';
         new RefundsService(prisma, inicis),
     },
     RefundsScheduler,
+    CartPurgeScheduler,
   ],
 })
 export class PickupModule implements NestModule, OnModuleInit {
