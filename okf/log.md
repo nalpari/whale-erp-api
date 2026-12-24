@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: [Pickup carts](/api/pickup-carts.md) — 장바구니 서비스 `CartsService`(열기 · 비회원 확인 · 담기 · 수량 · 옵션 바꾸기 · 지우기 · 로그인 때 바꾸기). 열 때는 앱에 보이지 않는 점포 · 없어진 상품 · 운영을 멈춘 옵션만 정리(`StoreCatalogService.findOperatingOptions`), 담을 때의 메뉴명 · 옵션명 칸(`20261224111128_team3_pickup_cart_names`). 장바구니 최대 줄 수 · 한 줄 최대 수량을 `order-rules` 로 모으고 `checkLine` 이 보인 금액 없이도 돈다 — [Pickup order creation](/api/pickup-orders.md) 동작은 그대로.
 * **Creation**: [POS order settings](/api/pos-order-settings.md) — 매장 프로그램 주문 설정 조회 · 부분 저장(WHALEERP-834). openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 빈 본문 400 의 `message` 를 목록으로, 0시 경계의 알려진 한계. [POS authentication](/api/pos-auth.md) · [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」 서술을 갱신.
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 점포 · 메뉴 검색(`GET /pickup/stores/search`, 같은 IP 분당 120건 확정 아님)과 내 즐겨찾기(`/pickup/me/favorites` 목록 · 넣기 · 빼기, 100개 제한 · 숨긴 찜 제외), 점포 메인 내 찜 여부. 고객 인증 전까지 임시 고객 가드(`X-Pickup-Dev-Customer`, local · dev · test 만). 카드 · 검색이 점포 묶음으로 메뉴를 읽음(`findMenusOfStores`). 검색어는 다듬은 뒤 50자 · NUL 400. 묶음 읽기는 관계 줄을 점포 번호로 묶고 기본값과 다른 설정 줄만 읽음. openapi 갱신, 마이그레이션 없음.

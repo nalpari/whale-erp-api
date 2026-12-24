@@ -4,7 +4,7 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 임시 고객 가드). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-23T08:30:26Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:40:00Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
@@ -21,7 +21,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-24T02:09:55Z
+    last_modified: 2026-12-24T02:40:00Z
   - id: menu-sections
     resource: ../../src/pickup/catalog/menu-sections.ts
     title: 메뉴 목록 순서
