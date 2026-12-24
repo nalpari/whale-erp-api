@@ -31,17 +31,20 @@ import {
 } from './customers/reset-code.sender';
 import { FavoritesController } from './favorites/favorites.controller';
 import { FavoritesService } from './favorites/favorites.service';
+import { AutoCancelService } from './orders/auto-cancel.service';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
 import { readInicisConfig } from './payments/inicis.config';
 import { PaymentsScheduler } from './payments/payments.scheduler';
 import { PaymentsService } from './payments/payments.service';
+import { PickupScheduler } from './pickup.scheduler';
 import { RefundsScheduler } from './refunds/refunds.scheduler';
 import { RefundsService } from './refunds/refunds.service';
 import {
   PickupApiSwitchMiddleware,
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
+import { StoreOrdersService } from './store-orders/store-orders.service';
 import { StoresController } from './stores/stores.controller';
 import { StoresService } from './stores/stores.service';
 
@@ -64,6 +67,9 @@ import { StoresService } from './stores/stores.service';
     FavoritesService,
     AddressSearchService,
     OrdersService,
+    AutoCancelService,
+    StoreOrdersService,
+    PickupScheduler,
     CartsService,
     {
       provide: InicisClient,

@@ -1,3 +1,5 @@
+import { PickupScheduler } from '../src/pickup/pickup.scheduler';
+
 // e2e 공통 환경. AppModule 이 근로계약 발송 때문에 AlimtalkModule 을 import 해(2026-10-16) BIZPPURIO_* 가 비면 앱이
 // 뜨지 않는다. 테스트는 실제로 보내지 않으므로(바깥 발송은 fake-alimtalk.ts 로 갈아 끼운다) 비어 있을 때만 형식만 맞는
 // 값을 넣는다 — 이미 있는 값(로컬 .env · CI)은 그대로 둔다. 대체 문자 발신번호가 없으면 가입 초대 발송이 503 이라 함께 넣는다.
@@ -26,3 +28,7 @@ for (const key of [
   'INICIS_CLIENT_IP',
 ])
   process.env[key] = '';
+
+// 자동 취소 크론을 끈다. AppModule 을 띄우는 스위트가 모두 같은 DB 를 쓰므로, 어느 앱의 크론이든 다른 스위트가 만든 주문을 취소할 수
+// 있다. @Cron 은 메서드에 붙어 있어 메서드를 갈아 끼우면 등록되지 않는다. 자동 취소 스위트는 서비스를 직접 부른다.
+PickupScheduler.prototype.cancelExpired = () => Promise.resolve();
