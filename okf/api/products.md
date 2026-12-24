@@ -4,7 +4,7 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-22T09:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T04:30:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
@@ -13,7 +13,11 @@ sources:
   - id: products-service
     resource: ../../src/products/products.service.ts
     title: ProductsService — 목록(상품 리스트 포함 여부) · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
-    last_modified: 2026-12-22T01:40:00Z
+    last_modified: 2026-12-24T04:30:00Z
+  - id: product-history
+    resource: ../../src/products/product-history.ts
+    title: 상품 변경 이력 — 저장 전후 비교, 바뀐 칸마다 한 줄
+    last_modified: 2026-12-24T04:30:00Z
   - id: product-save
     resource: ../../src/products/product-save.ts
     title: 상품 저장의 아래 줄 — 카테고리 · 뱃지 · 점포 · 세트 구성 · 옵션 묶음
@@ -21,7 +25,7 @@ sources:
   - id: product-parts
     resource: ../../src/products/product-parts.ts
     title: 단위 상품과 상품 리스트가 같이 쓰는 것 — 상품 잠그고 읽기 · 고칠 수 있는 상품 리스트 · 미배정 · 점포 고르기 · 가격 줄 지우기
-    last_modified: 2026-12-22T01:40:00Z
+    last_modified: 2026-12-24T04:30:00Z
   - id: product-rules
     resource: ../../src/products/product-rules.ts
     title: 구성 검사 · 추가 가격을 따로 바꿨는지 · 프로모션 상태
@@ -33,7 +37,7 @@ sources:
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
-    last_modified: 2026-12-22T09:00:00Z
+    last_modified: 2026-12-24T04:30:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
@@ -157,6 +161,14 @@ deleted and remade.
 - **Deleting a product** removes every row that points at it, price history included, then the image files — after the
   commit, so a storage failure leaves an orphan file and an error log, not a half-deleted product.
 - A replaced image's old row and file stay (`is_deleted`), as for store images.
+- **`product_change_histories` keeps what changed, for developers only** (2026-12-24 user decision — no screen, no API). Product
+  등록 · 수정 · 상태 · 적용 점포 saves compare the product before and after and write one row per changed field of the product,
+  its option SETs and option lines (`CREATE` · `UPDATE`, values as text, names as they were — 사용 여부 too is a `CREATE` row
+  `is_active` on create, as in the migration's rows), plus event rows for a later 사용 · 미사용 switch and for a removed SET or
+  line. 상태 and 적용 점포 saves compare the product fields only: they take no option-product lock, so a base price applied
+  meanwhile by another admin is not recorded as theirs. 세트 구성, 뱃지, 카테고리, 적용 점포 목록 and images are not recorded. An option product's new
+  기본 가격 records `OPTION_PRODUCT_PRICE` on each line it changed (lines priced by hand are not touched). A 표준가격 change
+  goes to `price_change_histories` in the same `change_batch_id`. Deleting a never-activated product deletes these rows too.
 
 # Not there yet
 

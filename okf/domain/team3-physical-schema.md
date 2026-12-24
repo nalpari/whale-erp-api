@@ -4,7 +4,7 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 77 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T04:36:07Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T05:40:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -116,8 +116,8 @@ sources:
     last_modified: 2026-12-09T01:01:27Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 77개 + 1팀 58개)
-    last_modified: 2026-12-24T04:36:07Z
+    title: Prisma 스키마 (3팀 77개 + 1팀 60개)
+    last_modified: 2026-12-24T05:40:00Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -867,7 +867,7 @@ table where it has them; the rest (`invitation_channel`,
 [^physical-erd]: 3팀 물리 ERD 테이블 정의서
 [^physical-sql]: 3팀 물리 스키마 DDL
 [^physical-model]: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-[^prisma-schema]: Prisma 스키마 (3팀 77개 + 1팀 58개)
+[^prisma-schema]: Prisma 스키마 (3팀 77개 + 1팀 60개)
 [^email-change-pins]: 이메일 변경 핀 테이블 (WHALEERP-191)
 [^auth-session-remember-me]: 접속 상태의 자동 로그인 칸 (끄면 7일)
 [^account-status-migration]: 계정 상태에 탈퇴를 더하는 마이그레이션 (2026-10-07)

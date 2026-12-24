@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { PriceChangeType, Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { adminNames } from '../common/admin-names';
@@ -26,6 +26,7 @@ import {
   promotionStatusOf,
   type PromotionStatus,
 } from '../products/product-rules';
+import { changeMeta, type ChangeMeta } from '../products/product-history';
 import { kstToday } from '../staff-members/kst-date';
 import type {
   CreatePriceListDto,
@@ -33,6 +34,12 @@ import type {
   SavePriceItemsDto,
   SavePricePeriodDto,
 } from './dto/price.dto';
+import {
+  recordPriceChanges,
+  recordPriceListChanges,
+  recordPriceListsDeleted,
+  recordReferencesCleared,
+} from './price-history';
 import type {
   CreatePriceListResponseDto,
   GeneralPriceListDto,
@@ -79,6 +86,7 @@ const PRODUCT_SELECT = {
 /** 고치고 있는 가격 리스트 */
 const REF_SELECT = {
   priceListId: true,
+  name: true,
   priceListType: true,
   productListId: true,
   startDate: true,
@@ -311,7 +319,8 @@ export class PricesService {
           '일반 가격 리스트에는 기간을 둘 수 없습니다.',
         );
     }
-    const period = priceListType === 'PROMOTION' ? periodFrom(dto) : {};
+    const period: { startDate?: Date; endDate?: Date } =
+      priceListType === 'PROMOTION' ? periodFrom(dto) : {};
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       const productList = await tx.productList.findFirst({
@@ -337,7 +346,22 @@ export class PricesService {
         },
         select: { priceListId: true, updatedAt: true },
       });
-      await saveLines(tx, { ...created, productListId }, items, callerId);
+      const meta = changeMeta(callerId);
+      await recordPriceListChanges(
+        tx,
+        null,
+        {
+          priceListId: created.priceListId,
+          name,
+          priceListType,
+          productListId,
+          startDate: period.startDate ?? null,
+          endDate: period.endDate ?? null,
+          referencePriceListId,
+        },
+        meta,
+      );
+      await saveLines(tx, { ...created, productListId }, items, 'CREATE', meta);
       return created;
     });
   }
@@ -363,7 +387,15 @@ export class PricesService {
           referencePriceListId !== list.referencePriceListId;
         if (isReferenceChanged)
           await assertReference(tx, list.productListId, referencePriceListId);
-        const hasChanges = await saveLines(tx, list, items, callerId);
+        const meta = changeMeta(callerId);
+        if (isReferenceChanged)
+          await recordPriceListChanges(
+            tx,
+            list,
+            { ...list, referencePriceListId },
+            meta,
+          );
+        const hasChanges = await saveLines(tx, list, items, 'UPDATE', meta);
         return isReferenceChanged || hasChanges
           ? touch(tx, priceListId, callerId, { referencePriceListId })
           : { updatedAt: list.updatedAt };
@@ -392,9 +424,14 @@ export class PricesService {
         const isSame =
           list.startDate?.getTime() === period.startDate.getTime() &&
           list.endDate?.getTime() === period.endDate.getTime();
-        return isSame
-          ? { updatedAt: list.updatedAt }
-          : touch(tx, priceListId, callerId, period);
+        if (isSame) return { updatedAt: list.updatedAt };
+        await recordPriceListChanges(
+          tx,
+          list,
+          { ...list, ...period },
+          changeMeta(callerId),
+        );
+        return touch(tx, priceListId, callerId, period);
       },
     );
   }
@@ -417,6 +454,13 @@ export class PricesService {
         `점포 ${stores.length}곳이 쓰는 가격 리스트라 삭제할 수 없습니다. 점포의 가격 리스트 선택을 먼저 바꿔 주세요.`,
       );
       const updatedBy = callerId;
+      const meta = changeMeta(callerId);
+      await recordReferencesCleared(
+        tx,
+        { referencePriceListId: priceListId },
+        meta,
+      );
+      await recordPriceListsDeleted(tx, { priceListId }, meta);
       await tx.productListSchedule.updateMany({
         where: { generalPriceListId: priceListId },
         data: { generalPriceListId: null, updatedBy },
@@ -570,9 +614,11 @@ async function saveLines(
     productListId,
   }: { priceListId: number; productListId: number },
   items: PriceInput[],
-  callerId: number,
+  changeType: PriceChangeType,
+  meta: ChangeMeta,
 ): Promise<boolean> {
   if (!items.length) return false;
+  const { by: callerId, changedAt } = meta;
   const productIds = items.map((i) => i.productId);
   const listed = await tx.productListItem.count({
     where: { productListId, productId: { in: productIds } },
@@ -610,8 +656,7 @@ async function saveLines(
   );
   if (!lines.length) return false;
 
-  // 한 번의 저장은 줄의 최종수정과 이력에서 같은 시각이다
-  const changedAt = new Date();
+  // 한 번의 저장은 줄의 최종수정과 이력에서 같은 시각이다(meta.changedAt)
   // 상품이 많아도 문장 하나로 — 줄마다 upsert 하면 쓰기 시간 제한을 넘길 수 있다
   const rows = await tx.$queryRaw<{ id: number; productId: number }[]>`
     INSERT INTO "price_list_items" ("price_list_id", "product_id", "base_price_amount", "created_by", "updated_by", "created_at", "updated_at")
@@ -651,14 +696,12 @@ async function saveLines(
     ),
   });
 
-  await tx.priceChangeHistory.createMany({
-    data: cells.map((c) => ({
-      ...c,
-      priceListId,
-      changedAt,
-      changedBy: callerId,
-    })),
-  });
+  await recordPriceChanges(
+    tx,
+    changeType,
+    cells.map((c) => ({ ...c, priceListId })),
+    meta,
+  );
   return true;
 }
 
