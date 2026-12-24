@@ -381,7 +381,7 @@ class OrderSettingsResponseDto {
   minPickupMinutes: number;         // 5~30, 5분 단위
   pickupNumberRange: { start: number; end: number };          // 오늘 쓰는 번호대
   nextPickupNumberRange: { start: number; end: number; startsOn: string } | null; // 내일 0시부터 쓸 값, 바뀐 게 없으면 null
-  updatedAt: string;
+  updatedAt: string | null;       // 저장한 적이 없는 점포(행 없음)는 null(2026-12-24 사용자)
 }
 class PatchOrderSettingsDto {
   autoCancelMinutes?: number; minPickupMinutes?: number;
@@ -397,8 +397,8 @@ class PatchOrderSettingsDto {
 
 ### 오류
 
-400 — 분이 5~30 · 5분 단위가 아님, 번호대가 1~9999 · 시작 < 끝 · 100개 이상이 아님(문구는 POS 화면 문구 「1부터 9999 사이로 정해
-주세요.」 · 「시작 번호는 끝 번호보다 작아야 합니다.」 · 「100개 이상으로 정해 주세요.」), 빈 본문. DB CHECK 와 같은 범위라 500 이 되지 않는다.
+400 — 분이 5~30 · 5분 단위가 아님(「5분부터 30분까지 5분 단위로 정해 주세요.」, 2026-12-24 사용자), 번호대가 1~9999 · 시작 < 끝 · 100개 이상이 아님(문구는 POS 화면 문구 「1부터 9999 사이로 정해
+주세요.」 · 「시작 번호는 끝 번호보다 작아야 합니다.」 · 「100개 이상으로 정해 주세요.」), 빈 본문(「저장할 값을 보내 주세요.」, 2026-12-24 사용자). DB CHECK 와 같은 범위라 500 이 되지 않는다.
 
 ### 권한 · 표
 
