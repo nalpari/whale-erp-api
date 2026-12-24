@@ -3274,6 +3274,7 @@ model AdminAccount {
   createdHolidayExcludedStores    HolidayExcludedStore[]   @relation("HolidayExcludedStoresCreatedBy")
   updatedHolidayExcludedStores    HolidayExcludedStore[]   @relation("HolidayExcludedStoresUpdatedBy")
   changedBpHolidayChangeHistories BpHolidayChangeHistory[] @relation("BpHolidayChangeHistoriesChangedBy")
+  customerViewLogs                CustomerViewLog[]
 
   @@unique([loginId], map: "admin_accounts_login_id_key")
   @@index([bpCodeId], map: "admin_accounts_bp_code_id_idx")
@@ -5335,8 +5336,27 @@ model Customer {
   loginHistories  CustomerLoginHistory[]
   termsAgreements CustomerTermsAgreement[]
 
+  @@index([joinedAt(sort: Desc), customerId(sort: Desc)], map: "customers_joined_at_customer_id_idx")
   @@index([phone], map: "customers_phone_idx")
   @@map("customers")
+}
+
+/// 회원 상세 열람 기록 — 관리자 웹 회원 정보 관리에서 누가 언제 어느 회원을 열었는지(PL-MEMBER MBR-56). 회원 행이 지워져도 남도록 customer_id 에 외래키가 없다
+model CustomerViewLog {
+  /// 열람 기록 ID
+  customerViewLogId Int      @id @default(autoincrement()) @map("customer_view_log_id")
+  /// 대상 회원
+  customerId        Int      @map("customer_id")
+  /// 연 관리자
+  viewerAccountId   Int      @map("viewer_account_id")
+  /// 연 일시
+  viewedAt          DateTime @default(now()) @map("viewed_at") @db.Timestamptz(3)
+
+  viewer AdminAccount @relation(fields: [viewerAccountId], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "customer_view_logs_viewer_account_id_fkey")
+
+  @@index([customerId, viewedAt], map: "customer_view_logs_customer_id_viewed_at_idx")
+  @@index([viewerAccountId], map: "customer_view_logs_viewer_account_id_idx")
+  @@map("customer_view_logs")
 }
 
 /// 고객 앱의 로그인한 기기. auth_sessions 와 같은 규칙이다(마지막 사용 뒤 30일, 자동로그인을 끄면 7일)

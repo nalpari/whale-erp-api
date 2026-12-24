@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Creation**: [Customers](/api/customers.md) — 관리자 웹 회원 정보 관리 `GET /customers` · `GET /customers/{id}`(WHALEERP-784). `20261224153000_team3_customer_view_logs` 가 열람 기록 표를 만들고 메뉴 MN000201 · MN000202(/customers)를 켠다. openapi 갱신.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 오늘(한국 날짜) 픽업번호가 나가기 전에 저장한 번호대는 바로 적용(WHALEERP-839, 2026-12-24 사용자). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Staff app versions](/api/staff-app-versions.md) — PR 전 코드리뷰 반영: 막는 화면은 [업데이트] 버튼으로 스토어를 연다는 것, 이미 막힌 앱은 읽지 못해도 막힘이 유지되어 풀려면 행을 지우지 말고 `min_version` 을 내린다는 것을 적었다.
 * **Creation**: [Staff app versions](/api/staff-app-versions.md) — 직원 앱 강제 업데이트용 버전 기준 `GET /public-staff-app-versions`(로그인 없음, `20261224133506_team3_staff_app_versions`). [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 77, enum `StaffAppPlatform` 추가. openapi 갱신.
