@@ -1,4 +1,3 @@
-import { Type } from 'class-transformer';
 import {
   IsInt,
   IsOptional,
@@ -9,7 +8,7 @@ import {
 } from 'class-validator';
 
 /** 도로명 · 지번 · 건물명 검색어. 2글자 미만(다듬은 뒤)이면 빈 결과다. */
-export class AddressSearchQueryDto {
+export class AddressSearchRequestDto {
   /** @example 세종대로 110 */
   @IsString()
   @MaxLength(200)
@@ -17,7 +16,6 @@ export class AddressSearchQueryDto {
 
   /** 한 쪽 10건, 1부터 */
   @IsOptional()
-  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(100)
@@ -25,7 +23,7 @@ export class AddressSearchQueryDto {
 }
 
 /** 고른 주소 — 도로명주소(참고항목 뺌)를 먼저, 못 찾으면 지번주소로 좌표를 묻는다. 둘 중 하나는 있어야 한다. */
-export class AddressCoordinateQueryDto {
+export class AddressCoordinateRequestDto {
   /** 검색 결과의 roadAddressBase */
   @IsOptional()
   @IsString()

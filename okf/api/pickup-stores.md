@@ -57,7 +57,7 @@ sources:
 | 5 | `GET /pickup/stores/:storeId/menus` | 1단계 분류(탭)마다 바로 배정한 메뉴 → 2단계 분류 묶음. 메뉴 줄은 썸네일 주소 · 설명 · 적용 가격 · 판매가 · 품절 · 뱃지 |
 | 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
 | 7 | `GET /pickup/stores/:storeId/menus/:productId` | 메뉴 줄 값 + 원본 이미지 주소 · 옵션 SET(필수 · 다중 · 기본 선택 · 기본 수량 · 품절) · 영업중 |
-| 11 | `GET /pickup/addresses?keyword=&page=` · `GET /pickup/addresses/coordinates?roadAddress=&jibunAddress=` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 아래 「주소 검색」 |
+| 11 | `POST /pickup/addresses/search` `{ keyword, page }` · `POST /pickup/addresses/coordinates` `{ roadAddress, jibunAddress }` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 조회라 200. 아래 「주소 검색」 |
 
 `cards` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 「cards」가 점포 번호로 잡혀 404 다.
 
@@ -95,14 +95,16 @@ sources:
 # 주소 검색
 
 위치 설정(F-LOCSET)의 주소 검색 · 좌표다. 관리자 웹(whale-erp-front `src/lib/address-search.ts`)과 같은 바깥 API · 같은 환경변수(`JUSO_API_KEY` · `KAKAO_REST_API_KEY`)를 쓰고,
-키는 서버에만 있다. 검색어와 선택한 주소는 저장하지도 로그에 남기지도 않는다 — 로그에는 오류 코드 · HTTP 상태만 남긴다.[^address-search]
+키는 서버에만 있다. 검색어와 선택한 주소는 URL 이 아니라 요청 본문으로 받는다 — 앞단 접속 기록에 남지 않게. 저장하지도 로그에 남기지도 않는다 — 로그에는 오류 코드 · 바깥 API 의 오류 문구 · HTTP 상태만 남긴다.[^address-search]
 
 - 검색: 특수문자 · SQL 예약어를 빼고 다듬은 검색어가 2글자 미만이면 부르지 않고 빈 결과다. 한 쪽 10건, 5초 제한, 캐시하지 않는다(오류도 HTTP 200 으로 온다).
-  승인키 오류(`E0001` · `E0014`)와 키 없음은 503(error 로그), `-` 로 시작하는 시스템 오류 · 연결 실패 · 다른 응답 모양은 502, 그 밖의 `E` 코드는 검색어 문제라 원문 안내를 400 으로 준다.
+  승인키 오류(`E0001` · `E0014`)와 키 없음은 503(error 로그), `-` 로 시작하는 시스템 오류 · 연결 실패 · 다른 응답 모양은 502, 그 밖의 `E` 코드는 검색어 문제라 400 이고, 도로명주소 문구 대신 우리 문구(`KEYWORD_ERRORS`, 모르는 코드는 「이 검색어로는 주소를 찾을 수 없습니다.」)를 준다.
+  오류 코드가 글자가 아니거나 결과 목록이 배열이 아니면(빈 칸 섞임 포함) 502 다.
 - 좌표: 카카오 「주소 검색」에 참고항목을 뺀 도로명주소(`roadAddressBase`)를 먼저, 못 찾으면 지번주소로 묻는다. 401 · 403 · 키 없음은 503, 429 · 연결 실패 · 다른 모양은 502,
   둘 다 못 찾으면 404 「이 주소의 위치를 찾지 못했습니다.」(F-LOCSET). 카카오 응답은 x 가 경도 · y 가 위도이고 십진수 글자만 받는다.
 - 요청 제한: 로그인 없이 관리자 웹과 나눠 쓰는 키를 부르므로 같은 IP 는 경로마다 분당 30건이다(`AddressThrottlerGuard`, 계정 축은 뺀다). `ThrottlerModule` 이 전역이라
   `PickupModule` 에 따로 등록하지 않는다. IP 는 `TRUST_PROXY` 가 믿을 때만 앞단이 넘긴 실제 IP 다 — 아니면 모든 고객이 한 칸을 나눠 쓴다.[^addresses-controller]
+  하루 전체 사용 상한은 없다. 운영에서 열기 전에 카카오 한도를 확인하고 정한다(미정).
 
 # 아직 없는 것
 

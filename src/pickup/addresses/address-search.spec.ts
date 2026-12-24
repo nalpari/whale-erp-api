@@ -11,6 +11,8 @@ import {
   cleanAddressKeyword,
   COORDINATE_NOT_FOUND,
   coordinateOfKakao,
+  KEYWORD_ERRORS,
+  KEYWORD_REJECTED,
   SEARCH_UNAVAILABLE,
 } from './address-search';
 
@@ -98,13 +100,25 @@ describe('AddressSearchService', () => {
       expect(JSON.stringify(errorLog.mock.calls)).not.toContain('비밀');
     });
 
-    it('검색어 오류(E 코드)는 원문 안내를 400 으로 준다', async () => {
-      fetchMock.mockImplementation(() =>
-        juso('E0006', [], '시도명으로는 검색할 수 없습니다.'),
+    it('검색어 오류(E 코드)는 도로명주소 문구 대신 우리 문구로 400 이고, 로그에는 코드와 원래 문구만 남긴다', async () => {
+      const warnLog = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      fetchMock
+        .mockImplementationOnce(() =>
+          juso('E0006', [], '주소를 상세히 입력해 주시기 바랍니다.'),
+        )
+        .mockImplementationOnce(() => juso('E0099', [], '새 오류'));
+      await expect(service.search('서울특별시', 1)).rejects.toEqual(
+        new BadRequestException(KEYWORD_ERRORS.E0006),
       );
-      await expect(service.search('서울', 1)).rejects.toEqual(
-        new BadRequestException('시도명으로는 검색할 수 없습니다.'),
+      await expect(service.search('서울특별시', 1)).rejects.toEqual(
+        new BadRequestException(KEYWORD_REJECTED),
       );
+      expect(warnLog.mock.calls).toEqual([
+        ['주소 검색 오류 E0006 주소를 상세히 입력해 주시기 바랍니다.'],
+        ['주소 검색 오류 E0099 새 오류'],
+      ]);
     });
 
     it('시스템 오류(- 로 시작) · 연결 실패 · 다른 응답 모양은 502 다', async () => {
@@ -113,8 +127,17 @@ describe('AddressSearchService', () => {
         .mockImplementationOnce(() => Promise.reject(new Error('timeout')))
         .mockImplementationOnce(() => json({}))
         .mockImplementationOnce(() => json({}, 500))
-        .mockImplementationOnce(() => json({ results: { common: {} } }));
-      for (let i = 0; i < 5; i += 1)
+        .mockImplementationOnce(() => json({ results: { common: {} } }))
+        // 오류 코드가 글자가 아니다
+        .mockImplementationOnce(() =>
+          json({ results: { common: { errorCode: 0 } } }),
+        )
+        // 결과 목록이 배열이 아니거나 빈 칸이 섞였다
+        .mockImplementationOnce(() =>
+          json({ results: { common: { errorCode: '0' }, juso: {} } }),
+        )
+        .mockImplementationOnce(() => juso('0', [null]));
+      for (let i = 0; i < 8; i += 1)
         await expect(service.search('세종대로', 1)).rejects.toBeInstanceOf(
           BadGatewayException,
         );
