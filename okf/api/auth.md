@@ -4,7 +4,7 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T01:01:50Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
@@ -226,6 +226,10 @@ Three details that matter:
   to check, so it cannot be trusted. `admin` tokens are checked the same way
   against `admin_sessions` (`AdminSessionService.isActive`); until 2026-10-13
   they skipped the check, so any correctly signed admin token passed.
+- **`customer` tokens (pickup app) pass only routes that list `customer` in `@UserTypes`.**
+  A route with no `@UserTypes` still accepts any `admin` or `account` token, but
+  answers a customer 403 — anyone can sign up as a customer. See
+  [Pickup customers](/api/pickup-customers.md).
 
 A `store` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`).
 
