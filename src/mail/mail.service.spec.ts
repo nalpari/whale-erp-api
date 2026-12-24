@@ -251,6 +251,20 @@ describe('MailService', () => {
     });
   });
 
+  it('isRecipientMasked 면 이력에 받는 주소 원문이 없다 — 성공 · 실패 모두', async () => {
+    await service.send({ ...input, isRecipientMasked: true });
+    transport.sendMail.mockRejectedValue(
+      new Error('550 hong@example.com rejected'),
+    );
+    await expect(
+      service.send({ ...input, isRecipientMasked: true }),
+    ).rejects.toThrow();
+
+    const logs = JSON.stringify(prisma.mailSendLog.create.mock.calls);
+    expect(prisma.mailSendLog.create).toHaveBeenCalledTimes(2);
+    expect(logs).not.toContain('hong@example.com');
+  });
+
   it('maskedVariables 에 링크를 적지 않아도 이력에 링크 토큰이 남지 않는다', async () => {
     prisma.notificationTemplate.findUnique.mockResolvedValue({
       ...template,

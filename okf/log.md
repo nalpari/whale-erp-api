@@ -17,6 +17,7 @@
 * **Creation**: [Pickup carts](/api/pickup-carts.md) — 회원 장바구니 표 3개(`20261224104655_team3_pickup_carts`), 결제 승인 때 `completePayment` 가 같은 트랜잭션에서 회원 장바구니를 비움, 7일 지난 장바구니를 지우는 크론 `pickup-cart-purge`. [Pickup order creation](/api/pickup-orders.md) 갱신. 3팀 모델 수 76 으로 맞춤([Team 1 physical schema](/domain/team1-physical-schema.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · CLAUDE.md).
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 주소 검색 · 좌표를 `POST /pickup/addresses/search` · `/coordinates`(본문으로 받음, 200)로 바꿈 — 검색어와 선택한 주소가 접속 기록에 남지 않게. 도로명주소 검색어 오류는 원문 대신 우리 문구(`KEYWORD_ERRORS`), 오류 코드가 글자가 아니거나 결과 목록 모양이 다르면 502. 하루 사용 상한은 미정. openapi 갱신.
 * **Update**: [POS authentication](/api/pos-auth.md) — 로그인이 두 번 교착하거나 시간을 넘기면 409 `LOGIN_BUSY`(로그인 문구). openapi 갱신.
+* **Creation**: [Pickup customers](/api/pickup-customers.md) — 고객 앱 회원 API 와 표 7개(`20261224151500_team3_pickup_customers`), 고객 앱 약관 7종. [Auth](/api/auth.md) — 전역 가드에 `customer` 토큰을 추가했다. `@UserTypes('customer')` 가 없는 경로는 고객 토큰을 403 으로 거부한다.
 
 ## 2026-12-23
 * **Update**: [POS authentication](/api/pos-auth.md) — 2차 리뷰 반영: 로그인 트랜잭션 교착 재시도(BP 마스터 탈퇴 × 하위 관리자 로그인), 같은 새 PC 동시 첫 로그인, 재발급 토큰 모양 · PC 이름 64자 검사, 400 · `code` enum 문서화, 배포 순서. [Authentication](/api/auth.md) · [BP masters](/api/bp-masters.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · [Naming conventions](/conventions/naming.md) 의 누락 보충.

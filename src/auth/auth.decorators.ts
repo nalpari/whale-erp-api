@@ -12,7 +12,7 @@ export const ALLOW_PASSWORD_CHANGE_PENDING = 'allowPasswordChangePending';
 /** 전역 가드에서 이 핸들러(또는 컨트롤러 전체)를 제외한다. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
-/** 지정한 종류의 토큰만 통과시킨다. 없으면 인증만 되면 통과한다. */
+/** 지정한 종류의 토큰만 통과시킨다. 없으면 인증만 되면 통과한다(고객 · 매장 프로그램 토큰은 거부한다). */
 export const UserTypes = (...types: UserType[]) =>
   SetMetadata(USER_TYPES, types);
 
@@ -33,12 +33,14 @@ export const CurrentStore = createParamDecorator(
   },
 );
 
-/** 가드가 검증해 실어 둔 관리자 · 직원. store 면 500 — 그 경로는 `@CurrentStore()` 를 쓴다. */
+/** 가드가 검증해 실어 둔 관리자 · 직원. store · customer 면 500 — 그 경로는 `@CurrentStore()` · `@CurrentCustomer()` 를 쓴다. */
 export const CurrentUser = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): AuthUser => {
     const { user } = ctx.switchToHttp().getRequest<{ user: RequestUser }>();
-    if (user?.type === 'store')
-      throw new Error('@CurrentUser() 는 store 토큰 경로에서 쓰지 않는다');
+    if (user?.type === 'store' || user?.type === 'customer')
+      throw new Error(
+        '@CurrentUser() 는 store · customer 토큰 경로에서 쓰지 않는다',
+      );
     return user;
   },
 );

@@ -234,6 +234,10 @@ Three details that matter:
   to check, so it cannot be trusted. `admin` tokens are checked the same way
   against `admin_sessions` (`AdminSessionService.isActive`); until 2026-10-13
   they skipped the check, so any correctly signed admin token passed.
+- **`customer` tokens (pickup app) pass only routes that list `customer` in `@UserTypes`.**
+  A route with no `@UserTypes` still accepts any `admin` or `account` token, but
+  answers a customer 403 — anyone can sign up as a customer. See
+  [Pickup customers](/api/pickup-customers.md).
 
 A `store` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`).
 
