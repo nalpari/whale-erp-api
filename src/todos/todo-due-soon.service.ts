@@ -174,8 +174,7 @@ export class TodoDueSoonService {
           channel: 'PUSH' as const,
         })),
       });
-    // TODO(#321): 앱 푸시 발송 자리. 발송 수단(FCM 등)과 푸시 토큰이 아직 없어 발송 대기(sent_at · result 가 빈) 행만
-    // 남긴다. 발송 기반이 생기면 이 행들을 커밋 뒤에 보내고 sent_at · result 를 채운다.
+    // 커밋되면 PushSendService 가 이 줄들을 보낸다(#261)
     return created.length;
   }
 }

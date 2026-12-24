@@ -4,7 +4,7 @@ title: Operations notifications
 description: 운영 알림 — 업무 쪽이 부르는 공통 함수 OpsNotificationService.notify와 수신자 판정 셋, 관리자 웹 운영 알림함 API(GET /notifications · 읽음 · 모두 읽음 · 선택 삭제), 직원 근무 앱 알림함(/me/notifications)과 알림 수신 설정(/me/notification-preferences).
 tags: [notifications, admin, inbox, template, staff-app]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:08:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
 sources:
   - id: ops-notification-service
     resource: ../../src/notifications/ops-notification.service.ts
@@ -38,6 +38,18 @@ sources:
     resource: ../../src/notifications/staff-notice.ts
     title: noticeStaff — 근로계약서 · 급여명세서 발송 직원 알림
     last_modified: 2026-11-02T04:30:00Z
+  - id: push-send-service
+    resource: ../../src/notifications/push/push-send.service.ts
+    title: 직원 앱 푸시 발송 · 결과 기록 (WHALEERP-261)
+    last_modified: 2026-12-24T07:17:00Z
+  - id: fcm-client
+    resource: ../../src/notifications/push/fcm.client.ts
+    title: Firebase Cloud Messaging HTTP v1 호출
+    last_modified: 2026-12-24T07:17:00Z
+  - id: push-pending-index
+    resource: ../../prisma/migrations/20261224161445_team3_push_pending_index/migration.sql
+    title: 결과가 없는 발송 줄의 부분 인덱스
+    last_modified: 2026-12-24T07:17:00Z
   - id: staff-plan
     resource: ../../docs/plans/2026-10-22-staff-notifications.md
     title: 직원 알림함 · 수신 설정 API 계획
@@ -142,10 +154,41 @@ await this.opsNotification.notify({
 - 직원 알림을 만드는 곳은 넷이다 — 근무스케줄 변경(`work-schedule-notice.ts`) · TO-DO 수행 임박(`todo-due-soon.service.ts`) · 근로계약서 발송 · 급여명세서 발송(#259). 뒤의 둘은 공통 함수 `noticeStaff`(`staff-notice.ts`)를 쓴다 — 템플릿 확인 · 렌더 → 직원 알림 · 받는 사람 → 수신 설정 묶음을 끄지 않았으면 앱 푸시 발송 대기. 템플릿 문제면 만들지 않고 업무는 그대로 간다. 만들었으면 앱 푸시 발송 대기까지(`'QUEUED'`) · 묶음을 꺼 알림함 줄만(`'MUTED'`)인지를, 못 만들었으면 `false` 를 돌려준다.
   - 근로계약서(PUSH_CONTRACT_SENT): `ContractDeliveryService.prepare` 가 앱으로 받는 가입한 직원일 때(저장 · 재발송 · 수정 요청 고침). 계정만 있는 번호(소속 확인 대기)와 직원이 스스로 가입하며 서명 대기로 넘어가는 경우는 만들지 않는다. `'QUEUED'` 이면 커밋 뒤 같은 변수의 근로계약서 발송 알림톡(`TALK_STAFF_CONTRACT_SENT`, WHALEERP-619)도 간다 — 묶음을 끈 직원은 알림함 줄만 있고 알림톡은 없다([Contracts API](/api/contracts-api.md)).
   - 급여명세서(PUSH_PAYSLIP_SENT · RESENT, 문구는 같다 NOTI-6): 메일이 나가 상태가 발송 완료로 옮겨진 트랜잭션에서. 퇴직한 직원도 받는다.
-- 앱 푸시 토큰 등록은 `PUT /me/push-token`([Authentication](/api/auth.md), #321)이 한다. 실제 푸시 발송 · 발송 결과(#261, NOTI-4)는 아직이다.
+- 앱 푸시 토큰 등록은 `PUT /me/push-token`([Authentication](/api/auth.md), #321)이 한다. 발송은 아래 「앱 푸시 발송」.
+
+# 앱 푸시 발송
+
+`PushSendService`(WHALEERP-261, 명세 S-AYBNWF)가 10초마다 커밋된 발송 대기 줄을 가져가 Firebase 로 보낸다.
+업무 저장은 Firebase 를 기다리지 않고, 발송이 실패해도 그대로다. 네 알림이 모두 이 길로 간다.
+
+`notification_deliveries` 의 `PUSH` 줄은 이렇게 바뀐다.
+
+| 상태 | `sent_at` | `result` |
+| --- | --- | --- |
+| 발송 대기 | 비었다 | 비었다 |
+| 보내는 중 | 잡은 시각 | 비었다 |
+| 성공 — 기기 하나라도 Firebase 가 받았다 | 보낸 시각 | `SUCCEEDED` |
+| 실패 | 비었다(메일 줄과 같다) | `FAILED` |
+
+- **받는 기기**: 보내기 직전에 그 계정의 살아 있는 접속에서 토큰을 읽는다 — 끝난 접속 · 만료된 접속 · 탈퇴 계정은 뺀다.
+- **싣는 값**: 제목 · 본문과 `data.path` = `/notifications/<받는 사람별 행 번호>` 하나. 근무지 값은 싣지 않는다. 직원 웹이 그 번호로
+  `POST /me/notifications/:id/read` 를 불러 본인 알림인지 확인하고(남의 것은 404) `target` 으로 화면을 연다.
+- **보낼 기기가 없으면** 보낸 것이 없어 발송 대기 줄을 삭제한다. 알림함 줄은 그대로다.
+- **만든 지 10분이 지난 발송 대기 줄은 보내지 않고 삭제한다** — 앱 푸시를 켜기 전에 쌓인 줄을 정리하는 규칙(NTF-18)이고, 서버가 오래
+  멈췄다 떴을 때 늦은 알림이 한꺼번에 가는 것도 막는다. Firebase 장애로 쉬는 동안 지난 줄은 `FAILED` 로 기록한다.
+- **다시 보내기**: 429 · 5xx · 통신 실패 · 접근 토큰 발급 실패는 발송 대기로 돌리고 10초부터 2분까지 늘려 가며 쉰다(`Retry-After` 가
+  더 길면 그만큼). 10분 안에 못 보내면 `FAILED`. 한 기기라도 받았으면 다시 보내지 않는다. 그 밖의 거절은 곧바로 `FAILED` 이고 코드만
+  error 로그에 있다(토큰 · 제목 · 본문은 로그에 쓰지 않는다).
+- **`UNREGISTERED`** 답을 받은 토큰은 접속에서 삭제한다. 보내는 사이 새 토큰을 등록했으면 새 토큰은 그대로 둔다.
+- 여러 서버가 함께 돌아도 줄마다 하나만 보낸다(조건부 UPDATE). 보내다 서버가 꺼진 줄은 5분 뒤 `FAILED` 로 끝낸다 — 나갔을 수도 있어
+  다시 보내지 않는다.
+- **서버 키**는 `FIREBASE_SERVICE_ACCOUNT` — Firebase 서비스 계정 JSON 파일을 base64 한 줄로. 비면 api 는 뜨고 발송만 쉰다(발송 대기 줄을
+  건드리지 않는다). 값이 잘못되면 기동을 멈춘다.
+- 직원이 알림을 봤는지, 실제 기기에 닿았는지는 알 수 없다 — `SUCCEEDED` 는 Firebase 가 받았다는 뜻이다.
 
 # 검증
 
 단위 테스트는 `src/notifications/*.spec.ts`. `test/notifications.e2e-spec.ts` 는 실제 DB 로 수신자 판정의 관계
 조건 · 중복 방지 인덱스 · 읽음 · 삭제를 본다. PGlite 소켓 서버에서는 「같은 사건으로 다시 부르면」이 실패한다 —
-유일 위반으로 트랜잭션이 깨진 뒤 응답 순서가 어긋나는 PGlite 의 한계라, 실제 PostgreSQL 에서 돌린다. 직원 알림함 · 수신 설정은 `test/my-notifications.e2e-spec.ts`.
+유일 위반으로 트랜잭션이 깨진 뒤 응답 순서가 어긋나는 PGlite 의 한계라, 실제 PostgreSQL 에서 돌린다. 직원 알림함 · 수신 설정은 `test/my-notifications.e2e-spec.ts`,
+앱 푸시 발송은 `test/push-send.e2e-spec.ts`(Firebase 는 가짜 응답).

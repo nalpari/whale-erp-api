@@ -26,3 +26,6 @@ for (const key of [
   'INICIS_CLIENT_IP',
 ])
   process.env[key] = '';
+
+// 실제 앱 푸시를 보내지 않는다 — 비면 앱의 발송 크론이 쉰다. 앱 푸시 발송 스위트는 가짜 응답을 주는 클라이언트를 직접 만든다.
+process.env.FIREBASE_SERVICE_ACCOUNT = '';

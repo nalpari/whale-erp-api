@@ -4,7 +4,7 @@ title: TO-DO
 description: 관리자 웹 TO-DO 리스트 관리(MN000026)와 직원 상세 · 직원 근무 앱의 TO-DO API — 배정 그룹 펼치기, 한 명 수행의 완료 선점(409 TODO_ALREADY_DONE), 대기만 지우는 삭제, 5분마다 도는 수행 임박 알림 배치.
 tags: [todo, admin, staff-app, batch, notification]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-24T06:56:14Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
 sources:
   - id: todos-service
     resource: ../../src/todos/todos.service.ts
@@ -233,9 +233,9 @@ rerun or a second instance creates nothing new.
 default — 운영자 can change it in 알림 템플릿 관리, so the code reads it from the
 template row instead of hard-coding `TODO`) — no preference row means on. Enabled
 recipients get a `notification_deliveries` row with `channel = PUSH` and empty
-`sent_at` · `result` (발송 대기); the inbox row is created regardless. Nothing
-is sent: there is no FCM or push token yet. The service has a `TODO(#321)`
-marking where sending goes.
+`sent_at` · `result` (발송 대기); the inbox row is created regardless. The sender
+picks it up within 10 seconds of the commit ([Notifications API](/api/notifications-api.md),
+WHALEERP-261).
 
 The template is the seeded `PUSH_TODO_ASSIGNED`, renamed by
 `20261019114505_team3_todo_due_soon_template` to `PUSH_TODO_DUE_SOON`
@@ -256,7 +256,7 @@ Registering a TO-DO creates no notification at all.
 
 # Not here
 
-반복 설정 (2차), actual push sending (#321), 관리자 수행 임박 알림.
+반복 설정 (2차), 관리자 수행 임박 알림.
 
 `test/todos.e2e-spec.ts` covers ATT-30 masking and exclusion, 가입 전 직원,
 the shared-completion 409 and the partial-index dedupe against a real database

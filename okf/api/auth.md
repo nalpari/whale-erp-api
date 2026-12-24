@@ -4,7 +4,7 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:20:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
@@ -136,8 +136,8 @@ sources:
     last_modified: 2026-10-13T07:21:55Z
   - id: auth-session-service
     resource: ../../src/auth-session/auth-session.service.ts
-    title: Per-device sessions (issue · validate · isActive · setPushToken · revoke · revokeAll keeping one)
-    last_modified: 2026-12-24T06:08:00Z
+    title: Per-device sessions (issue · validate · isActive · setPushToken · pushTokensOf · clearPushToken · revoke · revokeAll keeping one)
+    last_modified: 2026-12-24T07:17:00Z
   - id: my-push-token-controller
     resource: ../../src/auth-session/my-push-token.controller.ts
     title: PUT /me/push-token (WHALEERP-321)
@@ -320,9 +320,12 @@ There is **no delete route**. The server clears the token itself:
   take turns on an advisory lock, and the rows are locked in id order, so two
   sessions swapping tokens at once do not deadlock.
 
-An **expired** session is not revoked, so its token stays in the row. Whatever
-sends pushes must also filter `expires_at > now()`. Sending, and clearing a token
-Firebase reports as unregistered, are not built yet (WHALEERP-261).
+- **Firebase answers `UNREGISTERED`** for it (`clearPushToken`, called by the
+  sender). Only that exact token is cleared — one registered meanwhile stays.
+
+An **expired** session is not revoked, so its token stays in the row. The sender
+reads devices through `pushTokensOf`, which also filters `expires_at > now()` and
+withdrawn accounts. Sending is in [Notifications API](/api/notifications-api.md).
 
 `JWT_SECRET` has no default **and is checked for length** — 32 bytes minimum,
 enforced in `readJwtSecret`.[^jwt-secret] HS256 accepts a key of any size and
