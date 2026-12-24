@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { AccountLoginFailureReason, Prisma } from '@prisma/client';
+import {
+  AccountLoginFailureReason,
+  Prisma,
+  StaffAppPlatform,
+} from '@prisma/client';
 import { hashToken } from '../auth/password';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -22,6 +26,12 @@ function expiresAtFrom(now: Date, isRemembered: boolean): Date {
 
 /** 갱신·접속 확인 실패의 공통 메시지. 원인별로 다르게 답하지 않는다. */
 export const INVALID_SESSION_MESSAGE = '만료되었거나 종료된 접속입니다.';
+
+/**
+ * 앱 푸시 토큰을 비우는 값. 접속을 끝내는 곳은 모두 revokedAt 과 함께 쓴다 — 빠뜨리면 CHECK
+ * `auth_sessions_push_token_not_revoked` 가 거부한다.
+ */
+const NO_PUSH = { pushToken: null, pushPlatform: null } as const;
 
 type SessionClient = Pick<Prisma.TransactionClient, 'authSession'>;
 
@@ -90,7 +100,13 @@ export class AuthSessionService {
           deviceIdentifier,
           revokedAt: null,
         },
-        data: { revokedAt: now },
+        data: { revokedAt: now, ...NO_PUSH },
+      });
+      // 같은 기기에 다른 사람이 로그아웃 없이 남긴 접속이 있으면 그 토큰만 비운다. 새 사람이 토큰을 등록하기 전에도 앞 사람의
+      // 알림이 이 기기로 가지 않게 한다. 앞 사람의 접속은 끊지 않는다.
+      await client.authSession.updateMany({
+        where: { deviceIdentifier, pushToken: { not: null } },
+        data: NO_PUSH,
       });
     }
 
@@ -183,6 +199,38 @@ export class AuthSessionService {
   }
 
   /**
+   * 이 접속에 앱 푸시 토큰을 잇는다(WHALEERP-321). 토큰 하나는 접속 하나에만 있다 — 다른 접속에 있던 같은 토큰은 비운다.
+   * 기기 식별자가 달라져도(앱 재설치 등) 한 기기에 두 사람의 알림이 가지 않는다.
+   */
+  async setPushToken(
+    authSessionId: number,
+    accountId: number,
+    token: string,
+    platform: StaffAppPlatform,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      // 같은 토큰을 동시에 등록하면 서로의 행을 못 보고 고유 인덱스에서 하나가 500 이 된다. 토큰마다 차례를 세운다.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auth_sessions:push:${token}`}))`;
+      await tx.authSession.updateMany({
+        where: { pushToken: token, authSessionId: { not: authSessionId } },
+        data: NO_PUSH,
+      });
+      // 가드가 확인한 뒤 로그아웃됐을 수 있어 살아 있다는 조건을 다시 건다.
+      const { count } = await tx.authSession.updateMany({
+        where: {
+          authSessionId,
+          accountId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          account: { status: { not: 'WITHDRAWN' } },
+        },
+        data: { pushToken: token, pushPlatform: platform },
+      });
+      if (count === 0) throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+    });
+  }
+
+  /**
    * 접속 상태 하나를 종료한다. 로그아웃이 부른다 — 그 기기의 접속만 끊고 다른
    * 기기는 그대로 둔다. 이미 종료됐거나 없어도 던지지 않는다. 로그아웃은 다시
    * 불러도 같은 결과여야 하고, 같은 요청이 겹쳐 와도 하나가 500 이 되면 안 된다.
@@ -194,7 +242,7 @@ export class AuthSessionService {
       throw new Error(`접속 ID 가 정수가 아니다: ${String(authSessionId)}`);
     await this.prisma.authSession.updateMany({
       where: { authSessionId, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), ...NO_PUSH },
     });
   }
 
@@ -228,7 +276,7 @@ export class AuthSessionService {
           ? {}
           : { authSessionId: { not: keepSessionId } }),
       },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), ...NO_PUSH },
     });
     return count;
   }

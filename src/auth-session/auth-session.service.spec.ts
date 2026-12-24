@@ -20,6 +20,7 @@ describe('AuthSessionService', () => {
     };
     loginHistory: { create: jest.Mock };
     $transaction: jest.Mock;
+    $executeRaw: jest.Mock;
   };
   const now = new Date('2026-10-07T03:00:00.000Z');
 
@@ -34,6 +35,7 @@ describe('AuthSessionService', () => {
       },
       loginHistory: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn(),
+      $executeRaw: jest.fn(),
     };
     prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
       fn(prisma),
@@ -133,7 +135,7 @@ describe('AuthSessionService', () => {
             deviceIdentifier: 'iphone-1',
             revokedAt: null,
           },
-          data: { revokedAt: now },
+          data: { revokedAt: now, pushToken: null, pushPlatform: null },
         });
       });
 
@@ -194,6 +196,46 @@ describe('AuthSessionService', () => {
         expect(prisma.$transaction).not.toHaveBeenCalled();
         expect(prisma.authSession.create).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('앱 푸시 토큰', () => {
+    it('같은 기기에 로그인하면 누구의 접속이든 그 기기의 토큰을 비운다', async () => {
+      await service.issue({ accountId: 7, deviceIdentifier: 'iphone-1' });
+
+      expect(prisma.authSession.updateMany).toHaveBeenCalledWith({
+        where: { deviceIdentifier: 'iphone-1', pushToken: { not: null } },
+        data: { pushToken: null, pushPlatform: null },
+      });
+    });
+
+    it('다른 접속에 있던 같은 토큰을 비운 뒤, 살아 있는 내 접속에만 넣는다', async () => {
+      prisma.authSession.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.setPushToken(3, 7, 'token-1', 'IOS');
+
+      expect(prisma.authSession.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { pushToken: 'token-1', authSessionId: { not: 3 } },
+        data: { pushToken: null, pushPlatform: null },
+      });
+      expect(prisma.authSession.updateMany).toHaveBeenNthCalledWith(2, {
+        where: {
+          authSessionId: 3,
+          accountId: 7,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          account: { status: { not: 'WITHDRAWN' } },
+        },
+        data: { pushToken: 'token-1', pushPlatform: 'IOS' },
+      });
+    });
+
+    it('그사이 접속이 끝났으면 401', async () => {
+      prisma.authSession.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.setPushToken(3, 7, 'token-1', 'ANDROID'),
+      ).rejects.toThrow(UnauthorizedException);
     });
   });
 
@@ -429,7 +471,7 @@ describe('AuthSessionService', () => {
 
       expect(prisma.authSession.updateMany).toHaveBeenCalledWith({
         where: { accountId: 7, revokedAt: null },
-        data: { revokedAt: now },
+        data: { revokedAt: now, pushToken: null, pushPlatform: null },
       });
     });
 
@@ -452,7 +494,7 @@ describe('AuthSessionService', () => {
       expect(count).toBe(2);
       expect(tx.authSession.updateMany).toHaveBeenCalledWith({
         where: { accountId: 7, revokedAt: null },
-        data: { revokedAt: now },
+        data: { revokedAt: now, pushToken: null, pushPlatform: null },
       });
       expect(prisma.authSession.updateMany).not.toHaveBeenCalled();
     });
@@ -462,7 +504,7 @@ describe('AuthSessionService', () => {
 
       expect(prisma.authSession.updateMany).toHaveBeenCalledWith({
         where: { accountId: 7, revokedAt: null, authSessionId: { not: 11 } },
-        data: { revokedAt: now },
+        data: { revokedAt: now, pushToken: null, pushPlatform: null },
       });
     });
 
@@ -517,7 +559,7 @@ describe('AuthSessionService', () => {
 
       expect(prisma.authSession.updateMany).toHaveBeenCalledWith({
         where: { authSessionId: 11, revokedAt: null },
-        data: { revokedAt: now },
+        data: { revokedAt: now, pushToken: null, pushPlatform: null },
       });
     });
 
