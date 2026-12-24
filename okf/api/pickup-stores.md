@@ -67,7 +67,7 @@ sources:
 | 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
 | 7 | `GET /pickup/stores/:storeId/menus/:productId` | 메뉴 줄 값 + 원본 이미지 주소 · 옵션 SET(필수 · 다중 · 기본 선택 · 기본 수량 · 품절) · 영업중 |
 | 8 | `GET /pickup/me/favorites?q=` | `{ items, total }` — 내 찜 전체, 최근 찜한 순. 줄은 1번 값 + `favoritedAt`. 검색어가 있으면 점포명이나 그 점포의 노출 메뉴명에 든 찜만(FAV-17), 50자 넘으면 400. 아래 「즐겨찾기」 |
-| 9 | `PUT /pickup/me/favorites/:storeId` | 찜 넣기 204. 이미 있으면 204, 보이지 않는 점포 404, 보이는 찜이 100개면 409 |
+| 9 | `PUT /pickup/me/favorites/:storeId` | 찜 넣기 204. 이미 있으면(숨긴 찜이어도) 204, 보이지 않는 점포 404, 보이는 찜이 100개면 409 |
 | 10 | `DELETE /pickup/me/favorites/:storeId` | 찜 빼기 204. 없어도 · 숨긴 점포여도 204 |
 | 11 | `POST /pickup/addresses/search` `{ keyword, page }` · `POST /pickup/addresses/coordinates` `{ roadAddress, jibunAddress }` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 조회라 200. 아래 「주소 검색」 |
 
@@ -125,7 +125,7 @@ sources:
 - **고객은 임시 고객 가드로 받는다.** 고객 표 · 고객 인증이 생기기 전까지 `APP_ENV` 가 `local` · `dev` · `test` 로 분명히 적혀 있고 운영(`isProduction`)이 아닐 때만
   헤더 `X-Pickup-Dev-Customer` 의 번호(1 ~ 2147483647)를 고객 번호로 받는다. 그 밖은 8 ~ 10 이 401 「로그인이 필요합니다.」다. 진짜 인증이 들어오면 이 파일만 바꾼다.[^dev-customer-guard]
 - **숨긴 찜(FAV-05)은 지우지 않는다.** 앱에 보이지 않게 된 점포의 찜은 목록과 100개 개수에서 빠지고, 다시 보이면 돌아온다. 빼기는 노출을 보지 않아 숨긴 찜도 뺀다.
-- **100개 제한은 보이는 찜만 센다.** 넣기는 고객마다 `pg_advisory_xact_lock` 으로 잠근 트랜잭션에서 이미 있는지 먼저 보고(있으면 개수와 상관없이 204), 그다음 센다.
+- **100개 제한은 보이는 찜만 센다.** 넣기는 고객마다 `pg_advisory_xact_lock` 으로 잠근 트랜잭션에서 이미 있는지 먼저 보고(있으면 개수와 상관없이 204), 그다음 점포 노출과 개수를 같은 연결로 한 번에 읽는다.
   숨긴 찜이 다시 보여 100개를 넘으면 그대로 두고 새로 넣기만 막는다.[^favorites-service]
 
 [^stores-controller]: StoresController
