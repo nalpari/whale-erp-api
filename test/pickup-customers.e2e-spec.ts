@@ -482,28 +482,60 @@ describe('픽업 고객 회원 API (e2e, DB)', () => {
     expect(codeOf(await reset)).toBe('CODE_EXPIRED');
   });
 
-  it('탈퇴를 기다리는 사이에 접속이 끝난 기기는 탈퇴할 수 없다', async () => {
+  it.each([
+    ['끝난', { revokedAt: new Date() }],
+    ['만료된', { expiresAt: new Date() }],
+  ])(
+    '탈퇴를 기다리는 사이에 접속이 %s 기기는 탈퇴할 수 없다',
+    async (_, ended) => {
+      const me = await join();
+      let withdrawal!: Promise<request.Response>;
+      await prisma.$transaction(async (tx) => {
+        // 다른 기기의 비밀번호 재설정이 회원 행을 잠근 채 이 접속을 끝내는 순간
+        await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${me.id} FOR UPDATE`;
+        withdrawal = post(
+          'me/withdrawal',
+          { reasons: ['REJOIN'] },
+          me.accessToken,
+        ).then((r) => r);
+        await untilBlocked(tx);
+        await tx.customerSession.updateMany({
+          where: { customerId: me.id },
+          data: ended,
+        });
+      });
+      expect((await withdrawal).status).toBe(401);
+      const row = await prisma.customer.findUniqueOrThrow({
+        where: { customerId: me.id },
+      });
+      expect(row.status).toBe('ACTIVE');
+    },
+  );
+
+  it('비밀번호 변경을 기다리는 사이에 로그아웃된 기기는 바꿀 수 없다', async () => {
     const me = await join();
-    let withdrawal!: Promise<request.Response>;
+    const before = await prisma.customer.findUniqueOrThrow({
+      where: { customerId: me.id },
+    });
+    let change!: Promise<request.Response>;
     await prisma.$transaction(async (tx) => {
-      // 다른 기기의 비밀번호 재설정이 회원 행을 잠근 채 이 접속을 끝내는 순간
       await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${me.id} FOR UPDATE`;
-      withdrawal = post(
-        'me/withdrawal',
-        { reasons: ['REJOIN'] },
-        me.accessToken,
-      ).then((r) => r);
+      change = request(app.getHttpServer())
+        .put('/pickup/me/password')
+        .set('Authorization', `Bearer ${me.accessToken}`)
+        .send({ currentPassword: PASSWORD, newPassword: NEXT_PASSWORD })
+        .then((r) => r);
       await untilBlocked(tx);
       await tx.customerSession.updateMany({
         where: { customerId: me.id },
         data: { revokedAt: new Date() },
       });
     });
-    expect((await withdrawal).status).toBe(401);
+    expect((await change).status).toBe(401);
     const row = await prisma.customer.findUniqueOrThrow({
       where: { customerId: me.id },
     });
-    expect(row.status).toBe('ACTIVE');
+    expect(row.passwordHash).toBe(before.passwordHash);
   });
 
   it('비밀번호를 바꾸는 사이에 확인한 인증번호는 쓸 수 없다', async () => {

@@ -56,6 +56,8 @@ export class CustomerProfileService {
         where: { customerId, passwordHash: checkedHash },
         data: { passwordHash, failedLoginCount: 0, loginLockExpiresAt: null },
       });
+      // 회원 행을 기다리는 사이에 이 기기가 로그아웃됐으면 새로 로그인한 접속을 끝내지 않는다.
+      await this.requireAliveSession(tx, customerId, sid);
       if (count === 0) throw new CustomerError('PASSWORD_MISMATCH');
       // 바꾸기 전에 받은 인증번호로 다시 바꿀 수 없게 한다.
       await tx.customerPasswordResetCode.updateMany({
@@ -127,11 +129,7 @@ export class CustomerProfileService {
       await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${customerId} FOR UPDATE`;
       await this.active(tx, customerId);
       // 회원 행을 기다리는 사이에 다른 기기가 비밀번호를 바꿔 이 접속을 끝냈을 수 있다.
-      const isAlive = await tx.customerSession.count({
-        where: { customerSessionId: sid, customerId, revokedAt: null },
-      });
-      if (isAlive === 0)
-        throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      await this.requireAliveSession(tx, customerId, sid);
       if (
         (await tx.pickupOrder.count({
           where: { customerId, OR: OPEN_ORDER },
@@ -185,6 +183,23 @@ export class CustomerProfileService {
           data: { comment, writtenOn: kstToday(now) },
         });
     });
+  }
+
+  /** 가드가 접속을 확인한 뒤 끝났거나 만료됐을 수 있다. */
+  private async requireAliveSession(
+    tx: Prisma.TransactionClient,
+    customerId: number,
+    sid: number,
+  ): Promise<void> {
+    const alive = await tx.customerSession.count({
+      where: {
+        customerSessionId: sid,
+        customerId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (alive === 0) throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
   }
 
   /** 가드가 접속을 확인한 뒤 탈퇴했을 수 있다. */

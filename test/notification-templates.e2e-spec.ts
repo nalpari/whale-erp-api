@@ -69,6 +69,8 @@ const DEFAULT_TEMPLATE_CODES = [
   // 공통 엑셀 완료 · 실패(20261028140448)
   'EMAIL_EXCEL_READY',
   'EMAIL_EXCEL_FAILED',
+  // 픽업오더 고객 비밀번호 찾기 인증번호(20261224151500)
+  'EMAIL_PICKUP_RESET_CODE',
   'TALK_STAFF_INVITATION',
   'TALK_STAFF_AFFILIATION_REQUEST',
   // 근로계약서 발송 알림톡(20261102114500, WHALEERP-619)
@@ -270,7 +272,7 @@ describe('알림 템플릿 관리 (e2e, DB)', () => {
   // 알림톡) · 49 · 50번째 NTF_STAFF_WITHDRAWN · EMAIL_STAFF_WITHDRAW_DONE(20261124122247, 직원 앱 회원 탈퇴)는 자기 INSERT 에서
   // 채운다. 건수가 아니라 코드로 본다 — 기본 템플릿을 더하면 okf naming 「기본 템플릿 코드」 표와 함께 이 목록에 더한다
   // (WHALEERP-617).
-  it('마이그레이션으로 넣은 기본 템플릿 50건에 기본 문구가 있다 (NOTIFY-17)', async () => {
+  it('마이그레이션으로 넣은 기본 템플릿 51건에 기본 문구가 있다 (NOTIFY-17)', async () => {
     const rows = await prisma.notificationTemplate.findMany({
       where: { defaultBody: { not: null } },
       select: { templateCode: true },

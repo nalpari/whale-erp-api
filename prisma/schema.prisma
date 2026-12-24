@@ -528,27 +528,32 @@ model IdentityVerification {
 /// 접속 상태
 model AuthSession {
   /// 접속 ID
-  authSessionId    Int       @id @default(autoincrement()) @map("auth_session_id")
+  authSessionId    Int               @id @default(autoincrement()) @map("auth_session_id")
   /// 계정
-  accountId        Int       @map("account_id")
+  accountId        Int               @map("account_id")
   /// 기기 식별 정보 — 한 계정 여러 기기
-  deviceIdentifier String?   @map("device_identifier")
+  deviceIdentifier String?           @map("device_identifier")
   /// 갱신 토큰 해시 — sha256. 한 기기 한 행 — 여러 기기 30일 유지
-  refreshTokenHash String    @map("refresh_token_hash")
+  refreshTokenHash String            @map("refresh_token_hash")
   /// 발급 시각
-  issuedAt         DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  issuedAt         DateTime          @default(now()) @map("issued_at") @db.Timestamptz(6)
   /// 마지막 사용 시각 — 만료는 마지막 사용 + 30일
-  lastUsedAt       DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  lastUsedAt       DateTime          @default(now()) @map("last_used_at") @db.Timestamptz(6)
   /// 만료 시각 — 마지막 접속 후 30일
-  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  expiresAt        DateTime          @map("expires_at") @db.Timestamptz(6)
   /// 자동 로그인 — 켜면 마지막 사용 후 30일, 끄면 7일 (2026-10-20)
-  isRemembered     Boolean   @default(true) @map("is_remembered")
+  isRemembered     Boolean           @default(true) @map("is_remembered")
   /// 종료 시각 — 재설정 시 모두 종료
-  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
-  account          Account   @relation(fields: [accountId], references: [accountId], onDelete: Restrict, onUpdate: NoAction, map: "auth_sessions_account_id_fkey")
+  revokedAt        DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  /// 앱 푸시 토큰(Firebase) — 접속이 끝나면 비운다. 이 두 칸은 생성기 밖에서 손으로 썼다(20261224150253_team3_auth_session_push_token, CHECK 2 · push_token 부분 고유 인덱스는 SQL 에만 있다)
+  pushToken        String?           @map("push_token")
+  /// 토큰을 준 앱 — 안드로이드 · 아이폰
+  pushPlatform     StaffAppPlatform? @map("push_platform")
+  account          Account           @relation(fields: [accountId], references: [accountId], onDelete: Restrict, onUpdate: NoAction, map: "auth_sessions_account_id_fkey")
 
   @@unique([refreshTokenHash], map: "auth_sessions_refresh_token_hash_key")
   @@index([accountId], map: "auth_sessions_account_id_idx")
+  @@index([deviceIdentifier, authSessionId], map: "auth_sessions_device_identifier_idx")
   @@map("auth_sessions")
 }
 
@@ -5261,7 +5266,7 @@ model BaseInfoCodeCounter {
   @@map("base_info_code_counters")
 }
 
-// 픽업오더 고객 회원(20261224145152_team3_pickup_customers). 근거: 픽업 명세 PL-MEMBER, DC-PKTECH 5절.
+// 픽업오더 고객 회원(20261224151500_team3_pickup_customers). 근거: 픽업 명세 PL-MEMBER, DC-PKTECH 5절.
 // 생성기 밖에서 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 블록이 빠진다.
 // SQL 에만 있는 것: CHECK 4, 회원코드 시퀀스.
 

@@ -43,7 +43,7 @@ sources:
     title: 보존 기간이 지난 기록 삭제
     last_modified: 2026-12-24T01:01:50Z
   - id: customer-migration
-    resource: ../../prisma/migrations/20261224145152_team3_pickup_customers/migration.sql
+    resource: ../../prisma/migrations/20261224151500_team3_pickup_customers/migration.sql
     title: 고객 표 7개 · 약관 · 메일 템플릿
     last_modified: 2026-12-24T01:01:50Z
 ---

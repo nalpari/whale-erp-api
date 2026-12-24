@@ -140,6 +140,10 @@ VALUES
   ('EMAIL_PICKUP_RESET_CODE', 'EMAIL', '픽업오더 비밀번호 찾기 인증번호', NULL, '[WHALE 픽업] 비밀번호 찾기 인증번호', '비밀번호 찾기 인증번호는 #{인증번호} 입니다.
 
 10분 안에 앱에서 비밀번호 변경까지 마쳐야 합니다. 요청하지 않았다면 이 메일을 무시해도 됩니다.', '[{"name": "인증번호", "label": "인증번호 6자리", "isRequired": true, "sampleValue": "123456"}]'::jsonb, NULL, true);
+-- 관리자 웹의 「기본 문구로 되돌리기」가 쓰는 값
+UPDATE "notification_templates"
+   SET "default_title" = "title", "default_body" = "body", "default_variables" = "variables"
+ WHERE "template_code" = 'EMAIL_PICKUP_RESET_CODE' AND "channel" = 'EMAIL';
 
 -- 약관 종류(공통코드)와 본문 v0.1. 본문은 법무 검토 전 예시라 첫 줄에 표시한다(MBR-51). 원본은 이제 이 표다.
 INSERT INTO "code_items" ("group_code", "item_code", "bp_code", "label", "manage_owner_code", "status", "sort_order")
