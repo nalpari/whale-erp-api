@@ -1785,6 +1785,12 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         expect(conflict(await putStores(id, 409, [a]))).toMatchObject(
           inUse([b]),
         );
+        // 새 점포를 넣으면서 판매하는 점포를 빼도 막히고, 넣으려던 점포도 저장되지 않는다
+        const f = await addStore('판매 바');
+        expect(conflict(await putStores(id, 409, [a, f]))).toMatchObject(
+          inUse([b]),
+        );
+        expect(await mapped()).toEqual([a, b, c, d, e]);
 
         // 판매하는 a · b 를 남기면 끝난 기간 줄뿐인 c, 걸지 않은 d, 지운 e 는 빠진다
         await putStores(id, 200, [a, b]);
@@ -1839,7 +1845,8 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         expect(conflict(await putStores(id, 409, []))).toMatchObject(
           inUse([storeId]),
         );
-      });
+        // 자정 직전이면 최대 10.5초 기다리므로 기본 5초보다 길게 준다
+      }, 20_000);
 
       it('상품 리스트 — 비활성 · 삭제는 적용한 영업 점포가 있으면 409, 폐점하면 풀린다', async () => {
         const id = await addList('쓰는 상품 리스트');
