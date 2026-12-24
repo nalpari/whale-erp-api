@@ -8,7 +8,7 @@ import { createOpenApiDocument } from './document';
  * HTTP 서버를 열지 않고 Swagger 문서를 openapi/openapi.json 으로 쓴다 (`pnpm openapi:export`).
  *
  * init()·listen() 을 부르지 않으므로 PrismaService.onModuleInit($connect)이 돌지 않아
- * DB 없이 돈다. JWT_SECRET 은 필요하다 — AuthModule 이 만들어질 때 길이를 검사한다.
+ * DB 없이 돈다. JWT_SECRET · POS_JWT_SECRET 은 필요하다 — AuthModule · PosSessionModule 이 만들어질 때 검사한다.
  *
  * Swagger 스키마는 nest build 의 CLI 플러그인이 붙인다. ts-node 로 바로 돌리면 DTO 속성이
  * 문서에서 빠지므로, 반드시 빌드 결과(dist/openapi/export.js)로 실행한다.

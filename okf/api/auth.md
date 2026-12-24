@@ -4,24 +4,24 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-11-17T06:50:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
     title: AuthModule (JwtModule — exported for signup, ThrottlerModule, global guard, account login, AdminMyPasswordService provider, StoreClosingsModule for 회원 탈퇴)
-    last_modified: 2026-11-09T08:00:00Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: auth-types
     resource: ../../src/auth/auth.types.ts
     title: UserType slot and token payload (sid)
-    last_modified: 2026-10-14T05:00:00Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: jwt-auth-guard
     resource: ../../src/auth/jwt-auth.guard.ts
     title: Global guard (bearer parsing, token type, session check, user type)
-    last_modified: 2026-10-29T05:17:36Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: jwt-secret
     resource: ../../src/auth/jwt-secret.ts
     title: Signing key validation at startup
-    last_modified: 2026-08-31T01:49:15Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: throttle
     resource: ../../src/auth/throttle.ts
     title: Rate limiting (IP axis; e-mail, login id, phone, token or IP account axis)
@@ -162,8 +162,8 @@ and the 관리자 초기화 reset link WHALEERP-172, 2026-10-13). Ten routes und
 | `POST /auth/account/email-find-attempts` | yes | name + phone + birth date → the matching accounts' e-mails, masked; 404 if none, 429 while that phone is locked (with `lockExpiresAt`) or rate-limited (without) |
 
 **관리자 웹's login** (1팀 `admin_accounts`, `/auth/admin/*`) is described in
-[Admin authentication](/api/admin-auth.md). `UserType` is `'admin' | 'account'`,
-one value per login table.[^auth-types] The template's sample login (`staff` and
+[Admin authentication](/api/admin-auth.md). `UserType` is `'admin' | 'account' | 'store'`;
+`admin` and `account` are one value per login table, `store` is 매장 프로그램 ([POS authentication](/api/pos-auth.md)).[^auth-types] The template's sample login (`staff` and
 `customers`, `pnpm user:create`) was removed with the other samples (재영,
 2026-10-07); the rules it proved out are kept below. BP 회원가입 already exists
 ([BP signup](/api/admin-signup.md)): it stores 아이디 and 이메일 lowercased, while 플랫폼
@@ -175,6 +175,9 @@ Requests carry `Authorization: Bearer <accessToken>`. There is no cookie, so
 CORS stays simple and Next.js can call the API from either server or client.
 Where the token is stored is the frontend's decision.
 
+세 번째 토큰 종류 `store` 는 매장 프로그램이다([POS authentication](/api/pos-auth.md)). 키가 따로이고(`POS_JWT_SECRET`),
+`@UserTypes('store')` 경로만 연다.
+
 # Deny by default
 
 `JwtAuthGuard` is registered as an `APP_GUARD`, so **every** route needs a
@@ -185,13 +188,13 @@ decorator, and forgetting is the normal case.
 Currently public: the leftover `GET /`, `GET /enums` and `GET /public-code-items`
 (the 비로그인 화면 need them), `POST /auth/account/login` · `refresh`, the three
 password-reset routes and e-mail find, and `POST /auth/admin/login` · `refresh` ·
-`temporary-passwords`. Swagger UI is
+`temporary-passwords`, and `POST /pickup/pos/auth/erp-login` · `refresh`. Swagger UI is
 not a Nest route, so the guard never sees it; it is closed in production by the
 `APP_ENV` check in `main.ts` instead.
 
 `@UserTypes('admin')` narrows a route to one kind of token (403 otherwise);
-without it, any authenticated caller passes — so a route for one client only
-must say so. An **empty** list (`@UserTypes()`) denies everyone rather than
+without it, any authenticated `admin` or `account` caller passes — so a route for one client only
+must say so. A `store` token is the exception: it opens only routes that list `'store'`, and is 403 elsewhere. An **empty** list (`@UserTypes()`) denies everyone rather than
 allowing everyone: a decorator that looks like a restriction must not be a
 no-op when its argument is forgotten. `@CurrentUser()` injects an `AuthUser`
 built from the verified payload, a union by `type`: `account` always carries
@@ -223,6 +226,8 @@ Three details that matter:
   to check, so it cannot be trusted. `admin` tokens are checked the same way
   against `admin_sessions` (`AdminSessionService.isActive`); until 2026-10-13
   they skipped the check, so any correctly signed admin token passed.
+
+A `store` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`).
 
 The price is one indexed lookup per request. It was accepted over the
 alternatives (signature only, or a short cache) because both leave a window in
@@ -735,8 +740,8 @@ four-thread pool. E-mail find has no scrypt; there the limit is what slows
 cycling phone numbers (see E-mail find).
 `AuthModule` registers the limits on two axes — `ip` 60 a minute, `account` 10
 per 10 minutes — and `AccountAuthController`, `PasswordResetController`,
-`EmailFindController`, `PasswordResetLinkController` and `AdminSignupController`
-([BP signup](/api/admin-signup.md)) opt in with
+`EmailFindController`, `PasswordResetLinkController`, `AdminSignupController`
+([BP signup](/api/admin-signup.md)) and `PosAuthController` ([POS authentication](/api/pos-auth.md)) opt in with
 `@UseGuards(ThrottlerGuard)`.[^throttle] The 관리자 side,
 `PasswordResetLinkAdminController`, has no throttle: it needs an admin token,
 and its own one-minute-per-account rule is the limit. One signed-in route opts in too:

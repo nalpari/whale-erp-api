@@ -24466,6 +24466,190 @@
           "Stores"
         ]
       }
+    },
+    "/pickup/pos/auth/erp-login": {
+      "post": {
+        "operationId": "PosAuthController_erpLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosErpLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSessionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_CREDENTIALS` — 아이디 · 비밀번호 불일치",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ACCOUNT_UNAVAILABLE` · `PASSWORD_CHANGE_REQUIRED` · `STORE_NOT_MANAGED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`LOGIN_BUSY` — 다른 처리와 겹쳐 로그인하지 못했다. 다시 시도한다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LOGIN_LOCKED` 와 `lockExpiresAt` — 계정 잠금. `code` 가 없으면 요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "웨일ERP 아이디 · 비밀번호 · 점포코드로 로그인한다. 관리하는 점포여야 한다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
+    },
+    "/pickup/pos/auth/refresh": {
+      "post": {
+        "operationId": "PosAuthController_refresh",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosRefreshDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSessionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`SESSION_EXPIRED` — 끝났거나 만료된 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "재발급 토큰으로 접근 토큰을 새로 받는다. 자동 로그인 재개도 이것이다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
+    },
+    "/pickup/pos/auth/logout": {
+      "post": {
+        "operationId": "PosAuthController_logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "이 접속을 끝낸다. 접근 토큰이 바로 401 이 된다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
     }
   },
   "info": {
@@ -51210,6 +51394,242 @@
           "isSoldOut",
           "isOpen",
           "optionSets"
+        ]
+      },
+      "PosErpLoginDto": {
+        "type": "object",
+        "properties": {
+          "loginId": {
+            "type": "string",
+            "description": "관리자 로그인ID. 대소문자를 구분한다.",
+            "maxLength": 20
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "storeCode": {
+            "type": "string",
+            "description": "점포코드(ST000001). 앞뒤 공백과 대소문자는 가리지 않는다.",
+            "maxLength": 20
+          },
+          "deviceUid": {
+            "type": "string",
+            "description": "PC 식별값 — 매장 프로그램이 처음 실행 때 만들어 저장한다.",
+            "format": "uuid"
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "Windows 컴퓨터 이름.",
+            "maxLength": 64,
+            "pattern": "^.{0,64}$"
+          }
+        },
+        "required": [
+          "loginId",
+          "password",
+          "storeCode",
+          "deviceUid"
+        ]
+      },
+      "PosAccountKind": {
+        "type": "string",
+        "enum": [
+          "STORE",
+          "ERP"
+        ]
+      },
+      "PosSessionStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "number"
+          },
+          "storeCode": {
+            "type": "string"
+          },
+          "storeName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeCode",
+          "storeName"
+        ]
+      },
+      "PosSessionAccountDto": {
+        "type": "object",
+        "properties": {
+          "adminAccountId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleTypeCode": {
+            "type": "string",
+            "description": "권한 유형 — 공통코드 `ROLE_TYPE`."
+          }
+        },
+        "required": [
+          "adminAccountId",
+          "name",
+          "roleTypeCode"
+        ]
+      },
+      "PosSubscriptionDto": {
+        "type": "object",
+        "properties": {
+          "endDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "구독 종료일(YYYY-MM-DD). 지금은 늘 null(무기한)."
+          },
+          "lastUsableAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "renewalNoticeDays": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "endDate",
+          "lastUsableAt",
+          "renewalNoticeDays"
+        ]
+      },
+      "PosSessionResponseDto": {
+        "type": "object",
+        "properties": {
+          "accountKind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosAccountKind"
+              }
+            ]
+          },
+          "store": {
+            "$ref": "#/components/schemas/PosSessionStoreDto"
+          },
+          "account": {
+            "nullable": true,
+            "description": "웨일ERP 계정만. 점포번호 계정이면 null.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosSessionAccountDto"
+              }
+            ]
+          },
+          "accessToken": {
+            "type": "string",
+            "description": "Authorization: Bearer &lt;accessToken&gt;. 15분 뒤 만료된다."
+          },
+          "accessTokenExpiresAt": {
+            "type": "string",
+            "description": "한국 시각 +09:00."
+          },
+          "refreshToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "재발급 응답에서는 null — 쓰던 것을 계속 쓴다."
+          },
+          "refreshTokenExpiresAt": {
+            "type": "string",
+            "description": "마지막 사용부터 웨일ERP 계정 1시간, 점포번호 계정 30일."
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/PosSubscriptionDto"
+          }
+        },
+        "required": [
+          "accountKind",
+          "store",
+          "account",
+          "accessToken",
+          "accessTokenExpiresAt",
+          "refreshToken",
+          "refreshTokenExpiresAt",
+          "subscription"
+        ]
+      },
+      "PosValidationErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message",
+          "error"
+        ]
+      },
+      "PosErrorCode": {
+        "type": "string",
+        "enum": [
+          "INVALID_CREDENTIALS",
+          "ACCOUNT_UNAVAILABLE",
+          "PASSWORD_CHANGE_REQUIRED",
+          "STORE_NOT_MANAGED",
+          "LOGIN_LOCKED",
+          "SESSION_EXPIRED",
+          "LOGIN_BUSY"
+        ]
+      },
+      "PosErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosErrorCode"
+              }
+            ]
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "lockExpiresAt": {
+            "type": "string",
+            "description": "`LOGIN_LOCKED` 에만 있다. 한국 시각 +09:00."
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
+        ]
+      },
+      "PosRefreshDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "refreshToken"
         ]
       }
     }
