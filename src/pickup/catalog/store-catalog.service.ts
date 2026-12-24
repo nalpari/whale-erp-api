@@ -281,25 +281,40 @@ export class StoreCatalogService {
             },
           },
           categoryProducts: {
+            ...(productIds && { where: { productId: { in: productIds } } }),
             orderBy: [{ displayOrder: 'asc' }, { productId: 'asc' }],
             select: { productId: true },
           },
         },
       }),
       this.prisma.productListItem.findMany({
-        where: { productListId: { in: listIds } },
+        where: {
+          productListId: { in: listIds },
+          ...(productIds && { productId: { in: productIds } }),
+        },
         orderBy: { productId: 'asc' },
         select: { productListId: true, productId: true },
       }),
     ]);
+    const itemsOf = groupBy(listItems, (i) => i.productListId);
+    // 점포 미사용 설정 — 분류 자신과 부모의 것을 분류 번호로 한 번 묶는다
+    const storesOf = (settings: { storeId: number }[]) =>
+      new Set(settings.map((x) => x.storeId));
+    const unusedIn = new Map(
+      categories.map((c) => [c.categoryId, storesOf(c.storeCategorySettings)]),
+    );
+    const parentUnusedIn = new Map(
+      categories.map((c) => [
+        c.categoryId,
+        storesOf(c.parentCategory?.storeCategorySettings ?? []),
+      ]),
+    );
     const wanted = productIds && new Set(productIds);
     const only = (ids: number[]) =>
       wanted ? ids.filter((id) => wanted.has(id)) : ids;
     // 점포마다 쓰는 분류와 계산할 메뉴 — usedCategoryWhere 와 같은 조건을 메모리에서 본다
     const perStore = plans.map((plan) => {
       const { store, list, usesCategories } = plan;
-      const isUnused = (settings: { storeId: number }[]) =>
-        settings.some((x) => x.storeId === store.storeId);
       const used =
         list && usesCategories
           ? categories.filter(
@@ -308,18 +323,16 @@ export class StoreCatalogService {
                 (list.isStandard
                   ? c.categoryList.isStandard
                   : c.categoryList.productListId === list.productListId) &&
-                !isUnused(c.storeCategorySettings) &&
+                !unusedIn.get(c.categoryId)?.has(store.storeId) &&
                 (c.parentCategoryId === null ||
                   (!!c.parentCategory?.isActive &&
-                    !isUnused(c.parentCategory.storeCategorySettings))),
+                    !parentUnusedIn.get(c.categoryId)?.has(store.storeId))),
             )
           : [];
       const uncategorizedIds =
         list && !usesCategories
           ? only(
-              listItems
-                .filter((i) => i.productListId === list.productListId)
-                .map((i) => i.productId),
+              (itemsOf.get(list.productListId) ?? []).map((i) => i.productId),
             )
           : [];
       const ids = [
@@ -350,10 +363,24 @@ export class StoreCatalogService {
             productListIds: listIds,
             priceListIds,
             category: { categoryId: { in: [...usedCategoryIds] } },
+            changedSettingsOnly: true,
           }),
         })
       : [];
     const productOf = new Map(products.map((p) => [p.productId, p]));
+    // 점포 × 메뉴마다 관계 줄 전체를 훑지 않게 상품마다 점포 번호로 한 번 묶는다
+    const settingsOf = new Map(
+      products.map((p) => [
+        p.productId,
+        groupBy(p.storeProductSettings, (x) => x.storeId),
+      ]),
+    );
+    const mappedOf = new Map(
+      products.map((p) => [
+        p.productId,
+        new Set(p.productStoreMappings.map((m) => m.storeId)),
+      ]),
+    );
     const visibleOf = perStore.map(
       ({ store, schedule, list, mapping, used, ids }) => {
         const usedIds = new Set(used.map((c) => c.categoryId));
@@ -362,6 +389,8 @@ export class StoreCatalogService {
           if (!row || row.bpCodeId !== store.bpCodeId) return [];
           const product = catalogProductOf(row, {
             storeId: store.storeId,
+            settings: settingsOf.get(id)?.get(store.storeId) ?? [],
+            isStoreMapped: !!mappedOf.get(id)?.has(store.storeId),
             list,
             mapping,
             ...priceIdsOf(schedule, today),
@@ -750,6 +779,8 @@ function productInclude(w: {
   productListIds: number[];
   priceListIds: number[];
   category: Prisma.CategoryWhereInput;
+  /** 기본값(품절 아님 · 판매)과 다른 설정 줄만 — 같은 줄은 결과를 바꾸지 않는다(묶음 읽기) */
+  changedSettingsOnly?: boolean;
 }) {
   return {
     productStoreMappings: { where: { storeId: { in: w.storeIds } } },
@@ -762,7 +793,19 @@ function productInclude(w: {
       },
     },
     storeProductSettings: {
-      where: { storeId: { in: w.storeIds } },
+      where: {
+        storeId: { in: w.storeIds },
+        ...(w.changedSettingsOnly && {
+          OR: [
+            { isSoldOut: true },
+            {
+              storeProductServiceSettings: {
+                some: { serviceCode: SERVICE_CODE, isOnSale: false },
+              },
+            },
+          ],
+        }),
+      },
       include: {
         storeProductServiceSettings: { where: { serviceCode: SERVICE_CODE } },
       },
@@ -792,10 +835,24 @@ type ProductRow = Prisma.ProductGetPayload<{
  * 한 점포에서의 메뉴 값 — 노출 조건 다섯 가지(SMN-01) · 가격 순위(SMN-04) · 품절 · 옵션.
  * 관계 줄은 여러 점포 것이 섞여 올 수 있어 여기서 이 점포 것만 본다.
  */
+function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const group = out.get(key);
+    if (group) group.push(row);
+    else out.set(key, [row]);
+  }
+  return out;
+}
+
 function catalogProductOf(
   product: ProductRow,
   ctx: {
     storeId: number;
+    /** 이 점포의 설정 줄 · 매핑 여부를 미리 묶어 왔으면 그것을 쓴다(묶음 읽기) */
+    settings?: ProductRow['storeProductSettings'];
+    isStoreMapped?: boolean;
     list: ScheduleList | undefined;
     mapping: { isCategoryUsed: boolean } | undefined;
     promotionId: number | null;
@@ -805,9 +862,9 @@ function catalogProductOf(
 ): CatalogProduct {
   const { storeId, list, mapping } = ctx;
   const isStandard = list?.isStandard ?? false;
-  const settings = product.storeProductSettings.filter(
-    (row) => row.storeId === storeId,
-  );
+  const settings =
+    ctx.settings ??
+    product.storeProductSettings.filter((row) => row.storeId === storeId);
   const settingOf = (productOptionId: number | null) => {
     const setting = settings.find(
       (row) => row.productOptionId === productOptionId,
@@ -820,7 +877,8 @@ function catalogProductOf(
   const own = settingOf(null);
   const isMapped = isStandard
     ? product.isAllStores ||
-      product.productStoreMappings.some((m) => m.storeId === storeId)
+      (ctx.isStoreMapped ??
+        product.productStoreMappings.some((m) => m.storeId === storeId))
     : !!mapping &&
       product.productListItems.some(
         (i) => i.productListId === list?.productListId,
