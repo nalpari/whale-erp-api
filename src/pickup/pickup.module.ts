@@ -11,6 +11,7 @@ import { StorageModule } from '../storage/storage.module';
 import { AddressSearchService } from './addresses/address-search';
 import { AddressesController } from './addresses/addresses.controller';
 import { CartPurgeScheduler } from './carts/cart-purge';
+import { CartsController, GuestCartController } from './carts/carts.controller';
 import { CartsService } from './carts/carts.service';
 import { StoreCatalogService } from './catalog/store-catalog.service';
 import { FavoritesController } from './favorites/favorites.controller';
@@ -32,7 +33,13 @@ import { StoresService } from './stores/stores.service';
 // 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
 @Module({
   imports: [StorageModule],
-  controllers: [StoresController, FavoritesController, AddressesController],
+  controllers: [
+    StoresController,
+    FavoritesController,
+    AddressesController,
+    CartsController,
+    GuestCartController,
+  ],
   providers: [
     StoreCatalogService,
     StoresService,
