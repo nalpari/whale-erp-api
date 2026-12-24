@@ -1,5 +1,5 @@
 // 주소 검색 · 좌표 — 관리자 웹(whale-erp-front src/lib/address-search.ts)과 같은 바깥 API · 같은 키를 쓴다 (F-LOCSET).
-// 키는 서버에만 둔다. 검색어와 고른 주소는 저장하지도 로그에 남기지도 않는다(F-LOCSET:70) — 로그에는 오류 코드와 바깥 API 의 오류 문구만 남긴다.
+// 키는 서버에만 둔다. 검색어와 고른 주소는 저장하지도 로그에 남기지도 않는다(F-LOCSET:70) — 로그에는 오류 코드만 남긴다(바깥 API 의 오류 문구에도 검색어가 실릴 수 있다).
 import {
   BadGatewayException,
   BadRequestException,
@@ -44,7 +44,6 @@ type JusoResponse = {
   results?: {
     common?: {
       errorCode?: unknown;
-      errorMessage?: unknown;
       totalCount?: string;
     };
     juso?: unknown;
@@ -106,25 +105,19 @@ export class AddressSearchService {
       this.logger.error('주소 검색 응답 모양이 다르다');
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    // 로그에는 코드와 도로명주소 문구만 남긴다 — 문구에 검색어가 실려 와도 가리고, 줄바꿈 · 긴 글은 다듬는다
-    const message = common?.errorMessage;
-    const detail =
-      typeof message === 'string'
-        ? `${code} ${message.replaceAll(keyword, '***').replace(/\s+/g, ' ').slice(0, 200)}`
-        : code;
     // 승인키 오류(E0001) · 기간이 지난 개발 승인키(E0014) — 고객이 고칠 수 없는 설정 오류다
     if (code === 'E0001' || code === 'E0014') {
-      this.logger.error(`주소 검색 승인키 오류 ${detail}`);
+      this.logger.error(`주소 검색 승인키 오류 ${code}`);
       throw new ServiceUnavailableException(SEARCH_UNAVAILABLE);
     }
     // 도로명주소 시스템 오류(-999 등) — 검색어 탓이 아니다
     if (code.startsWith('-')) {
-      this.logger.error(`주소 검색 시스템 오류 ${detail}`);
+      this.logger.error(`주소 검색 시스템 오류 ${code}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
     // E 코드는 검색어 문제다 — 우리 문구로 바꿔 준다
     if (/^E\d{4}$/.test(code)) {
-      this.logger.warn(`주소 검색 오류 ${detail}`);
+      this.logger.warn(`주소 검색 오류 ${code}`);
       throw new BadRequestException(KEYWORD_ERRORS[code] ?? KEYWORD_REJECTED);
     }
     const found = body?.results?.juso ?? [];

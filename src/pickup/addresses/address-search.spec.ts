@@ -133,7 +133,7 @@ describe('AddressSearchService', () => {
       expect(JSON.stringify(errorLog.mock.calls)).not.toContain('비밀');
     });
 
-    it('검색어 오류(E 코드)는 도로명주소 문구 대신 우리 문구로 400 이고, 로그에는 코드와 원래 문구만 남긴다', async () => {
+    it('검색어 오류(E 코드)는 도로명주소 문구 대신 우리 문구로 400 이고, 로그에는 문구에 무엇이 실려 와도 코드만 남긴다', async () => {
       const warnLog = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
@@ -151,9 +151,8 @@ describe('AddressSearchService', () => {
         new BadRequestException(KEYWORD_REJECTED),
       );
       expect(warnLog.mock.calls).toEqual([
-        ['주소 검색 오류 E0006 주소를 상세히 입력해 주시기 바랍니다.'],
-        // 문구에 실려 온 검색어는 가린다
-        ['주소 검색 오류 E0099 새 오류 *** 검색 불가'],
+        ['주소 검색 오류 E0006'],
+        ['주소 검색 오류 E0099'],
       ]);
     });
 
