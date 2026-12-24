@@ -247,6 +247,9 @@ export const DB_ENUMS: EnumSource = {
     ['PAID_IN_PREVIOUS_MONTH', '앞 달 명세서에서 지급'],
     ['COUNTED_IN_NEXT_MONTH', '다음 달 명세서에서 셈'],
   ],
+  PickupAutoOffReason: [
+    ['UNACCEPTED_STREAK', '미접수 연속'],
+  ],
   PickupClaimType: [
     ['CUSTOMER_CANCEL', '고객 취소'],
     ['STORE_REJECT', '점포 거부'],
