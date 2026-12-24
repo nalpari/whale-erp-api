@@ -44,6 +44,7 @@ import {
   PickupApiSwitchMiddleware,
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
+import { StoreOrdersController } from './store-orders/store-orders.controller';
 import { StoreOrdersService } from './store-orders/store-orders.service';
 import { StoresController } from './stores/stores.controller';
 import { StoresService } from './stores/stores.service';
@@ -60,6 +61,7 @@ import { StoresService } from './stores/stores.service';
     CustomerAuthController,
     CustomerProfileController,
     PickupTermsController,
+    StoreOrdersController,
   ],
   providers: [
     StoreCatalogService,
