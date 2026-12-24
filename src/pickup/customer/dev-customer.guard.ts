@@ -15,7 +15,7 @@ import { isProduction } from '../../config/profile';
  */
 export const DEV_CUSTOMER_HEADER = 'x-pickup-dev-customer';
 const DEV_ENVS = new Set(['local', 'dev', 'test']);
-export const CUSTOMER_REQUIRED = '로그인이 필요합니다.';
+const CUSTOMER_REQUIRED = '로그인이 필요합니다.';
 
 /** 받을 수 있는 고객 번호, 없으면 null */
 export function devCustomerIdOf(req: Request): number | null {
