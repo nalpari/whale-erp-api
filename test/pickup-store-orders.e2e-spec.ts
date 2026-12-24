@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { HttpException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
 import type { Prisma } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { InicisClient } from '../src/pickup/payments/inicis.client';
@@ -8,13 +10,16 @@ import {
   StoreOrdersService,
   type StoreCommand,
 } from '../src/pickup/store-orders/store-orders.service';
+import { PosJwtService } from '../src/pos/session/pos-jwt.service';
+import { PosSessionService } from '../src/pos/session/pos-session.service';
+import { toKstIso } from '../src/pos/to-kst-iso';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp, deleteBps, freeStoreCode } from './hq-bp';
 
 // 매장 요청의 잠금 · 중복 방지 키 · 조건부 변경은 실제 DB 에서만 증명된다 (S-SYCHNG, ORD-11 · ORD-12).
 // PGlite 는 연결이 하나뿐이라 동시 요청 검사가 뜻이 없다 — 진짜 PostgreSQL 로 돌린다.
 describe('매장 주문 처리 (e2e, DB)', () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let prisma: PrismaService;
   let service: StoreOrdersService;
   let bpCodeId: number;
@@ -87,6 +92,9 @@ describe('매장 주문 처리 (e2e, DB)', () => {
 
   afterAll(async () => {
     if (bpCodeId) {
+      await prisma.posSession.deleteMany({
+        where: { storeId: { in: [storeId, otherStoreId] } },
+      });
       await prisma.store.deleteMany({
         where: { storeId: { in: [storeId, otherStoreId] } },
       });
@@ -343,7 +351,7 @@ describe('매장 주문 처리 (e2e, DB)', () => {
     const updatedAt = new Date(Date.now() + MINUTE);
     const { pickupOrderId: id } = await createOrder('PREPARING', { updatedAt });
     expect((await act(id, { action: 'READY' })).updatedAt).toBe(
-      new Date(updatedAt.getTime() + 1).toISOString(),
+      toKstIso(new Date(updatedAt.getTime() + 1)),
     );
   });
 
@@ -563,5 +571,173 @@ describe('매장 주문 처리 (e2e, DB)', () => {
     ]);
     expect(list.total).toBe(3);
     expect(list.items[2].autoCancelAt).not.toBeNull();
+  });
+
+  describe('매장 프로그램 경로 (HTTP)', () => {
+    /** 점포번호 로그인 접속을 직접 만든다(POS 주문 설정 e2e 와 같다). */
+    const tokenOf = async (store = storeId) => {
+      const { sessionId } = await app
+        .get(PosSessionService, { strict: false })
+        .issue(prisma, {
+          storeId: store,
+          deviceUid: randomUUID(),
+          accountKind: 'STORE',
+          adminAccountId: null,
+        });
+      return app.get(PosJwtService, { strict: false }).signAsync({
+        sub: store,
+        type: 'store',
+        sid: sessionId,
+        typ: 'access',
+      });
+    };
+    /** 상태 변경 경로를 부르고 상태 코드를 확인한다. key 가 null 이면 Idempotency-Key 를 빼고 보낸다. */
+    const post = async (
+      status: number,
+      path: string,
+      body: object = {},
+      key: string | null = randomUUID(),
+      token?: string,
+    ) => {
+      const req = request(app.getHttpServer())
+        .post(`/pickup/pos/orders/${path}`)
+        .set('Authorization', `Bearer ${token ?? (await tokenOf())}`);
+      return (key ? req.set('Idempotency-Key', key) : req)
+        .send(body)
+        .expect(status);
+    };
+    const KST = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$/;
+
+    it('처리할 주문을 한국 시각으로 주고, 토큰 없이는 401 이다', async () => {
+      const { pickupOrderId } = await createOrder('WAITING_ACCEPTANCE');
+      await request(app.getHttpServer())
+        .get('/pickup/pos/active-orders')
+        .expect(401);
+      const res = await request(app.getHttpServer())
+        .get('/pickup/pos/active-orders')
+        .set('Authorization', `Bearer ${await tokenOf()}`)
+        .expect(200);
+      const body = res.body as {
+        items: { orderId: number; paidAt: string; updatedAt: string }[];
+        serverTime: string;
+      };
+      expect(body.items.map((o) => o.orderId)).toEqual([pickupOrderId]);
+      expect(body.items[0].paidAt).toMatch(KST);
+      expect(body.items[0].updatedAt).toMatch(KST);
+      expect(body.serverTime).toMatch(KST);
+    });
+
+    it('접수 · 거부 · 재제조를 경로로 처리하고, 같은 키는 처음 결과를 준다', async () => {
+      const { pickupOrderId: a } = await createOrder('WAITING_ACCEPTANCE');
+      const key = randomUUID();
+      const first = await post(200, `${a}/accept`, {}, key);
+      expect(first.body).toMatchObject({ orderId: a, status: 'PREPARING' });
+      expect((await post(200, `${a}/accept`, {}, key)).body).toEqual(
+        first.body,
+      );
+      await post(200, `${a}/ready`);
+
+      const { pickupOrderId: r } = await createOrder('WAITING_ACCEPTANCE');
+      expect(
+        (await post(200, `${r}/reject`, { reason: '  재료 소진  ' })).body,
+      ).toMatchObject({
+        status: 'STORE_CANCELED',
+        cancellation: { reason: '재료 소진' },
+      });
+
+      const order = await prisma.pickupOrder.findUniqueOrThrow({
+        where: { pickupOrderId: a },
+        include: { items: true },
+      });
+      const remade = await post(201, `${a}/remakes`, {
+        reason: '음료 쏟음',
+        faultType: 'STORE_FAULT',
+        items: [{ orderItemId: order.items[0].pickupOrderItemId, quantity: 1 }],
+      });
+      expect((remade.body as { remakes: unknown[] }).remakes).toHaveLength(1);
+    });
+
+    it('키가 없거나 UUID 가 아니면 400, 사유가 틀리면 400, 남의 점포 주문 · 숫자가 아닌 번호는 404 다', async () => {
+      const { pickupOrderId: id } = await createOrder('WAITING_ACCEPTANCE');
+      expect((await post(400, `${id}/accept`, {}, null)).body).toMatchObject({
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+      });
+      await post(400, `${id}/accept`, {}, 'not-a-uuid');
+      for (const reason of [
+        '',
+        '   ',
+        '가'.repeat(51),
+        '줄\n바꿈',
+        '탭\t문자',
+        '줄\u2028구분',
+        // 이체 선택자가 붙은 이모지는 DB 에서 두 글자다 — 44 + 6 × 2 = 56자
+        '가'.repeat(44) + '❤️'.repeat(6),
+      ])
+        await post(400, `${id}/reject`, { reason });
+      await post(400, `${id}/reject`, {});
+      await post(
+        404,
+        `${id}/accept`,
+        {},
+        randomUUID(),
+        await tokenOf(otherStoreId),
+      );
+      await post(404, 'abc/accept');
+      expect(
+        (
+          await prisma.pickupOrder.findUniqueOrThrow({
+            where: { pickupOrderId: id },
+          })
+        ).status,
+      ).toBe('WAITING_ACCEPTANCE');
+    });
+
+    it('이모지가 섞여도 코드 포인트로 50자면 받는다', async () => {
+      const { pickupOrderId: id } = await createOrder('WAITING_ACCEPTANCE');
+      const reason = '가'.repeat(48) + '❤️';
+      expect((await post(200, `${id}/reject`, { reason })).body).toMatchObject({
+        cancellation: { reason },
+      });
+    });
+
+    it('거절은 409 와 지금 주문을, 같은 키로 다른 요청은 422 를 준다', async () => {
+      const { pickupOrderId: id } = await createOrder('WAITING_ACCEPTANCE');
+      const key = randomUUID();
+      await post(200, `${id}/accept`, {}, key);
+      const rejected = await post(409, `${id}/accept`);
+      expect(rejected.body).toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_ALREADY_PROCESSED',
+        order: { orderId: id, status: 'PREPARING' },
+      });
+      expect(
+        (rejected.body as { order: { updatedAt: string } }).order.updatedAt,
+      ).toMatch(KST);
+      expect((await post(422, `${id}/ready`, {}, key)).body).toMatchObject({
+        code: 'IDEMPOTENCY_KEY_MISMATCH',
+      });
+    });
+
+    it('재제조 요청이 틀리면 400 이다', async () => {
+      const { pickupOrderId: id } = await createOrder('READY');
+      const base = { reason: '음료 쏟음', faultType: 'STORE_FAULT' };
+      await post(400, `${id}/remakes`, { ...base, items: [] });
+      await post(400, `${id}/remakes`, {
+        ...base,
+        faultType: 'X',
+        items: [{ orderItemId: 1, quantity: 1 }],
+      });
+      await post(400, `${id}/remakes`, {
+        ...base,
+        items: [[{ orderItemId: 1, quantity: 1 }]],
+      });
+      await post(400, `${id}/remakes`, {
+        ...base,
+        items: [
+          { orderItemId: 1, quantity: 1 },
+          { orderItemId: 1, quantity: 2 },
+        ],
+      });
+    });
   });
 });

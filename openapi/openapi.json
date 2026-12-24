@@ -25739,6 +25739,886 @@
         ]
       }
     },
+    "/pickup/pos/active-orders": {
+      "get": {
+        "description": "접수대기 · 제조중 · 제조완료 전체(결제한 날짜와 상관없음)와 오늘(한국 시각) 결제한 픽업완료. 결제 오래된순. 다시 연결 · 다시 시작 · 30초 조회에 쓴다.",
+        "operationId": "StoreOrdersController_listActive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveStoreOrderListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "처리할 주문",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/accept": {
+      "post": {
+        "operationId": "StoreOrdersController_accept",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "접수 (접수대기 → 제조중)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/ready": {
+      "post": {
+        "operationId": "StoreOrdersController_ready",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "제조완료 (제조중 → 제조완료)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/pickup": {
+      "post": {
+        "operationId": "StoreOrdersController_pickup",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "픽업완료 (제조완료 → 픽업완료)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/undo-pickup": {
+      "post": {
+        "description": "픽업완료 뒤 10초 안에만 받는다(매장은 5초 동안 버튼을 보인다).",
+        "operationId": "StoreOrdersController_undoPickup",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "완료 취소 (픽업완료 → 제조완료)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/reject": {
+      "post": {
+        "description": "사유는 고객에게 그대로 보인다. 전액 환불로 이어진다.",
+        "operationId": "StoreOrdersController_reject",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreOrderReasonRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "점포 거부 (접수대기 → 매장취소)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/cancel": {
+      "post": {
+        "description": "사유는 고객에게 그대로 보인다. 전액 환불로 이어진다. 접수대기는 거부로 보낸다.",
+        "operationId": "StoreOrdersController_cancel",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreOrderReasonRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "점포 취소 (제조중 · 제조완료 · 픽업완료 뒤 30분 안 → 매장취소)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}/remakes": {
+      "post": {
+        "description": "주문 상태와 금액은 바뀌지 않고 재제조 기록이 더해진 주문을 준다. 같은 주문에 여러 번 할 수 있다.",
+        "operationId": "StoreOrdersController_remake",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "요청마다 새 UUID. 같은 키로 다시 보내면 처음 결과를 그대로 준다(ORD-11)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreOrderRemakeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패(`code` 없음, `message` 목록) · IDEMPOTENCY_KEY_REQUIRED · INVALID_REMAKE_ITEMS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문이거나 다른 점포의 주문",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "거절 — `code` 로 가르고 `order`(지금 주문)로 화면을 맞춘다: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED. 같은 키를 처리 중이면 IDEMPOTENCY_KEY_IN_USE(`order` 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_KEY_MISMATCH — 같은 키로 다른 요청을 보냈다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "재제조 등록 (제조완료 · 픽업완료 뒤 30분 안)",
+        "tags": [
+          "StoreOrders"
+        ]
+      }
+    },
     "/customers": {
       "get": {
         "operationId": "CustomersController_list",
@@ -54360,6 +55240,540 @@
           "content"
         ]
       },
+      "PosErrorCode": {
+        "type": "string",
+        "enum": [
+          "INVALID_CREDENTIALS",
+          "ACCOUNT_UNAVAILABLE",
+          "PASSWORD_CHANGE_REQUIRED",
+          "STORE_NOT_MANAGED",
+          "LOGIN_LOCKED",
+          "SESSION_EXPIRED",
+          "LOGIN_BUSY",
+          "RUN_ENDED"
+        ]
+      },
+      "PosErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosErrorCode"
+              }
+            ]
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "lockExpiresAt": {
+            "type": "string",
+            "description": "`LOGIN_LOCKED` 에만 있다. 한국 시각 +09:00."
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
+        ]
+      },
+      "StoreOrderStatus": {
+        "type": "string",
+        "enum": [
+          "WAITING_ACCEPTANCE",
+          "PREPARING",
+          "READY",
+          "PICKED_UP",
+          "STORE_CANCELED",
+          "CUSTOMER_CANCELED",
+          "REFUNDED"
+        ]
+      },
+      "StoreOrderCustomerDto": {
+        "type": "object",
+        "properties": {
+          "maskedName": {
+            "type": "string",
+            "description": "가린 이름 (예: 박*준)"
+          },
+          "phoneLast4": {
+            "type": "string",
+            "description": "휴대전화 끝 4자리"
+          }
+        },
+        "required": [
+          "maskedName",
+          "phoneLast4"
+        ]
+      },
+      "StoreOrderItemOptionDto": {
+        "type": "object",
+        "properties": {
+          "optionName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "옵션 수량"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "옵션 1개의 추가 가격(원)"
+          }
+        },
+        "required": [
+          "optionName",
+          "quantity",
+          "priceAmount"
+        ]
+      },
+      "StoreOrderItemDto": {
+        "type": "object",
+        "properties": {
+          "orderItemId": {
+            "type": "number",
+            "description": "메뉴 줄 ID — 재제조할 메뉴를 가리킬 때 쓴다"
+          },
+          "menuName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unitPriceAmount": {
+            "type": "number",
+            "description": "옵션 가격을 더한 1개 가격(원)"
+          },
+          "lineAmount": {
+            "type": "number",
+            "description": "줄 금액 = unitPriceAmount × quantity(원)"
+          },
+          "isTaxFree": {
+            "type": "boolean",
+            "description": "면세 메뉴인지"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderItemOptionDto"
+            }
+          }
+        },
+        "required": [
+          "orderItemId",
+          "menuName",
+          "quantity",
+          "unitPriceAmount",
+          "lineAmount",
+          "isTaxFree",
+          "options"
+        ]
+      },
+      "StoreOrderAmountsDto": {
+        "type": "object",
+        "properties": {
+          "orderAmount": {
+            "type": "number",
+            "description": "주문금액(메뉴 줄 합계)"
+          },
+          "discountAmount": {
+            "type": "number",
+            "description": "할인 금액. 1차에는 늘 0"
+          },
+          "paymentAmount": {
+            "type": "number",
+            "description": "결제금액"
+          },
+          "supplyAmount": {
+            "type": "number",
+            "description": "과세 금액(공급가액)"
+          },
+          "vatAmount": {
+            "type": "number",
+            "description": "부가세"
+          },
+          "taxFreeAmount": {
+            "type": "number",
+            "description": "면세 금액"
+          }
+        },
+        "required": [
+          "orderAmount",
+          "discountAmount",
+          "paymentAmount",
+          "supplyAmount",
+          "vatAmount",
+          "taxFreeAmount"
+        ]
+      },
+      "PickupPaymentMethod": {
+        "type": "string",
+        "enum": [
+          "CARD",
+          "KAKAO_PAY",
+          "NAVER_PAY",
+          "TOSS_PAY"
+        ]
+      },
+      "StoreOrderPaymentDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupPaymentMethod"
+              }
+            ]
+          }
+        },
+        "required": [
+          "method"
+        ]
+      },
+      "StoreOrderCancellationDto": {
+        "type": "object",
+        "properties": {
+          "canceledAt": {
+            "type": "string"
+          },
+          "canceledBy": {
+            "type": "string",
+            "description": "STORE 매장 · AUTO 미접수 자동 취소 · CUSTOMER 고객",
+            "enum": [
+              "STORE",
+              "CUSTOMER",
+              "AUTO"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "canceledAt",
+          "canceledBy",
+          "reason"
+        ]
+      },
+      "RemakeFaultType": {
+        "type": "string",
+        "enum": [
+          "STORE_FAULT",
+          "CUSTOMER_MISTAKE"
+        ]
+      },
+      "StoreOrderRemakeItemDto": {
+        "type": "object",
+        "properties": {
+          "orderItemId": {
+            "type": "number"
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orderItemId",
+          "quantity"
+        ]
+      },
+      "StoreOrderRemakeDto": {
+        "type": "object",
+        "properties": {
+          "faultType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RemakeFaultType"
+              }
+            ]
+          },
+          "remakeId": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderRemakeItemDto"
+            }
+          }
+        },
+        "required": [
+          "faultType",
+          "remakeId",
+          "createdAt",
+          "reason",
+          "items"
+        ]
+      },
+      "StoreOrderDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderStatus"
+              }
+            ]
+          },
+          "orderId": {
+            "type": "number"
+          },
+          "orderNumber": {
+            "type": "string",
+            "description": "주문번호 16자리"
+          },
+          "pickupNumber": {
+            "type": "number"
+          },
+          "paidAt": {
+            "type": "string"
+          },
+          "arrivalAt": {
+            "type": "string",
+            "description": "도착 예정 시각 = 결제 시각 + 고객이 선택한 분"
+          },
+          "autoCancelAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "접수대기일 때만 — 미접수 자동 취소 예정 시각"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "readyAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "pickedUpAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "픽업 시각. 완료 취소하면 지워진다"
+          },
+          "claimDeadlineAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "픽업완료일 때만 — 점포 취소 · 재제조를 받는 마지막 시각"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "마지막 변경 시각. 이 값이 더 오래된 변경은 버린다"
+          },
+          "requestNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "customer": {
+            "$ref": "#/components/schemas/StoreOrderCustomerDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderItemDto"
+            }
+          },
+          "amounts": {
+            "$ref": "#/components/schemas/StoreOrderAmountsDto"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/StoreOrderPaymentDto"
+          },
+          "refundedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "환불 완료 시각 — 상태가 REFUNDED 일 때만"
+          },
+          "cancellation": {
+            "nullable": true,
+            "description": "취소된 주문만",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderCancellationDto"
+              }
+            ]
+          },
+          "remakes": {
+            "description": "재제조 기록. 오래된순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderRemakeDto"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "orderId",
+          "orderNumber",
+          "pickupNumber",
+          "paidAt",
+          "arrivalAt",
+          "autoCancelAt",
+          "acceptedAt",
+          "readyAt",
+          "pickedUpAt",
+          "claimDeadlineAt",
+          "updatedAt",
+          "requestNote",
+          "customer",
+          "items",
+          "amounts",
+          "payment",
+          "refundedAt",
+          "cancellation",
+          "remakes"
+        ]
+      },
+      "ActiveStoreOrderListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "serverTime": {
+            "type": "string",
+            "description": "응답을 만든 서버 시각"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "serverTime"
+        ]
+      },
+      "PosValidationErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message",
+          "error"
+        ]
+      },
+      "StoreOrderErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "409: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED ·\nIDEMPOTENCY_KEY_IN_USE, 404: ORDER_NOT_FOUND, 400: INVALID_REMAKE_ITEMS · IDEMPOTENCY_KEY_REQUIRED, 422: IDEMPOTENCY_KEY_MISMATCH"
+          },
+          "order": {
+            "description": "거절(409) 때 지금 주문. 키 처리 중(IDEMPOTENCY_KEY_IN_USE)에는 없다",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "statusCode",
+          "message",
+          "error",
+          "code"
+        ]
+      },
+      "StoreOrderReasonRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "StoreOrderRemakeItemRequestDto": {
+        "type": "object",
+        "properties": {
+          "orderItemId": {
+            "type": "number",
+            "description": "주문의 메뉴 줄 ID",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "number",
+            "description": "다시 만들 수량 — 그 줄의 수량을 넘을 수 없다(서비스가 본다)",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "orderItemId",
+          "quantity"
+        ]
+      },
+      "StoreOrderRemakeRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "faultType": {
+            "type": "string",
+            "description": "매장 과실 · 고객 실수",
+            "enum": [
+              "STORE_FAULT",
+              "CUSTOMER_MISTAKE"
+            ]
+          },
+          "items": {
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderRemakeItemRequestDto"
+            }
+          }
+        },
+        "required": [
+          "reason",
+          "faultType",
+          "items"
+        ]
+      },
       "CustomerStatus": {
         "type": "string",
         "enum": [
@@ -54795,70 +56209,6 @@
           "refreshToken",
           "refreshTokenExpiresAt",
           "subscription"
-        ]
-      },
-      "PosValidationErrorResponseDto": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number"
-          },
-          "message": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "error": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "message",
-          "error"
-        ]
-      },
-      "PosErrorCode": {
-        "type": "string",
-        "enum": [
-          "INVALID_CREDENTIALS",
-          "ACCOUNT_UNAVAILABLE",
-          "PASSWORD_CHANGE_REQUIRED",
-          "STORE_NOT_MANAGED",
-          "LOGIN_LOCKED",
-          "SESSION_EXPIRED",
-          "LOGIN_BUSY",
-          "RUN_ENDED"
-        ]
-      },
-      "PosErrorResponseDto": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PosErrorCode"
-              }
-            ]
-          },
-          "statusCode": {
-            "type": "number"
-          },
-          "message": {
-            "type": "string"
-          },
-          "error": {
-            "type": "string"
-          },
-          "lockExpiresAt": {
-            "type": "string",
-            "description": "`LOGIN_LOCKED` 에만 있다. 한국 시각 +09:00."
-          }
-        },
-        "required": [
-          "statusCode",
-          "message"
         ]
       },
       "PosRefreshDto": {

@@ -1,4 +1,4 @@
-// 매장 프로그램이 보는 주문 — docs/plans/2026-12-11-store-order-api-draft.yaml 의 StoreOrder. 시각은 모두 ISO 8601(UTC, 밀리초).
+// 매장 프로그램이 보는 주문 — 12월 11일 매장 주문 API 초안(git 기록)의 StoreOrder. 시각은 모두 한국 시각 +09:00 · 밀리초(/pickup/pos 규칙).
 import { ApiProperty } from '@nestjs/swagger';
 import {
   $Enums,
@@ -102,7 +102,7 @@ export class StoreOrderDto {
   @ApiProperty({ enum: STORE_ORDER_STATUSES, enumName: 'StoreOrderStatus' })
   status: StoreOrderStatus;
   paidAt: string;
-  /** 도착 예정 시각 = 결제 시각 + 고객이 고른 분 */
+  /** 도착 예정 시각 = 결제 시각 + 고객이 선택한 분 */
   arrivalAt: string;
   /** 접수대기일 때만 — 미접수 자동 취소 예정 시각 */
   autoCancelAt: string | null;
@@ -125,6 +125,20 @@ export class StoreOrderDto {
   cancellation: StoreOrderCancellationDto | null;
   /** 재제조 기록. 오래된순 */
   remakes: StoreOrderRemakeDto[];
+}
+
+/** 상태 변경 거절 · 오류 본문 — 매장 프로그램은 `code` 로 가르고, 409 면 `order`(지금 주문)로 화면을 맞춘다. */
+export class StoreOrderErrorResponseDto {
+  statusCode: number;
+  message: string;
+  error: string;
+  /**
+   * 409: ORDER_ALREADY_PROCESSED · ORDER_ALREADY_CANCELED · CUSTOMER_ALREADY_CANCELED · PICKUP_UNDO_EXPIRED · CLAIM_DEADLINE_PASSED ·
+   * IDEMPOTENCY_KEY_IN_USE, 404: ORDER_NOT_FOUND, 400: INVALID_REMAKE_ITEMS · IDEMPOTENCY_KEY_REQUIRED, 422: IDEMPOTENCY_KEY_MISMATCH
+   */
+  code: string;
+  /** 거절(409) 때 지금 주문. 키 처리 중(IDEMPOTENCY_KEY_IN_USE)에는 없다 */
+  order?: StoreOrderDto;
 }
 
 export class ActiveStoreOrderListDto {

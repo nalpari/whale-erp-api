@@ -1,15 +1,23 @@
 ---
 type: Service
 title: Pickup store orders and auto-cancel
-description: 픽업오더 매장 쪽 주문 처리 — 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조, 미접수 자동 취소와 연속 2건 주문받기 OFF. 경로 · SSE · 수신 확인은 아직 없다.
+description: 픽업오더 매장 쪽 주문 처리 — 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조, 미접수 자동 취소와 연속 2건 주문받기 OFF, 매장 프로그램 경로(/pickup/pos/active-orders · /pickup/pos/orders/{id}/…). SSE · 수신 확인은 아직 없다.
 tags: [pickup, orders, idempotency, batch]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T08:05:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T09:01:00Z }
 sources:
   - id: store-orders-service
     resource: ../../src/pickup/store-orders/store-orders.service.ts
     title: StoreOrdersService — 처리할 주문 조회와 매장 요청 처리
     last_modified: 2026-12-24T07:30:00Z
+  - id: store-orders-controller
+    resource: ../../src/pickup/store-orders/store-orders.controller.ts
+    title: StoreOrdersController — 매장 프로그램 경로
+    last_modified: 2026-12-24T09:00:00Z
+  - id: store-order-request-dto
+    resource: ../../src/pickup/store-orders/dto/store-order.request.dto.ts
+    title: 사유 · 재제조 요청 검사
+    last_modified: 2026-12-24T09:00:00Z
   - id: store-order-rules
     resource: ../../src/pickup/store-orders/store-order-rules.ts
     title: 받는 상태 · 기한 · 거절 코드
@@ -39,9 +47,30 @@ sources:
 프로그램 담당(`src/pos`, [POS authentication](/api/pos-auth.md) · [POS order settings](/api/pos-order-settings.md))이다.
 2026-12-22 에 범위를 잘못 알고 걷어 낸 코드를 되살렸고, 매장 PC 표 · 연결 끊김 처리는 되살리지 않았다.[^store-orders-migration]
 
+# 경로
+
+| 경로 | 하는 일 |
+|---|---|
+| `GET /pickup/pos/active-orders` | 처리할 주문(`listActive`) — 다시 연결 · 다시 시작 · 30초 조회 |
+| `POST /pickup/pos/orders/{orderId}/accept` · `ready` · `pickup` · `undo-pickup` | 접수 · 제조완료 · 픽업완료 · 완료 취소 — 본문 없음, 200 |
+| `POST /pickup/pos/orders/{orderId}/reject` · `cancel` | 점포 거부 · 점포 취소 `{ reason }` — 200 |
+| `POST /pickup/pos/orders/{orderId}/remakes` | 재제조 `{ reason, faultType, items: [{ orderItemId, quantity }] }` — 201 |
+
+- 매장 프로그램 토큰(`@UserTypes('store')`)만 받고, 점포는 토큰의 점포다. 다른 점포의 주문은 404 `ORDER_NOT_FOUND`.[^store-orders-controller]
+  [POS order settings](/api/pos-order-settings.md) 와 같이 `PosExceptionFilter` 를 걸고, 응답 시각은 모두 한국 시각 `+09:00` · 밀리초다(`toKstIso`)
+  — 매장 프로그램 담당의 주문내역 상세와 같은 모양이어야 해서 `toStoreOrder` 가 그렇게 쓴다.
+- 처리할 주문은 `/pickup/pos/orders/active` 가 아니라 `/pickup/pos/active-orders` 다. 주문내역 목록 · 상세(`/pickup/pos/orders`,
+  `/pickup/pos/orders/{orderId}`)는 매장 프로그램 담당의 경로라, `active` 가 주문 번호 자리에 잡히지 않게 나눴다.
+- 거절(409)은 `code` 와 지금 주문 `order` 를 준다 — 매장 프로그램은 그것으로 화면을 맞춘다(`StoreOrderErrorResponseDto`). 같은 키를
+  처리 중인 409 `IDEMPOTENCY_KEY_IN_USE` 에는 `order` 가 없다 — 잠시 뒤 같은 키로 다시 보낸다.
+- 상태 변경은 헤더 `Idempotency-Key`(UUID)가 꼭 있어야 한다 — 없거나 UUID 가 아니면 400 `IDEMPOTENCY_KEY_REQUIRED`.
+- 요청 검사(400): 사유는 앞뒤 공백을 떼고 코드 포인트로 1~50자(DB CHECK `char_length` 와 같게 — `MaxLength` 는 「❤️」를 한 글자로 센다),
+  제어 문자 · 줄 구분 문자 없음. 재제조 메뉴 줄은 1~20개, 같은 줄 두 번 금지, 수량 1~20. 그 줄의
+  수량을 넘는지 · 그 주문의 줄인지는 서비스가 본다.[^store-order-request-dto]
+
 # 지금 있는 것
 
-서비스까지다. 응답 모양 · 거절 코드는 12월 11일 매장 주문 API 초안(git 기록 `6f49e772^1:docs/plans/2026-12-11-store-order-api-draft.yaml`)을
+응답 모양 · 거절 코드는 12월 11일 매장 주문 API 초안(git 기록 `6f49e772^1:docs/plans/2026-12-11-store-order-api-draft.yaml`)을
 따른다. 취소 · 거부하면 환불도 함께 요청된다 — [Pickup cancellation and refunds](/api/pickup-refunds.md). 주문을 만드는 쪽은
 [Pickup order creation](/api/pickup-orders.md) 이다.
 
@@ -72,13 +101,13 @@ sources:
 
 # 아직 없는 것
 
-- 매장 프로그램 경로(`/pickup/pos/orders…`, 매장 로그인 토큰)와 요청 검사: 사유 1~50자(앞뒤 공백 제거) · 줄바꿈 없음, 키는 UUID(아니면
-  400), 주문 ID 가 2147483647 을 넘으면 404. 서비스는 검사하지 않는다.
 - SSE 전송 · 수신 확인, 고객 알림. SSE 를 만들 때 이벤트의 `status` 는 이벤트 행이 아니라 함께 보내는 `order.status`(`toStoreOrder`)를 쓴다 —
   행에는 DB 상태만 기록돼, 환불이 끝난 이벤트도 `STORE_CANCELED` 로 적혀 있다.
 - 30일이 지난 `pickup_store_requests` · `pickup_order_events` 삭제.
 
 [^store-orders-service]: StoreOrdersService — 처리할 주문 조회와 매장 요청 처리
+[^store-orders-controller]: StoreOrdersController — 매장 프로그램 경로
+[^store-order-request-dto]: 사유 · 재제조 요청 검사
 [^store-order-rules]: 받는 상태 · 기한 · 거절 코드
 [^auto-cancel-service]: AutoCancelService — 미접수 자동 취소
 [^unaccepted-streak]: 미접수 연속 횟수와 자동 OFF

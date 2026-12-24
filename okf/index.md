@@ -63,7 +63,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
 * [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니, 담기 · 합치기(20개 · 20줄 · 한 점포) · 고치기, 열 때 되돌아오지 않는 변경만 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인과 같은 트랜잭션에서 비우기, 7일 보관(pickup-cart-purge). 경로 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
-* [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) - 픽업오더 매장 쪽 주문 처리: 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조(중복 방지 키), 1분마다 미접수 자동 취소와 연속 2건 주문받기 OFF(updated_at 은 그대로). 경로 · SSE · 수신 확인은 아직 없다.
+* [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) - 픽업오더 매장 쪽 주문 처리: 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조(중복 방지 키), 1분마다 미접수 자동 취소와 연속 2건 주문받기 OFF(updated_at 은 그대로), 매장 프로그램 경로 /pickup/pos/active-orders · /pickup/pos/orders/{id}/accept 등(Idempotency-Key, 응답 시각 +09:00). SSE · 수신 확인은 아직 없다.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
 
 # Design
