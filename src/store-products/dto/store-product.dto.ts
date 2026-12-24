@@ -20,7 +20,7 @@ import { SALES_SERVICES, type SalesService } from '../../prices/price-rules';
 import { IsId } from '../../products/dto/product.dto';
 
 const DATE_MESSAGE = '날짜는 YYYY-MM-DD 로 보내 주세요.';
-/** 한 점포의 기간 상품 리스트 — 화면에서 손으로 넣는 줄이라 넉넉히 둔다 */
+/** 한 점포의 기간 상품 리스트 — 화면에서 손으로 넣는 줄이라 넉넉히 설정한다 */
 export const PERIOD_MAX = 200;
 /** 판매 설정 한 번에 보내는 줄 — 상품 줄과 옵션 줄을 합쳐 */
 export const SETTINGS_MAX = 1_000;
@@ -47,7 +47,7 @@ export class ScheduleInputDto {
   @IsDateOnly(DATE_MESSAGE)
   endDate?: string;
 
-  /** 일반 가격 리스트 — 비우면 표준가격. 표준 상품 리스트에는 고를 수 없다 */
+  /** 일반 가격 리스트 — 비우면 표준가격. 표준 상품 리스트에는 선택할 수 없다 */
   @IsOptional()
   @IsId()
   @ApiProperty({ type: Number, nullable: true, required: false })
@@ -121,7 +121,7 @@ export class StoreProductSettingInputDto {
   @IsBoolean()
   isSoldOut?: boolean;
 
-  /** 바꿀 채널만 — 빠진 채널은 그대로(처음이면 판매) */
+  /** 바꿀 채널만 — 보내지 않은 채널은 그대로(처음이면 판매) */
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(SALES_SERVICES.length)
@@ -167,7 +167,7 @@ export class SaveStoreCategoriesDto {
   @IsBoolean()
   isCategoryUsed?: boolean;
 
-  /** 바꿀 분류만 — 빠진 분류는 그대로(처음이면 사용) */
+  /** 바꿀 분류만 — 보내지 않은 분류는 그대로(처음이면 사용) */
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(CATEGORY_SETTINGS_MAX)
@@ -179,7 +179,7 @@ export class SaveStoreCategoriesDto {
   categories?: StoreCategoryInputDto[];
 }
 
-/** 점포 적용을 다른 점포에 복사 — 점포 적용은 늘(적용 시작일부터), 카테고리 분류 사용 · 판매 상태 · 품절은 고를 때만 */
+/** 점포 적용을 다른 점포에 복사 — 점포 적용은 늘(적용 시작일부터), 카테고리 분류 사용 · 판매 상태 · 품절은 선택할 때만 */
 export class CopyStoreApplyDto {
   /** 대상 점포 — 관리 범위 안 · 같은 BP · 본사 · 폐점 · 원본이 아닌 점포. 아니면(중복 포함) 400 */
   @IsArray()

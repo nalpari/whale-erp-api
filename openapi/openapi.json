@@ -53900,7 +53900,7 @@
           "generalPriceListId": {
             "type": "number",
             "nullable": true,
-            "description": "일반 가격 리스트 — 비우면 표준가격. 표준 상품 리스트에는 고를 수 없다"
+            "description": "일반 가격 리스트 — 비우면 표준가격. 표준 상품 리스트에는 선택할 수 없다"
           },
           "promotionPriceListId": {
             "type": "number",
@@ -53990,7 +53990,7 @@
           "promotionPriceListName": {
             "type": "string",
             "nullable": true,
-            "description": "줄에 고른 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다"
+            "description": "줄에 선택한 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다"
           },
           "isPromotionPriceListDeleted": {
             "type": "boolean"
@@ -54278,7 +54278,7 @@
             "description": "품절 — 빼면 그대로(처음이면 false)"
           },
           "services": {
-            "description": "바꿀 채널만 — 빠진 채널은 그대로(처음이면 판매)",
+            "description": "바꿀 채널만 — 보내지 않은 채널은 그대로(처음이면 판매)",
             "uniqueItems": true,
             "type": "array",
             "items": {
@@ -54416,7 +54416,7 @@
             "description": "상품 리스트 단위 「카테고리 사용」 — 표준 상품 리스트에는 없다(400)"
           },
           "categories": {
-            "description": "바꿀 분류만 — 빠진 분류는 그대로(처음이면 사용)",
+            "description": "바꿀 분류만 — 보내지 않은 분류는 그대로(처음이면 사용)",
             "uniqueItems": true,
             "type": "array",
             "items": {

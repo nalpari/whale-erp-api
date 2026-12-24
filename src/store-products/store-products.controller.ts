@@ -52,7 +52,7 @@ import {
 
 /**
  * 점포별 상품 리스트 · 가격 리스트 적용과 점포의 상품 설정. 관리자 웹 기초정보관리 「점포 상품 관리」(`/store-products`)가 쓴다.
- * `:storeId` 보다 구체적인 경로(`stores` 등)는 그 위에 둔다 — Nest 는 선언 순서로 맞춘다.
+ * `:storeId` 보다 구체적인 경로(`stores` 등)는 그 위에 선언한다 — Nest 는 선언 순서로 맞춘다.
  */
 @ApiBearerAuth()
 @ApiForbiddenResponse({

@@ -176,7 +176,7 @@ export class StoreProductPriceScheduleDto {
   generalPriceListName: string | null;
   /** 그 뒤 삭제된 가격 리스트인가 — 지난 기준일에만 true 일 수 있다 */
   isGeneralPriceListDeleted: boolean;
-  /** 줄에 고른 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다 */
+  /** 줄에 선택한 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다 */
   promotionPriceListName: string | null;
   isPromotionPriceListDeleted: boolean;
 }
