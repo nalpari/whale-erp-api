@@ -4,7 +4,7 @@ title: Prices
 description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 쓰는 점포가 없을 때만 되고, 지움 표시와 함께 점포에 저장된 선택을 해제한다.
 tags: [admin, base-info, prices, promotions, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:00:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
@@ -13,7 +13,7 @@ sources:
   - id: prices-service
     resource: ../../src/prices/prices.service.ts
     title: PricesService — 목록 · 선택칸 · 가격 표 · 상세 · 등록 · 가격 저장 · 기간 · 삭제
-    last_modified: 2026-12-24T01:40:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: price-histories-service
     resource: ../../src/prices/price-histories.service.ts
     title: PriceHistoriesService — 가격 변경 이력 조회
@@ -95,8 +95,11 @@ Three tabs, one menu, `/prices`. The BP is the target BP of `X-Bp-Code-Id`; a pl
   no period and always counts, and so does a schedule history row changed today whose period has not ended (`created_at` ≥ today's
 KST start — it may have priced an order earlier today, and a copy 「내일부터」 leaves today on it; 2026-12-24). While there are any, `DELETE` answers 409 `{ code: 'LIST_IN_USE_BY_STORES', message, stores }`, and the
   detail carries them as `inUseStores` (unlike `stores`, which lists every store that ever chose it, closed ones included).
-- **Deleting clears what points at the list** — the choice left on the remaining lines (closed stores, ended periods), and other 프로모션's 기준가격 (their
+- **Deleting clears what points at the list** — the choice left on the base and running lines that the in-use check does not see
+  (closed or deleted stores; replaced with history, [store products](/api/store-products.md)), and other 프로모션's 기준가격 (their
   `updatedAt` moves). The foreign keys cannot see a logical delete, so without this the deleted prices would go on applying.
+  **Ended period lines keep the deleted list** (user decision 2026-12-24) — they are the record of past days, and 점포 상품 관리
+  shows them with 「(삭제)」.
   Lines and history stay. Taking a product out of the 상품 리스트 later writes no history for a deleted list.
 - **Changes are kept for developers, not shown** (2026-12-24 user decision). Besides `price_change_histories`, a 가격 리스트's
   등록 (every non-empty field), 삭제 (one event row) and changes of 기간 · 기준가격 go to `price_list_histories`, one row per changed field —

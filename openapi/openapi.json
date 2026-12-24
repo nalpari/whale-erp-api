@@ -53415,6 +53415,10 @@
           "productListName": {
             "type": "string"
           },
+          "isProductListDeleted": {
+            "type": "boolean",
+            "description": "상품 리스트가 삭제됐는가 — 끝난 기간 줄에서만 true 다. 화면은 이름 뒤에 「(삭제)」"
+          },
           "isStandard": {
             "type": "boolean"
           },
@@ -53435,6 +53439,10 @@
             "type": "string",
             "nullable": true
           },
+          "isGeneralPriceListDeleted": {
+            "type": "boolean",
+            "description": "일반 가격 리스트가 삭제됐는가 — 없으면 false"
+          },
           "promotionPriceListId": {
             "type": "number",
             "nullable": true
@@ -53442,6 +53450,10 @@
           "promotionPriceListName": {
             "type": "string",
             "nullable": true
+          },
+          "isPromotionPriceListDeleted": {
+            "type": "boolean",
+            "description": "프로모션 가격 리스트가 삭제됐는가 — 없으면 false"
           }
         },
         "required": [
@@ -53449,13 +53461,16 @@
           "productListScheduleId",
           "productListId",
           "productListName",
+          "isProductListDeleted",
           "isStandard",
           "startDate",
           "endDate",
           "generalPriceListId",
           "generalPriceListName",
+          "isGeneralPriceListDeleted",
           "promotionPriceListId",
-          "promotionPriceListName"
+          "promotionPriceListName",
+          "isPromotionPriceListDeleted"
         ]
       },
       "BaseHistoryDto": {
@@ -53466,6 +53481,10 @@
           },
           "productListName": {
             "type": "string"
+          },
+          "isProductListDeleted": {
+            "type": "boolean",
+            "description": "상품 리스트가 삭제됐는가 — 화면은 이름 뒤에 「(삭제)」"
           },
           "startDate": {
             "type": "string",
@@ -53480,18 +53499,27 @@
             "type": "string",
             "nullable": true
           },
+          "isGeneralPriceListDeleted": {
+            "type": "boolean"
+          },
           "promotionPriceListName": {
             "type": "string",
             "nullable": true
+          },
+          "isPromotionPriceListDeleted": {
+            "type": "boolean"
           }
         },
         "required": [
           "productListId",
           "productListName",
+          "isProductListDeleted",
           "startDate",
           "endDate",
           "generalPriceListName",
-          "promotionPriceListName"
+          "isGeneralPriceListDeleted",
+          "promotionPriceListName",
+          "isPromotionPriceListDeleted"
         ]
       },
       "ApplyGeneralPriceListDto": {
@@ -53719,10 +53747,17 @@
             "nullable": true,
             "description": "null 이면 표준가격"
           },
+          "isGeneralPriceListDeleted": {
+            "type": "boolean",
+            "description": "그 뒤 삭제된 가격 리스트인가 — 지난 기준일에만 true 일 수 있다"
+          },
           "promotionPriceListName": {
             "type": "string",
             "nullable": true,
             "description": "줄에 고른 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다"
+          },
+          "isPromotionPriceListDeleted": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -53730,7 +53765,9 @@
           "startDate",
           "endDate",
           "generalPriceListName",
-          "promotionPriceListName"
+          "isGeneralPriceListDeleted",
+          "promotionPriceListName",
+          "isPromotionPriceListDeleted"
         ]
       },
       "StoreProductHiddenReason": {
@@ -54020,6 +54057,10 @@
       "SaveStoreProductSettingsDto": {
         "type": "object",
         "properties": {
+          "productListId": {
+            "type": "number",
+            "description": "표준 상품 리스트이거나 이 점포에 매핑된, 삭제되지 않은 리스트"
+          },
           "items": {
             "minItems": 1,
             "type": "array",
@@ -54029,6 +54070,7 @@
           }
         },
         "required": [
+          "productListId",
           "items"
         ]
       },

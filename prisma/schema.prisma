@@ -4765,6 +4765,7 @@ model ProductList {
   storeProductLists    StoreProductList[]    @relation("StoreProductListsProductList")
   productListSchedules ProductListSchedule[] @relation("ProductListSchedulesProductList")
   productListScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesProductList")
+  storeProductSettings StoreProductSetting[] @relation("StoreProductSettingsProductList")
 
   @@index([bpCodeId], map: "product_lists_bp_code_id_idx")
   @@map("product_lists")
@@ -5220,13 +5221,15 @@ model ProductListScheduleHistory {
   @@map("product_list_schedule_histories")
 }
 
-/// 점포 상품 설정 — 점포가 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.
-/// SQL 에만 있는 것: 고유 인덱스 store_product_settings_store_product_option_key, 외래키 updated_by.
+/// 점포 상품 설정 — 점포가 상품 리스트 · 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.
+/// SQL 에만 있는 것: 고유 인덱스 store_product_settings_store_list_product_option_key(NULLS NOT DISTINCT), 외래키 updated_by.
 model StoreProductSetting {
   /// 점포 상품 설정 ID
   storeProductSettingId Int      @id @default(autoincrement()) @map("store_product_setting_id")
   /// 점포 — stores FK
   storeId               Int      @map("store_id")
+  /// 상품 리스트 — product_lists FK(표준 상품 리스트 포함). 같은 상품도 리스트마다 따로 정한다
+  productListId         Int      @map("product_list_id")
   /// 단위 상품 — products FK
   productId             Int      @map("product_id")
   /// 옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사). 옵션 상품 id(option_product_id)가 아니다
@@ -5239,11 +5242,13 @@ model StoreProductSetting {
   updatedBy             Int      @map("updated_by")
 
   store         Store          @relation("StoreProductSettingsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_store_id_fkey")
+  productList   ProductList    @relation("StoreProductSettingsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_list_id_fkey")
   product       Product        @relation("StoreProductSettingsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_id_fkey")
   productOption ProductOption? @relation("StoreProductSettingsProductOption", fields: [productOptionId], references: [productOptionId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_option_id_fkey")
 
   storeProductServiceSettings StoreProductServiceSetting[] @relation("StoreProductServiceSettingsStoreProductSetting")
 
+  @@index([productListId], map: "store_product_settings_product_list_id_idx")
   @@index([productId], map: "store_product_settings_product_id_idx")
   @@index([productOptionId], map: "store_product_settings_product_option_id_idx")
   @@map("store_product_settings")

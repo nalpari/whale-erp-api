@@ -133,8 +133,12 @@ export class StoreProductSettingInputDto {
   services?: StoreProductServiceInputDto[];
 }
 
-/** 품절 · 판매 채널 저장 */
+/** 품절 · 판매 채널 저장 — 상품 리스트 하나의 줄들. 같은 상품도 리스트마다 따로 정한다 */
 export class SaveStoreProductSettingsDto {
+  /** 표준 상품 리스트이거나 이 점포에 매핑된, 삭제되지 않은 리스트 */
+  @IsId()
+  productListId: number;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(SETTINGS_MAX)

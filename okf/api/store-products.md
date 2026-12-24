@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:00:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-24T06:00:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -21,7 +21,7 @@ sources:
   - id: schedule-history
     resource: ../../src/store-products/schedule-history.ts
     title: 상품 리스트 일정 변경 이력 — 바뀐 줄만 교체(replaceSchedules), 시각 T 에 적용 중이던 줄(storeSchedules · appliedAt · scheduleOnDate), 지난 기본 구간(baseSpans)
-    last_modified: 2026-12-24T06:00:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: schedule-history-migration
     resource: ../../prisma/migrations/20261224152155_team1_product_list_schedule_histories/migration.sql
     title: product_list_schedule_histories 표
@@ -29,7 +29,7 @@ sources:
   - id: store-product-rows
     resource: ../../src/store-products/store-product-rows.ts
     title: 상품 줄 만들기와 본사 사용 분류 판정(isHqLiveCategory)
-    last_modified: 2026-12-18T09:00:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: store-visibility
     resource: ../../src/base-info/store-visibility.ts
     title: 점포 노출 판정과 숨김 사유(픽업과 함께 씀)
@@ -37,7 +37,7 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-23T08:30:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 여덟과 메뉴 권한
@@ -64,7 +64,7 @@ menu. Rules marked "가맹 역할도 된다" below apply once that is done.
 | `GET /store-products/:storeId` | read | scope | 점포 적용 — the base (DEFAULT) row, period rows by start date, `baseHistories` (earlier bases by end date, below), and `choices` (standard first, then mapped active lists by name), `updatedAt` |
 | `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store or a stale `updatedAt` |
 | `GET /store-products/:storeId/products?productListId=&priceDate=` | read | scope | that list's products with price on 가격 기준일 (below), visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
-| `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | sold-out and per-channel on-sale, up to 1,000 lines; 409 for 폐점 |
+| `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | `{ productListId, items }` — sold-out and per-channel on-sale of one 상품 리스트, up to 1,000 lines; 409 for 폐점 |
 | `GET /store-products/:storeId/categories?productListId=` | read | scope | the list's category tree (standard → 표준 카테고리) and this store's use |
 | `PUT /store-products/:storeId/categories` | update | 가맹 역할도 된다 | category use and the list-level 「카테고리 사용」 |
 | `POST /store-products/:storeId/copy` | update | BP roles | copy 점포 적용 (and optionally categories · sales) to up to 50 stores; **200**, not 201 |
@@ -97,6 +97,8 @@ One list can be scheduled in several periods with different price lists, so the 
   **today**: a future `priceDate` can return a `SCHEDULED` promotion. `priceSchedule.promotionPriceListName` is the row's
   choice and stays even outside the promotion's period.
 - Sold-out, channels, visibility and options do not depend on the date. The categories route takes no `priceDate` (400).
+- Sold-out and channels are the chosen list's own (below). A deleted list is 400 here, even on a store whose ended periods still
+  name it.
 - Only the saved 점포 적용 counts, not an unsaved draft on the screen.
 - **The day's rows are the ones in force when that day ended** (KST 23:59:59.999, history included — below). The day is settled
   first — `priceDate`, or the default above from the current rows — and then the period covering it, else the base, is picked from
@@ -136,7 +138,14 @@ it is, every other saved row goes to the history and is deleted, and the new row
 
 Both batch their writes so the query count does not grow with the lines.
 
-**Sales settings:**
+**Sales settings are per 상품 리스트** (`store_product_settings.product_list_id`, user decision 2026-12-24): the same product — and
+its option lines — can be sold out in one list and on sale in another. The request names one `productListId`:
+- it must be the standard list or one mapped to the store, not deleted (400 「이 점포에서 쓸 수 없는 상품 리스트입니다.」), and every
+  product must be in it (400 「이 상품 리스트의 상품이 아닙니다.」; the standard list takes any BP product);
+- removing a list from a store (적용 점포) keeps that store's settings of the list — they come back if it is mapped again;
+- deleting a product or an option deletes its settings in every list, as before. There is no history of sold-out or channel changes.
+
+Writes:
 - read the existing settings once and match them in memory;
 - `createManyAndReturn` for the missing rows;
 - `updateMany` once per sold-out value;
@@ -176,11 +185,12 @@ Both batch their writes so the query count does not grow with the lines.
   - a category with no source row loses its target row, which means "used".
   - The standard category is always overwritten, even on a target whose base is not standard. Those settings are only
     read once the standard list is applied, so this shows nowhere today.
-- `includeSales`:
-  - **every** sales setting of the targets is deleted first;
-  - then only the source settings of products in the lists the target will use after the copy are recreated: the copied
-    rows' lists, or every BP product when the standard list is among them (user decision 2026-12-18; the first version copied all of them).
-  - A product the target does not get back is therefore 판매 · 품절 아님 there.
+- `includeSales` copies per list (user decision 2026-12-24):
+  - for each target, the lists are the standard list and the lists mapped to that target;
+  - the target's settings of those lists are deleted, then the source's settings of the same lists are recreated with their channels;
+  - a source list not mapped to the target is not copied, and the target's settings of lists not mapped to it (kept after an
+    unmapping) are left alone.
+  - A product the target does not get back in a copied list is therefore 판매 · 품절 아님 there.
 
 # Schedule history (`product_list_schedule_histories`)
 
@@ -209,9 +219,16 @@ is changed or removed is written to `product_list_schedule_histories` with the t
     `null` (`baseSpans`). The shape is unchanged;
   - the price-list 쓰는 점포 check: a history row changed today (`created_at` ≥ today's KST start, the copy-from-tomorrow row
     included) whose period has not ended may have priced an order today, so it counts ([prices](/api/prices.md)).
-- Deleting a price list or product list does not touch the history (it is a record), so a history row can name a deleted list. The
-  products route ignores a deleted price list as it does for current rows. Those two deletes still update or delete schedule rows in
-  place (clearing a price list, resetting a base to standard), which this history does not see.
+- **Deleted lists stay on past rows** (user decision 2026-12-24). Deleting a price list or product list, and taking a store out of
+  a list's 적용 점포, never touch an ended period row (end before today, KST) or a history row — they keep pointing at the deleted
+  list. The rows those deletes still change (a closed or deleted store's base or running period; a store taken out of the list) go
+  through `rewriteSchedules`, so they are replaced with history like a save. Reads join the lists whether deleted or not:
+  `ScheduleRowDto` and `BaseHistoryDto` carry `isProductListDeleted`, `isGeneralPriceListDeleted` and `isPromotionPriceListDeleted`
+  (false when there is no list), and the products route's `priceSchedule` carries the two price-list flags. A price list deleted
+  later still prices the past day it was used on. The screen adds 「(삭제)」 after the name.
+- Choices leave deleted lists out: `choices` (and its price lists), the product tab's list selector (the screen builds it from
+  `base` and `periods`, dropping rows with `isProductListDeleted`), and the lists a copy can carry (only rows from `applyFrom` on are
+  copied).
 
 ## Limits that are guesses
 

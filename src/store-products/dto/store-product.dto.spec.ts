@@ -38,8 +38,15 @@ describe('SaveStoreProductSettingsDto', () => {
 
   it('옵션 · 품절 · 채널은 빼도 된다', () => {
     expect(
-      errorsOf({ items: [{ productId: 1, productOptionId: null }] }),
+      errorsOf({
+        productListId: 6,
+        items: [{ productId: 1, productOptionId: null }],
+      }),
     ).toEqual([]);
+  });
+
+  it('상품 리스트는 꼭 보낸다', () => {
+    expect(errorsOf({ items: [{ productId: 1 }] })).not.toEqual([]);
   });
 });
 

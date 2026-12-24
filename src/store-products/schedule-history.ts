@@ -101,6 +101,63 @@ export async function replaceSchedules(
   if (adds.length) await tx.productListSchedule.createMany({ data: adds });
 }
 
+const valueOf = (r: ScheduleValue): ScheduleValue => ({
+  listRole: r.listRole,
+  productListId: r.productListId,
+  generalPriceListId: r.generalPriceListId,
+  promotionPriceListId: r.promotionPriceListId,
+  startDate: r.startDate,
+  endDate: r.endDate,
+});
+
+/**
+ * where 에 걸린 줄이 있는 점포들의 점포 적용 줄을 fix 로 고친다 — null 이면 지우고, 값이면 그 값으로(바뀐 줄만 교체, 이력 등록).
+ * 끝난 기간 줄(종료일이 오늘 한국 날짜 전)은 지난 기록이라 그대로 둔다 — 삭제된 리스트 · 가격 리스트를 가리켜도 유지한다.
+ * shortcut: 아직 적용되지 않은 줄(익일부터 복사)을 고치면 고친 줄이 지금부터 적용된다 — 그런 줄은 막기 조건으로 생기지 않는다고 본다.
+ */
+export async function rewriteSchedules(
+  tx: Prisma.TransactionClient,
+  where: Prisma.ProductListScheduleWhereInput,
+  fix: (row: SavedScheduleRow) => ScheduleValue | null,
+  by: number,
+): Promise<void> {
+  const today = kstToday();
+  const isEnded = (r: ScheduleValue) =>
+    r.listRole === 'PERIOD' && r.endDate! < today;
+  const hit = await tx.productListSchedule.findMany({
+    where: {
+      AND: [
+        where,
+        { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
+      ],
+    },
+    select: { storeId: true },
+    distinct: ['storeId'],
+  });
+  if (!hit.length) return;
+  const storeIds = hit.map((r) => r.storeId);
+  const saved = await tx.productListSchedule.findMany({
+    where: { storeId: { in: storeIds } },
+    select: { ...SAVED_SCHEDULE_SELECT, storeId: true },
+  });
+  await replaceSchedules(
+    tx,
+    storeIds.map((storeId) => {
+      const rows = saved.filter((r) => r.storeId === storeId);
+      return {
+        storeId,
+        saved: rows,
+        next: rows.flatMap((r) => {
+          const next = isEnded(r) ? r : fix(r);
+          return next ? [valueOf(next)] : [];
+        }),
+      };
+    }),
+    new Date(),
+    by,
+  );
+}
+
 /** 줄을 고를 때 쓰는 모양 — 적용 시작(appliedAt)이 늦은 줄이 이긴다 */
 export type TimedSchedule = {
   productListScheduleId: number;

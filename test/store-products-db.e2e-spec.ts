@@ -41,6 +41,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
   let americano: number;
   let latte: number;
   let summer: number;
+  let standardId: number;
   let standardCategory: number;
   const accountIds: number[] = [];
   const bpIds: number[] = [];
@@ -73,7 +74,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     return (res.body as AdminLoginResponseDto).accessToken;
   };
   const call = (
-    method: 'get' | 'post' | 'put',
+    method: 'get' | 'post' | 'put' | 'delete',
     path: string,
     body?: object,
     token = bm,
@@ -109,8 +110,9 @@ describe('점포 상품 관리 (e2e, DB)', () => {
   const settingsOf = (storeId: number) =>
     prisma.storeProductSetting.findMany({
       where: { storeId },
-      orderBy: { productId: 'asc' },
+      orderBy: [{ productListId: 'asc' }, { productId: 'asc' }],
       select: {
+        productListId: true,
         productId: true,
         isSoldOut: true,
         storeProductServiceSettings: {
@@ -165,6 +167,9 @@ describe('점포 상품 관리 (e2e, DB)', () => {
         createdBy: by,
       })),
     });
+    ({ productListId: standardId } = await prisma.productList.findFirstOrThrow({
+      where: { bpCodeId, isStandard: true },
+    }));
     const standardList = await prisma.categoryList.findFirstOrThrow({
       where: { bpCodeId, isStandard: true },
     });
@@ -222,31 +227,62 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       periods: [],
       updatedAt,
     }).expect(200);
-    await call('put', `/store-products/${source}/settings`, {
-      items: [
-        { productId: americano, isSoldOut: true },
-        {
-          productId: latte,
-          services: [{ serviceCode: 'POS', isOnSale: false }],
-        },
-      ],
-    }).expect(204);
+    const settings = (productListId: number, items: object[]) =>
+      call('put', `/store-products/${source}/settings`, {
+        productListId,
+        items,
+      });
+    // 같은 라떼도 리스트마다 따로 — 표준에서는 품절, 여름에서는 POS 판매 중지
+    await settings(standardId, [
+      { productId: americano, isSoldOut: true },
+      { productId: latte, isSoldOut: true },
+    ]).expect(204);
+    await settings(summer, [
+      { productId: latte, services: [{ serviceCode: 'POS', isOnSale: false }] },
+    ]).expect(204);
     // 두 번째 저장은 있는 행을 고친다(createMany 로 다시 넣지 않는다)
-    await call('put', `/store-products/${source}/settings`, {
-      items: [{ productId: americano, isSoldOut: false }],
-    }).expect(204);
+    await settings(standardId, [
+      { productId: americano, isSoldOut: false },
+    ]).expect(204);
+    // 여름에 없는 상품 · 이 점포에 매핑되지 않은 리스트는 400
+    await settings(summer, [{ productId: americano }]).expect(400);
+    await call('put', `/store-products/${unmapped}/settings`, {
+      productListId: summer,
+      items: [{ productId: latte }],
+    }).expect(400);
     expect(await settingsOf(source)).toEqual([
       {
+        productListId: standardId,
         productId: americano,
         isSoldOut: false,
         storeProductServiceSettings: [],
       },
       {
+        productListId: standardId,
+        productId: latte,
+        isSoldOut: true,
+        storeProductServiceSettings: [],
+      },
+      {
+        productListId: summer,
         productId: latte,
         isSoldOut: false,
         storeProductServiceSettings: [{ serviceCode: 'POS', isOnSale: false }],
       },
     ]);
+    // 상품 탭은 고른 리스트의 설정만 — 여름의 라떼는 품절 아님
+    const rowsOf = async (productListId: number) =>
+      (
+        (
+          await call(
+            'get',
+            `/store-products/${source}/products?productListId=${productListId}`,
+          ).expect(200)
+        ).body as StoreProductRowsResponseDto
+      ).items;
+    expect(
+      (await rowsOf(summer)).map((i) => [i.productId, i.isSoldOut]),
+    ).toEqual([[latte, false]]);
     expect(
       await prisma.storeCategorySetting.findMany({
         where: { storeId: source },
@@ -312,11 +348,22 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     ).expect(409);
   });
 
-  it('복사 — 매핑점은 ALL, 안매핑점은 표준으로 바뀌어 PARTIAL, 판매 · 분류 설정을 덮는다', async () => {
-    // 대상에만 있던 설정은 지워진다
+  it('복사 — 매핑점은 ALL, 안매핑점은 표준으로 바뀌어 PARTIAL, 판매 · 분류 설정을 리스트별로 덮는다', async () => {
+    // 대상에만 있던 표준 설정은 원본 값으로 바뀐다
     await call('put', `/store-products/${unmapped}/settings`, {
+      productListId: standardId,
       items: [{ productId: americano, isSoldOut: true }],
     }).expect(204);
+    // 대상에 매핑되지 않은 리스트(여름)의 설정 — 매핑을 뺀 뒤 남은 값이라 복사가 건드리지 않는다
+    await prisma.storeProductSetting.create({
+      data: {
+        storeId: unmapped,
+        productListId: summer,
+        productId: latte,
+        isSoldOut: true,
+        updatedBy: by,
+      },
+    });
     const { updatedAt } = await applyOf(source);
     const res = await call('post', `/store-products/${source}/copy`, {
       targetStoreIds: [mapped, unmapped],
@@ -348,16 +395,19 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     expect(unmappedApply.base.productListId).not.toBe(summer);
     expect(unmappedApply.updatedAt).not.toBeNull();
 
-    // 매핑점에는 여름(라떼)만 적용 — 아메리카노 설정은 옮기지 않는다
-    expect(await settingsOf(mapped)).toEqual([
+    // 매핑점은 표준 · 여름 모두 매핑 — 원본 설정을 리스트별로 모두 받는다
+    const sourceSettings = await settingsOf(source);
+    expect(await settingsOf(mapped)).toEqual(sourceSettings);
+    // 안매핑점은 표준 것만 받는다. 매핑되지 않은 여름의 설정은 그대로 유지된다
+    expect(await settingsOf(unmapped)).toEqual([
+      ...sourceSettings.filter((x) => x.productListId === standardId),
       {
+        productListId: summer,
         productId: latte,
-        isSoldOut: false,
-        storeProductServiceSettings: [{ serviceCode: 'POS', isOnSale: false }],
+        isSoldOut: true,
+        storeProductServiceSettings: [],
       },
     ]);
-    // 안매핑점은 표준이 적용돼 원본 설정을 모두 받는다(대상에만 있던 품절은 원본 값으로)
-    expect(await settingsOf(unmapped)).toEqual(await settingsOf(source));
 
     for (const storeId of [mapped, unmapped])
       expect(
@@ -572,5 +622,76 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     ).body as StoreProductRowsResponseDto;
     expect(today.priceDate).toBe(day(0));
     expect(today.priceSchedule).toBeNull();
+  });
+
+  it('삭제된 리스트의 끝난 기간 줄은 그대로 보이고(삭제 표시), 선택지 · 상품 탭에서는 빠진다', async () => {
+    const store = await addStore('삭제점');
+    const { productListId: autumn } = await prisma.productList.create({
+      data: { bpCodeId, name: '가을', isActive: true, createdBy: by },
+    });
+    await prisma.productListItem.create({
+      data: { productListId: autumn, productId: latte, createdBy: by },
+    });
+    await prisma.storeProductList.create({
+      data: { storeId: store, productListId: autumn, createdBy: by },
+    });
+    const { priceListId: autumnPrice } = await prisma.priceList.create({
+      data: {
+        bpCodeId,
+        productListId: autumn,
+        priceListType: 'GENERAL',
+        name: '가을가',
+        createdBy: by,
+        updatedBy: by,
+      },
+    });
+    // 지난 날짜는 화면으로 넣을 수 없어 직접 — 끝난 기간 줄
+    await prisma.productListSchedule.create({
+      data: {
+        storeId: store,
+        listRole: 'PERIOD',
+        productListId: autumn,
+        generalPriceListId: autumnPrice,
+        startDate: new Date(`${day(-20)}T00:00:00.000Z`),
+        endDate: new Date(`${day(-10)}T00:00:00.000Z`),
+        createdAt: new Date(`${day(-30)}T00:00:00.000Z`),
+        createdBy: by,
+        updatedBy: by,
+      },
+    });
+    // 적용 점포에서 빼고 지운다 — 끝난 기간 줄은 정리에서 제외된다
+    const { updatedAt } = await prisma.productList.findUniqueOrThrow({
+      where: { productListId: autumn },
+    });
+    await call('put', `/products/lists/${autumn}/stores`, {
+      storeIds: [],
+      updatedAt: updatedAt.toISOString(),
+    }).expect(200);
+    await call('delete', `/products/lists/${autumn}`).expect(204);
+
+    const apply = await applyOf(store);
+    expect(apply.periods).toEqual([
+      expect.objectContaining({
+        productListId: autumn,
+        productListName: '가을',
+        isProductListDeleted: true,
+        startDate: day(-20),
+        endDate: day(-10),
+        generalPriceListId: autumnPrice,
+        generalPriceListName: '가을가',
+        isGeneralPriceListDeleted: true,
+      }),
+    ]);
+    expect(apply.choices.map((c) => c.productListId)).not.toContain(autumn);
+    await call(
+      'get',
+      `/store-products/${store}/products?productListId=${autumn}`,
+    ).expect(400);
+    // 끝난 기간 줄은 이력 없이 그대로
+    expect(
+      await prisma.productListScheduleHistory.count({
+        where: { storeId: store, productListId: autumn },
+      }),
+    ).toBe(0);
   });
 });

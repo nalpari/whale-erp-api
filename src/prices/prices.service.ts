@@ -1,3 +1,4 @@
+import { rewriteSchedules } from '../store-products/schedule-history';
 import {
   BadRequestException,
   ConflictException,
@@ -461,14 +462,23 @@ export class PricesService {
         meta,
       );
       await recordPriceListsDeleted(tx, { priceListId }, meta);
-      await tx.productListSchedule.updateMany({
-        where: { generalPriceListId: priceListId },
-        data: { generalPriceListId: null, updatedBy },
-      });
-      await tx.productListSchedule.updateMany({
-        where: { promotionPriceListId: priceListId },
-        data: { promotionPriceListId: null, updatedBy },
-      });
+      // 끝난 기간 줄은 지난 기록이라 지운 가격 리스트를 그대로 가리킨다. 나머지(막기 밖의 폐점 · 삭제 점포 줄)만 비운다
+      const clear = (id: number | null) => (id === priceListId ? null : id);
+      await rewriteSchedules(
+        tx,
+        {
+          OR: [
+            { generalPriceListId: priceListId },
+            { promotionPriceListId: priceListId },
+          ],
+        },
+        (row) => ({
+          ...row,
+          generalPriceListId: clear(row.generalPriceListId),
+          promotionPriceListId: clear(row.promotionPriceListId),
+        }),
+        updatedBy,
+      );
       await tx.priceList.updateMany({
         where: { referencePriceListId: priceListId },
         data: { referencePriceListId: null, updatedBy },

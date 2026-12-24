@@ -3,6 +3,7 @@ import {
   baseSpans,
   dayEnd,
   replaceSchedules,
+  rewriteSchedules,
   scheduleOnDate,
   schedulePlan,
   type SavedScheduleRow,
@@ -252,5 +253,82 @@ describe('baseSpans', () => {
     expect(
       baseSpans([base(1, 10, '2026-12-01 09:00')], d('2026-12-24')),
     ).toEqual([]);
+  });
+});
+
+describe('rewriteSchedules', () => {
+  beforeEach(() => jest.useFakeTimers({ now: kst('2026-12-24 15:00') }));
+  afterEach(() => jest.useRealTimers());
+  const txOf = (hit: number[], saved: unknown[]) => ({
+    productListSchedule: {
+      findMany: jest
+        .fn()
+        .mockResolvedValueOnce(hit.map((storeId) => ({ storeId })))
+        .mockResolvedValueOnce(saved),
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+    },
+    productListScheduleHistory: { createMany: jest.fn() },
+  });
+
+  it('끝난 기간 줄은 삭제된 리스트를 가리켜도 그대로, 나머지는 바뀐 줄만 이력과 함께 교체한다', async () => {
+    const ended = {
+      ...period(2, 6, '2026-11-01', '2026-11-30', '2026-10-01 09:00'),
+      storeId: 3,
+    };
+    const running = {
+      ...period(3, 6, '2026-12-20', '2026-12-31', '2026-12-01 09:00'),
+      storeId: 3,
+    };
+    const def = { ...base(1, 6, '2026-10-01 09:00'), storeId: 3 };
+    const tx = txOf([3], [def, ended, running]);
+    await rewriteSchedules(
+      tx as never,
+      { productListId: 6 },
+      (row) =>
+        row.listRole === 'PERIOD' ? null : { ...row, productListId: 1 },
+      9,
+    );
+    // 끝나지 않은 줄(기본이거나 종료일 >= 오늘)이 있는 점포만 찾는다
+    expect(tx.productListSchedule.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: {
+          AND: [
+            { productListId: 6 },
+            {
+              OR: [
+                { listRole: 'DEFAULT' },
+                { endDate: { gte: d('2026-12-24') } },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
+      where: { productListScheduleId: { in: [1, 3] } },
+    });
+    const [[{ data: histories }]] = tx.productListScheduleHistory.createMany
+      .mock.calls as [[{ data: { productListScheduleId: number }[] }]];
+    expect(histories.map((h) => h.productListScheduleId)).toEqual([1, 3]);
+    const [[{ data: adds }]] = tx.productListSchedule.createMany.mock.calls as [
+      [{ data: Record<string, unknown>[] }],
+    ];
+    expect(adds).toEqual([
+      expect.objectContaining({
+        listRole: 'DEFAULT',
+        productListId: 1,
+        storeId: 3,
+      }),
+    ]);
+    expect(adds[0]).not.toHaveProperty('productListScheduleId');
+  });
+
+  it('끝나지 않은 줄이 없으면 아무것도 쓰지 않는다', async () => {
+    const tx = txOf([], []);
+    await rewriteSchedules(tx as never, { productListId: 6 }, () => null, 9);
+    expect(tx.productListSchedule.findMany).toHaveBeenCalledTimes(1);
+    expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
   });
 });

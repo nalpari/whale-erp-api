@@ -111,7 +111,7 @@ describe('StoreProductsController', () => {
   });
 
   it('상품 줄 · 판매 설정에 호출자 · BP · 경로 id · 쿼리 · 본문을 넘긴다', async () => {
-    const body = { items: [{ productId: 1 }] };
+    const body = { productListId: 6, items: [{ productId: 1 }] };
     await controller.products(user, bp, '15', {
       productListId: 6,
       priceDate: '2026-12-05',

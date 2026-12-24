@@ -22,6 +22,21 @@ import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { toTime } from '../src/stores/store-operation-info';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
 
+/** 점포의 기본 줄 상품 리스트 — 품절 · 판매 채널 설정은 상품 리스트별이다 */
+const appliedListOf = async (
+  prisma: {
+    productListSchedule: {
+      findFirstOrThrow: (a: object) => Promise<{ productListId: number }>;
+    };
+  },
+  storeId: number,
+) =>
+  (
+    await prisma.productListSchedule.findFirstOrThrow({
+      where: { storeId, listRole: 'DEFAULT' },
+    })
+  ).productListId;
+
 // 노출 조건 · 분류 순서 · 가격 순서는 1팀 표를 실제로 읽어야 증명된다. 토큰 없이 HTTP 로 부른다.
 describe('픽업 점포 화면 API (e2e, DB)', () => {
   let app: INestApplication<App>;
@@ -132,6 +147,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
   ) => {
     const { storeProductSettingId } = await prisma.storeProductSetting.create({
       data: {
+        productListId: await appliedListOf(prisma, storeId),
         storeId,
         productId,
         isSoldOut: data.isSoldOut,
@@ -978,7 +994,12 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       });
       const { storeProductSettingId } = await prisma.storeProductSetting.create(
         {
-          data: { storeId: second, productId: coffee, updatedBy: adminId },
+          data: {
+            productListId: await appliedListOf(prisma, second),
+            storeId: second,
+            productId: coffee,
+            updatedBy: adminId,
+          },
         },
       );
       await prisma.storeProductServiceSetting.create({
@@ -1158,7 +1179,12 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       for (const productId of [plain, upper]) {
         const { storeProductSettingId } =
           await prisma.storeProductSetting.create({
-            data: { storeId: second, productId, updatedBy: adminId },
+            data: {
+              productListId: await appliedListOf(prisma, second),
+              storeId: second,
+              productId,
+              updatedBy: adminId,
+            },
           });
         await prisma.storeProductServiceSetting.create({
           data: {

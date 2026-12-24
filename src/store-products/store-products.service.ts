@@ -75,6 +75,8 @@ const BP_ROLES = ['PM', 'PA', 'BM', 'BA'];
 const CLOSED = 'CLOSED';
 const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다.';
 const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
+const PRODUCT_NOT_IN_LIST = '이 상품 리스트의 상품이 아닙니다.';
+const LIST_NOT_USABLE = '이 점포에서 쓸 수 없는 상품 리스트입니다.';
 const OPTION_NOT_FOUND = '그 상품의 옵션이 아닙니다.';
 const DUPLICATE_ROW = '같은 상품 · 옵션 줄을 두 번 보냈습니다.';
 const COPY_TARGET_INVALID = '복사할 수 없는 점포가 있습니다.';
@@ -107,7 +109,8 @@ const STORE_SELECT = {
   storeTypeCode: true,
   storeStatusCode: true,
 } satisfies Prisma.StoreSelect;
-const NAME = { select: { name: true } } as const;
+// 지난 줄 · 이력은 삭제된 리스트도 그대로 보인다 — 화면은 isDeleted 로 「(삭제)」를 붙인다
+const NAME = { select: { name: true, isDeleted: true } } as const;
 const ROW_SELECT = {
   productListScheduleId: true,
   listRole: true,
@@ -116,7 +119,7 @@ const ROW_SELECT = {
   endDate: true,
   generalPriceListId: true,
   promotionPriceListId: true,
-  productList: { select: { name: true, isStandard: true } },
+  productList: { select: { name: true, isStandard: true, isDeleted: true } },
   generalPriceList: NAME,
   promotionPriceList: NAME,
 } satisfies Prisma.ProductListScheduleSelect;
@@ -310,8 +313,9 @@ export class StoreProductsService {
     // 줄이 없는 옛 데이터는 표준이 기본이다
     const isApplied = on ? on.productListId === productListId : list.isStandard;
     const schedule = isApplied ? on : null;
-    const general = livePriceList(schedule?.generalPriceList);
-    const promotion = livePriceList(schedule?.promotionPriceList);
+    // 그 날 쓴 가격 리스트 — 그 뒤 삭제됐어도 그 날의 가격이다(지난 기간 줄만 삭제된 리스트를 가리킬 수 있다)
+    const general = schedule?.generalPriceList ?? null;
+    const promotion = schedule?.promotionPriceList ?? null;
     const generalPriceListId = general?.priceListId ?? null;
     const promotionCtx: RowContext['promotion'] =
       // 기준일이 프로모션 기간 안일 때만. 상태(status)는 오늘 기준
@@ -352,7 +356,9 @@ export class StoreProductsService {
             startDate: dateOnly(schedule?.startDate ?? null),
             endDate: dateOnly(schedule?.endDate ?? null),
             generalPriceListName: general?.name ?? null,
+            isGeneralPriceListDeleted: general?.isDeleted ?? false,
             promotionPriceListName: promotion?.name ?? null,
+            isPromotionPriceListDeleted: promotion?.isDeleted ?? false,
           }
         : null,
       serviceCodes: SALES_SERVICES,
@@ -360,7 +366,7 @@ export class StoreProductsService {
     };
   }
 
-  /** 품절 · 판매 채널 저장 — 가맹 역할도 된다. 폐점 점포는 409. 보낸 칸만 바꾼다. */
+  /** 품절 · 판매 채널 저장 — 상품 리스트 하나의 줄들. 가맹 역할도 된다. 폐점 점포는 409. 보낸 칸만 바꾼다. */
   async saveSettings(
     callerId: number,
     bp: TargetBpContext,
@@ -379,15 +385,38 @@ export class StoreProductsService {
     )
       throw new BadRequestException(DUPLICATE_ROW);
     const updatedBy = callerId;
+    const { productListId } = dto;
     await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      // 표준이거나 이 점포에 매핑된, 삭제되지 않은 리스트만 — 매핑이 빠진 리스트의 설정은 그대로 유지된다
+      const list = await tx.productList.findFirst({
+        where: {
+          productListId,
+          bpCodeId,
+          isDeleted: false,
+          OR: [
+            { isStandard: true },
+            { storeProductLists: { some: { storeId } } },
+          ],
+        },
+        select: { isStandard: true },
+      });
+      if (!list) throw new BadRequestException(LIST_NOT_USABLE);
       const productIds = [...new Set(dto.items.map((i) => i.productId))];
       const optionIds = dto.items.flatMap((i) => i.productOptionId ?? []);
       const products = await tx.product.findMany({
-        where: { bpCodeId, productId: { in: productIds } },
+        where: {
+          bpCodeId,
+          productId: { in: productIds },
+          ...(!list.isStandard && {
+            productListItems: { some: { productListId } },
+          }),
+        },
         select: { productId: true },
       });
       if (products.length !== productIds.length)
-        throw new BadRequestException(PRODUCT_NOT_FOUND);
+        throw new BadRequestException(
+          list.isStandard ? PRODUCT_NOT_FOUND : PRODUCT_NOT_IN_LIST,
+        );
       // 줄 조회에 보이는 옵션만(productRowInclude 와 같은 조건) — 화면에 없는 옵션 설정을 만들지 않는다
       const options = optionIds.length
         ? await tx.productOption.findMany({
@@ -422,7 +451,7 @@ export class StoreProductsService {
         productOptionId: true,
       } as const;
       const existing = await tx.storeProductSetting.findMany({
-        where: { storeId, productId: { in: productIds } },
+        where: { storeId, productListId, productId: { in: productIds } },
         select,
       });
       const idOf = new Map(
@@ -438,6 +467,7 @@ export class StoreProductsService {
         const created = await tx.storeProductSetting.createManyAndReturn({
           data: missing.map((i) => ({
             storeId,
+            productListId,
             productId: i.productId,
             productOptionId: i.productOptionId ?? null,
             isSoldOut: i.isSoldOut ?? false,
@@ -792,7 +822,7 @@ export class StoreProductsService {
           updatedBy,
         });
       if (dto.includeSales)
-        await copySales(tx, { storeId, plans, standardId, updatedBy });
+        await copySales(tx, { storeId, targetIds, standardId, updatedBy });
 
       // 대상마다 점포 적용 버전을 올린다 — 열어 둔 대상 화면의 저장은 409
       await tx.storeMasterDataSetting.createMany({
@@ -856,7 +886,8 @@ export class StoreProductsService {
     const isScheduled = schedules.some(
       (s) => s.productListId === productListId,
     );
-    if (!list || (!isScheduled && !isFallback))
+    // 삭제된 리스트는 지난 기간 줄에만 남는다 — 상품 탭에서는 고를 수 없다
+    if (!list || list.isDeleted || (!isScheduled && !isFallback))
       throw new BadRequestException(NOT_APPLIED);
     return { list, schedules };
   }
@@ -1023,33 +1054,25 @@ async function copyCategories(
 }
 
 /**
- * 판매 상태 · 품절 복사 — 대상의 설정을 모두 지우고(= 판매 · 품절 아님) 복사 뒤 대상에 적용되는 상품 리스트(복사한 줄의 리스트,
- * 표준이면 BP 의 모든 상품)의 상품만 원본 설정 · 채널로 다시 만든다(2026-12-18 사용자 결정).
+ * 판매 상태 · 품절 복사 — 상품 리스트별로. 대상마다 표준 상품 리스트와 그 대상에 매핑된 리스트의 설정만 원본 것으로 바꾼다:
+ * 그 리스트들의 대상 설정을 지우고(= 판매 · 품절 아님) 원본의 같은 리스트 설정 · 채널을 다시 만든다. 대상에 매핑되지 않은
+ * 리스트의 설정은 복사하지 않고, 대상에 남아 있는 그런 리스트의 설정(매핑을 뺀 리스트)도 건드리지 않는다(2026-12-24 사용자 결정).
  */
 async function copySales(
   tx: Prisma.TransactionClient,
   input: {
     storeId: number;
-    plans: { targetId: number; rows: CopyRow[] }[];
+    targetIds: number[];
     standardId: number;
     updatedBy: number;
   },
 ): Promise<void> {
-  const { storeId, plans, standardId, updatedBy } = input;
-  const targetIds = plans.map((p) => p.targetId);
-  const listIdsOf = new Map(
-    plans.map(({ targetId, rows }) => [
-      targetId,
-      new Set(rows.map((r) => r.productListId)),
-    ]),
-  );
-  const otherListIds = [
-    ...new Set(plans.flatMap(({ rows }) => rows.map((r) => r.productListId))),
-  ].filter((id) => id !== standardId);
-  const [source, items] = await Promise.all([
+  const { storeId, targetIds, standardId, updatedBy } = input;
+  const [source, mappings] = await Promise.all([
     tx.storeProductSetting.findMany({
       where: { storeId },
       select: {
+        productListId: true,
         productId: true,
         productOptionId: true,
         isSoldOut: true,
@@ -1058,37 +1081,39 @@ async function copySales(
         },
       },
     }),
-    otherListIds.length
-      ? tx.productListItem.findMany({
-          where: { productListId: { in: otherListIds } },
-          select: { productListId: true, productId: true },
-        })
-      : Promise.resolve([]),
+    tx.storeProductList.findMany({
+      where: { storeId: { in: targetIds }, productList: { isDeleted: false } },
+      select: { storeId: true, productListId: true },
+    }),
   ]);
-  const listsOfProduct = new Map<number, number[]>();
-  for (const { productId, productListId } of items)
-    listsOfProduct.set(productId, [
-      ...(listsOfProduct.get(productId) ?? []),
-      productListId,
-    ]);
-  const appliesTo = (targetId: number, productId: number) => {
-    const lists = listIdsOf.get(targetId)!;
-    return (
-      lists.has(standardId) ||
-      (listsOfProduct.get(productId) ?? []).some((id) => lists.has(id))
-    );
-  };
+  const listsOf = new Map(
+    targetIds.map((id) => [id, new Set<number>([standardId])]),
+  );
+  for (const m of mappings) listsOf.get(m.storeId)!.add(m.productListId);
   await tx.storeProductServiceSetting.deleteMany({
-    where: { storeProductSetting: { storeId: { in: targetIds } } },
+    where: {
+      storeProductSetting: {
+        OR: targetIds.map((id) => ({
+          storeId: id,
+          productListId: { in: [...listsOf.get(id)!] },
+        })),
+      },
+    },
   });
   await tx.storeProductSetting.deleteMany({
-    where: { storeId: { in: targetIds } },
+    where: {
+      OR: targetIds.map((id) => ({
+        storeId: id,
+        productListId: { in: [...listsOf.get(id)!] },
+      })),
+    },
   });
   const data = targetIds.flatMap((targetId) =>
     source
-      .filter((s) => appliesTo(targetId, s.productId))
+      .filter((s) => listsOf.get(targetId)!.has(s.productListId))
       .map((s) => ({
         storeId: targetId,
+        productListId: s.productListId,
         productId: s.productId,
         productOptionId: s.productOptionId,
         isSoldOut: s.isSoldOut,
@@ -1100,37 +1125,28 @@ async function copySales(
     data,
     select: {
       storeProductSettingId: true,
-      storeId: true,
+      productListId: true,
       productId: true,
       productOptionId: true,
     },
   });
-  const keyOf = (productId: number, productOptionId: number | null) =>
-    `${productId}:${productOptionId ?? ''}`;
+  const keyOf = (r: {
+    productListId: number;
+    productId: number;
+    productOptionId: number | null;
+  }) => `${r.productListId}:${r.productId}:${r.productOptionId ?? ''}`;
   const servicesOf = new Map(
-    source.map((s) => [
-      keyOf(s.productId, s.productOptionId),
-      s.storeProductServiceSettings,
-    ]),
+    source.map((s) => [keyOf(s), s.storeProductServiceSettings]),
   );
   const services = created.flatMap((row) =>
-    (servicesOf.get(keyOf(row.productId, row.productOptionId)) ?? []).map(
-      (s) => ({
-        storeProductSettingId: row.storeProductSettingId,
-        ...s,
-        updatedBy,
-      }),
-    ),
+    (servicesOf.get(keyOf(row)) ?? []).map((s) => ({
+      storeProductSettingId: row.storeProductSettingId,
+      ...s,
+      updatedBy,
+    })),
   );
   if (services.length)
     await tx.storeProductServiceSetting.createMany({ data: services });
-}
-
-/** 지운 가격 리스트는 쓰지 않는다 */
-function livePriceList<T extends { isDeleted: boolean }>(
-  list: T | null | undefined,
-): T | null {
-  return list && !list.isDeleted ? list : null;
 }
 
 /** 그 상품 리스트의 카테고리 리스트 — 표준 상품 리스트는 BP 의 표준 카테고리 */
@@ -1231,13 +1247,16 @@ function rowOf(row: Row): ScheduleRowDto {
     listRole: row.listRole,
     productListId: row.productListId,
     productListName: row.productList.name,
+    isProductListDeleted: row.productList.isDeleted,
     isStandard: row.productList.isStandard,
     startDate: dateOnly(row.startDate),
     endDate: dateOnly(row.endDate),
     generalPriceListId: row.generalPriceListId,
     generalPriceListName: row.generalPriceList?.name ?? null,
+    isGeneralPriceListDeleted: row.generalPriceList?.isDeleted ?? false,
     promotionPriceListId: row.promotionPriceListId,
     promotionPriceListName: row.promotionPriceList?.name ?? null,
+    isPromotionPriceListDeleted: row.promotionPriceList?.isDeleted ?? false,
   };
 }
 
@@ -1255,10 +1274,13 @@ function historyOf({
   return {
     productListId: row.productListId,
     productListName: row.productList.name,
+    isProductListDeleted: row.productList.isDeleted,
     startDate: dateOnly(startDate),
     endDate: dateOnly(endDate),
     generalPriceListName: row.generalPriceList?.name ?? null,
+    isGeneralPriceListDeleted: row.generalPriceList?.isDeleted ?? false,
     promotionPriceListName: row.promotionPriceList?.name ?? null,
+    isPromotionPriceListDeleted: row.promotionPriceList?.isDeleted ?? false,
   };
 }
 
@@ -1268,13 +1290,16 @@ function standardRowOf(standard: ApplyChoiceDto): ScheduleRowDto {
     listRole: 'DEFAULT',
     productListId: standard.productListId,
     productListName: standard.name,
+    isProductListDeleted: false,
     isStandard: true,
     startDate: null,
     endDate: null,
     generalPriceListId: null,
     generalPriceListName: null,
+    isGeneralPriceListDeleted: false,
     promotionPriceListId: null,
     promotionPriceListName: null,
+    isPromotionPriceListDeleted: false,
   };
 }
 

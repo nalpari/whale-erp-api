@@ -26,6 +26,21 @@ import type {
 import { STORAGE } from '../src/storage/storage.module';
 import { createBp, deleteBaseInfo, deleteBps } from './hq-bp';
 
+/** 점포의 기본 줄 상품 리스트 — 품절 · 판매 채널 설정은 상품 리스트별이다 */
+const appliedListOf = async (
+  prisma: {
+    productListSchedule: {
+      findFirstOrThrow: (a: object) => Promise<{ productListId: number }>;
+    };
+  },
+  storeId: number,
+) =>
+  (
+    await prisma.productListSchedule.findFirstOrThrow({
+      where: { storeId, listRole: 'DEFAULT' },
+    })
+  ).productListId;
+
 const PASSWORD = 'Whale-admin-1';
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -681,6 +696,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         const { storeProductSettingId } =
           await prisma.storeProductSetting.create({
             data: {
+              productListId: await appliedListOf(prisma, storeId),
               storeId,
               productId,
               productOptionId,
@@ -929,6 +945,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       ])
         await prisma.storeProductSetting.create({
           data: {
+            productListId: await appliedListOf(prisma, storeId),
             storeId,
             productId,
             productOptionId,
@@ -1875,7 +1892,8 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         expect(conflict(del).message).toBe(
           '점포 2곳이 쓰는 가격 리스트라 삭제할 수 없습니다. 점포의 가격 리스트 선택을 먼저 바꿔 주세요.',
         );
-        // 기본 줄의 선택을 풀고 앞으로의 기간 점포를 폐점하면 끝난 기간 줄만 남는다 — 지우면 그 선택이 풀린다
+        // 기본 줄의 선택을 풀고 앞으로의 기간 점포를 폐점하면 끝난 기간 줄만 남는다 — 지우면 폐점 점포의 앞으로의 줄만 풀리고,
+        // 끝난 기간 줄은 지난 기록이라 지운 가격 리스트를 그대로 가리킨다(2026-12-24 사용자 결정)
         await prisma.productListSchedule.updateMany({
           where: { storeId: x, listRole: 'DEFAULT' },
           data: { generalPriceListId: null },
@@ -1884,10 +1902,17 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         expect((await detailOf()).inUseStores).toEqual([]);
         await call('delete', path).expect(204);
         expect(
-          await prisma.productListSchedule.count({
+          await prisma.productListSchedule.findMany({
             where: { generalPriceListId: priceListId },
+            select: { storeId: true },
           }),
-        ).toBe(0);
+        ).toEqual([{ storeId: z }]);
+        // 폐점 점포의 줄은 바뀌기 전 값을 이력에 등록한 뒤 교체했다
+        expect(
+          await prisma.productListScheduleHistory.count({
+            where: { storeId: y, generalPriceListId: priceListId },
+          }),
+        ).toBe(1);
       });
 
       it('가격 리스트 — 오늘 끝나는 기간 줄도 쓰는 것이고, 프로모션으로 고른 줄도 센다', async () => {

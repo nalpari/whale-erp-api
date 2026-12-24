@@ -1,3 +1,4 @@
+import { rewriteSchedules } from '../store-products/schedule-history';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
@@ -604,23 +605,31 @@ function touch(
   });
 }
 
-/** 리스트를 쓰지 않게 된 점포의 노출 — 기간 줄은 지우고, 기본 줄은 표준 상품 리스트로 되돌린다(기본은 늘 하나다, PL-43). */
+/**
+ * 리스트를 쓰지 않게 된 점포의 노출 — 기간 줄은 지우고, 기본 줄은 표준 상품 리스트로 되돌린다(기본은 늘 하나다, PL-43). 바뀐 줄은
+ * 이력에 등록한다. 끝난 기간 줄은 지난 기록이라 그대로 둔다 — 삭제된 리스트를 가리켜도 유지한다(2026-12-24 사용자 결정).
+ */
 async function resetSchedules(
   tx: Tx,
   bpCodeId: number,
   where: { productListId: number; storeId?: { in: number[] } },
   updatedBy: number,
 ): Promise<void> {
-  await tx.productListSchedule.deleteMany({
-    where: { ...where, listRole: 'PERIOD' },
-  });
-  await tx.productListSchedule.updateMany({
-    where: { ...where, listRole: 'DEFAULT' },
-    data: {
-      productListId: await ensureStandardLists(tx, bpCodeId),
-      generalPriceListId: null,
-      promotionPriceListId: null,
-      updatedBy,
-    },
-  });
+  const standardId = await ensureStandardLists(tx, bpCodeId);
+  await rewriteSchedules(
+    tx,
+    where,
+    (row) =>
+      row.productListId !== where.productListId
+        ? row
+        : row.listRole === 'PERIOD'
+          ? null
+          : {
+              ...row,
+              productListId: standardId,
+              generalPriceListId: null,
+              promotionPriceListId: null,
+            },
+    updatedBy,
+  );
 }

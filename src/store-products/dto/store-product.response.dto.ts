@@ -26,26 +26,36 @@ export class ScheduleRowDto {
   listRole: ProductListRole;
   productListId: number;
   productListName: string;
+  /** 상품 리스트가 삭제됐는가 — 끝난 기간 줄에서만 true 다. 화면은 이름 뒤에 「(삭제)」 */
+  isProductListDeleted: boolean;
   isStandard: boolean;
   /** YYYY-MM-DD — 기본 줄은 null */
   startDate: string | null;
   endDate: string | null;
   generalPriceListId: number | null;
   generalPriceListName: string | null;
+  /** 일반 가격 리스트가 삭제됐는가 — 없으면 false */
+  isGeneralPriceListDeleted: boolean;
   promotionPriceListId: number | null;
   promotionPriceListName: string | null;
+  /** 프로모션 가격 리스트가 삭제됐는가 — 없으면 false */
+  isPromotionPriceListDeleted: boolean;
 }
 
 /** 지난 기본 — 이 기간에는 이 상품 리스트 · 가격 리스트가 기본이었다(PL-3). 다음 이력이나 지금 기본은 종료일 다음 날부터다 */
 export class BaseHistoryDto {
   productListId: number;
   productListName: string;
+  /** 상품 리스트가 삭제됐는가 — 화면은 이름 뒤에 「(삭제)」 */
+  isProductListDeleted: boolean;
   /** YYYY-MM-DD — 비면 처음부터 */
   startDate: string | null;
   /** YYYY-MM-DD */
   endDate: string;
   generalPriceListName: string | null;
+  isGeneralPriceListDeleted: boolean;
   promotionPriceListName: string | null;
+  isPromotionPriceListDeleted: boolean;
 }
 
 export class ApplyGeneralPriceListDto {
@@ -159,8 +169,11 @@ export class StoreProductPriceScheduleDto {
   endDate: string | null;
   /** null 이면 표준가격 */
   generalPriceListName: string | null;
+  /** 그 뒤 삭제된 가격 리스트인가 — 지난 기준일에만 true 일 수 있다 */
+  isGeneralPriceListDeleted: boolean;
   /** 줄에 고른 프로모션 — 기준일이 프로모션 기간 밖이어도 이름은 나간다 */
   promotionPriceListName: string | null;
+  isPromotionPriceListDeleted: boolean;
 }
 
 export class StoreProductRowsResponseDto {

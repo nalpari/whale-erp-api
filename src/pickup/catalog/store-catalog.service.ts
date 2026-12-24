@@ -804,6 +804,7 @@ function productInclude(w: {
     storeProductSettings: {
       where: {
         storeId: { in: w.storeIds },
+        productListId: { in: w.productListIds },
         ...(w.changedSettingsOnly && {
           OR: [
             { isSoldOut: true },
@@ -874,9 +875,12 @@ function catalogProductOf(
   const settings =
     ctx.settings ??
     product.storeProductSettings.filter((row) => row.storeId === storeId);
+  // 품절 · 판매 채널은 상품 리스트별이다 — 지금 적용 중인 리스트의 것만
   const settingOf = (productOptionId: number | null) => {
     const setting = settings.find(
-      (row) => row.productOptionId === productOptionId,
+      (row) =>
+        row.productListId === list?.productListId &&
+        row.productOptionId === productOptionId,
     );
     return {
       isSoldOut: setting?.isSoldOut ?? false,

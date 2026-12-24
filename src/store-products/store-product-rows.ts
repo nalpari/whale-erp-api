@@ -57,7 +57,7 @@ export function productRowInclude(
       select: { priceListId: true, basePriceAmount: true },
     },
     storeProductSettings: {
-      where: { storeId },
+      where: { storeId, productListId: list.productListId },
       select: {
         productOptionId: true,
         isSoldOut: true,
