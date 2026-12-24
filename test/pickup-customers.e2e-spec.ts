@@ -713,7 +713,7 @@ describe('픽업 고객 회원 API (e2e, DB)', () => {
         await leave(me.accessToken).expect(204);
       });
 
-      it('결제창만 연 주문은 버리고 탈퇴하며 찜을 삭제한다', async () => {
+      it('결제창만 연 주문은 버리고 탈퇴하며 찜 · 장바구니를 삭제한다', async () => {
         const me = await join();
         const { pickupOrderId } = await order(
           me.id,
@@ -723,7 +723,13 @@ describe('픽업 고객 회원 API (e2e, DB)', () => {
         await prisma.pickupStoreFavorite.create({
           data: { customerId: me.id, storeId },
         });
+        await prisma.pickupCart.create({
+          data: { customerId: me.id, storeId },
+        });
         await leave(me.accessToken).expect(204);
+        expect(
+          await prisma.pickupCart.count({ where: { customerId: me.id } }),
+        ).toBe(0);
         expect(
           await prisma.pickupOrder.findUnique({ where: { pickupOrderId } }),
         ).toMatchObject({ status: 'PAYMENT_FAILED' });

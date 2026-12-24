@@ -13,6 +13,8 @@ import type {
   ProductCategoryDto,
   ProductTabCountsDto,
 } from './dto/product.response.dto';
+import { recordPriceChanges } from '../prices/price-history';
+import { changeMeta } from './product-history';
 import { promotionStatusOf } from './product-rules';
 
 type Tx = Prisma.TransactionClient;
@@ -269,9 +271,11 @@ export async function deletePriceLines(
   };
   await tx.priceListItemServicePrice.deleteMany({ where });
   await tx.priceListItem.deleteMany({ where });
-  await tx.priceChangeHistory.createMany({
-    data: lines.flatMap((l) => {
-      const row = { productId, priceListId: l.priceListId, changedBy: by };
+  await recordPriceChanges(
+    tx,
+    'DELETE',
+    lines.flatMap((l) => {
+      const row = { productId, priceListId: l.priceListId, afterAmount: null };
       return [
         ...(l.basePriceAmount === null
           ? []
@@ -283,7 +287,8 @@ export async function deletePriceLines(
         })),
       ];
     }),
-  });
+    changeMeta(by),
+  );
   // 열어 둔 가격 화면이 뺀 상품의 줄을 되살려 저장하지 않게 가격 리스트의 수정일시도 올린다.
   await tx.priceList.updateMany({
     where: { priceListId: { in: lines.map((l) => l.priceListId) } },

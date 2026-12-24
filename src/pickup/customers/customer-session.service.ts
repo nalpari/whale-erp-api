@@ -46,7 +46,8 @@ export class CustomerSessionService {
   ): Promise<IssuedCustomerSession> {
     const now = new Date();
     const { customerId, deviceIdentifier, isRemembered } = input;
-    if (deviceIdentifier !== undefined)
+    // 앱이 null 을 보내면 기기 번호가 없는 접속이 모두 끝난다.
+    if (deviceIdentifier)
       await client.customerSession.updateMany({
         where: { customerId, deviceIdentifier, revokedAt: null },
         data: { revokedAt: now },

@@ -64,7 +64,9 @@ export const DB_ENUMS: EnumSource = {
     ['RETURN_CONFIRM', '복귀 확인'],
     ['IMMEDIATE_SEND', '즉시 발송'],
   ],
-  ContractEndReason: [['REPLACED', '새 계약으로 대체']],
+  ContractEndReason: [
+    ['REPLACED', '새 계약으로 대체'],
+  ],
   ContractMethod: [
     ['ELECTRONIC', '전자계약'],
     ['PAPER', '종이 계약'],
@@ -328,6 +330,18 @@ export const DB_ENUMS: EnumSource = {
     ['TODO', 'TO-DO'],
     ['PAYSLIP', '급여명세서'],
   ],
+  PriceChangeType: [
+    ['MIGRATION', '이관'],
+    ['CREATE', '등록'],
+    ['UPDATE', '수정'],
+    ['DELETE', '삭제'],
+  ],
+  PriceListChangeType: [
+    ['MIGRATION', '이관'],
+    ['CREATE', '등록'],
+    ['UPDATE', '수정'],
+    ['DELETE', '삭제'],
+  ],
   PriceListType: [
     ['GENERAL', '일반'],
     ['PROMOTION', '프로모션'],
@@ -335,6 +349,20 @@ export const DB_ENUMS: EnumSource = {
   ProcessResult: [
     ['SUCCEEDED', '성공'],
     ['FAILED', '실패'],
+  ],
+  ProductChangeTarget: [
+    ['PRODUCT', '상품'],
+    ['OPTION_SET', '옵션 SET'],
+    ['OPTION', '옵션'],
+  ],
+  ProductChangeType: [
+    ['MIGRATION', '이관'],
+    ['CREATE', '등록'],
+    ['UPDATE', '수정'],
+    ['DELETE', '삭제'],
+    ['ACTIVATE', '사용'],
+    ['DEACTIVATE', '미사용'],
+    ['OPTION_PRODUCT_PRICE', '옵션 상품 가격 반영'],
   ],
   ProductImageFileType: [
     ['JPG', 'JPG'],
@@ -369,6 +397,10 @@ export const DB_ENUMS: EnumSource = {
   RetirementAction: [
     ['RETIRE', '처리'],
     ['CANCEL', '취소'],
+  ],
+  StaffAppPlatform: [
+    ['ANDROID', '안드로이드'],
+    ['IOS', '아이폰'],
   ],
   StaffMemberJoinStatus: [
     ['DRAFT', '초안'],

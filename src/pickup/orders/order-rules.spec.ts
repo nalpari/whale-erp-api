@@ -91,6 +91,14 @@ describe('checkLine', () => {
     });
   });
 
+  it('보인 금액을 주지 않으면(장바구니 보기) 가격 바뀜은 보지 않는다', () => {
+    const shown = { ...line(), shownLineAmount: undefined };
+    expect(checkLine(shown, product({ priceAmount: 4500 }))).toMatchObject({
+      issues: [],
+      priced: { lineAmount: 9000 },
+    });
+  });
+
   it('앱이 보인 금액과 다르면 PRICE_CHANGED 이고 지금 금액을 준다', () => {
     expect(checkLine(line(), product({ priceAmount: 4500 }))).toMatchObject({
       issues: ['PRICE_CHANGED'],

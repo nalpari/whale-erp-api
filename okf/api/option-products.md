@@ -4,12 +4,12 @@ title: Option products and product badges
 description: 관리자 웹 기초정보관리의 「옵션 상품 관리」(/option-products)와 「상품 뱃지 관리」(/product-badges) — BP 하나에 한 벌, 이름은 공백 · 대소문자를 빼고 겹치지 않는다. 옵션 코드 OP+6자리(BP 마다), 즐겨찾기 10개(BP 공통), 새 BP 의 기본 뱃지 다섯. 쓰는 상품이 있으면 지울 수 없고, 옵션 가격을 바꾸면 따로 바꾸지 않은 상품에 반영한다.
 tags: [admin, base-info, products, options, badges, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T08:28:06Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T04:30:00Z }
 sources:
   - id: option-products-service
     resource: ../../src/option-products/option-products.service.ts
     title: OptionProductsService — 목록 · 등록 · 수정 · 상태 · 삭제 · 즐겨찾기
-    last_modified: 2026-12-16T08:18:52Z
+    last_modified: 2026-12-24T04:30:00Z
   - id: option-products-controller
     resource: ../../src/option-products/option-products.controller.ts
     title: /option-products 경로와 메뉴 권한
@@ -73,7 +73,9 @@ Written by [the product API](/api/products.md), which attaches both to products:
   repeat. `unusedOnly` and `counts.unused` pick the options with no line at all. The line's and product's status do not matter.
   An option or badge in use cannot be deleted (409); turn it off instead.
 - A price change reaches the product lines with `is_price_overridden = false` (PL-45, provisional — 문의 Q3) and bumps
-  those products' `updatedAt`, so an open product form cannot write the old price back.
+  those products' `updatedAt`, so an open product form cannot write the old price back. Each line it actually changes gets an
+  `OPTION_PRODUCT_PRICE` row in `product_change_histories` (before → after, the admin, one batch per save; 2026-12-24 —
+  [products](/api/products.md)). Changes of the option product itself (name, 사용 여부) are not recorded.
 - 「새 옵션으로 등록」 on product save (PL-44) uses `findDuplicate` and `insertOptionProduct` here, under the same lock.
 
 # Routes

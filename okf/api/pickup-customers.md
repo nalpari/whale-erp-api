@@ -43,7 +43,7 @@ sources:
     title: 보존 기간이 지난 기록 삭제
     last_modified: 2026-12-24T01:01:50Z
   - id: customer-migration
-    resource: ../../prisma/migrations/20261224094843_team3_pickup_customers/migration.sql
+    resource: ../../prisma/migrations/20261224145152_team3_pickup_customers/migration.sql
     title: 고객 표 7개 · 약관 · 메일 템플릿
     last_modified: 2026-12-24T01:01:50Z
 ---
@@ -88,7 +88,7 @@ sources:
 - 접수대기 · 준비중 · 픽업대기 주문, 끝나지 않은 환불, 승인 중인 결제가 있으면 409 `ORDER_IN_PROGRESS` 다. 결제창만
   연 주문은 버리고 탈퇴한다 — 탈퇴한 뒤에 결제가 승인되지 않게.
 - 주문에 복사된 이름 · 휴대폰번호는 거래 기록이라 5년 보존한다(MBR-38).
-- 탈퇴하면 개인정보 · 동의 · 접속 · 찜 · 위치 동의 기록을 바로 삭제하고 회원 행만 유지한다. 직접 입력한 의견은 회원과 연결하지 않고 날짜와
+- 탈퇴하면 개인정보 · 동의 · 접속 · 찜 · 장바구니 · 위치 동의 기록을 바로 삭제하고 회원 행만 유지한다. 직접 입력한 의견은 회원과 연결하지 않고 날짜와
   함께 `customer_withdrawal_comments` 에 저장한다[^customer-profile-service].
 - 매일 03:50 에 로그인 기록 3개월, 끝난 접속, 하루 지난 인증번호 · 찾기 횟수를 삭제한다. 주문과 로그인 기록이 모두 없어진 탈퇴 회원은 행도
   삭제한다[^customer-purge].
@@ -105,7 +105,7 @@ sources:
 - 주문 생성(`OrdersService.create`)과 결제 승인(`PaymentsService` 의 승인 요청 직전)이 잠금을 얻은 뒤 회원이 이용중인지 다시 보지 않는다. 고객
   주문 경로를 연결할 때 함께 넣어야 탈퇴와 동시에 온 주문 · 결제를 막는다.
 - 본인인증(CI), 소셜 로그인, 이름 · 휴대폰번호 변경, 관리자 웹의 고객 조회.
-- `pickup_orders` · `pickup_store_favorites` 의 `customer_id` 외래키.
+- `pickup_orders` · `pickup_store_favorites` · `pickup_carts` 의 `customer_id` 외래키.
 
 [^customer-password-reset]: 비밀번호 찾기 인증번호
 [^customer-profile-service]: 비밀번호 변경 · 동의 · 탈퇴

@@ -439,9 +439,29 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(
         await prisma.priceChangeHistory.findMany({
           where: { productId },
-          select: { beforeAmount: true, afterAmount: true, changedBy: true },
+          orderBy: { priceChangeHistoryId: 'asc' },
+          select: {
+            changeType: true,
+            beforeAmount: true,
+            afterAmount: true,
+            changedBy: true,
+          },
         }),
-      ).toEqual([{ beforeAmount: 3000, afterAmount: 3500, changedBy: by }]);
+      ).toEqual([
+        // 등록의 첫 표준가격
+        {
+          changeType: 'CREATE',
+          beforeAmount: null,
+          afterAmount: 3000,
+          changedBy: by,
+        },
+        {
+          changeType: 'UPDATE',
+          beforeAmount: 3000,
+          afterAmount: 3500,
+          changedBy: by,
+        },
+      ]);
     });
   });
 
@@ -1336,7 +1356,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(await prisma.categoryProduct.count(assigned)).toBe(0);
       expect(
         await prisma.priceChangeHistory.findMany({
-          where: { productId: out.productId },
+          where: { productId: out.productId, changeType: 'DELETE' },
           orderBy: { beforeAmount: 'asc' },
           select: { serviceCode: true, beforeAmount: true, afterAmount: true },
         }),
@@ -1428,7 +1448,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         },
       ]);
       const history = await prisma.priceChangeHistory.findMany({
-        where: { productId },
+        where: { productId, priceListId: { not: null } },
       });
       expect(history.map((h) => h.priceListId)).toEqual([
         a.priceListId,
@@ -2195,6 +2215,201 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       });
       // 지운 리스트에 줄이 남아 있어도 상품을 지울 수 있다
       await call('delete', `/products/${productId}`).expect(204);
+    });
+  });
+  describe('변경 이력 기록 (2026-12-24)', () => {
+    const historyOf = (productId: number) =>
+      prisma.productChangeHistory.findMany({
+        where: { productId },
+        orderBy: { productChangeHistoryId: 'asc' },
+      });
+    type Row = Awaited<ReturnType<typeof historyOf>>[number];
+    const brief = (rows: Row[]) =>
+      rows.map((r) => [
+        r.changeType,
+        r.targetType,
+        r.fieldName,
+        r.beforeValue,
+        r.afterValue,
+      ]);
+
+    it('등록 — 칸마다 등록 줄(사용 여부도 칸), 첫 표준가격과 같은 묶음', async () => {
+      const shot = await addOption('이력 샷', 500);
+      const { productId, productCode } = await add('이력 커피', {
+        taxType: 'EXEMPT',
+        optionSets: [optionSet('추가', [{ optionProductId: shot }])],
+      });
+      const rows = await historyOf(productId);
+      expect(brief(rows.filter((r) => r.targetType === 'PRODUCT'))).toEqual([
+        ['CREATE', 'PRODUCT', 'product_type', null, 'SINGLE'],
+        ['CREATE', 'PRODUCT', 'name', null, '이력 커피'],
+        ['CREATE', 'PRODUCT', 'description', null, '이력 커피 설명'],
+        ['CREATE', 'PRODUCT', 'tax_type', null, 'EXEMPT'],
+        ['CREATE', 'PRODUCT', 'is_all_stores', null, 'true'],
+        ['CREATE', 'PRODUCT', 'is_active', null, 'false'],
+      ]);
+      expect(
+        rows.find((r) => r.fieldName === 'extra_price_amount'),
+      ).toMatchObject({
+        changeType: 'CREATE',
+        targetType: 'OPTION',
+        optionSetName: '추가',
+        optionProductId: shot,
+        optionProductName: '이력 샷',
+        afterValue: '500',
+      });
+      expect(
+        rows.every((r) => r.productCode === productCode && r.changedBy === by),
+      ).toBe(true);
+      const [price] = await prisma.priceChangeHistory.findMany({
+        where: { productId },
+      });
+      expect(price).toMatchObject({
+        changeType: 'CREATE',
+        productName: '이력 커피',
+        priceListName: null,
+        afterAmount: 3000,
+        changeBatchId: rows[0].changeBatchId,
+      });
+      expect(new Set(rows.map((r) => r.changeBatchId)).size).toBe(1);
+    });
+
+    it('수정 — 바뀐 칸만, 옵션 가격 · 직접 수정 여부와 표준가격이 한 묶음', async () => {
+      const shot = await addOption('수정 샷', 500);
+      const { productId } = await add('수정 커피', {
+        optionSets: [optionSet('추가', [{ optionProductId: shot }])],
+      });
+      const created = (await historyOf(productId)).length;
+      const d = await detail(productId);
+      const sets = d.optionSets.map(setForm);
+      sets[0].options[0].extraPriceAmount = 700;
+      await call(
+        'put',
+        `/products/${productId}`,
+        formOf(d, {
+          name: '수정 라떼',
+          taxType: 'NON_TAXABLE',
+          standardPriceAmount: 3200,
+          optionSets: sets,
+        }),
+      ).expect(200);
+      const rows = (await historyOf(productId)).slice(created);
+      expect(brief(rows)).toEqual([
+        ['UPDATE', 'PRODUCT', 'name', '수정 커피', '수정 라떼'],
+        ['UPDATE', 'PRODUCT', 'tax_type', 'TAXABLE', 'NON_TAXABLE'],
+        ['UPDATE', 'OPTION', 'extra_price_amount', '500', '700'],
+        ['UPDATE', 'OPTION', 'is_price_overridden', 'false', 'true'],
+      ]);
+      expect(rows.every((r) => r.productName === '수정 라떼')).toBe(true);
+      const price = await prisma.priceChangeHistory.findFirstOrThrow({
+        where: { productId, changeType: 'UPDATE' },
+      });
+      expect(price).toMatchObject({
+        productName: '수정 라떼',
+        beforeAmount: 3000,
+        afterAmount: 3200,
+      });
+      expect(
+        new Set([...rows.map((r) => r.changeBatchId), price.changeBatchId])
+          .size,
+      ).toBe(1);
+      // 같은 값으로 다시 저장하면 줄이 늘지 않는다
+      const count = (await historyOf(productId)).length;
+      await save(productId, 200);
+      expect((await historyOf(productId)).length).toBe(count);
+    });
+
+    it('옵션 SET 을 빼면 SET · 줄의 삭제 사건, 상태 스위치는 사용 사건', async () => {
+      const shot = await addOption('뺄 샷', 500);
+      const { productId } = await add('뺄 커피', {
+        optionSets: [optionSet('추가', [{ optionProductId: shot }])],
+      });
+      const count = (await historyOf(productId)).length;
+      await save(productId, 200, { optionSets: [] });
+      await call('patch', `/products/${productId}/active`, {
+        isActive: true,
+      }).expect(200);
+      expect(brief((await historyOf(productId)).slice(count))).toEqual([
+        ['DELETE', 'OPTION_SET', null, null, null],
+        ['DELETE', 'OPTION', null, null, null],
+        ['ACTIVATE', 'PRODUCT', null, null, null],
+      ]);
+    });
+
+    it('적용 점포 저장은 전체 점포 여부만 기록한다', async () => {
+      const { productId } = await add('점포 커피');
+      const count = (await historyOf(productId)).length;
+      const storeId = await addStore('이력 점포');
+      const { updatedAt } = await detail(productId);
+      await call('put', `/products/${productId}/stores`, {
+        isAllStores: false,
+        storeIds: [storeId],
+        updatedAt,
+      }).expect(200);
+      expect(brief((await historyOf(productId)).slice(count))).toEqual([
+        ['UPDATE', 'PRODUCT', 'is_all_stores', 'true', 'false'],
+      ]);
+    });
+
+    it('옵션 상품 기본 가격 변경은 따라 바뀐 줄에만 반영 사건', async () => {
+      const id = await addOption('반영 시럽', 400);
+      const follows = await add('따르는 커피', {
+        optionSets: [
+          optionSet('추가', [{ optionProductId: id, extraPriceAmount: 400 }]),
+        ],
+      });
+      const own = await add('직접 커피', {
+        optionSets: [
+          optionSet('추가', [{ optionProductId: id, extraPriceAmount: 100 }]),
+        ],
+      });
+      const option = (await call('get', `/option-products/${id}`).expect(200))
+        .body as OptionProductDetailResponseDto;
+      await call('put', `/option-products/${id}`, {
+        name: '반영 시럽',
+        extraPriceAmount: 600,
+        isActive: true,
+        updatedAt: option.updatedAt,
+      }).expect(200);
+      const applied = { changeType: 'OPTION_PRODUCT_PRICE' as const };
+      expect(
+        await prisma.productChangeHistory.findMany({
+          where: { ...applied, optionProductId: id },
+          select: {
+            productId: true,
+            fieldName: true,
+            beforeValue: true,
+            afterValue: true,
+            optionProductName: true,
+            changedBy: true,
+          },
+        }),
+      ).toEqual([
+        {
+          productId: follows.productId,
+          fieldName: 'extra_price_amount',
+          beforeValue: '400',
+          afterValue: '600',
+          optionProductName: '반영 시럽',
+          changedBy: by,
+        },
+      ]);
+      expect(
+        await prisma.productChangeHistory.count({
+          where: { ...applied, productId: own.productId },
+        }),
+      ).toBe(0);
+    });
+
+    it('한 번도 활성화하지 않은 상품을 지우면 상품 · 가격 이력도 함께 지운다', async () => {
+      const { productId } = await add('지울 커피');
+      await call('delete', `/products/${productId}`).expect(204);
+      expect(
+        await prisma.productChangeHistory.count({ where: { productId } }),
+      ).toBe(0);
+      expect(
+        await prisma.priceChangeHistory.count({ where: { productId } }),
+      ).toBe(0);
     });
   });
 });

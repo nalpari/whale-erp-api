@@ -10,6 +10,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageModule } from '../storage/storage.module';
 import { AddressSearchService } from './addresses/address-search';
 import { AddressesController } from './addresses/addresses.controller';
+import { CartPurgeScheduler } from './carts/cart-purge';
+import { CartsController, GuestCartController } from './carts/carts.controller';
+import { CartsService } from './carts/carts.service';
 import { StoreCatalogService } from './catalog/store-catalog.service';
 import { AuthModule } from '../auth/auth.module';
 import { BatchModule } from '../batch/batch.module';
@@ -26,6 +29,8 @@ import {
   createResetCodeSender,
   RESET_CODE_SENDER,
 } from './customers/reset-code.sender';
+import { FavoritesController } from './favorites/favorites.controller';
+import { FavoritesService } from './favorites/favorites.service';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
 import { readInicisConfig } from './payments/inicis.config';
@@ -45,7 +50,10 @@ import { StoresService } from './stores/stores.service';
   imports: [StorageModule, AuthModule, BatchModule, CustomerSessionModule],
   controllers: [
     StoresController,
+    FavoritesController,
     AddressesController,
+    CartsController,
+    GuestCartController,
     CustomerAuthController,
     CustomerProfileController,
     PickupTermsController,
@@ -53,8 +61,10 @@ import { StoresService } from './stores/stores.service';
   providers: [
     StoreCatalogService,
     StoresService,
+    FavoritesService,
     AddressSearchService,
     OrdersService,
+    CartsService,
     {
       provide: InicisClient,
       inject: [ConfigService],
@@ -80,6 +90,7 @@ import { StoresService } from './stores/stores.service';
         new RefundsService(prisma, inicis),
     },
     RefundsScheduler,
+    CartPurgeScheduler,
     CustomerTermsService,
     CustomerAuthService,
     CustomerPasswordResetService,

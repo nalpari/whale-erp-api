@@ -60,6 +60,27 @@ export class PickupStoreListResponseDto {
   total: number;
 }
 
+/** 검색 결과의 대표 메뉴 — 이름과 그 점포의 픽업오더 적용 가격 (F-STRSCH) */
+export class PickupSearchMenuDto {
+  name: string;
+  priceAmount: number;
+}
+
+export class PickupMenuStoreDto extends PickupStoreSummaryDto {
+  menu: PickupSearchMenuDto;
+}
+
+export class PickupMenuStoreListDto {
+  items: PickupMenuStoreDto[];
+  total: number;
+}
+
+/** [매장] 점포명이 맞는 점포 · [메뉴] 맞은 메뉴를 파는 점포. 사진 · 주소는 카드(API 2)로 받는다 */
+export class PickupStoreSearchResponseDto {
+  stores: PickupStoreListResponseDto;
+  menuStores: PickupMenuStoreListDto;
+}
+
 /** 홈 · 즐겨찾기 카드의 나머지 값 (F-STRLST). */
 export class PickupStoreCardDto {
   storeId: number;

@@ -179,6 +179,7 @@ export class CustomerProfileService {
         },
       });
       await tx.pickupStoreFavorite.deleteMany({ where: { customerId } });
+      await tx.pickupCart.deleteMany({ where: { customerId } });
       if (comment)
         await tx.customerWithdrawalComment.create({
           data: { comment, writtenOn: kstToday(now) },

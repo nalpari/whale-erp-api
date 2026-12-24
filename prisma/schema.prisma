@@ -2476,6 +2476,65 @@ model PickupStoreFavorite {
   @@map("pickup_store_favorites")
 }
 
+// 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts, 이름 칸 20261224111128_team3_pickup_cart_names). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
+// SQL 에만 있는 것: CHECK 2, 1팀 외래키 1(store_id).
+
+/// 회원 장바구니 — 회원마다 하나, 한 점포 메뉴만 담는다. 마지막으로 바꾼 때부터 7일이 지나면 지운다
+model PickupCart {
+  /// 고객 — customers 표가 생기면 외래키를 건다
+  customerId Int      @id @map("customer_id")
+  /// 담은 메뉴의 점포
+  storeId    Int      @map("store_id")
+  /// 처음 담은 시각
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 마지막으로 바꾼 시각 — 7일 보관의 기준
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  items PickupCartItem[]
+
+  @@index([updatedAt], map: "pickup_carts_updated_at_idx")
+  @@map("pickup_carts")
+}
+
+/// 장바구니 한 줄 — 같은 메뉴 · 같은 옵션(옵션 · 옵션 수량이 모두 같음)은 한 줄로 합친다 (S-MDCART)
+model PickupCartItem {
+  /// 장바구니 줄 ID
+  pickupCartItemId Int      @id @default(autoincrement()) @map("pickup_cart_item_id")
+  /// 장바구니(고객)
+  customerId       Int      @map("customer_id")
+  /// 상품 — products 의 값만 둔다. 지워진 메뉴는 장바구니를 열 때 뺀다
+  productId        Int      @map("product_id")
+  /// 담을 때의 메뉴명 — 뺀 메뉴를 알릴 때만 쓴다. 보일 이름은 지금 값을 읽는다
+  productName      String   @map("product_name")
+  /// 수량 — 1~20
+  quantity         Int
+  /// 담은 시각 — 최근 담은 줄이 위다
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  cart    PickupCart             @relation(fields: [customerId], references: [customerId], onDelete: Cascade, onUpdate: NoAction, map: "pickup_cart_items_customer_id_fkey")
+  options PickupCartItemOption[]
+
+  @@index([customerId], map: "pickup_cart_items_customer_id_idx")
+  @@map("pickup_cart_items")
+}
+
+/// 장바구니 줄의 옵션 — 줄 수량 모두에 같게 적용한다
+model PickupCartItemOption {
+  /// 장바구니 줄
+  pickupCartItemId Int    @map("pickup_cart_item_id")
+  /// 상품 옵션 — product_options 의 값만 둔다. 운영을 멈춘 옵션은 장바구니를 열 때 지운다
+  productOptionId  Int    @map("product_option_id")
+  /// 담을 때의 옵션명 — 지운 옵션을 알릴 때만 쓴다(옵션 줄은 상품 수정에서 지워질 수 있다)
+  optionName       String @map("option_name")
+  /// 옵션 수량
+  quantity         Int    @default(1)
+
+  item PickupCartItem @relation(fields: [pickupCartItemId], references: [pickupCartItemId], onDelete: Cascade, onUpdate: NoAction, map: "pickup_cart_item_options_pickup_cart_item_id_fkey")
+
+  @@id([pickupCartItemId, productOptionId])
+  @@map("pickup_cart_item_options")
+}
+
 /// 점포 · 영업일별 번호 발급 기록 (S-OCNUMB). 영업일은 결제 시각의 한국 날짜다
 model PickupNumberCounter {
   /// 점포
@@ -2843,6 +2902,26 @@ model PosLoginAttempt {
 
   @@id([storeId, deviceUid], map: "pos_login_attempts_pkey")
   @@map("pos_login_attempts")
+}
+
+// 직원 앱 버전 기준(20261224133506_team3_staff_app_versions). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다.
+// CHECK 3개(버전 모양 2 · 최소 ≤ 최신)는 마이그레이션 SQL 에만 있다.
+
+enum StaffAppPlatform {
+  ANDROID
+  IOS
+
+  @@map("staff_app_platform")
+}
+
+/// 앱이 켜질 때와 다시 앞으로 올 때 읽는 플랫폼별 버전 기준 — 최소보다 낮으면 막고, 최신보다 낮으면 안내만 한다
+model StaffAppVersion {
+  platform      StaffAppPlatform @id
+  minVersion    String           @map("min_version")
+  latestVersion String           @map("latest_version")
+  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("staff_app_versions")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4347,6 +4426,48 @@ enum ProductType {
   @@map("product_type")
 }
 
+/// 상품 변경 이력 사건 — 이관 · 등록 · 수정 · 삭제 · 사용 · 미사용 · 옵션 상품 가격 반영
+enum ProductChangeType {
+  MIGRATION
+  CREATE
+  UPDATE
+  DELETE
+  ACTIVATE
+  DEACTIVATE
+  OPTION_PRODUCT_PRICE
+
+  @@map("product_change_type")
+}
+
+/// 상품 변경 이력 대상 — 상품 · 옵션 SET · 옵션
+enum ProductChangeTarget {
+  PRODUCT
+  OPTION_SET
+  OPTION
+
+  @@map("product_change_target")
+}
+
+/// 가격 리스트 이력 사건 — 이관 · 등록 · 수정 · 삭제
+enum PriceListChangeType {
+  MIGRATION
+  CREATE
+  UPDATE
+  DELETE
+
+  @@map("price_list_change_type")
+}
+
+/// 가격 변경 이력 사건 — 이관 · 등록 · 수정 · 삭제
+enum PriceChangeType {
+  MIGRATION
+  CREATE
+  UPDATE
+  DELETE
+
+  @@map("price_change_type")
+}
+
 /// 과세 · 면세 · 비과세
 enum ProductTaxType {
   TAXABLE
@@ -4432,6 +4553,7 @@ model Product {
   categoryProducts     CategoryProduct[]     @relation("CategoryProductsProduct")
   priceListItems       PriceListItem[]       @relation("PriceListItemsProduct")
   priceChangeHistories PriceChangeHistory[]  @relation("PriceChangeHistoriesProduct")
+  productChangeHistories ProductChangeHistory[] @relation("ProductChangeHistoriesProduct")
   storeProductSettings StoreProductSetting[] @relation("StoreProductSettingsProduct")
 
   @@unique([bpCodeId, productCode], map: "products_bp_code_id_product_code_key")
@@ -4801,6 +4923,7 @@ model PriceList {
   referencingPriceLists PriceList[]           @relation("PriceListsReferencePriceList")
   priceListItems        PriceListItem[]       @relation("PriceListItemsPriceList")
   priceChangeHistories  PriceChangeHistory[]  @relation("PriceChangeHistoriesPriceList")
+  priceListHistories    PriceListHistory[]    @relation("PriceListHistoriesPriceList")
   generalSchedules      ProductListSchedule[] @relation("ProductListSchedulesGeneralPriceList")
   promotionSchedules    ProductListSchedule[] @relation("ProductListSchedulesPromotionPriceList")
 
@@ -4860,8 +4983,8 @@ model PriceListItemServicePrice {
   @@map("price_list_item_service_prices")
 }
 
-/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.
-/// SQL 에만 있는 것: CHECK 5, 외래키 changed_by.
+/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 정해지거나 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.
+/// SQL 에만 있는 것: CHECK 7(변경자 · 가격 리스트명 포함), 외래키 changed_by.
 model PriceChangeHistory {
   /// 변경 이력 ID
   priceChangeHistoryId Int      @id @default(autoincrement()) @map("price_change_history_id")
@@ -4871,21 +4994,106 @@ model PriceChangeHistory {
   priceListId          Int?     @map("price_list_id")
   /// 부가서비스 코드 — 공통코드 SERVICE, 비면 기본 가격(표준가격)
   serviceCode          String?  @map("service_code")
-  /// 이전 값 — 비면 빈 칸이었다
+  /// 사건 — 2026-12-24 전 줄은 모두 수정
+  changeType           PriceChangeType @map("change_type")
+  /// 저장 묶음 — 저장 한 번에 생긴 줄(세 이력 표 공통)이 같은 값
+  changeBatchId        String   @map("change_batch_id") @db.Uuid
+  /// 상품명 — 그 시각 값
+  productName          String   @map("product_name")
+  /// 가격 리스트명 — 그 시각 값, 표준가격이면 비움
+  priceListName        String?  @map("price_list_name")
+  /// 이전 값 — 비면 빈 칸이었거나 등록 · 이관 줄
   beforeAmount         Int?     @map("before_amount")
-  /// 새 값 — 비면 빈 칸으로 바꿨다. 표준가격은 비울 수 없어 늘 있다
+  /// 새 값 — 비면 빈 칸으로 바꿨거나 삭제 줄. 표준가격은 비울 수 없어 늘 있다
   afterAmount          Int?     @map("after_amount")
   /// 변경 일시
   changedAt            DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
-  /// 변경자 — admin_accounts FK
-  changedBy            Int      @map("changed_by")
+  /// 변경자 — admin_accounts FK. 이관 줄만 비움
+  changedBy            Int?     @map("changed_by")
 
   product   Product    @relation("PriceChangeHistoriesProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "price_change_histories_product_id_fkey")
   priceList PriceList? @relation("PriceChangeHistoriesPriceList", fields: [priceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "price_change_histories_price_list_id_fkey")
 
   @@index([productId, changedAt], map: "price_change_histories_product_id_changed_at_idx")
   @@index([priceListId, changedAt], map: "price_change_histories_price_list_id_changed_at_idx")
+  @@index([changeBatchId], map: "price_change_histories_change_batch_id_idx")
   @@map("price_change_histories")
+}
+
+/// 상품 변경 이력 — 상품 기본 칸 · 옵션 SET · 옵션 줄이 바뀔 때 칸마다 한 행(2026-12-24). 표준가격은 PriceChangeHistory. 보존 5년.
+/// SQL 에만 있는 것: CHECK 4(변경자 · 사건 줄 · 값 · 대상 ID), 외래키 changed_by.
+model ProductChangeHistory {
+  /// 상품 변경 이력 ID
+  productChangeHistoryId Int                 @id @default(autoincrement()) @map("product_change_history_id")
+  /// 저장 묶음 — 저장 한 번에 생긴 줄(세 이력 표 공통)이 같은 값
+  changeBatchId          String              @map("change_batch_id") @db.Uuid
+  /// 사건 — 사용 · 미사용 · 삭제는 칸 이름 없이 한 줄
+  changeType             ProductChangeType   @map("change_type")
+  /// 상품 — products FK
+  productId              Int                 @map("product_id")
+  /// 상품코드 — 그 시각 값
+  productCode            String              @map("product_code")
+  /// 상품명 — 그 시각 값
+  productName            String              @map("product_name")
+  /// 바뀐 대상
+  targetType             ProductChangeTarget @map("target_type")
+  /// 옵션 SET ID — 외래키 없음
+  productOptionSetId     Int?                @map("product_option_set_id")
+  /// 옵션 SET 이름 — 그 시각 값
+  optionSetName          String?             @map("option_set_name")
+  /// 옵션 줄 ID — 외래키 없음
+  productOptionId        Int?                @map("product_option_id")
+  /// 옵션 상품 ID — 외래키 없음
+  optionProductId        Int?                @map("option_product_id")
+  /// 옵션 상품명 — 그 시각 값
+  optionProductName      String?             @map("option_product_name")
+  /// 바뀐 칸 — DB 칸 이름. 사건 줄은 비움
+  fieldName              String?             @map("field_name")
+  /// 이전 값(글자)
+  beforeValue            String?             @map("before_value")
+  /// 새 값(글자)
+  afterValue             String?             @map("after_value")
+  /// 변경 일시
+  changedAt              DateTime            @default(now()) @map("changed_at") @db.Timestamptz(6)
+  /// 변경자 — admin_accounts FK. 이관 줄만 비움
+  changedBy              Int?                @map("changed_by")
+
+  product Product @relation("ProductChangeHistoriesProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "product_change_histories_product_id_fkey")
+
+  @@index([productId, changedAt], map: "product_change_histories_product_id_changed_at_idx")
+  @@index([changeBatchId], map: "product_change_histories_change_batch_id_idx")
+  @@map("product_change_histories")
+}
+
+/// 가격 리스트 이력 — 등록 · 적용 기간 · 기준 가격 리스트 변경은 칸마다 한 행, 삭제는 사건 한 행(2026-12-24). 보존 5년.
+/// SQL 에만 있는 것: CHECK 3(변경자 · 사건 줄 · 값), 외래키 changed_by.
+model PriceListHistory {
+  /// 가격 리스트 이력 ID
+  priceListHistoryId Int                 @id @default(autoincrement()) @map("price_list_history_id")
+  /// 저장 묶음 — 저장 한 번에 생긴 줄(세 이력 표 공통)이 같은 값
+  changeBatchId      String              @map("change_batch_id") @db.Uuid
+  /// 사건 — 삭제는 칸 이름 없이 한 줄
+  changeType         PriceListChangeType @map("change_type")
+  /// 가격 리스트 — price_lists FK
+  priceListId        Int                 @map("price_list_id")
+  /// 가격 리스트명 — 그 시각 값
+  priceListName      String              @map("price_list_name")
+  /// 바뀐 칸 — DB 칸 이름. 사건 줄은 비움
+  fieldName          String?             @map("field_name")
+  /// 이전 값(글자)
+  beforeValue        String?             @map("before_value")
+  /// 새 값(글자)
+  afterValue         String?             @map("after_value")
+  /// 변경 일시
+  changedAt          DateTime            @default(now()) @map("changed_at") @db.Timestamptz(6)
+  /// 변경자 — admin_accounts FK. 이관 줄만 비움
+  changedBy          Int?                @map("changed_by")
+
+  priceList PriceList @relation("PriceListHistoriesPriceList", fields: [priceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "price_list_histories_price_list_id_fkey")
+
+  @@index([priceListId, changedAt], map: "price_list_histories_price_list_id_changed_at_idx")
+  @@index([changeBatchId], map: "price_list_histories_change_batch_id_idx")
+  @@map("price_list_histories")
 }
 
 /// 점포 적용 — 점포의 점포 적용 한 줄(점포와 1:1, PL-40). 칸이 수정 기록뿐이라 둘지는 1팀 확인이 남아 있다(front ERD).
@@ -5052,7 +5260,7 @@ model BaseInfoCodeCounter {
   @@map("base_info_code_counters")
 }
 
-// 픽업오더 고객 회원(20261224094843_team3_pickup_customers). 근거: 픽업 명세 PL-MEMBER, DC-PKTECH 5절.
+// 픽업오더 고객 회원(20261224145152_team3_pickup_customers). 근거: 픽업 명세 PL-MEMBER, DC-PKTECH 5절.
 // 생성기 밖에서 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 블록이 빠진다.
 // SQL 에만 있는 것: CHECK 4, 회원코드 시퀀스.
 

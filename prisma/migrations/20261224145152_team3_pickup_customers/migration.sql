@@ -4,7 +4,7 @@
 --
 -- 탈퇴하면 이메일 · 비밀번호 · 이름 · 휴대폰 · CI · 동의 값을 null 로 바꾸고 회원코드 · 가입 · 탈퇴 일시 · 사유만 유지한다(MBR-37).
 -- 휴대폰번호와 이메일을 세는 표에는 원문 대신 HMAC 값만 넣는다.
--- pickup_orders · pickup_store_favorites 의 customer_id 외래키는 걸지 않는다 — 가짜 고객 번호로 만든 개발 데이터를 정리한 뒤에 건다.
+-- pickup_orders · pickup_store_favorites · pickup_carts 의 customer_id 외래키는 걸지 않는다 — 가짜 고객 번호로 만든 개발 데이터를 정리한 뒤에 건다.
 -- 3팀 논리 카탈로그에 없어 물리 생성기를 거치지 않고 손으로 썼다(pickup_orders 와 같다).
 
 CREATE TYPE "customer_status" AS ENUM ('ACTIVE', 'WITHDRAWN');
@@ -431,12 +431,13 @@ VALUES
 
 동의하지 않아도 서비스를 이용할 수 있습니다. 밤 9시부터 아침 8시까지는 광고성 정보를 발송하지 않습니다. 주문 상태 알림은 광고가 아니므로 이 동의와 관계없이 발송됩니다.$terms$, DATE '2026-12-24', true);
 
--- 회원 표가 없던 때의 주문 · 찜에는 가짜 회원 번호가 있다(개발 DB). 새 회원이 그 번호를 받아 남의 주문 · 찜과 이어지지 않게 다음 번호부터 시작한다.
+-- 회원 표가 없던 때의 주문 · 찜 · 장바구니에는 가짜 회원 번호가 있다(개발 DB). 새 회원이 그 번호를 받아 남의 주문 · 찜 · 장바구니와 이어지지 않게 다음 번호부터 시작한다.
 SELECT setval(
   pg_get_serial_sequence('customers', 'customer_id'),
   GREATEST(
     (SELECT COALESCE(MAX(customer_id), 0) FROM pickup_orders),
-    (SELECT COALESCE(MAX(customer_id), 0) FROM pickup_store_favorites)
+    (SELECT COALESCE(MAX(customer_id), 0) FROM pickup_store_favorites),
+    (SELECT COALESCE(MAX(customer_id), 0) FROM pickup_carts)
   ) + 1,
   false
 );
