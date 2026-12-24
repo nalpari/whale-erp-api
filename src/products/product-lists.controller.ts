@@ -218,7 +218,7 @@ export class ProductListsController {
     );
   }
 
-  /** 적용 점포 — 전체를 보낸다. 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)는 뺄 수 없다. 뺀 점포의 끝난 기간 노출은 지운다. */
+  /** 적용 점포 — 전체를 보낸다. 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)는 뺄 수 없다. 뺀 점포의 이 리스트 기간 노출은 지우고, 지운 점포의 기본 노출은 표준으로 되돌린다. */
   @Put(':id/stores')
   @MenuPermission('update')
   @ApiConflictResponse({
