@@ -92,13 +92,12 @@ export class StoresService {
 
   /**
    * 점포 · 메뉴 검색 (API 3, F-STRSCH) — [매장] 점포명에 검색어가 든 점포, [메뉴] 메뉴명에 검색어가 든 노출 메뉴를 파는 점포마다 한 줄.
-   * 거리 · 5km · 정렬은 앱이 한다. 다듬은 검색어가 비면 둘 다 빈 결과다.
+   * 거리 · 5km · 정렬은 앱이 한다. 검색어(DTO 가 앞뒤 공백을 지운다)가 비면 둘 다 빈 결과다.
    */
   async search(
-    rawQuery: string,
+    q: string,
     now = new Date(),
   ): Promise<PickupStoreSearchResponseDto> {
-    const q = rawQuery.trim();
     if (!q)
       return {
         stores: { items: [], total: 0 },

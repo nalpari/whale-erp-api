@@ -24,11 +24,11 @@ export class FavoritesService {
 
   /**
    * 내 찜 전체의 간단한 목록 (FAV-12) — 최근 찜한 순. 정렬 · [영업중] 거르기는 앱이 한다.
-   * 검색어가 있으면 점포명이나 그 점포의 노출 메뉴명에 든 찜만 (FAV-17). 비었으면 전체.
+   * 검색어(DTO 가 앞뒤 공백을 지운다)가 있으면 점포명이나 그 점포의 노출 메뉴명에 든 찜만 (FAV-17). 비었으면 전체.
    */
   async list(
     customerId: number,
-    rawQuery: string | undefined,
+    q: string | undefined,
     now = new Date(),
   ): Promise<PickupFavoriteListResponseDto> {
     const favorites = await this.prisma.pickupStoreFavorite.findMany({
@@ -39,7 +39,6 @@ export class FavoritesService {
     let stores = await this.catalog.findVisibleStores({
       storeIds: favorites.map((f) => f.storeId),
     });
-    const q = rawQuery?.trim();
     if (q) stores = await this.matching(stores, q, now);
     const summaryOf = new Map(
       (await this.stores.summariesOf(stores, now)).map((s) => [s.storeId, s]),
