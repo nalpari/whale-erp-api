@@ -674,7 +674,8 @@ describe('가격 정보 관리 (e2e, DB)', () => {
       ]);
       const [{ changeBatchId, changedBy }] = created;
       expect(new Set(created.map((r) => r.changeBatchId)).size).toBe(1);
-      expect(changedBy).not.toBeNull();
+      // bm 이 맨 먼저 로그인한 계정이다
+      expect(changedBy).toBe(accountIds[0]);
       expect(
         await prisma.priceChangeHistory.findMany({
           where: { priceListId: id },
@@ -697,17 +698,39 @@ describe('가격 정보 관리 (e2e, DB)', () => {
           afterAmount: 3500,
         },
       ]);
-      await prisma.priceChangeHistory.create({
-        data: {
-          changeType: 'MIGRATION',
-          changeBatchId: randomUUID(),
-          productId: americano,
-          productName: '아메리카노',
-          afterAmount: 3000,
-        },
-      });
-      // 기존 「가격 변경 이력」 화면에는 가격 리스트 등록 가격은 나오고, 이관 줄과 상품 등록의 첫 표준가격은 나오지 않는다
+      // 기존 「가격 변경 이력」 화면에는 가격 리스트 등록 가격은 나오고, 상품 등록의 첫 표준가격은 나오지 않는다
       expect(changes(await histories())).toEqual([[latte, null, null, 3500]]);
+    });
+
+    it('이관 줄은 표준가격 · 가격 리스트 가격 · 부가서비스 가격 모두 화면에 나오지 않는다', async () => {
+      const id = await add(promo());
+      const batch = randomUUID();
+      const migrated = {
+        changeType: 'MIGRATION' as const,
+        changeBatchId: batch,
+        productName: '아메리카노',
+        productId: americano,
+      };
+      await prisma.priceChangeHistory.createMany({
+        data: [
+          { ...migrated, afterAmount: 3000 },
+          {
+            ...migrated,
+            priceListId: id,
+            priceListName: '감사제',
+            afterAmount: 2500,
+          },
+          {
+            ...migrated,
+            priceListId: id,
+            priceListName: '감사제',
+            serviceCode: 'POS',
+            afterAmount: 2400,
+          },
+        ],
+      });
+      expect((await histories()).total).toBe(0);
+      expect((await histories(`priceListId=${id}`)).total).toBe(0);
     });
 
     it('기간 · 기준가격 변경은 바뀐 칸만, 가격 저장 줄과 같은 묶음', async () => {
@@ -755,15 +778,30 @@ describe('가격 정보 관리 (e2e, DB)', () => {
       expect(cleared.changeBatchId).toBe(deleted.changeBatchId);
     });
 
-    it('상품 리스트를 지우면 그 리스트의 가격 리스트마다 삭제 줄', async () => {
-      const id = await add(form());
+    it('상품 리스트를 지우면 살아 있는 가격 리스트마다 기준가격 비움 · 삭제 줄이 한 묶음', async () => {
+      const general = await add(form());
+      const promotion = await add(promo({ referencePriceListId: general }));
+      const gone = await add(form({ name: '먼저 지운 리스트' }));
+      await call('delete', `/prices/${gone}`).expect(204);
       await call('delete', `/products/lists/${listId}`).expect(204);
-      expect(triples(await listHistory(id)).at(-1)).toEqual([
-        'DELETE',
-        null,
-        null,
-        null,
+      const promoRows = await listHistory(promotion);
+      expect(triples(promoRows.slice(-2))).toEqual([
+        ['UPDATE', 'reference_price_list_id', String(general), null],
+        ['DELETE', null, null, null],
       ]);
+      const generalDeleted = (await listHistory(general)).at(-1)!;
+      expect(triples([generalDeleted])).toEqual([['DELETE', null, null, null]]);
+      expect(
+        new Set(
+          [...promoRows.slice(-2), generalDeleted].map((r) => r.changeBatchId),
+        ).size,
+      ).toBe(1);
+      // 이미 지운 리스트는 삭제 줄이 하나뿐이다
+      const goneRows = await listHistory(gone);
+      expect(goneRows.filter((r) => r.changeType === 'DELETE')).toHaveLength(1);
+      expect(goneRows.at(-1)!.changeBatchId).not.toBe(
+        generalDeleted.changeBatchId,
+      );
     });
   });
 

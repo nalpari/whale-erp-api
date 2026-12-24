@@ -226,6 +226,46 @@ describe('productChangeRows', () => {
   });
 });
 
+describe('productChangeRows — 옵션 SET · 옵션 줄 칸', () => {
+  it('SET 의 이름 · 필수 · 여러 개와 사용 전환, 줄의 수량 · 기본 칸이 각각 한 줄 — 줄의 SET 이름은 새 값', () => {
+    const rows = productChangeRows(
+      snap(),
+      snap(
+        product(),
+        [
+          set({
+            name: '크기',
+            isRequired: false,
+            isMultiple: true,
+            isActive: false,
+          }),
+        ],
+        [option({ maxQuantity: 3, defaultQuantity: 1, isDefault: true })],
+      ),
+    );
+    expect(
+      rows.map((r) => [
+        r.changeType,
+        r.targetType,
+        r.fieldName,
+        r.beforeValue,
+        r.afterValue,
+      ]),
+    ).toEqual([
+      ['UPDATE', 'OPTION_SET', 'name', '사이즈', '크기'],
+      ['UPDATE', 'OPTION_SET', 'is_required', 'true', 'false'],
+      ['UPDATE', 'OPTION_SET', 'is_multiple', 'false', 'true'],
+      ['DEACTIVATE', 'OPTION_SET', null, null, null],
+      ['UPDATE', 'OPTION', 'max_quantity', null, '3'],
+      ['UPDATE', 'OPTION', 'default_quantity', null, '1'],
+      ['UPDATE', 'OPTION', 'is_default', 'false', 'true'],
+    ]);
+    expect(
+      rows.filter((r) => r.targetType === 'OPTION').map((r) => r.optionSetName),
+    ).toEqual(['크기', '크기', '크기']);
+  });
+});
+
 describe('productOnly', () => {
   it('옵션을 건드리지 않는 저장은 그사이 바뀐 옵션 가격을 적지 않고 상품 칸만 견준다', () => {
     const before = snap();
