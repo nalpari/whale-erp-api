@@ -68,7 +68,7 @@ type Db = Prisma.TransactionClient | PrismaService;
 
 export const STORE_NOT_FOUND = '점포를 찾을 수 없습니다.';
 const APPLY_BP_ONLY = '점포 적용은 BP 마스터 · BP 관리자만 바꿀 수 있습니다.';
-const CLOSED_READ_ONLY = '폐점 점포는 보기만 할 수 있습니다.';
+const CLOSED_READ_ONLY = '폐점 점포는 조회만 할 수 있습니다.';
 const CHANGED_MEANWHILE =
   '다른 사람이 먼저 바꿨습니다. 새로 고친 뒤 다시 저장해 주세요.';
 /** 점포 적용(상품 리스트 · 가격 리스트 고르기)과 복사는 BP 역할만 — 가맹 역할(FM · FA)은 품절 · 판매 채널 · 분류 사용만 */
@@ -81,7 +81,7 @@ const LIST_NOT_USABLE = '이 점포에서 쓸 수 없는 상품 리스트입니�
 const OPTION_NOT_FOUND = '그 상품의 옵션이 아닙니다.';
 const DUPLICATE_ROW = '같은 상품 · 옵션 줄을 두 번 보냈습니다.';
 const COPY_TARGET_INVALID = '복사할 수 없는 점포가 있습니다.';
-const NOTHING_TO_SAVE = '바꿀 것을 보내 주세요.';
+const NOTHING_TO_SAVE = '변경할 내용이 없습니다.';
 const CATEGORY_NOT_FOUND = '이 카테고리 리스트의 분류가 아닙니다.';
 const CATEGORY_HQ_OFF = '본사에서 미사용으로 둔 분류입니다.';
 const STANDARD_NO_CATEGORY_SWITCH =
@@ -191,8 +191,8 @@ export class StoreProductsService {
   }
 
   /**
-   * 일정 변경 이력(PL-5) — 바뀌거나 없어지기 전 줄만, 지금 줄은 넣지 않는다. 조회 권한은 점포 적용과 같다(가맹 역할 · 폐점 점포도
-   * 볼 수 있다). productLists 는 productListId 와 관계없이 그 점포 이력 전체의 상품 리스트다.
+   * 일정 변경 이력(PL-5) — 등록 · 수정 · 삭제마다 한 줄(바뀐 뒤 값, 삭제는 삭제된 줄의 값), 최근순. 조회 권한은 점포 적용과 같다(가맹
+   * 역할 · 폐점 점포도 볼 수 있다). productLists 는 productListId 와 관계없이 그 점포 이력 전체의 상품 리스트다.
    */
   async scheduleHistories(
     callerId: number,
@@ -224,7 +224,9 @@ export class StoreProductsService {
     // created_by 의 외래키는 SQL 에만 있다 — 이름은 따로 읽는다
     const admins = await this.prisma.adminAccount.findMany({
       where: {
-        adminAccountId: { in: [...new Set(rows.map((r) => r.createdBy))] },
+        adminAccountId: {
+          in: [...new Set(rows.flatMap((r) => r.createdBy ?? []))],
+        },
       },
       select: { adminAccountId: true, name: true },
     });
@@ -233,8 +235,8 @@ export class StoreProductsService {
       items: rows.map((row) => ({
         productListScheduleHistoryId: row.productListScheduleHistoryId,
         changedAt: row.createdAt.toISOString(),
-        changedByName: nameOf.get(row.createdBy) ?? null,
-        appliedAt: row.appliedAt.toISOString(),
+        changeType: row.changeType,
+        changedByName: nameOf.get(row.createdBy ?? 0) ?? null,
         listRole: row.listRole,
         productListId: row.productListId,
         productListName: row.productList.name,

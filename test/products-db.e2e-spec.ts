@@ -1907,12 +1907,13 @@ describe('상품 정보 관리 (e2e, DB)', () => {
             select: { storeId: true },
           }),
         ).toEqual([{ storeId: z }]);
-        // 폐점 점포의 줄은 바뀌기 전 값을 이력에 등록한 뒤 교체했다
+        // 폐점 점포의 줄은 제자리에서 풀고 바뀐 뒤 값(가격 리스트 없음)을 수정 이력에 기록했다
         expect(
-          await prisma.productListScheduleHistory.count({
-            where: { storeId: y, generalPriceListId: priceListId },
+          await prisma.productListScheduleHistory.findMany({
+            where: { storeId: y },
+            select: { changeType: true, generalPriceListId: true },
           }),
-        ).toBe(1);
+        ).toContainEqual({ changeType: 'UPDATE', generalPriceListId: null });
       });
 
       it('가격 리스트 — 오늘 끝나는 기간 줄도 쓰는 것이고, 프로모션으로 고른 줄도 센다', async () => {

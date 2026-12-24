@@ -25112,7 +25112,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25169,7 +25169,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25186,7 +25186,7 @@
             "bearer": []
           }
         ],
-        "summary": "점포 적용 — 기본 상품 리스트 하나와 기간 상품 리스트(시작일순), 고를 수 있는 리스트.",
+        "summary": "점포 적용 — 기본 상품 리스트 하나와 기간 상품 리스트(시작일순), 선택할 수 있는 리스트.",
         "tags": [
           "StoreProducts"
         ]
@@ -25234,7 +25234,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25325,7 +25325,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25342,7 +25342,7 @@
             "bearer": []
           }
         ],
-        "summary": "일정 변경 이력 — 바뀌거나 없어지기 전 줄, 바뀐 시각 최근순. 지금 줄은 넣지 않는다. 가맹 역할 · 폐점 점포도 볼 수 있다",
+        "summary": "일정 변경 이력 — 일정 줄의 등록 · 수정 · 삭제마다 한 줄(바뀐 뒤 값), 변경 일시 최근순. 가맹 역할 · 폐점 점포도 조회할 수 있다",
         "tags": [
           "StoreProducts"
         ]
@@ -25399,7 +25399,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25459,7 +25459,7 @@
             "description": "저장함"
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25527,7 +25527,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25585,7 +25585,7 @@
             "description": "저장함"
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -25655,7 +25655,7 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
@@ -53759,9 +53759,24 @@
           "choices"
         ]
       },
+      "ProductListScheduleChangeType": {
+        "type": "string",
+        "enum": [
+          "CREATE",
+          "UPDATE",
+          "DELETE"
+        ]
+      },
       "ScheduleHistoryDto": {
         "type": "object",
         "properties": {
+          "changeType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductListScheduleChangeType"
+              }
+            ]
+          },
           "listRole": {
             "allOf": [
               {
@@ -53774,16 +53789,12 @@
           },
           "changedAt": {
             "type": "string",
-            "description": "바뀐 시각(ISO) — 이 줄이 바뀌거나 없어진 때"
+            "description": "변경 일시(ISO) — 이 값이 적용되기 시작한 때(삭제면 없어진 때)"
           },
           "changedByName": {
             "type": "string",
             "nullable": true,
-            "description": "바꾼 관리자 이름 — 탈퇴로 지워졌으면 null"
-          },
-          "appliedAt": {
-            "type": "string",
-            "description": "이 줄을 등록한 시각(ISO)"
+            "description": "변경자 이름 — 코드가 만든 표준 기본 줄의 등록 · 탈퇴로 이름이 지워진 관리자는 null"
           },
           "productListId": {
             "type": "number"
@@ -53821,11 +53832,11 @@
           }
         },
         "required": [
+          "changeType",
           "listRole",
           "productListScheduleHistoryId",
           "changedAt",
           "changedByName",
-          "appliedAt",
           "productListId",
           "productListName",
           "isProductListDeleted",
@@ -53860,7 +53871,7 @@
         "type": "object",
         "properties": {
           "items": {
-            "description": "바뀐 시각 최근순, 같으면 이력 ID 큰 순",
+            "description": "변경 일시 최근순, 같으면 이력 ID 큰 순",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ScheduleHistoryDto"

@@ -16,7 +16,12 @@ describe('StoreProductsService.saveApply', () => {
     productListSchedule: {
       findMany: jest.fn(),
       deleteMany: jest.fn(),
-      createMany: jest.fn(),
+      createManyAndReturn: jest.fn(({ data }: { data: object[] }) =>
+        Promise.resolve(
+          data.map((row, i) => ({ ...row, productListScheduleId: 900 + i })),
+        ),
+      ),
+      update: jest.fn(),
     },
     productListScheduleHistory: {
       findMany: jest.fn(),
@@ -112,69 +117,69 @@ describe('StoreProductsService.saveApply', () => {
       tx.productListSchedule.findMany.mockResolvedValue(rows());
       await save(dto({ base: { productListId: 6 }, periods: [] }));
       expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
-      expect(tx.productListSchedule.createMany).not.toHaveBeenCalled();
+      expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     it('기본을 바꿔 저장하면 오늘부터 새 기본, 예정된 기본은 없어진다 — 새 기본은 오늘 기본의 시작일을 잇는다', async () => {
       tx.productListSchedule.findMany.mockResolvedValue(rows());
       await save(dto({ base: { productListId: 5 }, periods: [] }));
+      // 예정된 기본은 삭제, 오늘 기본은 제자리에서 새 기본으로(시작일은 그대로)
       expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-        where: { productListScheduleId: { in: [11, 12] } },
+        where: { productListScheduleId: { in: [12] } },
       });
-      const [{ data: added }] = tx.productListSchedule.createMany.mock
-        .calls[0] as [{ data: Record<string, unknown>[] }];
-      expect(added).toEqual([
-        expect.objectContaining({
+      expect(tx.productListSchedule.update).toHaveBeenCalledWith({
+        where: { productListScheduleId: 11 },
+        data: expect.objectContaining({
           listRole: 'DEFAULT',
           productListId: 5,
           startDate: day(-2),
           endDate: null,
-        }),
+        }) as object,
+      });
+      expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
+      const [[{ data: histories }]] = tx.productListScheduleHistory.createMany
+        .mock.calls as [[{ data: Record<string, unknown>[] }]];
+      expect(
+        histories.map((h) => [
+          h.productListScheduleId,
+          h.changeType,
+          h.productListId,
+        ]),
+      ).toEqual([
+        [12, 'DELETE', 5],
+        [11, 'UPDATE', 5],
       ]);
     });
   });
 
-  it('바뀐 줄만 교체한다 — 바뀌기 전 기본은 적용 시작과 함께 이력에 등록한 뒤 지운다', async () => {
+  it('바뀐 줄만 고친다 — 기본은 제자리에서 고치고 바뀐 뒤 값을 이력에 기록한다', async () => {
     tx.productListSchedule.findMany.mockResolvedValue([
       savedDefault(6),
       savedPeriod,
     ]);
     await save();
+    expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.update).toHaveBeenCalledWith({
+      where: { productListScheduleId: 11 },
+      data: expect.objectContaining({
+        productListId: 5,
+        updatedBy: 1,
+      }) as object,
+    });
+    // 기간 줄은 그대로 — 이력은 기본 하나
     expect(tx.productListScheduleHistory.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
           productListScheduleId: 11,
+          changeType: 'UPDATE',
           storeId: 3,
           listRole: 'DEFAULT',
-          productListId: 6,
-          appliedAt: appliedFrom,
+          productListId: 5,
           createdBy: 1,
         }),
       ],
     });
-    expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-      where: { productListScheduleId: { in: [11] } },
-    });
-    // 기간 줄은 그대로 — 새로 넣는 줄은 기본 하나, 이력의 적용 끝과 같은 시각
-    const [{ data: added }] = tx.productListSchedule.createMany.mock
-      .calls[0] as [{ data: { createdAt: Date }[] }];
-    expect(added).toEqual([
-      expect.objectContaining({
-        storeId: 3,
-        listRole: 'DEFAULT',
-        productListId: 5,
-        createdBy: 1,
-        updatedBy: 1,
-      }),
-    ]);
-    const [{ data: histories }] = tx.productListScheduleHistory.createMany.mock
-      .calls[0] as [{ data: { createdAt: Date }[] }];
-    expect(added[0].createdAt).toBe(histories[0].createdAt);
-    expect(
-      tx.productListScheduleHistory.createMany.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      tx.productListSchedule.deleteMany.mock.invocationCallOrder[0],
-    );
   });
 
   it('바뀐 줄이 없으면 이력 · 줄을 쓰지 않는다', async () => {
@@ -185,7 +190,7 @@ describe('StoreProductsService.saveApply', () => {
     await save();
     expect(tx.productListScheduleHistory.createMany).not.toHaveBeenCalled();
     expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
-    expect(tx.productListSchedule.createMany).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('점포 적용 조회는 지난 기본을 날짜 구간으로 싣는다 — 삭제된 리스트도 삭제 표시와 함께', async () => {
@@ -204,13 +209,24 @@ describe('StoreProductsService.saveApply', () => {
         promotionPriceList: null,
       },
     ]);
+    // 같은 기본 줄(11)을 12-01 에 겨울로 등록하고 12-22 10시에 표준으로 수정
     prisma.productListScheduleHistory.findMany.mockResolvedValue([
       {
         ...savedDefault(6),
-        appliedAt: appliedFrom,
-        createdAt: changedAt,
+        productListScheduleHistoryId: 1,
+        changeType: 'CREATE',
+        createdAt: appliedFrom,
         productList: { name: '겨울', isDeleted: true },
         generalPriceList: { name: '겨울가', isDeleted: true },
+        promotionPriceList: null,
+      },
+      {
+        ...savedDefault(5),
+        productListScheduleHistoryId: 2,
+        changeType: 'UPDATE',
+        createdAt: changedAt,
+        productList: { name: '표준', isDeleted: false },
+        generalPriceList: null,
         promotionPriceList: null,
       },
     ]);
@@ -240,7 +256,7 @@ describe('StoreProductsService.saveApply', () => {
     given('BA', 'CLOSED');
     await expect(save()).rejects.toMatchObject({
       status: 409,
-      message: '폐점 점포는 보기만 할 수 있습니다.',
+      message: '폐점 점포는 조회만 할 수 있습니다.',
     });
   });
 
@@ -320,30 +336,43 @@ describe('StoreProductsService.saveApply', () => {
       updatedBy: 1,
       createdAt: expect.any(Date) as Date,
     };
-    expect(tx.productListSchedule.createMany).toHaveBeenCalledWith({
-      data: [
-        {
-          storeId: 3,
-          productListId: 5,
-          listRole: 'DEFAULT',
-          startDate: null,
-          endDate: null,
-          generalPriceListId: null,
-          promotionPriceListId: null,
-          ...by,
-        },
-        {
-          storeId: 3,
-          productListId: 6,
-          listRole: 'PERIOD',
-          startDate: new Date('2099-12-20T00:00:00.000Z'),
-          endDate: new Date('2099-12-31T00:00:00.000Z'),
-          generalPriceListId: null,
-          promotionPriceListId: null,
-          ...by,
-        },
-      ],
-    });
+    expect(tx.productListSchedule.createManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [
+          {
+            storeId: 3,
+            productListId: 5,
+            listRole: 'DEFAULT',
+            startDate: null,
+            endDate: null,
+            generalPriceListId: null,
+            promotionPriceListId: null,
+            ...by,
+          },
+          {
+            storeId: 3,
+            productListId: 6,
+            listRole: 'PERIOD',
+            startDate: new Date('2099-12-20T00:00:00.000Z'),
+            endDate: new Date('2099-12-31T00:00:00.000Z'),
+            generalPriceListId: null,
+            promotionPriceListId: null,
+            ...by,
+          },
+        ],
+      }),
+    );
+    // 새 줄마다 등록 이력
+    const [[{ data: histories }]] = tx.productListScheduleHistory.createMany
+      .mock.calls as [
+      [{ data: { changeType: string; productListScheduleId: number }[] }],
+    ];
+    expect(
+      histories.map((h) => [h.productListScheduleId, h.changeType]),
+    ).toEqual([
+      [900, 'CREATE'],
+      [901, 'CREATE'],
+    ]);
     expect(tx.storeMasterDataSetting.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ update: { updatedBy: 1 } }),
     );
@@ -597,26 +626,32 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
 
     it('지난 기준일은 그 날이 끝날 때 적용 중이던 줄이다 — 가격 리스트만 바뀐 기본', async () => {
       const changedAt = new Date('2026-12-10T01:00:00Z');
+      // 기본 줄 1 — 처음엔 가격31, 12-10 10시에 가격11 로 수정
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
-          productListScheduleId: 2,
+          productListScheduleId: 1,
           listRole: 'DEFAULT',
-          createdAt: changedAt,
+          createdAt: OLD,
           productListId: 6,
           generalPriceList: priceList(11),
           promotionPriceList: null,
         },
       ]);
+      const version = (id: number, type: string, at: Date, price: number) => ({
+        productListScheduleHistoryId: id,
+        productListScheduleId: 1,
+        changeType: type,
+        listRole: 'DEFAULT',
+        startDate: null,
+        endDate: null,
+        createdAt: at,
+        productListId: 6,
+        generalPriceList: priceList(price),
+        promotionPriceList: null,
+      });
       prisma.productListScheduleHistory.findMany.mockResolvedValue([
-        {
-          productListScheduleId: 1,
-          listRole: 'DEFAULT',
-          appliedAt: OLD,
-          createdAt: changedAt,
-          productListId: 6,
-          generalPriceList: priceList(31),
-          promotionPriceList: null,
-        },
+        version(1, 'CREATE', OLD, 31),
+        version(2, 'UPDATE', changedAt, 11),
       ]);
       const res = await rows(6, '2026-12-01');
       expect(res.priceSchedule).toEqual({
@@ -631,15 +666,6 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       expect(productQuery().include.priceListItems.where).toEqual({
         priceListId: { in: [31] },
       });
-      // 2026-12-01 한국 23:59:59.999 뒤에 바뀐 이력만 읽는다
-      expect(prisma.productListScheduleHistory.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            storeId: 3,
-            createdAt: { gt: new Date('2026-12-01T14:59:59.999Z') },
-          },
-        }),
-      );
       // 바꾼 날은 새 기본이다
       expect((await rows(6, '2026-12-10')).priceSchedule).toMatchObject({
         generalPriceListName: '가격11',
@@ -1304,7 +1330,12 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
     productListSchedule: {
       findMany: jest.fn(),
       deleteMany: jest.fn(),
-      createMany: jest.fn(),
+      createManyAndReturn: jest.fn(({ data }: { data: object[] }) =>
+        Promise.resolve(
+          data.map((row, i) => ({ ...row, productListScheduleId: 900 + i })),
+        ),
+      ),
+      update: jest.fn(),
       updateMany: jest.fn(),
     },
     productListScheduleHistory: {
@@ -1507,11 +1538,15 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       });
       // 대상에 줄이 없었으니 지우지 않고 한 번에 넣는다
       expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
-      expect(tx.productListScheduleHistory.createMany).not.toHaveBeenCalled();
-      expect(tx.productListSchedule.createMany).toHaveBeenCalledTimes(1);
-      const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [
-        [{ data: { storeId: number; productListId: number }[] }],
-      ];
+      // 새 줄마다 등록 이력
+      const [[{ data: created }]] = tx.productListScheduleHistory.createMany
+        .mock.calls as [[{ data: { changeType: string }[] }]];
+      expect(created.every((h) => h.changeType === 'CREATE')).toBe(true);
+      expect(tx.productListSchedule.createManyAndReturn).toHaveBeenCalledTimes(
+        1,
+      );
+      const [[{ data }]] = tx.productListSchedule.createManyAndReturn.mock
+        .calls as [[{ data: { storeId: number; productListId: number }[] }]];
       expect(data.map((r) => [r.storeId, r.productListId])).toEqual([
         [4, 1],
         [4, 6],
@@ -1534,7 +1569,7 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       expect(tx.storeProductSetting.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('익일부터 — 대상의 오늘 줄은 오늘로 끝내고 새 줄은 익일부터, 바뀐 줄만 지금 시각으로 이력에 기록한다, 원본 이력은 읽지 않는다', async () => {
+    it('익일부터 — 대상의 오늘 줄은 제자리에서 오늘로 끝내고 새 줄은 익일부터, 바뀐 줄만 지금 시각으로 이력에 기록한다, 원본 이력은 읽지 않는다', async () => {
       const sourceRows = (await tx.productListSchedule.findMany()) as unknown[];
       const OLD = new Date('2026-12-01T00:00:00Z');
       const today = kstToday();
@@ -1579,41 +1614,24 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       );
       await copy({ applyFrom: 'TOMORROW' });
       expect(tx.productListScheduleHistory.findMany).not.toHaveBeenCalled();
-      const history = (id: number, over: object): unknown =>
-        expect.objectContaining({
-          productListScheduleId: id,
-          storeId: 4,
-          appliedAt: OLD,
-          createdAt: expect.any(Date) as unknown,
-          createdBy: 1,
-          ...over,
-        });
-      expect(tx.productListScheduleHistory.createMany).toHaveBeenCalledWith({
-        data: [
-          history(41, { listRole: 'DEFAULT', productListId: 6 }),
-          history(42, {
-            listRole: 'PERIOD',
-            endDate: new Date('2099-12-10T00:00:00Z'),
-          }),
-        ],
-      });
-      expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-        where: { productListScheduleId: { in: [41, 42] } },
-      });
-      const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [
-        [{ data: Record<string, unknown>[] }],
-      ];
-      // 오늘 기본 · 걸친 기간은 오늘로 끝낸 새 줄, 원본의 기본은 익일부터 · 기간은 그대로. 점포 5 는 같은 표준 기본이 이어져
-      // 줄이 그대로다(이력 없음)
+      // 오늘 기본 · 걸친 기간은 제자리에서 오늘로 끝내고, 원본의 기본은 익일부터 · 기간은 그대로 새로 넣는다. 점포 5 는 같은 표준
+      // 기본이 이어져 줄이 그대로다(이력 없음)
+      expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+      const updates = tx.productListSchedule.update.mock.calls as [
+        {
+          where: { productListScheduleId: number };
+          data: Record<string, unknown>;
+        },
+      ][];
+      expect(
+        updates.map(([u]) => [u.where.productListScheduleId, u.data.endDate]),
+      ).toEqual([
+        [41, today],
+        [42, today],
+      ]);
+      const [[{ data }]] = tx.productListSchedule.createManyAndReturn.mock
+        .calls as [[{ data: Record<string, unknown>[] }]];
       expect(data).toEqual([
-        expect.objectContaining({
-          storeId: 4,
-          listRole: 'DEFAULT',
-          productListId: 6,
-          generalPriceListId: 11,
-          startDate: null,
-          endDate: today,
-        }),
         expect.objectContaining({
           storeId: 4,
           listRole: 'DEFAULT',
@@ -1625,16 +1643,24 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
           storeId: 4,
           listRole: 'PERIOD',
           productListId: 6,
-          endDate: today,
-        }),
-        expect.objectContaining({
-          storeId: 4,
-          listRole: 'PERIOD',
-          productListId: 6,
           startDate: new Date('2099-12-20T00:00:00Z'),
         }),
       ]);
-      expect(new Set(data.map((r) => r.createdAt)).size).toBe(1);
+      const [[{ data: histories }]] = tx.productListScheduleHistory.createMany
+        .mock.calls as [[{ data: Record<string, unknown>[] }]];
+      expect(
+        histories.map((h) => [
+          h.productListScheduleId,
+          h.changeType,
+          h.storeId,
+        ]),
+      ).toEqual([
+        [41, 'UPDATE', 4],
+        [42, 'UPDATE', 4],
+        [900, 'CREATE', 4],
+        [901, 'CREATE', 4],
+      ]);
+      expect(new Set(histories.map((h) => h.createdAt)).size).toBe(1);
     });
 
     it('카테고리 — 대상에 남은 리스트의 isCategoryUsed 와 그 분류 · 표준 분류의 설정을 원본으로 덮는다', async () => {

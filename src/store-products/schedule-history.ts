@@ -11,7 +11,7 @@ export type ScheduleValue = {
   startDate: Date | null;
   endDate: Date | null;
 };
-/** 지금 저장된 줄 — created_at 은 그 줄을 등록한 실제 시각이다(줄 내용을 제자리에서 바꾸지 않는다). 언제 파는지는 날짜가 정한다 */
+/** 지금 저장된 줄 — created_at 은 그 줄을 처음 등록한 실제 시각이다(고쳐도 그대로, 고친 때는 이력). 언제 파는지는 날짜가 정한다 */
 export type SavedScheduleRow = ScheduleValue & {
   productListScheduleId: number;
   createdAt: Date;
@@ -53,8 +53,46 @@ export function schedulePlan<T extends ScheduleValue>(
 }
 
 /**
- * 점포마다 점포 적용 줄을 next 로 — 바뀐 줄만 교체한다(PL-3). 없어지는 줄은 이력(applied_at = 원래 등록 일시, created_at = at)에
- * 등록한 뒤 지우고, 새 줄은 created_at = at 으로 넣는다. at 은 실제 바뀐 시각이다 — 같은 시각에 넣은 줄은 이력 없이 지운다.
+ * 바꾼 줄을 고친 줄로 짝짓는다 — 기본끼리는 같은 시작일(오늘부터 바꾼 기본은 그 시작일을 잇는다), 그다음 같은 역할 · 상품 리스트.
+ * 짝이 없는 줄은 삭제 · 등록이다.
+ */
+export function pairChanges<T extends ScheduleValue>(
+  remove: T[],
+  add: ScheduleValue[],
+): {
+  remove: T[];
+  update: { row: T; next: ScheduleValue }[];
+  add: ScheduleValue[];
+} {
+  const left = [...remove];
+  const update: { row: T; next: ScheduleValue }[] = [];
+  const take = (
+    from: ScheduleValue[],
+    match: (r: T, n: ScheduleValue) => boolean,
+  ) =>
+    from.filter((n) => {
+      const at = left.findIndex((r) => match(r, n));
+      if (at === -1) return true;
+      update.push({ row: left.splice(at, 1)[0], next: n });
+      return false;
+    });
+  const unmatched = take(
+    take(
+      add,
+      (r, n) =>
+        r.listRole === 'DEFAULT' &&
+        n.listRole === 'DEFAULT' &&
+        sameDate(r.startDate, n.startDate),
+    ),
+    (r, n) => r.listRole === n.listRole && r.productListId === n.productListId,
+  );
+  return { remove: left, update, add: unmatched };
+}
+
+/**
+ * 점포마다 점포 적용 줄을 next 로 — 바뀐 줄만(PL-3). 짝지은 줄은 제자리에서 고치고(UPDATE), 짝 없는 줄은 지우고(DELETE) 새 줄을
+ * 넣는다(CREATE). 줄마다 이력에 바뀐 뒤 값(삭제는 삭제된 줄의 값)을 at 으로 한 줄씩 기록한다. 기본 줄 고유 인덱스(종료일 없는 기본
+ * 하나) 때문에 삭제 → 닫는 수정 → 여는 수정 → 등록 순서로 쓴다.
  */
 export async function replaceSchedules(
   tx: Prisma.TransactionClient,
@@ -64,42 +102,68 @@ export async function replaceSchedules(
     next: ScheduleValue[];
   }[],
   at: Date,
-  by: number,
+  by: number | null,
 ): Promise<void> {
-  const plans = changes.map((c) => ({
-    ...c,
-    ...schedulePlan(c.saved, c.next),
-  }));
-  const histories = plans.flatMap(({ storeId, remove }) =>
-    remove
-      .filter((row) => row.createdAt < at)
-      .map(({ createdAt, ...row }) => ({
-        ...row,
-        storeId,
-        appliedAt: createdAt,
-        createdAt: at,
-        createdBy: by,
-      })),
-  );
-  if (histories.length)
-    await tx.productListScheduleHistory.createMany({ data: histories });
-  const removeIds = plans.flatMap((p) =>
-    p.remove.map((r) => r.productListScheduleId),
-  );
-  if (removeIds.length)
-    await tx.productListSchedule.deleteMany({
-      where: { productListScheduleId: { in: removeIds } },
+  type History = Prisma.ProductListScheduleHistoryCreateManyInput;
+  const histories: History[] = [];
+  const log = (
+    storeId: number,
+    productListScheduleId: number,
+    changeType: History['changeType'],
+    value: ScheduleValue,
+  ) =>
+    histories.push({
+      ...scheduleValueOf(value),
+      productListScheduleId,
+      storeId,
+      changeType,
+      createdAt: at,
+      createdBy: by,
     });
+  const plans = changes.map(({ storeId, saved, next }) => {
+    const plan = schedulePlan(saved, next);
+    return { storeId, ...pairChanges(plan.remove, plan.add) };
+  });
+  const removed = plans.flatMap((p) => p.remove.map((row) => ({ ...p, row })));
+  if (removed.length)
+    await tx.productListSchedule.deleteMany({
+      where: {
+        productListScheduleId: {
+          in: removed.map((r) => r.row.productListScheduleId),
+        },
+      },
+    });
+  for (const { storeId, row } of removed)
+    log(storeId, row.productListScheduleId, 'DELETE', row);
+  const updates = plans
+    .flatMap((p) => p.update.map((u) => ({ storeId: p.storeId, ...u })))
+    .sort((a, b) => Number(!a.next.endDate) - Number(!b.next.endDate));
+  for (const { storeId, row, next } of updates) {
+    await tx.productListSchedule.update({
+      where: { productListScheduleId: row.productListScheduleId },
+      data: { ...scheduleValueOf(next), updatedBy: by },
+    });
+    log(storeId, row.productListScheduleId, 'UPDATE', next);
+  }
   const adds = plans.flatMap(({ storeId, add }) =>
     add.map((row) => ({
-      ...row,
+      ...scheduleValueOf(row),
       storeId,
       createdAt: at,
       createdBy: by,
       updatedBy: by,
     })),
   );
-  if (adds.length) await tx.productListSchedule.createMany({ data: adds });
+  if (adds.length) {
+    const created = await tx.productListSchedule.createManyAndReturn({
+      data: adds,
+      select: { ...SAVED_SCHEDULE_SELECT, storeId: true },
+    });
+    for (const row of created)
+      log(row.storeId, row.productListScheduleId, 'CREATE', row);
+  }
+  if (histories.length)
+    await tx.productListScheduleHistory.createMany({ data: histories });
 }
 
 export const scheduleValueOf = (r: ScheduleValue): ScheduleValue => ({
@@ -152,13 +216,14 @@ export async function rewriteSchedules(
   );
 }
 
-/** 줄을 고를 때 쓰는 모양 — 적용 시작(appliedAt)이 늦은 줄이 이긴다 */
+/** 줄을 고를 때 쓰는 모양 — 한 일정 줄의 한 값(버전). appliedAt 부터 until 전까지 그 값이었다(until 이 null 이면 지금 값) */
 export type TimedSchedule = {
   productListScheduleId: number;
   listRole: ProductListRole;
   startDate: Date | null;
   endDate: Date | null;
   appliedAt: Date;
+  until: Date | null;
 };
 
 /**
@@ -185,13 +250,10 @@ export function scheduleOnDate<T extends TimedSchedule>(
   );
 }
 
-/** 시각 at 에 적용 중이던 줄만 — 지금 줄 중 createdAt <= at, 이력 줄 중 appliedAt <= at < createdAt */
-export function appliedAt<T extends TimedSchedule & { createdAt: Date }>(
-  rows: (T & { isHistory: boolean })[],
-  at: Date,
-): T[] {
+/** 시각 at 의 값만 — appliedAt <= at < until */
+export function appliedAt<T extends TimedSchedule>(rows: T[], at: Date): T[] {
   const live = rows.filter(
-    (r) => r.appliedAt <= at && (!r.isHistory || at < r.createdAt),
+    (r) => r.appliedAt <= at && (r.until === null || at < r.until),
   );
   // 첫 기본 줄을 넣기 전의 시각은 그 첫 기본을 처음부터 쓴 것으로 본다
   if (!live.some((r) => r.listRole === 'DEFAULT')) {
@@ -203,9 +265,35 @@ export function appliedAt<T extends TimedSchedule & { createdAt: Date }>(
   return live;
 }
 
+/** 이력 줄을 일정 줄마다 버전으로 — 등록 · 수정 줄이 다음 줄(수정 · 삭제)까지의 값이다. 삭제 줄은 버전이 아니다 */
+export function versionsOf<
+  T extends {
+    productListScheduleId: number;
+    productListScheduleHistoryId: number;
+    changeType: string;
+    createdAt: Date;
+  },
+>(histories: T[]): (T & { appliedAt: Date; until: Date | null })[] {
+  const ordered = [...histories].sort(
+    (a, b) =>
+      a.productListScheduleId - b.productListScheduleId ||
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      a.productListScheduleHistoryId - b.productListScheduleHistoryId,
+  );
+  return ordered.flatMap((h, i) => {
+    if (h.changeType === 'DELETE') return [];
+    const next = ordered[i + 1];
+    const same = next?.productListScheduleId === h.productListScheduleId;
+    return [
+      { ...h, appliedAt: h.createdAt, until: same ? next.createdAt : null },
+    ];
+  });
+}
+
 /**
- * 점포(들)의 지금 줄과 이력 줄을 한 모양으로(appliedAt · isHistory). at 을 주면 at 에 적용 중이던 줄만(appliedAt 함수, 점포마다).
- * include 는 두 표에 같은 이름으로 있는 관계(productList · generalPriceList · promotionPriceList)만 쓴다.
+ * 점포(들)의 일정 줄 버전(이력으로 만든 것) — 이력이 없는 줄(이력 표가 생기기 전 자료)은 지금 줄을 처음부터의 값으로 쓴다. at 을
+ * 주면 at 의 값만(appliedAt 함수, 점포마다). include 는 두 표에 같은 이름으로 있는 관계(productList · generalPriceList ·
+ * promotionPriceList)만 쓴다.
  */
 export async function storeSchedules<
   T extends Prisma.ProductListScheduleInclude,
@@ -218,21 +306,22 @@ export async function storeSchedules<
   include: T,
   at?: Date,
 ) {
-  type Row = Prisma.ProductListScheduleGetPayload<{ include: T }> & {
-    appliedAt: Date;
-    isHistory: boolean;
-  };
+  type Row = Prisma.ProductListScheduleGetPayload<{ include: T }> &
+    TimedSchedule;
   const store = Array.isArray(storeId) ? { in: storeId } : storeId;
   const [rows, histories] = await Promise.all([
     db.productListSchedule.findMany({ where: { storeId: store }, include }),
     db.productListScheduleHistory.findMany({
-      where: { storeId: store, ...(at && { createdAt: { gt: at } }) },
+      where: { storeId: store },
       include,
     }),
   ]);
+  const logged = new Set(histories.map((h) => h.productListScheduleId));
   const all = [
-    ...rows.map((r) => ({ ...r, appliedAt: r.createdAt, isHistory: false })),
-    ...histories.map((h) => ({ ...h, isHistory: true })),
+    ...rows
+      .filter((r) => !logged.has(r.productListScheduleId))
+      .map((r) => ({ ...r, appliedAt: r.createdAt, until: null })),
+    ...versionsOf(histories),
   ] as unknown as Row[];
   if (!at) return all;
   const ids = [...new Set(all.map((r) => r.storeId))];
@@ -249,14 +338,12 @@ export const dayEnd = (date: Date) =>
   new Date(kstDayStart(addDays(date, 1)).getTime() - 1);
 
 type BaseRow = TimedSchedule & {
-  createdAt: Date;
-  isHistory: boolean;
   productListId: number;
   generalPriceListId: number | null;
   promotionPriceListId: number | null;
 };
 /**
- * 지난 기본 — 이력과 끝난 기본 줄(익일부터 복사로 끝난 줄)의 첫 적용 시작일부터 오늘까지, 날마다 그 날이 끝날 때의 기본
+ * 지난 기본 — 지난 값(바뀐 · 삭제된 버전)과 끝난 기본 줄(익일부터 복사로 끝난 줄)의 첫 적용 시작일부터 오늘까지, 날마다 그 날이 끝날 때의 기본
  * (scheduleOnDate)을 정해 같은 값끼리 이어 묶는다. 끝나지 않은 기본 줄(지금 · 예정)이 정한 날은 뺀다. 첫 구간의 시작일은
  * null(처음부터). 기본 줄만 넘긴다.
  * shortcut: 날마다 줄을 다 훑는다(날 수 × 줄 수) — 이력이 몇 년 · 수백 줄로 쌓이면 바뀐 날만 보도록 바꾼다
@@ -265,7 +352,21 @@ export function baseSpans<T extends BaseRow>(
   rows: T[],
   today: Date,
 ): { row: T; startDate: Date | null; endDate: Date }[] {
-  const isPast = (r: T) => r.isHistory || isEnded(r, today);
+  const sameValue = (a: T, b: T) =>
+    a.productListId === b.productListId &&
+    a.generalPriceListId === b.generalPriceListId &&
+    a.promotionPriceListId === b.promotionPriceListId;
+  // 날짜만 고친 버전(익일부터 복사로 오늘 끝난 기본)은 지금 줄과 같은 기본이라 지난 기본이 아니다
+  const current = rows.filter((r) => r.until === null);
+  const isPast = (r: T) =>
+    isEnded(r, today) ||
+    (r.until !== null &&
+      !current.some(
+        (c) =>
+          c.productListScheduleId === r.productListScheduleId &&
+          !isEnded(c, today) &&
+          sameValue(c, r),
+      ));
   const past = rows.filter(isPast);
   if (!past.length) return [];
   let day = kstToday(

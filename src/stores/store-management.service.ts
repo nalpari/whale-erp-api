@@ -95,6 +95,7 @@ import {
 } from './store-operation-info';
 import { dateOnly } from '../common/date-only';
 import { SIGNED_ONCE } from '../contracts/signed-contract';
+import { replaceSchedules } from '../store-products/schedule-history';
 import {
   retryOnDeadlock,
   STORE_CLOSING_TRANSACTION_TIMEOUT_MS,
@@ -608,9 +609,27 @@ export class StoreManagementService implements OnModuleInit {
         const { storeId } = store;
 
         // 따로 정하기 전까지 표준 상품 리스트를 보인다(PL-6 · PL-43).
-        await tx.productListSchedule.create({
-          data: { storeId, productListId, listRole: 'DEFAULT', createdBy: by },
-        });
+        await replaceSchedules(
+          tx,
+          [
+            {
+              storeId,
+              saved: [],
+              next: [
+                {
+                  listRole: 'DEFAULT',
+                  productListId,
+                  generalPriceListId: null,
+                  promotionPriceListId: null,
+                  startDate: null,
+                  endDate: null,
+                },
+              ],
+            },
+          ],
+          new Date(),
+          by,
+        );
 
         const profile = profileFields(dto, identity);
         if (Object.values(profile).some((v) => v !== null))

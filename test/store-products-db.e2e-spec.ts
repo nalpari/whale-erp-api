@@ -531,7 +531,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       `${path}/products?productListId=${summer}&priceDate=2026-02-30`,
     ).expect(400);
   });
-  it('바뀐 줄만 교체한다 — 기간을 더하기만 하면 이력이 없고, 하루 두 번 바꾸면 시각마다 그때의 줄이다', async () => {
+  it('바뀐 줄만 고친다 — 기간을 더하면 등록 이력 하나, 하루 두 번 바꾸면 시각마다 그때의 줄이다', async () => {
     const histories = () =>
       prisma.productListScheduleHistory.count({ where: { storeId: mapped } });
     const before = await histories();
@@ -573,12 +573,14 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       ).map((r) => r.productListScheduleId);
     const kept = await ids();
     const added = await save(25);
-    // 기간을 더하기만 했다 — 이력이 없고 있던 줄도 그대로다
-    expect(await histories()).toBe(before);
+    // 기간을 더하기만 했다 — 등록 이력 하나, 있던 줄은 그대로다
+    expect(await histories()).toBe(before + 1);
     expect(await ids()).toEqual(expect.arrayContaining(kept));
     const changed = await save(26);
     await save(27);
-    expect(await histories()).toBe(before + 2);
+    // 종료일만 두 번 고쳤다 — 같은 줄의 수정 이력 둘
+    expect(await histories()).toBe(before + 3);
+    expect(await ids()).toHaveLength(kept.length + 1);
     const endOn = async (at: Date) =>
       dateOnly(
         scheduleOnDate(
@@ -800,7 +802,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     ).toBe(0);
   });
 
-  it('일정 변경 이력 — 바뀐 시각 최근순 · 리스트로 거르기 · 이력에 나온 리스트 목록, 폐점 점포도 조회', async () => {
+  it('일정 변경 이력 — 등록 · 수정마다 바뀐 뒤 값, 최근순 · 리스트로 거르기 · 이력에 나온 리스트 목록, 폐점 점포도 조회', async () => {
     const store = await addStore('이력점');
     await prisma.storeProductList.create({
       data: { storeId: store, productListId: summer, createdBy: by },
@@ -820,6 +822,7 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     await save(standardId, [{ ...period, endDate: day(10) }]); // 여름 기본 · 기간 → 이력 2 · 3
     type Res = {
       items: {
+        changeType: string;
         listRole: string;
         productListId: number;
         changedAt: string;
@@ -839,27 +842,34 @@ describe('점포 상품 관리 (e2e, DB)', () => {
         ).expect(200)
       ).body as Res;
 
+    // 최근순 — 두 번째 저장(기본 · 기간 수정), 첫 저장(기간 등록 · 기본 수정), 점포 등록 때의 표준 기본 등록
     const all = await histories();
-    expect(all.total).toBe(3);
-    expect(all.items[0].changedAt >= all.items[2].changedAt).toBe(true);
-    expect(all.items.at(-1)).toMatchObject({
-      listRole: 'DEFAULT',
-      productListId: standardId,
-      changedByName: '점포 상품 시험',
-    });
+    expect(all.total).toBe(5);
+    expect(
+      all.items.map((i) => [i.changeType, i.listRole, i.productListId]),
+    ).toEqual([
+      ['UPDATE', 'DEFAULT', standardId],
+      ['UPDATE', 'PERIOD', summer],
+      ['CREATE', 'PERIOD', summer],
+      ['UPDATE', 'DEFAULT', summer],
+      ['CREATE', 'DEFAULT', standardId],
+    ]);
+    expect(all.items[0].changedAt >= all.items[4].changedAt).toBe(true);
+    expect(all.items[1].endDate).toBe(day(10));
+    expect(all.items.at(-1)?.changedByName).toBe('점포 상품 시험');
     expect(all.productLists.map((l) => l.productListId).sort()).toEqual(
       [standardId, summer].sort(),
     );
     // 여름만 — 기본 줄과 기간 줄, 목록은 그대로 전체
     const onlySummer = await histories(`?productListId=${summer}`);
-    expect(onlySummer.total).toBe(2);
+    expect(onlySummer.total).toBe(3);
     expect(onlySummer.items.every((i) => i.productListId === summer)).toBe(
       true,
     );
     expect(onlySummer.productLists).toHaveLength(2);
     // 페이지 — 1개씩, 마지막을 넘기면 빈 목록
     const second = await histories('?page=2&pageSize=1');
-    expect([second.total, second.items.length]).toEqual([3, 1]);
+    expect([second.total, second.items.length]).toEqual([5, 1]);
     expect((await histories('?page=9&pageSize=1')).items).toEqual([]);
     await call(
       'get',

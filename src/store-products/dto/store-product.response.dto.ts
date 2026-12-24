@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ProductListRole } from '@prisma/client';
+import { ProductListRole, ProductListScheduleChangeType } from '@prisma/client';
 import {
   HIDDEN_REASONS,
   type HiddenReason,
@@ -249,15 +249,18 @@ export class CopyStoreApplyResponseDto {
   results: CopyStoreResultDto[];
 }
 
-/** 일정 변경 이력 한 줄 — 바뀌거나 없어지기 전 점포 적용 줄과 그 줄을 쓴 때(PL-3 · PL-5) */
+/** 일정 변경 이력 한 줄 — 점포 적용 줄 하나의 등록 · 수정 · 삭제(PL-3 · PL-5). 등록 · 수정은 바뀐 뒤 값, 삭제는 삭제된 줄의 값 */
 export class ScheduleHistoryDto {
   productListScheduleHistoryId: number;
-  /** 바뀐 시각(ISO) — 이 줄이 바뀌거나 없어진 때 */
+  /** 변경 일시(ISO) — 이 값이 적용되기 시작한 때(삭제면 없어진 때) */
   changedAt: string;
-  /** 바꾼 관리자 이름 — 탈퇴로 지워졌으면 null */
+  @ApiProperty({
+    enum: ProductListScheduleChangeType,
+    enumName: 'ProductListScheduleChangeType',
+  })
+  changeType: ProductListScheduleChangeType;
+  /** 변경자 이름 — 코드가 만든 표준 기본 줄의 등록 · 탈퇴로 이름이 지워진 관리자는 null */
   changedByName: string | null;
-  /** 이 줄을 등록한 시각(ISO) */
-  appliedAt: string;
   @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
   listRole: ProductListRole;
   productListId: number;
@@ -282,7 +285,7 @@ export class ScheduleHistoryListDto {
 }
 
 export class StoreScheduleHistoriesResponseDto {
-  /** 바뀐 시각 최근순, 같으면 이력 ID 큰 순 */
+  /** 변경 일시 최근순, 같으면 이력 ID 큰 순 */
   items: ScheduleHistoryDto[];
   total: number;
   /** productListId 와 관계없이 그 점포 이력 전체의 상품 리스트, 이름순 */

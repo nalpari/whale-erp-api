@@ -61,9 +61,9 @@ export function scheduleError(
     )
       continue;
     const choice = choices.find((c) => c.productListId === row.productListId);
-    if (!choice) return '이 점포에서 고를 수 없는 상품 리스트입니다.';
+    if (!choice) return '이 점포에서 선택할 수 없는 상품 리스트입니다.';
     if (choice.isStandard && row.generalPriceListId != null)
-      return '표준 상품 리스트에는 일반 가격 리스트를 고를 수 없습니다.';
+      return '표준 상품 리스트에는 일반 가격 리스트를 선택할 수 없습니다.';
     if (
       row.generalPriceListId != null &&
       !choice.general.includes(row.generalPriceListId)
@@ -74,7 +74,7 @@ export function scheduleError(
         (p) => p.id === row.promotionPriceListId,
       );
       if (!promo || promo.endDate < today)
-        return '고를 수 없는 프로모션 가격 리스트입니다.';
+        return '선택할 수 없는 프로모션 가격 리스트입니다.';
       if (
         i > 0 &&
         (promo.endDate < row.startDate! || promo.startDate > row.endDate!)

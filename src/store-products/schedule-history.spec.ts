@@ -2,10 +2,12 @@ import {
   appliedAt,
   baseSpans,
   dayEnd,
+  pairChanges,
   replaceSchedules,
   rewriteSchedules,
   scheduleOnDate,
   schedulePlan,
+  versionsOf,
   type SavedScheduleRow,
 } from './schedule-history';
 
@@ -22,7 +24,7 @@ const base = (id: number, listId: number, at: string, extra = {}) => ({
   endDate: null,
   appliedAt: kst(at),
   createdAt: kst(at),
-  isHistory: false,
+  until: null as Date | null,
   ...extra,
 });
 const period = (
@@ -39,11 +41,10 @@ const period = (
   endDate: d(end),
   ...extra,
 });
-/** 이력 줄 — 적용 시작 from, 바뀐 때 to */
+/** 지난 값 — 적용 시작 row.appliedAt, 바뀐 때 to */
 const history = <T extends { appliedAt: Date }>(row: T, to: string) => ({
   ...row,
-  createdAt: kst(to),
-  isHistory: true,
+  until: kst(to) as Date | null,
 });
 type Row = ReturnType<typeof base> | ReturnType<typeof period>;
 const listAt = (rows: Row[], at: string, day: string) =>
@@ -74,15 +75,59 @@ describe('schedulePlan', () => {
   });
 });
 
-describe('replaceSchedules', () => {
-  const tx = () => ({
-    productListScheduleHistory: { createMany: jest.fn() },
-    productListSchedule: { deleteMany: jest.fn(), createMany: jest.fn() },
+describe('pairChanges', () => {
+  it('기본끼리는 같은 시작일이면 수정, 그다음 같은 역할 · 상품 리스트는 수정, 나머지는 삭제 · 등록', () => {
+    const oldBase = base(1, 10, '2026-12-01 09:00');
+    const oldPeriod = period(2, 20, '2026-12-20', '2026-12-31', '2026-12-01');
+    const gone = period(3, 30, '2026-12-01', '2026-12-31', '2026-12-01');
+    const { remove, update, add } = pairChanges(
+      [oldBase, oldPeriod, gone],
+      [
+        { ...oldPeriod, endDate: d('2027-01-10') },
+        { ...oldBase, productListId: 11 },
+        { ...gone, productListId: 31 },
+      ],
+    );
+    expect(
+      update.map((u) => [u.row.productListScheduleId, u.next.productListId]),
+    ).toEqual([
+      [1, 11],
+      [2, 20],
+    ]);
+    expect(remove.map((r) => r.productListScheduleId)).toEqual([3]);
+    expect(add.map((a) => a.productListId)).toEqual([31]);
   });
+});
 
-  it('바뀐 줄은 적용 시작과 함께 이력에 등록한 뒤 지우고, 새 줄은 같은 시각으로 넣는다', async () => {
+describe('replaceSchedules', () => {
+  const tx = (createdIds: number[] = []) => {
+    let next = 0;
+    return {
+      productListScheduleHistory: { createMany: jest.fn() },
+      productListSchedule: {
+        deleteMany: jest.fn(),
+        update: jest.fn(),
+        createManyAndReturn: jest.fn(({ data }: { data: object[] }) =>
+          Promise.resolve(
+            data.map((row) => ({
+              ...row,
+              productListScheduleId: createdIds[next++],
+            })),
+          ),
+        ),
+      },
+    };
+  };
+  const at = kst('2026-12-24 10:00');
+  const historiesOf = (db: ReturnType<typeof tx>) =>
+    (
+      db.productListScheduleHistory.createMany.mock.calls as [
+        [{ data: Record<string, unknown>[] }],
+      ]
+    )[0][0].data;
+
+  it('바뀐 줄은 제자리에서 고치고 바뀐 뒤 값을 UPDATE 로 기록한다', async () => {
     const db = tx();
-    const at = kst('2026-12-24 10:00');
     const old = base(1, 10, '2026-12-01 09:00');
     await replaceSchedules(
       db as never,
@@ -90,54 +135,73 @@ describe('replaceSchedules', () => {
       at,
       5,
     );
-    expect(db.productListScheduleHistory.createMany).toHaveBeenCalledWith({
-      data: [
-        expect.objectContaining({
-          productListScheduleId: 1,
-          storeId: 7,
-          productListId: 10,
-          appliedAt: kst('2026-12-01 09:00'),
-          createdAt: at,
-          createdBy: 5,
-        }),
-      ],
+    expect(db.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    expect(db.productListSchedule.update).toHaveBeenCalledWith({
+      where: { productListScheduleId: 1 },
+      data: expect.objectContaining({
+        productListId: 11,
+        updatedBy: 5,
+      }) as object,
     });
-    expect(db.productListSchedule.deleteMany).toHaveBeenCalledWith({
-      where: { productListScheduleId: { in: [1] } },
-    });
-    expect(db.productListSchedule.createMany).toHaveBeenCalledWith({
-      data: [
-        expect.objectContaining({
-          storeId: 7,
-          productListId: 11,
-          createdAt: at,
-        }),
-      ],
-    });
-    expect(
-      db.productListScheduleHistory.createMany.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      db.productListSchedule.deleteMany.mock.invocationCallOrder[0],
-    );
+    expect(historiesOf(db)).toEqual([
+      expect.objectContaining({
+        productListScheduleId: 1,
+        changeType: 'UPDATE',
+        storeId: 7,
+        productListId: 11,
+        createdAt: at,
+        createdBy: 5,
+      }),
+    ]);
   });
 
-  it('아직 적용되지 않은 줄(익일부터 복사)은 이력 없이 지운다', async () => {
-    const db = tx();
-    const pending = base(1, 10, '2026-12-25 00:00');
+  it('짝 없는 줄은 삭제된 값을 DELETE 로, 새 줄은 CREATE 로 — 삭제 → 닫는 수정 → 여는 수정 → 등록 순서', async () => {
+    const db = tx([9]);
+    const todayBase = base(1, 10, '2026-12-01 09:00');
+    const planned = base(2, 12, '2026-12-20 09:00', {
+      startDate: d('2026-12-25'),
+    });
+    const gone = period(3, 30, '2026-12-20', '2026-12-31', '2026-12-01 09:00');
     await replaceSchedules(
       db as never,
       [
         {
           storeId: 7,
-          saved: [pending],
-          next: [{ ...pending, productListId: 11 }],
+          saved: [todayBase, planned, gone],
+          next: [
+            // 익일부터 복사 — 오늘 기본은 오늘로 끝나고(닫는 수정), 예정 기본이 바뀌고(여는 수정), 새 기간
+            { ...todayBase, endDate: d('2026-12-24') },
+            { ...planned, productListId: 12, generalPriceListId: 50 },
+            period(0, 40, '2027-01-01', '2027-01-31', '2026-12-24 10:00'),
+          ],
         },
       ],
-      kst('2026-12-24 10:00'),
+      at,
       5,
     );
-    expect(db.productListScheduleHistory.createMany).not.toHaveBeenCalled();
-    expect(db.productListSchedule.deleteMany).toHaveBeenCalled();
+    const updates = db.productListSchedule.update.mock.calls as [
+      { where: { productListScheduleId: number } },
+    ][];
+    expect(updates.map(([u]) => u.where.productListScheduleId)).toEqual([1, 2]);
+    const order = (fn: jest.Mock) => fn.mock.invocationCallOrder[0];
+    expect(order(db.productListSchedule.deleteMany)).toBeLessThan(
+      order(db.productListSchedule.update),
+    );
+    expect(
+      db.productListSchedule.update.mock.invocationCallOrder[1],
+    ).toBeLessThan(order(db.productListSchedule.createManyAndReturn));
+    expect(
+      historiesOf(db).map((h) => [
+        h.productListScheduleId,
+        h.changeType,
+        h.productListId,
+      ]),
+    ).toEqual([
+      [3, 'DELETE', 30],
+      [1, 'UPDATE', 10],
+      [2, 'UPDATE', 12],
+      [9, 'CREATE', 40],
+    ]);
   });
 
   it('바뀐 줄이 없으면 아무것도 쓰지 않는다', async () => {
@@ -146,12 +210,41 @@ describe('replaceSchedules', () => {
     await replaceSchedules(
       db as never,
       [{ storeId: 7, saved: [row], next: [{ ...row }] }],
-      kst('2026-12-24 10:00'),
+      at,
       5,
     );
     expect(db.productListScheduleHistory.createMany).not.toHaveBeenCalled();
     expect(db.productListSchedule.deleteMany).not.toHaveBeenCalled();
-    expect(db.productListSchedule.createMany).not.toHaveBeenCalled();
+    expect(db.productListSchedule.update).not.toHaveBeenCalled();
+    expect(db.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
+  });
+});
+
+describe('versionsOf', () => {
+  it('등록 · 수정 줄은 다음 줄까지의 값, 삭제 줄은 버전이 아니다', () => {
+    const h = (id: number, scheduleId: number, type: string, at: string) => ({
+      productListScheduleHistoryId: id,
+      productListScheduleId: scheduleId,
+      changeType: type,
+      createdAt: kst(at),
+    });
+    const versions = versionsOf([
+      h(3, 1, 'DELETE', '2026-12-24 15:00'),
+      h(1, 1, 'CREATE', '2026-12-01 09:00'),
+      h(2, 1, 'UPDATE', '2026-12-24 10:00'),
+      h(4, 2, 'CREATE', '2026-12-24 15:00'),
+    ]);
+    expect(
+      versions.map((v) => [
+        v.productListScheduleHistoryId,
+        v.appliedAt,
+        v.until,
+      ]),
+    ).toEqual([
+      [1, kst('2026-12-01 09:00'), kst('2026-12-24 10:00')],
+      [2, kst('2026-12-24 10:00'), kst('2026-12-24 15:00')],
+      [4, kst('2026-12-24 15:00'), null],
+    ]);
   });
 });
 
@@ -266,12 +359,13 @@ describe('rewriteSchedules', () => {
         .mockResolvedValueOnce(hit.map((storeId) => ({ storeId })))
         .mockResolvedValueOnce(saved),
       deleteMany: jest.fn(),
-      createMany: jest.fn(),
+      update: jest.fn(),
+      createManyAndReturn: jest.fn(),
     },
     productListScheduleHistory: { createMany: jest.fn() },
   });
 
-  it('끝난 기간 줄은 삭제된 리스트를 가리켜도 그대로, 나머지는 바뀐 줄만 이력과 함께 교체한다', async () => {
+  it('끝난 기간 줄은 삭제된 리스트를 가리켜도 그대로, 나머지는 바뀐 줄만 고치고 이력에 기록한다', async () => {
     const ended = {
       ...period(2, 6, '2026-11-01', '2026-11-30', '2026-10-01 09:00'),
       storeId: 3,
@@ -303,23 +397,25 @@ describe('rewriteSchedules', () => {
         },
       }),
     );
+    // 진행 중 기간은 삭제, 기본은 제자리에서 수정 — 끝난 기간은 그대로
     expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-      where: { productListScheduleId: { in: [1, 3] } },
+      where: { productListScheduleId: { in: [3] } },
     });
+    expect(tx.productListSchedule.update).toHaveBeenCalledWith({
+      where: { productListScheduleId: 1 },
+      data: expect.objectContaining({ productListId: 1 }) as object,
+    });
+    expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
     const [[{ data: histories }]] = tx.productListScheduleHistory.createMany
-      .mock.calls as [[{ data: { productListScheduleId: number }[] }]];
-    expect(histories.map((h) => h.productListScheduleId)).toEqual([1, 3]);
-    const [[{ data: adds }]] = tx.productListSchedule.createMany.mock.calls as [
-      [{ data: Record<string, unknown>[] }],
+      .mock.calls as [
+      [{ data: { productListScheduleId: number; changeType: string }[] }],
     ];
-    expect(adds).toEqual([
-      expect.objectContaining({
-        listRole: 'DEFAULT',
-        productListId: 1,
-        storeId: 3,
-      }),
+    expect(
+      histories.map((h) => [h.productListScheduleId, h.changeType]),
+    ).toEqual([
+      [3, 'DELETE'],
+      [1, 'UPDATE'],
     ]);
-    expect(adds[0]).not.toHaveProperty('productListScheduleId');
   });
 
   it('끝나지 않은 줄이 없으면 아무것도 쓰지 않는다', async () => {

@@ -44,9 +44,78 @@ describe('쓰는 점포', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('가격 리스트 — 끝나지 않은 줄(종료일 없음 · 오늘 이후)과 오늘 바뀐 이력만', async () => {
+  it('가격 리스트 — 끝나지 않은 줄(종료일 없음 · 오늘 이후)과 오늘 바뀐 줄의 오늘 값', async () => {
     const today = new Date('2026-12-22T00:00:00.000Z');
-    await inUseStoresOfPriceList(db, 9, today);
+    const dayStart = new Date('2026-12-21T15:00:00.000Z');
+    const historyFind = jest
+      .fn()
+      // 오늘 바뀐 일정 줄
+      .mockResolvedValueOnce([
+        { productListScheduleId: 1 },
+        { productListScheduleId: 2 },
+        { productListScheduleId: 3 },
+      ])
+      // 오늘 남긴 이력 — 1 은 오늘 9 를 걸어 등록, 2 는 9 에서 다른 리스트로 수정
+      .mockResolvedValueOnce([
+        {
+          storeId: 11,
+          changeType: 'CREATE',
+          endDate: null,
+          generalPriceListId: 9,
+          promotionPriceListId: null,
+        },
+        {
+          storeId: 12,
+          changeType: 'UPDATE',
+          endDate: null,
+          generalPriceListId: 8,
+          promotionPriceListId: null,
+        },
+      ])
+      // 오늘 0시의 값 — 2 는 9 였다, 3 은 9 였지만 이미 끝난 줄, 4 는 어제 삭제된 줄
+      .mockResolvedValueOnce([
+        {
+          storeId: 12,
+          changeType: 'UPDATE',
+          endDate: null,
+          generalPriceListId: 9,
+          promotionPriceListId: null,
+        },
+        {
+          storeId: 13,
+          changeType: 'CREATE',
+          endDate: new Date('2026-12-21T00:00:00.000Z'),
+          generalPriceListId: 9,
+          promotionPriceListId: null,
+        },
+        {
+          storeId: 14,
+          changeType: 'DELETE',
+          endDate: null,
+          generalPriceListId: null,
+          promotionPriceListId: 9,
+        },
+      ]);
+    const withHistory = {
+      store: { findMany },
+      productListScheduleHistory: { findMany: historyFind },
+    } as unknown as PrismaService;
+    await inUseStoresOfPriceList(withHistory, 9, today);
+    expect(historyFind).toHaveBeenNthCalledWith(1, {
+      where: { createdAt: { gte: dayStart } },
+      select: { productListScheduleId: true },
+      distinct: ['productListScheduleId'],
+    });
+    expect(historyFind).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {
+          productListScheduleId: { in: [1, 2, 3] },
+          createdAt: { lt: dayStart },
+        },
+        distinct: ['productListScheduleId'],
+      }),
+    );
     const priceListIs = [
       { generalPriceListId: 9 },
       { promotionPriceListId: 9 },
@@ -69,21 +138,29 @@ describe('쓰는 점포', () => {
                 },
               },
             },
-            {
-              productListScheduleHistories: {
-                some: {
-                  createdAt: { gte: new Date('2026-12-21T15:00:00.000Z') },
-                  AND: [
-                    {
-                      OR: [{ endDate: null }, { endDate: { gte: today } }],
-                    },
-                    { OR: priceListIs },
-                  ],
-                },
-              },
-            },
+            { storeId: { in: [11, 12] } },
           ],
         },
+      }),
+    );
+  });
+
+  it('가격 리스트 — 오늘 바뀐 줄이 없으면 이력을 더 읽지 않는다', async () => {
+    const historyFind = jest.fn().mockResolvedValue([]);
+    await inUseStoresOfPriceList(
+      {
+        store: { findMany },
+        productListScheduleHistory: { findMany: historyFind },
+      } as unknown as PrismaService,
+      9,
+      new Date('2026-12-22T00:00:00.000Z'),
+    );
+    expect(historyFind).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [expect.anything(), { storeId: { in: [] } }],
+        }) as object,
       }),
     );
   });

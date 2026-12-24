@@ -5159,7 +5159,7 @@ model ProductListSchedule {
   generalPriceListId    Int?            @map("general_price_list_id")
   /// 프로모션 가격 리스트 — price_lists FK, 그 상품 리스트의 프로모션(앱 검사). 비면 일반 가격
   promotionPriceListId  Int?            @map("promotion_price_list_id")
-  /// 등록 일시 — 실제 등록 시각. 언제 파는지는 시작일 · 종료일이 정한다
+  /// 등록 일시 — 실제 등록 시각. 언제 파는지는 시작일 · 종료일이 정한다. 줄을 고쳐도 변경되지 않는다(변경은 updatedAt · 이력)
   createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자 — admin_accounts FK. 자동으로 넣은 기본 줄은 NULL
   createdBy             Int?            @map("created_by")
@@ -5180,35 +5180,34 @@ model ProductListSchedule {
   @@map("product_list_schedules")
 }
 
-/// 상품 리스트 일정 변경 이력 — 점포 적용의 기본 · 기간 줄이 바뀌거나 없어지기 전 값과 적용한 때(PL-3). 변경 기록이고 판매는
-/// 읽지 않는다. 지난 일정을 보일 때 시각 T 에 등록돼 있던 줄은 지금 줄 중 createdAt <= T 와 이 표의 appliedAt <= T < createdAt 이다.
-/// 다른 점포에 복사하지 않는다.
-/// SQL 에만 있는 것: CHECK 3, 외래키 created_by.
+/// 상품 리스트 일정 변경 이력 — 점포 적용 기본 · 기간 줄을 등록 · 수정 · 삭제할 때마다 한 줄(PL-3 · PL-5). 등록 · 수정은 바뀐 뒤 값, 삭제는
+/// 삭제된 줄의 값. 일정 줄마다 createdAt <= T 인 가장 최근 줄이 시각 T 의 값이다(DELETE 면 없음). 판매는 읽지 않는다. 다른 점포에 복사하지 않는다.
+/// SQL 에만 있는 것: CHECK list_role_fields · price_lists_not_same · created_by_required, 외래키 created_by.
 model ProductListScheduleHistory {
   /// 일정 변경 이력 ID
-  productListScheduleHistoryId Int             @id @default(autoincrement()) @map("product_list_schedule_history_id")
-  /// 원래 노출 ID — 그 줄은 삭제되므로 외래키가 없다
-  productListScheduleId        Int             @map("product_list_schedule_id")
+  productListScheduleHistoryId Int                           @id @default(autoincrement()) @map("product_list_schedule_history_id")
+  /// 노출 ID — 삭제된 줄도 가리키므로 외래키가 없다
+  productListScheduleId        Int                           @map("product_list_schedule_id")
+  /// 구분 — 등록 · 수정 · 삭제
+  changeType                   ProductListScheduleChangeType @map("change_type")
   /// 점포 — stores FK
-  storeId                      Int             @map("store_id")
-  /// 노출 역할 — 원래 줄의 기본 · 기간
-  listRole                     ProductListRole @map("list_role")
+  storeId                      Int                           @map("store_id")
+  /// 노출 역할 — 기본 · 기간
+  listRole                     ProductListRole               @map("list_role")
   /// 상품 리스트 — product_lists FK
-  productListId                Int             @map("product_list_id")
+  productListId                Int                           @map("product_list_id")
   /// 일반 가격 리스트 — price_lists FK. 비면 표준가격
-  generalPriceListId           Int?            @map("general_price_list_id")
+  generalPriceListId           Int?                          @map("general_price_list_id")
   /// 프로모션 가격 리스트 — price_lists FK. 비면 일반 가격
-  promotionPriceListId         Int?            @map("promotion_price_list_id")
+  promotionPriceListId         Int?                          @map("promotion_price_list_id")
   /// 시작일 — 기간은 필수, 기본은 익일부터 복사로 생긴 줄만
-  startDate                    DateTime?       @map("start_date") @db.Date
+  startDate                    DateTime?                     @map("start_date") @db.Date
   /// 종료일 — 기간은 필수, 기본은 익일부터 복사로 끝난 줄만
-  endDate                      DateTime?       @map("end_date") @db.Date
-  /// 적용 시작 일시 — 원래 줄의 등록 일시
-  appliedAt                    DateTime        @map("applied_at") @db.Timestamptz(6)
-  /// 등록 일시 — 일정이 바뀐 실제 시각 = 적용 끝
-  createdAt                    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  /// 등록자 — admin_accounts FK. 일정을 바꾼 사람
-  createdBy                    Int             @map("created_by")
+  endDate                      DateTime?                     @map("end_date") @db.Date
+  /// 변경 일시 — 이 값이 적용되기 시작한 때(삭제면 없어진 때)
+  createdAt                    DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 변경자 — admin_accounts FK. 코드가 만든 표준 기본 줄의 등록은 비어 있다
+  createdBy                    Int?                          @map("created_by")
 
   store              Store       @relation("ProductListScheduleHistoriesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_store_id_fkey")
   productList        ProductList @relation("ProductListScheduleHistoriesProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_product_list_id_fkey")
@@ -5216,11 +5215,20 @@ model ProductListScheduleHistory {
   promotionPriceList PriceList?  @relation("ProductListScheduleHistoriesPromotionPriceList", fields: [promotionPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_promotion_price_list_id_fkey")
 
   @@index([storeId, createdAt], map: "product_list_schedule_histories_store_id_created_at_idx")
-  @@index([storeId, appliedAt], map: "product_list_schedule_histories_store_id_applied_at_idx")
+  @@index([productListScheduleId, createdAt], map: "product_list_schedule_histories_schedule_id_created_at_idx")
   @@index([productListId], map: "product_list_schedule_histories_product_list_id_idx")
   @@index([generalPriceListId], map: "product_list_schedule_histories_general_price_list_id_idx")
   @@index([promotionPriceListId], map: "product_list_schedule_histories_promotion_price_list_id_idx")
   @@map("product_list_schedule_histories")
+}
+
+/// 일정 변경 이력 구분 — 등록 · 수정 · 삭제
+enum ProductListScheduleChangeType {
+  CREATE
+  UPDATE
+  DELETE
+
+  @@map("product_list_schedule_change_type")
 }
 
 /// 점포 상품 설정 — 점포가 상품 리스트 · 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.

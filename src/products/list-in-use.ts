@@ -45,14 +45,15 @@ export async function inUseStoresOfProductList(
 
 /**
  * 가격 리스트를 쓰는 점포 — 일반이나 프로모션으로 선택한 노출 줄 중 끝나지 않은 줄(종료일이 없거나 오늘 이후 — 지금 · 예정된 기본
- * 줄도)의 점포. 익일부터 복사로 끝난 기본 줄만 건 가격 리스트는 쓰는 중이 아니다. 오늘 바뀐 이력 줄도 든다. today 는 한국
- * 날짜(kstToday)다.
+ * 줄도)의 점포. 익일부터 복사로 끝난 기본 줄만 건 가격 리스트는 쓰는 중이 아니다. 오늘 바뀌거나 삭제되기 전 값도 든다(오늘 앞서 판
+ * 주문에 쓰였을 수 있다). today 는 한국 날짜(kstToday)다.
  */
 export async function inUseStoresOfPriceList(
   db: Db,
   priceListId: number,
   today: Date,
 ): Promise<InUseStoreDto[]> {
+  const changedToday = await storesChangedTodayWith(db, priceListId, today);
   return db.store.findMany({
     where: {
       ...OPEN,
@@ -64,23 +65,74 @@ export async function inUseStoresOfPriceList(
             },
           },
         },
-        // 오늘 바뀐 줄은 오늘 앞서 판 주문에 쓰였을 수 있다 — 오늘 이후로 끝나는 줄만
-        {
-          productListScheduleHistories: {
-            some: {
-              createdAt: { gte: kstDayStart(today) },
-              AND: [
-                { OR: [{ endDate: null }, { endDate: { gte: today } }] },
-                { OR: priceListIs(priceListId) },
-              ],
-            },
-          },
-        },
+        { storeId: { in: changedToday } },
       ],
     },
     orderBy: ORDER,
     select: SELECT,
   });
+}
+
+/**
+ * 오늘 바뀐 일정 줄 중, 오늘 어느 때라도 이 가격 리스트를 건 끝나지 않은 값이었던 줄의 점포 — 오늘 남긴 이력 줄(바뀐 뒤 값 · 삭제된
+ * 값)과 오늘 0시의 값(그 줄의 오늘 전 마지막 이력)을 본다.
+ */
+async function storesChangedTodayWith(
+  db: Db,
+  priceListId: number,
+  today: Date,
+): Promise<number[]> {
+  const dayStart = kstDayStart(today);
+  // shortcut: 오늘 바뀐 줄을 모든 BP 에서 찾는다(created_at 만의 인덱스 없음) — 하루 변경이 많아지면 BP 로 좁히거나 인덱스를 더한다
+  const changed = await db.productListScheduleHistory.findMany({
+    where: { createdAt: { gte: dayStart } },
+    select: { productListScheduleId: true },
+    distinct: ['productListScheduleId'],
+  });
+  if (!changed.length) return [];
+  const ids = changed.map((r) => r.productListScheduleId);
+  const select = {
+    storeId: true,
+    changeType: true,
+    endDate: true,
+    generalPriceListId: true,
+    promotionPriceListId: true,
+  } as const;
+  const [todays, atDayStart] = await Promise.all([
+    db.productListScheduleHistory.findMany({
+      where: {
+        productListScheduleId: { in: ids },
+        createdAt: { gte: dayStart },
+      },
+      select,
+    }),
+    db.productListScheduleHistory.findMany({
+      where: {
+        productListScheduleId: { in: ids },
+        createdAt: { lt: dayStart },
+      },
+      orderBy: [
+        { productListScheduleId: 'asc' },
+        { createdAt: 'desc' },
+        { productListScheduleHistoryId: 'desc' },
+      ],
+      distinct: ['productListScheduleId'],
+      select,
+    }),
+  ]);
+  const used = (r: (typeof todays)[number], wasLive: boolean) =>
+    wasLive &&
+    (!r.endDate || r.endDate >= today) &&
+    (r.generalPriceListId === priceListId ||
+      r.promotionPriceListId === priceListId);
+  return [
+    ...new Set(
+      [
+        ...todays.filter((r) => used(r, true)),
+        ...atDayStart.filter((r) => used(r, r.changeType !== 'DELETE')),
+      ].map((r) => r.storeId),
+    ),
+  ];
 }
 
 const priceListIs = (priceListId: number) => [

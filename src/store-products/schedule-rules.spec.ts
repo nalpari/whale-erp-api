@@ -38,13 +38,13 @@ describe('scheduleError', () => {
 
   it('선택지 밖 리스트', () => {
     expect(check({ productListId: 9 })).toBe(
-      '이 점포에서 고를 수 없는 상품 리스트입니다.',
+      '이 점포에서 선택할 수 없는 상품 리스트입니다.',
     );
   });
 
   it('표준에 일반 가격', () => {
     expect(check({ productListId: 1, generalPriceListId: 20 })).toBe(
-      '표준 상품 리스트에는 일반 가격 리스트를 고를 수 없습니다.',
+      '표준 상품 리스트에는 일반 가격 리스트를 선택할 수 없습니다.',
     );
   });
 
@@ -83,10 +83,10 @@ describe('scheduleError', () => {
 
   it('끝난 프로모션', () => {
     expect(check({ productListId: 2, promotionPriceListId: 31 })).toBe(
-      '고를 수 없는 프로모션 가격 리스트입니다.',
+      '선택할 수 없는 프로모션 가격 리스트입니다.',
     );
     expect(check({ productListId: 2, promotionPriceListId: 99 })).toBe(
-      '고를 수 없는 프로모션 가격 리스트입니다.',
+      '선택할 수 없는 프로모션 가격 리스트입니다.',
     );
   });
 
@@ -199,7 +199,7 @@ describe('scheduleError', () => {
           today,
           saved,
         ),
-      ).toBe('고를 수 없는 프로모션 가격 리스트입니다.');
+      ).toBe('선택할 수 없는 프로모션 가격 리스트입니다.');
     });
 
     it('(c) 저장되지 않은 지난 기간 줄은 막는다(2026-12-23)', () => {
@@ -216,7 +216,7 @@ describe('scheduleError', () => {
 
     it('기본 줄은 값이 같아야만 건너뛴다 — 기간 줄과 같은 값이어도 역할이 다르면 검사', () => {
       expect(keep({ productListId: 9, generalPriceListId: 99 }, [])).toBe(
-        '이 점포에서 고를 수 없는 상품 리스트입니다.',
+        '이 점포에서 선택할 수 없는 상품 리스트입니다.',
       );
     });
 

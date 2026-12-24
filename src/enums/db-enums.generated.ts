@@ -361,6 +361,11 @@ export const DB_ENUMS: EnumSource = {
     ['DEFAULT', '기본'],
     ['PERIOD', '기간'],
   ],
+  ProductListScheduleChangeType: [
+    ['CREATE', '등록'],
+    ['UPDATE', '수정'],
+    ['DELETE', '삭제'],
+  ],
   ProductTaxType: [
     ['TAXABLE', '과세'],
     ['EXEMPT', '면세'],

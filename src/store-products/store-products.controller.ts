@@ -61,7 +61,7 @@ import {
 })
 @ApiBadRequestResponse({
   description:
-    '입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)',
+    '입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)',
 })
 @ApiNotFoundResponse({
   description: '없거나 지운 점포 · 관리 범위 밖 · 본사 점포 · 다른 BP 의 점포',
@@ -84,7 +84,7 @@ export class StoreProductsController {
     return this.storeProducts.stores(user.id, bp);
   }
 
-  /** 점포 적용 — 기본 상품 리스트 하나와 기간 상품 리스트(시작일순), 고를 수 있는 리스트. */
+  /** 점포 적용 — 기본 상품 리스트 하나와 기간 상품 리스트(시작일순), 선택할 수 있는 리스트. */
   @Get(':storeId')
   @MenuPermission('read')
   apply(
@@ -95,7 +95,7 @@ export class StoreProductsController {
     return this.storeProducts.apply(user.id, bp, storeIdOf(rawId));
   }
 
-  /** 일정 변경 이력 — 바뀌거나 없어지기 전 줄, 바뀐 시각 최근순. 지금 줄은 넣지 않는다. 가맹 역할 · 폐점 점포도 볼 수 있다 */
+  /** 일정 변경 이력 — 일정 줄의 등록 · 수정 · 삭제마다 한 줄(바뀐 뒤 값), 변경 일시 최근순. 가맹 역할 · 폐점 점포도 조회할 수 있다 */
   @Get(':storeId/schedule-histories')
   @MenuPermission('read')
   scheduleHistories(

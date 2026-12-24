@@ -4,28 +4,28 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:10:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-24T09:30:00Z
+    last_modified: 2026-12-24T09:10:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
-    last_modified: 2026-12-24T08:30:00Z
+    last_modified: 2026-12-24T09:10:00Z
   - id: copy-rules
     resource: ../../src/store-products/copy-rules.ts
     title: 복사할 점포 적용 줄 선택(매핑 안 된 기간 줄 빼기 · 기본 줄 표준으로)
     last_modified: 2026-12-24T08:30:00Z
   - id: schedule-history
     resource: ../../src/store-products/schedule-history.ts
-    title: 상품 리스트 일정 변경 이력 — 바뀐 줄만 교체(replaceSchedules), 시각 T 에 적용 중이던 줄(storeSchedules · appliedAt · scheduleOnDate), 지난 기본 구간(baseSpans)
-    last_modified: 2026-12-24T08:30:00Z
+    title: 상품 리스트 일정 변경 이력 — 줄마다 등록 · 수정 · 삭제의 바뀐 뒤 값(replaceSchedules), 시각 T 의 값(storeSchedules · versionsOf · appliedAt · scheduleOnDate), 지난 기본(baseSpans)
+    last_modified: 2026-12-24T09:10:00Z
   - id: schedule-history-migration
-    resource: ../../prisma/migrations/20261224152155_team1_product_list_schedule_histories/migration.sql
+    resource: ../../prisma/migrations/20261224173521_team1_product_list_schedule_histories/migration.sql
     title: product_list_schedule_histories 표
-    last_modified: 2026-12-24T08:30:00Z
+    last_modified: 2026-12-24T09:10:00Z
   - id: base-dates-migration
     resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
@@ -45,7 +45,7 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-24T09:30:00Z
+    last_modified: 2026-12-24T09:10:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 여덟과 메뉴 권한
@@ -57,7 +57,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-24T09:30:00Z
+    last_modified: 2026-12-24T09:10:00Z
 ---
 
 # Routes
@@ -70,7 +70,7 @@ menu. Rules marked "가맹 역할도 된다" below apply once that is done.
 |---|---|---|---|
 | `GET /store-products/stores` | read | scope | stores in the caller's scope, 본사 excluded, 폐점 included, 직영 first then name, then id. Declared before `:storeId` |
 | `GET /store-products/:storeId` | read | scope | 점포 적용 — `base` (the DEFAULT row selling today), `plannedBases` (DEFAULT rows starting after today, from a copy 「익일부터」, by start date), period rows by start date, `baseHistories` (earlier bases by end date, below), and `choices` (standard first, then mapped active lists by name), `updatedAt` |
-| `GET /store-products/:storeId/schedule-histories?productListId=&page=&pageSize=` | read | scope, 폐점 점포도 | 일정 변경 이력(PL-5) — history rows only (rows in force now are not included), `changedAt` (when the row was replaced) newest first then id; `productListId` filters; `{ items, total, productLists }`, `productLists` being every list in that store's history by name, whatever the filter. Items: `changedAt`, `changedByName` (null after a withdrawal erased it), `appliedAt`, role, list and price-list names with deleted flags, dates |
+| `GET /store-products/:storeId/schedule-histories?productListId=&page=&pageSize=` | read | scope, 폐점 점포도 | 일정 변경 이력(PL-5) — every history row, newest `changedAt` first then id; `productListId` filters; `{ items, total, productLists }`, `productLists` being every list in that store's history by name, whatever the filter. Items: `changedAt`, `changeType` (`CREATE` · `UPDATE` · `DELETE`, 등록 · 수정 · 삭제 — the value after the change, or the deleted row's value), `changedByName` (null for the standard base the code made, or after a withdrawal erased the name), role, list and price-list names with deleted flags, dates |
 | `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store or a stale `updatedAt` |
 | `GET /store-products/:storeId/products?productListId=&priceDate=` | read | scope | that list's products with price on 가격 기준일 (below), visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
 | `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | `{ productListId, items }` — sold-out and per-channel on-sale of one 상품 리스트, up to 1,000 lines; 409 for 폐점 |
@@ -215,32 +215,37 @@ Writes:
 
 # Schedule history (`product_list_schedule_histories`)
 
-The DEFAULT row has no dates and a save used to delete and re-insert every row, so a change rewrote the past — and inside one day
-an order before the change could not be told from one after it. Since 2026-12-24 (1팀 decision, PL-3) every base or period row that
-is changed or removed is written to `product_list_schedule_histories` with the time it was in force:
+A save used to delete and re-insert every row, so a change rewrote the past. Since 2026-12-24 (1팀 decision, PL-3 · PL-5) every
+schedule row's 등록 · 수정 · 삭제 writes one row to `product_list_schedule_histories`, the same way as `work_schedule_histories` and
+`store_change_histories` (user decision 2026-12-24): `change_type` `CREATE` · `UPDATE` with the value after the change, `DELETE` with
+the deleted row's value, `created_at` the real time of the change, `created_by` who made it (null only for the standard base row the
+code makes with a store or a BP).
 
 - **Sales read only `product_list_schedules`, by date** (user decision 2026-12-24): the period covering today (KST), else the base row
   covering today (`pickOnDate` · `coversWhere`, `src/base-info/store-schedule.ts`). Base rows have a start and an end date when a copy
   「익일부터」 set them (null = open on that side); only one base row per store has no end date (unique index), and the app keeps them
   joined day after day (`isBaseChain`). The history is a record: emptying it does not change what is sold.
-- **A schedule row's content is never updated in place**, and its `created_at` is always the real time it was written. A history
-  row keeps the old values plus `product_list_schedule_id` (no foreign key — the row is gone), `applied_at` (the old row's
-  `created_at`) and `created_at` (when it was replaced), `created_by` the admin who changed it.
-- **Past days on screen** use the history: the rows registered at time T are the current rows with `created_at <= T` and the history
-  rows with `applied_at <= T < created_at` (`storeSchedules` · `appliedAt`). Of those, the period covering day D wins, else the base
-  covering D; when two qualify the later `applied_at` wins, then the later start, then the later id (`scheduleOnDate`). Before the first
-  base row existed, that first base counts. A change inside one day shows only there.
-- `replaceSchedules` (save and copy): same row — role, list, general, promotion, start, end — stays; changed or removed → history,
-  then delete; new → insert. Moving only the end of a running period is a change. Adding a period alone writes no history, and that
-  period does not apply to times before its `created_at`.
-- **Earlier bases come from two places**: the history (bases changed by a save or a copy from today) and ended base rows in the table
-  (bases a copy 「익일부터」 ended). Who reads them:
+- **`replaceSchedules` (save, copy, list and price-list deletes, store creation)** keeps a row equal in all six values — role, list,
+  general, promotion, start, end — and writes nothing for it. The rest are paired (`pairChanges`): bases with the same start date first
+  (a base changed from today keeps today's start; the trim of a copy 「익일부터」 keeps its start), then rows of the same role and list.
+  A pair is **updated in place** (same `product_list_schedule_id`, `UPDATE`); an unpaired old row is deleted (`DELETE`), an unpaired new
+  row inserted (`CREATE`). Order is delete → updates that set an end date → updates that open one → insert, because of the one-open-base
+  unique index. A schedule row's `created_at` is when it was first registered; the change times are in the history.
+- **The value at time T** of a schedule row is its latest history row with `created_at <= T`; a `DELETE` there means the row did not
+  exist. A row with no history at all (none should be left — the migration wrote a `CREATE` for every row) counts as its current value
+  from its `created_at` (`storeSchedules` · `versionsOf` · `appliedAt`). Of the values at T the period covering day D wins, else the base
+  covering D; when two qualify the later change wins, then the later start, then the later id (`scheduleOnDate`). Before the first base
+  existed, that first base counts.
+- **Earlier bases** are base values that were replaced, plus ended base rows in the table (bases a copy 「익일부터」 ended). A value that
+  changed only its dates while its row still holds the same list and price lists (the trim of a copy 「익일부터」) is not an earlier base.
+  Who reads them:
   - the products route (at the end of `priceDate`, above);
-  - `GET :storeId` `baseHistories` — every day from the first start of a history row or ended base row to today gets that day's base
-    (at its end); days decided by a base row that has not ended (today's or planned) are dropped, the rest are joined into spans of
-    equal list and price lists, the first starting `null` (`baseSpans`). The shape is unchanged;
-  - the price-list 쓰는 점포 check: a history row changed today (`created_at` ≥ today's KST start) whose row has not ended may have
-    priced an order today, so it counts ([prices](/api/prices.md)). A base row that ended — before today — does not.
+  - `GET :storeId` `baseHistories` — every day from the first start of an earlier base to today gets that day's base (at its end);
+    days decided by a base that has not ended (today's or planned) are dropped, the rest are joined into spans of equal list and price
+    lists, the first starting `null` (`baseSpans`). The shape is unchanged;
+  - the price-list 쓰는 점포 check: of the rows changed today, a value they held at any time today (today's history rows, and the value
+    at today's KST start — that row's last history row before it, unless a `DELETE`) that has not ended may have priced an order today,
+    so it counts ([prices](/api/prices.md)). A base row that ended — before today — does not.
 - **Deleted lists stay on past rows** (user decision 2026-12-24). Deleting a price list or product list, and taking a store out of
   a list's 적용 점포, never touch an ended row (end before today, KST — a period or a base a copy ended) or a history row — they keep pointing at the deleted
   list. The rows those deletes still change (a closed or deleted store's base or running period; a store taken out of the list) go
