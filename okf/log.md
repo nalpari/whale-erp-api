@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: [Products and product lists](/api/products.md) — 상품 리스트 적용 점포 저장(`PUT /products/lists/:id/stores`)에서 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)를 빼면 삭제처럼 409 `LIST_IN_USE_BY_STORES` 와 그 점포 목록(2026-12-24 사용자 결정). 노출 줄에 걸지 않았거나 끝난 기간 줄뿐인 점포 · 지운 점포는 그대로 빠진다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 오늘(한국 날짜) 픽업번호가 나가기 전에 저장한 번호대는 바로 적용(WHALEERP-839, 2026-12-24 사용자). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Staff app versions](/api/staff-app-versions.md) — PR 전 코드리뷰 반영: 막는 화면은 [업데이트] 버튼으로 스토어를 연다는 것, 이미 막힌 앱은 읽지 못해도 막힘이 유지되어 풀려면 행을 지우지 말고 `min_version` 을 내린다는 것을 적었다.
 * **Creation**: [Staff app versions](/api/staff-app-versions.md) — 직원 앱 강제 업데이트용 버전 기준 `GET /public-staff-app-versions`(로그인 없음, `20261224133506_team3_staff_app_versions`). [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 77, enum `StaffAppPlatform` 추가. openapi 갱신.

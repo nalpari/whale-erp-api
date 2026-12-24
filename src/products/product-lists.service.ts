@@ -9,6 +9,7 @@ import {
   recordReferencesCleared,
 } from '../prices/price-history';
 import { PrismaService } from '../prisma/prisma.service';
+import { kstToday } from '../staff-members/kst-date';
 import type {
   AddProductListProductsDto,
   CreateProductListDto,
@@ -43,7 +44,11 @@ import {
   tabCounts,
   USED_CATEGORY,
 } from './product-parts';
-import { assertNotInUse, inUseStoresOfProductList } from './list-in-use';
+import {
+  assertNotInUse,
+  inUseStoresOfProductList,
+  scheduledStoresOfProductList,
+} from './list-in-use';
 import { changeMeta } from './product-history';
 import { ensureStandardLists } from './standard-lists';
 
@@ -405,7 +410,10 @@ export class ProductListsService {
     );
   }
 
-  /** 적용 점포. 빠진 점포에서는 이 리스트를 건 노출 줄도 걷는다(resetSchedules). */
+  /**
+   * 적용 점포. 이 리스트로 판매하는 점포(노출 줄이 이 리스트를 건다)는 뺄 수 없어 409 `LIST_IN_USE_BY_STORES` 다. 뺀 점포에서는 이
+   * 리스트를 건 노출 줄도 걷는다(resetSchedules) — 남은 것은 끝난 기간 줄과 지운 점포의 줄이다.
+   */
   updateStores(
     callerId: number,
     bp: TargetBpContext,
@@ -432,6 +440,16 @@ export class ProductListsService {
           storeIds,
         );
         if (dropped.length) {
+          const stores = await scheduledStoresOfProductList(
+            tx,
+            productListId,
+            dropped,
+            kstToday(),
+          );
+          assertNotInUse(
+            stores,
+            `점포 ${stores.length}곳이 이 상품 리스트로 판매하고 있어 뺄 수 없습니다. 점포의 상품 리스트 선택을 먼저 바꿔 주세요.`,
+          );
           const where = { productListId, storeId: { in: dropped } };
           await resetSchedules(tx, bpCodeId, where, callerId);
           await tx.storeProductList.deleteMany({ where });

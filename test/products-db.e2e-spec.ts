@@ -1506,9 +1506,14 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         endDate: new Date('2026-12-31'),
         createdBy: by,
       };
+      // x 의 이 리스트 줄은 끝난 기간 줄뿐이라 뺄 수 있다 — 판매하는 점포는 뺄 수 없다(아래 「쓰는 점포가 있으면 막는다」)
+      const ended = {
+        startDate: new Date('2020-01-01'),
+        endDate: new Date('2020-01-31'),
+      };
       await prisma.productListSchedule.createMany({
         data: [
-          { ...period, storeId: x, productListId: id },
+          { ...period, ...ended, storeId: x, productListId: id },
           { ...period, storeId: x, productListId: other },
           { ...period, storeId: y, productListId: id },
         ],
@@ -1589,7 +1594,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       ).toMatchObject({ referencePriceListId: null, isDeleted: true });
     });
 
-    it('점포를 빼면 기간 줄은 지우고 기본 줄은 표준으로 — 쓰는 점포가 있으면 리스트를 못 지운다', async () => {
+    it('판매하는 점포는 못 빼고, 쓰는 점포가 있으면 리스트를 못 지운다 — 선택을 바꾸면 뺄 수 있다', async () => {
       const id = await addList('겨울 메뉴');
       const [x, y] = [await addStore('적용 X'), await addStore('적용 Y')];
       await putStores(id, 400, [hqStoreId]);
@@ -1626,6 +1631,28 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         '점포 2곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.',
       );
 
+      // x 는 기본 줄 · 끝나지 않은 기간 줄이 이 리스트라 뺄 수 없다. 노출 줄에 걸지 않은 y 는 뺄 수 있다
+      expect(messageOf(await putStores(id, 409, [y]))).toContain(
+        '점포 1곳이 이 상품 리스트로 판매하고 있어 뺄 수 없습니다. 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
+      );
+      // x 의 선택을 표준으로 바꾸고 기간 줄이 끝나면 뺄 수 있다 — 끝난 기간 줄은 지운다
+      const standard = await prisma.productList.findFirstOrThrow({
+        where: { bpCodeId, isStandard: true },
+      });
+      await prisma.productListSchedule.updateMany({
+        where: { storeId: x, listRole: 'DEFAULT' },
+        data: {
+          productListId: standard.productListId,
+          generalPriceListId: null,
+        },
+      });
+      await prisma.productListSchedule.updateMany({
+        where: { storeId: x, listRole: 'PERIOD' },
+        data: {
+          startDate: new Date('2020-01-01'),
+          endDate: new Date('2020-01-31'),
+        },
+      });
       await putStores(id, 200, [y]);
       expect(
         await prisma.productListSchedule.findMany({
@@ -1705,6 +1732,86 @@ describe('상품 정보 관리 (e2e, DB)', () => {
             storeStatusCode: true,
           },
         });
+
+      it('상품 리스트 — 적용 점포에서 빼기는 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)가 있으면 409', async () => {
+        const id = await addList('판매 중 리스트');
+        const [a, b, c, d, e] = [
+          await addStore('판매 가'),
+          await addStore('판매 나'),
+          await addStore('판매 다'),
+          await addStore('판매 라'),
+          await addStore('판매 마'),
+        ];
+        await putStores(id, 200, [a, b, c, d, e]);
+        await prisma.productListSchedule.updateMany({
+          where: { storeId: { in: [a, e] }, listRole: 'DEFAULT' },
+          data: { productListId: id },
+        });
+        const period = (storeId: number, start: string, end: string) => ({
+          storeId,
+          productListId: id,
+          listRole: 'PERIOD' as const,
+          startDate: new Date(start),
+          endDate: new Date(end),
+          createdBy: by,
+        });
+        await prisma.productListSchedule.createMany({
+          data: [
+            period(b, '2099-01-01', '2099-01-31'),
+            period(c, '2020-01-01', '2020-01-31'),
+          ],
+        });
+        // 지운 점포는 판매하는 점포가 아니다
+        await prisma.store.update({
+          where: { storeId: e },
+          data: { isDeleted: true },
+        });
+        const mapped = async () =>
+          (
+            await prisma.storeProductList.findMany({
+              where: { productListId: id },
+              orderBy: { storeId: 'asc' },
+              select: { storeId: true },
+            })
+          ).map((m) => m.storeId);
+
+        const blocked = await putStores(id, 409, []);
+        expect(conflict(blocked)).toMatchObject(inUse([a, b]));
+        expect(conflict(blocked).stores?.[0]).toEqual(await storeOf(a));
+        expect(conflict(blocked).message).toBe(
+          '점포 2곳이 이 상품 리스트로 판매하고 있어 뺄 수 없습니다. 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
+        );
+        expect(await mapped()).toEqual([a, b, c, d, e]);
+        expect(conflict(await putStores(id, 409, [a]))).toMatchObject(
+          inUse([b]),
+        );
+
+        // 판매하는 a · b 를 남기면 끝난 기간 줄뿐인 c, 걸지 않은 d, 지운 e 는 빠진다
+        await putStores(id, 200, [a, b]);
+        expect(await mapped()).toEqual([a, b]);
+        expect(
+          await prisma.productListSchedule.findMany({
+            where: { storeId: { in: [c, e] } },
+            orderBy: { storeId: 'asc' },
+            select: {
+              storeId: true,
+              listRole: true,
+              productList: { select: { isStandard: true } },
+            },
+          }),
+        ).toEqual([
+          {
+            storeId: c,
+            listRole: 'DEFAULT',
+            productList: { isStandard: true },
+          },
+          {
+            storeId: e,
+            listRole: 'DEFAULT',
+            productList: { isStandard: true },
+          },
+        ]);
+      });
 
       it('상품 리스트 — 비활성 · 삭제는 적용한 영업 점포가 있으면 409, 폐점하면 풀린다', async () => {
         const id = await addList('쓰는 상품 리스트');

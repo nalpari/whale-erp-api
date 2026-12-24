@@ -5,6 +5,7 @@ import {
   inUseStoresOfPriceList,
   inUseStoresOfProductList,
   LIST_IN_USE_BY_STORES,
+  scheduledStoresOfProductList,
 } from './list-in-use';
 
 const store = {
@@ -41,6 +42,41 @@ describe('쓰는 점포', () => {
 
   it('상품 리스트가 없으면(표준 카테고리) 묻지 않고 빈 목록', async () => {
     expect(await inUseStoresOfProductList(db, null)).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('상품 리스트에서 빼려는 점포 — 노출 줄이 이 리스트를 거는 점포만. 기본 줄은 늘, 기간 줄은 끝나지 않은 것만', async () => {
+    const today = new Date('2026-12-24T00:00:00.000Z');
+    expect(await scheduledStoresOfProductList(db, 7, [3, 4], today)).toEqual([
+      store,
+    ]);
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        isDeleted: false,
+        storeStatusCode: { not: 'CLOSED' },
+        storeId: { in: [3, 4] },
+        productListSchedules: {
+          some: {
+            productListId: 7,
+            OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }],
+          },
+        },
+      },
+      orderBy: [{ name: 'asc' }, { storeId: 'asc' }],
+      select: {
+        storeId: true,
+        storeCode: true,
+        name: true,
+        storeTypeCode: true,
+        storeStatusCode: true,
+      },
+    });
+  });
+
+  it('빼려는 점포가 없으면 묻지 않고 빈 목록', async () => {
+    expect(await scheduledStoresOfProductList(db, 7, [], new Date())).toEqual(
+      [],
+    );
     expect(findMany).not.toHaveBeenCalled();
   });
 

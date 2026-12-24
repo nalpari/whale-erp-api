@@ -42,6 +42,33 @@ export async function inUseStoresOfProductList(
 }
 
 /**
+ * 적용 점포에서 빼려는 점포 중 이 상품 리스트로 판매하는 점포 — 노출 줄이 이 리스트를 거는 점포. 기본 줄은 늘, 기간 줄은 끝나지
+ * 않은 것(앞으로의 것 포함)만 든다. 적용만 하고 노출 줄에 걸지 않은 점포는 뺄 수 있다. today 는 한국 날짜(kstToday)다.
+ */
+export async function scheduledStoresOfProductList(
+  db: Db,
+  productListId: number,
+  storeIds: number[],
+  today: Date,
+): Promise<InUseStoreDto[]> {
+  if (!storeIds.length) return [];
+  return db.store.findMany({
+    where: {
+      ...OPEN,
+      storeId: { in: storeIds },
+      productListSchedules: {
+        some: {
+          productListId,
+          OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }],
+        },
+      },
+    },
+    orderBy: ORDER,
+    select: SELECT,
+  });
+}
+
+/**
  * 가격 리스트를 쓰는 점포 — 일반이나 프로모션으로 고른 노출 줄 중 적용 기간이 끝나지 않은 줄의 점포. 기본 줄은 기간이 없어
  * 늘 든다. today 는 한국 날짜(kstToday)다.
  */
