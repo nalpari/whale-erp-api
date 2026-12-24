@@ -19,7 +19,7 @@ const ORDER_BY = [
   { customerId: 'desc' },
 ] satisfies Prisma.CustomerOrderByWithRelationInput[];
 
-/** 목록 검색 조건. 탈퇴 회원은 개인정보가 지워졌으므로 이름 · 이메일 · 휴대폰번호 검색은 이용중 회원에서만 한다. */
+/** 목록 검색 조건. 탈퇴 회원은 개인정보가 삭제됐으므로 이름 · 이메일 · 휴대폰번호 검색은 이용중 회원에서만 한다. */
 export function listWhere({
   status,
   searchType,
@@ -69,7 +69,7 @@ export function listWhere({
 
 /**
  * 픽업오더 회원 정보 관리(메뉴 MN000202, S-CUSTLS · S-CUSTDT). 플랫폼이 회원을 보기만 한다.
- * 목록은 이름 · 이메일 · 휴대폰번호를 가리고, 상세는 가리지 않는 대신 연 관리자를 같은 트랜잭션에서 남긴다.
+ * 목록은 이름 · 이메일 · 휴대폰번호를 가리고, 상세는 가리지 않는 대신 연 관리자를 같은 트랜잭션에서 기록한다.
  */
 @Injectable()
 export class CustomersService {

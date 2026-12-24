@@ -42,7 +42,7 @@ export class CustomersController {
     return this.customers.list(query);
   }
 
-  /** 상세. 가리지 않는다 — 연 관리자와 시각을 customer_view_logs 에 남기고, 남기지 못하면 상세도 주지 않는다. */
+  /** 상세. 가리지 않는다 — 연 관리자와 시각을 customer_view_logs 에 기록하고, 기록하지 못하면 상세도 주지 않는다. */
   @Get(':id')
   @MenuPermission('read', { platformOnly: true })
   @ApiNotFoundResponse({ description: '없는 회원' })

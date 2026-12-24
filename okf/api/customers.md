@@ -1,10 +1,10 @@
 ---
 type: API
 title: Customers
-description: 관리자 웹 「회원 정보 관리」(MN000202, /customers) — 플랫폼 계정이 픽업오더 회원을 보기만 한다. 목록은 개인정보를 가리고, 상세는 가리지 않는 대신 연 관리자를 남긴다.
+description: 관리자 웹 「회원 정보 관리」(MN000202, /customers) — 플랫폼 계정이 픽업오더 회원을 보기만 한다. 목록은 개인정보를 가리고, 상세는 가리지 않는 대신 연 관리자를 기록한다.
 tags: [admin, customers, privacy, pickup]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:30:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:21:18Z }
 sources:
   - id: customers-controller
     resource: ../../src/customers/customers.controller.ts
@@ -25,7 +25,7 @@ sources:
 | 경로 | 하는 일 |
 |---|---|
 | `GET /customers` | 가입 일시 최신순 목록. 이름 · 이메일 · 휴대폰번호를 가린다[^customers-service] |
-| `GET /customers/:id` | 가리지 않은 상세. `customer_view_logs` 에 연 관리자와 시각을 남긴다[^customers-service] |
+| `GET /customers/:id` | 가리지 않은 상세. `customer_view_logs` 에 연 관리자와 시각을 기록한다[^customers-service] |
 
 둘 다 `/customers` 메뉴의 조회 권한과 플랫폼 계정(`platformOnly`)이 필요하다[^customers-controller]. 등록 · 수정 · 강제 탈퇴 · 엑셀은 없다.
 
@@ -35,7 +35,7 @@ sources:
 - 탈퇴 회원의 이름 · 이메일 · 휴대폰번호 · 수신 동의는 `null` 이다.
 - 상세의 약관은 `PICKUP_SERVICE` · `PICKUP_PRIVACY` · `PICKUP_THIRD_PARTY` 마다 최근 동의 하나다. 만 14세 이상 확인은 가입의 필수 조건이라
   저장하지 않는다 — 가입 일시가 확인한 일시다.
-- 열람 기록을 남기지 못하면 상세도 주지 않는다. 회원 행은 삭제 배치([Pickup customers](/api/pickup-customers.md))가 지울 수 있지만 기록은 남아야
+- 열람 기록을 저장하지 못하면 상세도 주지 않는다. 회원 행은 삭제 배치([Pickup customers](/api/pickup-customers.md))가 삭제할 수 있지만 기록은 유지해야
   하므로 `customer_view_logs.customer_id` 에는 외래키가 없다[^customer-view-logs].
 
 # 아직 없는 것

@@ -1,4 +1,4 @@
-// 회원 목록의 가림(S-CUSTLS). 상세는 가리지 않는다 — 대신 열 때마다 customer_view_logs 에 남는다.
+// 회원 목록의 가림(S-CUSTLS). 상세는 가리지 않는다 — 대신 열 때마다 customer_view_logs 에 기록한다.
 
 /** 이름 → 첫 글자와 끝 글자만 남긴다. 홍길동 → 홍*동, 두 글자는 끝을 가린다(홍*). */
 export function maskName(name: string): string {
