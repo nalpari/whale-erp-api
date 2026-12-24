@@ -45,6 +45,7 @@ import { AttendanceModule } from './attendance/attendance.module';
 import { MyProfileModule } from './my-profile/my-profile.module';
 import { HomeModule } from './home/home.module';
 import { PickupModule } from './pickup/pickup.module';
+import { CustomersModule } from './customers/customers.module';
 import { PosModule } from './pos/pos.module';
 
 @Module({
@@ -98,6 +99,7 @@ import { PosModule } from './pos/pos.module';
     CategoriesModule,
     PricesModule,
     PickupModule,
+    CustomersModule,
     PosModule,
     StaffAppVersionsModule,
   ],
