@@ -4,12 +4,12 @@ title: BP masters
 description: 관리자 웹 「BP 마스터 계정 관리」(MN000203, /bp-masters) — the platform's list · register · edit · status change · password reset · delete of customer BPs together with their one BP 마스터 account; history merged from two tables, 미사용 cascading to every account of the BP, and deletion only for an unused 오등록.
 tags: [admin, bp, account, permission, mail, excel]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-16T07:18:52Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 sources:
   - id: bp-masters-service
     resource: ../../src/bp-masters/bp-masters.service.ts
     title: BpMastersService (list · detail · histories · verifyBusiness · create · update · changeStatus · resetPassword · remove · excelCount · excelFile · assertExcelCaller)
-    last_modified: 2026-12-16T07:18:52Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: bp-masters-controller
     resource: ../../src/bp-masters/bp-masters.controller.ts
     title: /bp-masters routes — path-form @MenuPermission with platformOnly, route order before :id
@@ -33,7 +33,7 @@ sources:
   - id: admin-withdrawal-service
     resource: ../../src/auth/admin-withdrawal.service.ts
     title: 회원 탈퇴 — status_changed_at · 사유를 BP 마스터 본인 행에 쓴다, WITHDRAW_REASON_LABEL
-    last_modified: 2026-11-17T06:50:00Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: hq-profile
     resource: ../../src/bp-codes/hq-profile.ts
     title: BP 상호명 · 사업자정보 · 좌표를 본사 점포에서 읽는 select 조각과 펼침(tradeNameOf · hqBizOf · hqLocationOf · liveHqStoreId)
@@ -157,7 +157,8 @@ account with a stray permission row still gets 403.[^bp-masters-controller] The 
 - **비밀번호 초기화 without a mail sender is 503 and writes nothing** — it would void the
   old password with no way to deliver the new one. It also refuses (409) when the e-mail
   changed between the read and the write, so a password never goes to an old address.
-  Sessions are not revoked (user decision, 2026-10-27, like 플랫폼 관리자 · BP 관리자
+  관리자 웹 sessions are not revoked — the account's 매장 프로그램 ERP sessions are, in the same
+  transaction ([POS authentication](/api/pos-auth.md)) — (user decision, 2026-10-27, like 플랫폼 관리자 · BP 관리자
   초기화): the forced-change flag already makes every open session 403 on everything but
   the password change. The login lock is cleared with it (`failed_login_count = 0`,
   `lock_expires_at = NULL`, 2026-10-28 재영), as 플랫폼 관리자 · BP 관리자 초기화 do, so a
@@ -169,7 +170,7 @@ account with a stray permission row still gets 403.[^bp-masters-controller] The 
   their foreign key, so they queue behind it) and then the master's account row locked
   `FOR UPDATE` too, and answers 409 with the reasons. The second lock is what makes 「never
   logged in」 hold: a first login locks only that account row and writes `last_login_at`, so
-  read without the lock an uncommitted login was missed and a BP in use the same instant got
+  (매장 프로그램 로그인은 `last_login_at` 을 바꾸지 않아 이 판정이 보지 못한다 — [POS authentication](/api/pos-auth.md)) read without the lock an uncommitted login was missed and a BP in use the same instant got
   deleted for good. The order is always `bp_codes` → `admin_accounts`; login, refresh and
   password changes take only the account row, so the two cannot deadlock (PR #163 review). The BP and
   the master are flagged `is_deleted` together; the 아이디 stays taken. 「No undeleted store」 and

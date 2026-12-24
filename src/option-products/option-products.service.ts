@@ -10,6 +10,7 @@ import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { nameKey } from '../base-info/name-key';
 import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
+import { changeMeta, optionProductPriceRow } from '../products/product-history';
 import type {
   CreateOptionProductDto,
   ListOptionProductsQueryDto,
@@ -209,7 +210,7 @@ export class OptionProductsService {
         await assertNameFree(tx, bpCodeId, dto.name, optionProductId);
         if (!dto.isActive) await dropFavorite(tx, bpCodeId, optionProductId);
         if (row.extraPriceAmount !== dto.extraPriceAmount)
-          await applyPrice(tx, optionProductId, dto.extraPriceAmount, callerId);
+          await applyPrice(tx, optionProductId, dto, callerId);
         return tx.optionProduct.update({
           where: { optionProductId },
           data: {
@@ -475,15 +476,32 @@ async function assertNameFree(
 
 /**
  * 바뀐 추가 가격을 따로 바꾸지 않은 옵션 줄에 반영한다(PL-45). 그 상품의 수정일시도 올린다 — 바뀌기 전에 연 상품 수정
- * 화면이 옛 가격을 그대로 저장해 되돌리는 것을 409 로 막는다.
+ * 화면이 옛 가격을 그대로 저장해 되돌리는 것을 409 로 막는다. 따라 바뀐 옵션 줄마다 상품 변경 이력을 남긴다(2026-12-24).
  */
 async function applyPrice(
   tx: Tx,
   optionProductId: number,
-  extraPriceAmount: number,
+  { extraPriceAmount, name }: { extraPriceAmount: number; name: string },
   updatedBy: number,
 ): Promise<void> {
   const lines = { optionProductId, isPriceOverridden: false };
+  const changed = await tx.productOption.findMany({
+    where: { ...lines, extraPriceAmount: { not: extraPriceAmount } },
+    orderBy: { productOptionId: 'asc' },
+    select: {
+      productOptionId: true,
+      extraPriceAmount: true,
+      productOptionSet: {
+        select: {
+          productOptionSetId: true,
+          name: true,
+          product: {
+            select: { productId: true, productCode: true, name: true },
+          },
+        },
+      },
+    },
+  });
   await tx.product.updateMany({
     where: {
       productOptionSets: { some: { productOptions: { some: lines } } },
@@ -493,6 +511,27 @@ async function applyPrice(
   await tx.productOption.updateMany({
     where: lines,
     data: { extraPriceAmount, updatedBy },
+  });
+  if (!changed.length) return;
+  const meta = changeMeta(updatedBy);
+  await tx.productChangeHistory.createMany({
+    data: changed.map(({ productOptionSet: set, ...option }) =>
+      optionProductPriceRow(
+        {
+          productId: set.product.productId,
+          productCode: set.product.productCode,
+          productName: set.product.name,
+          productOptionSetId: set.productOptionSetId,
+          optionSetName: set.name,
+          productOptionId: option.productOptionId,
+          optionProductId,
+          optionProductName: name,
+          beforeAmount: option.extraPriceAmount,
+          afterAmount: extraPriceAmount,
+        },
+        meta,
+      ),
+    ),
   });
 }
 

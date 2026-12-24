@@ -29,6 +29,7 @@ import { LeadsModule } from './leads/leads.module';
 import { PayslipsModule } from './payslips/payslips.module';
 import { PostsModule } from './posts/posts.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { StaffAppVersionsModule } from './staff-app-versions/staff-app-versions.module';
 import { StaffMembersModule } from './staff-members/staff-members.module';
 import { StaffSignupModule } from './staff-signup/staff-signup.module';
 import { StoresModule } from './stores/stores.module';
@@ -45,6 +46,7 @@ import { MyProfileModule } from './my-profile/my-profile.module';
 import { HomeModule } from './home/home.module';
 import { PickupModule } from './pickup/pickup.module';
 import { StoreProductsModule } from './store-products/store-products.module';
+import { PosModule } from './pos/pos.module';
 
 @Module({
   imports: [
@@ -98,6 +100,8 @@ import { StoreProductsModule } from './store-products/store-products.module';
     PricesModule,
     PickupModule,
     StoreProductsModule,
+    PosModule,
+    StaffAppVersionsModule,
   ],
   controllers: [AppController],
   providers: [

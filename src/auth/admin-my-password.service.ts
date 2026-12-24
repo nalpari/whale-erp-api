@@ -10,6 +10,7 @@ import {
 } from './admin-password-policy';
 import { AdminMyPasswordChangeDto } from './dto/admin-my-password-change.dto';
 import { hashPassword, verifyPassword } from './password';
+import { revokeErpPosSessions } from '../pos/session/revoke-erp-pos-sessions';
 
 const NOT_FOUND = '관리자 계정을 찾을 수 없습니다.';
 
@@ -81,6 +82,8 @@ export class AdminMyPasswordService {
         where: { adminAccountId },
         data: { passwordHash: await hashPassword(newPassword) },
       });
+      // 매장 PC 에 남은 ERP 접속을 막는다. 관리자 웹 접속은 그대로다.
+      await revokeErpPosSessions(tx, [adminAccountId], 'PASSWORD_CHANGED', now);
       // 쓰지 않은 것까지 모두 끝낸다 — 강제 비밀번호 변경(admin-password-change.service.ts)과 같은 규칙(코드
       // 리뷰로 찾음, 2026-10-26). 일반 로그인(admin-auth.service.ts completeSuccess)은 쓰지 않은 것만 끝내지만,
       // 그건 이미 한 번 써서 포렌식 강제 변경이 켜져 있는 임시 비밀번호까지 죽이면 그 로그인 자체가 막히기

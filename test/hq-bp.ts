@@ -37,6 +37,8 @@ type BaseInfoClient = Pick<
   | 'priceListItemServicePrice'
   | 'priceList'
   | 'priceChangeHistory'
+  | 'productChangeHistory'
+  | 'priceListHistory'
   | 'storeProductList'
   | 'productListSchedule'
   | 'productListScheduleHistory'
@@ -205,6 +207,8 @@ export async function deleteBaseInfo(
   await client.productListScheduleHistory.deleteMany({ where: list });
   await client.storeProductList.deleteMany({ where: list });
   await client.priceChangeHistory.deleteMany({ where: product });
+  await client.productChangeHistory.deleteMany({ where: product });
+  await client.priceListHistory.deleteMany({ where: { priceList: bp } });
   await client.priceListItemServicePrice.deleteMany({
     where: { priceListItem: product },
   });

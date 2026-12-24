@@ -42,7 +42,7 @@ import {
   sortPlatformRoleGroups,
 } from './platform-role-group-format';
 
-/** 채번은 한 줄로 선다 — 몰려도 기다리다 끝나게 넉넉히 둔다(점포 등록과 같다). */
+/** 채번은 한 줄로 선다 — 몰려도 기다리다 끝나게 넉넉히 잡는다(점포 등록과 같다). */
 const ROLE_CODE_TX = { maxWait: 5_000, timeout: 15_000 };
 
 const ACTOR = { select: { name: true, loginId: true } } as const;

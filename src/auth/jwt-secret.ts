@@ -4,14 +4,17 @@
 const MIN_BYTES = 32;
 
 /**
- * `JWT_SECRET` 을 읽어 검증한다. 기동 단계에서 부르며, 값이 부실하면
+ * 서명 키(`JWT_SECRET`, 매장 프로그램은 `POS_JWT_SECRET`)를 읽어 검증한다. 기동 단계에서 부르며, 값이 부실하면
  * 던져서 서버가 뜨지 않게 한다. 약한 키로 도는 서버는 안 뜨는 서버보다 나쁘다.
  */
-export function readJwtSecret(value: string | undefined): string {
+export function readJwtSecret(
+  value: string | undefined,
+  key = 'JWT_SECRET',
+): string {
   const secret = value?.trim() ?? '';
   if (Buffer.byteLength(secret, 'utf8') < MIN_BYTES)
     throw new Error(
-      `JWT_SECRET 이 없거나 너무 짧습니다(${MIN_BYTES}바이트 이상 필요). ` +
+      `${key} 이 없거나 너무 짧습니다(${MIN_BYTES}바이트 이상 필요). ` +
         '.env.<APP_ENV> 를 확인하세요. 예) node -e ' +
         `"console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`,
     );

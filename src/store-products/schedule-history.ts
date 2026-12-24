@@ -153,7 +153,7 @@ export function appliedAt<T extends TimedSchedule & { createdAt: Date }>(
 }
 
 /**
- * 점포의 지금 줄과 이력 줄을 한 모양으로(appliedAt · isHistory). at 을 주면 at 에 적용 중이던 줄만(appliedAt 함수).
+ * 점포(들)의 지금 줄과 이력 줄을 한 모양으로(appliedAt · isHistory). at 을 주면 at 에 적용 중이던 줄만(appliedAt 함수, 점포마다).
  * include 는 두 표에 같은 이름으로 있는 관계(productList · generalPriceList · promotionPriceList)만 쓴다.
  */
 export async function storeSchedules<
@@ -163,7 +163,7 @@ export async function storeSchedules<
     Prisma.TransactionClient,
     'productListSchedule' | 'productListScheduleHistory'
   >,
-  storeId: number,
+  storeId: number | number[],
   include: T,
   at?: Date,
 ) {
@@ -171,10 +171,11 @@ export async function storeSchedules<
     appliedAt: Date;
     isHistory: boolean;
   };
+  const store = Array.isArray(storeId) ? { in: storeId } : storeId;
   const [rows, histories] = await Promise.all([
-    db.productListSchedule.findMany({ where: { storeId }, include }),
+    db.productListSchedule.findMany({ where: { storeId: store }, include }),
     db.productListScheduleHistory.findMany({
-      where: { storeId, ...(at && { createdAt: { gt: at } }) },
+      where: { storeId: store, ...(at && { createdAt: { gt: at } }) },
       include,
     }),
   ]);
@@ -182,7 +183,14 @@ export async function storeSchedules<
     ...rows.map((r) => ({ ...r, appliedAt: r.createdAt, isHistory: false })),
     ...histories.map((h) => ({ ...h, isHistory: true })),
   ] as unknown as Row[];
-  return at ? appliedAt(all, at) : all;
+  if (!at) return all;
+  const ids = [...new Set(all.map((r) => r.storeId))];
+  return ids.flatMap((id) =>
+    appliedAt(
+      all.filter((r) => r.storeId === id),
+      at,
+    ),
+  );
 }
 
 /** 한국 날짜 date 의 마지막 순간 — 지난 날의 줄은 그 날이 끝날 때 적용 중이던 줄이다 */

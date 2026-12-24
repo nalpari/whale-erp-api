@@ -38,6 +38,60 @@ export class PickupStoreResponseDto {
   isFavorite: boolean;
 }
 
+/** 홈 목록의 점포 하나 (F-STRLST). 앱이 좌표로 거리 · 5km · 정렬을 한다. */
+export class PickupStoreSummaryDto {
+  storeId: number;
+  /** 웨일ERP 점포명 */
+  name: string;
+  /** 위도 — 비면 거리를 셀 수 없다 */
+  latitude: number | null;
+  longitude: number | null;
+  /** 영업중 — 주문받기 ON 이고 연결 신호가 1분 안 (ORD-07). 아니면 준비중 */
+  isOpen: boolean;
+  /** 찜 수 */
+  favoriteCount: number;
+  /** 픽업완료 주문 수(전체 기간) */
+  orderCount: number;
+}
+
+/** 홈 목록 (API 1) — 목록 응답 규칙(okf/conventions/naming.md)대로 { items, total }. 쪽을 나누지 않아 total 은 items 수다. */
+export class PickupStoreListResponseDto {
+  items: PickupStoreSummaryDto[];
+  total: number;
+}
+
+/** 검색 결과의 대표 메뉴 — 이름과 그 점포의 픽업오더 적용 가격 (F-STRSCH) */
+export class PickupSearchMenuDto {
+  name: string;
+  priceAmount: number;
+}
+
+export class PickupMenuStoreDto extends PickupStoreSummaryDto {
+  menu: PickupSearchMenuDto;
+}
+
+export class PickupMenuStoreListDto {
+  items: PickupMenuStoreDto[];
+  total: number;
+}
+
+/** [매장] 점포명이 맞는 점포 · [메뉴] 맞은 메뉴를 파는 점포. 사진 · 주소는 카드(API 2)로 받는다 */
+export class PickupStoreSearchResponseDto {
+  stores: PickupStoreListResponseDto;
+  menuStores: PickupMenuStoreListDto;
+}
+
+/** 홈 · 즐겨찾기 카드의 나머지 값 (F-STRLST). */
+export class PickupStoreCardDto {
+  storeId: number;
+  /** 도로명주소(상세주소 뺌) — 동 단위 주소는 앱이 끝 괄호에서 뽑는다 */
+  address: string | null;
+  /** 대표 이미지(없으면 서브 첫 장) 썸네일 주소 — 사진이 없거나 서명에 실패하면 null */
+  imageUrl: string | null;
+  /** 점포 메인에서 먼저 보이는 메뉴 이름(3개까지) */
+  menuNames: string[];
+}
+
 /** 마케팅 표시 뱃지 (SMN-14). */
 export class PickupBadgeDto {
   name: string;
@@ -173,4 +227,10 @@ export class PickupMenuDetailResponseDto {
   isOpen: boolean;
   /** 활성인 SET 만 노출 순서로. 비면 옵션 영역을 두지 않는다 */
   optionSets: PickupOptionSetDto[];
+}
+
+/** 홈 카드 (API 2) — 받은 순서대로. total 은 items 수(보이지 않는 점포를 뺀 수)다. */
+export class PickupStoreCardListResponseDto {
+  items: PickupStoreCardDto[];
+  total: number;
 }

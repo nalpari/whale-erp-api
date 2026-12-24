@@ -19,6 +19,7 @@ import {
   checkLine,
   isPickupMinutesAllowed,
   isTakingOrders,
+  MAX_CART_LINES,
   orderNumberOf,
   pickupNumberRangeOf,
   type OrderLine,
@@ -26,8 +27,6 @@ import {
   nextUpdatedAt,
 } from './order-rules';
 
-/** 장바구니 최대 줄 수 (S-MDCART). */
-const MAX_LINES = 20;
 const DEFAULT_MIN_PICKUP_MINUTES = 5;
 /** 이니시스 결제창의 최소 결제 금액(원). */
 const MIN_PAYMENT_AMOUNT = 1000;
@@ -201,7 +200,8 @@ export class OrdersService {
   }
 
   /**
-   * 결제가 승인된 주문을 접수대기로 넘긴다 (S-OCAPPR) — 번호 발급 · 이력 · 새 주문 이벤트를 부르는 쪽의 트랜잭션에 남긴다.
+   * 결제가 승인된 주문을 접수대기로 넘긴다 (S-OCAPPR) — 번호 발급 · 이력 · 새 주문 이벤트 · 장바구니 비우기를 부르는 쪽의
+   * 트랜잭션에 남긴다.
    * 승인된 뒤라 점포 · 품절은 다시 보지 않는다. 같은 주문으로 다시 부르면 처음 결과를 준다.
    *
    * 승인 요청 사이에 버려진 주문이면 409 PAID_ORDER_ABANDONED 다 — 돈은 빠져나갔으므로 부르는 쪽이 반드시 망취소한다.
@@ -255,6 +255,9 @@ export class OrdersService {
         createdAt: now,
       },
     });
+    // 승인과 같은 트랜잭션에서 회원 장바구니를 통째로 비운다 — 앱이 결과를 못 받거나 대사가 승인을 확정해도 남지 않고,
+    // 결제하는 사이 다른 기기에서 담은 메뉴도 함께 지운다 (F-CRTEDT). 줄 · 옵션은 외래키로 함께 지워진다.
+    await tx.pickupCart.deleteMany({ where: { customerId } });
     const after = (from: Date, minutes: number) =>
       new Date(from.getTime() + minutes * 60_000);
     return toPaidOrder(
@@ -349,7 +352,7 @@ export class OrdersService {
       issues.push('STORE_NOT_ACCEPTING');
     if (!isPickupMinutesAllowed(request.pickupMinutes, minPickupMinutes))
       issues.push('PICKUP_MINUTES_UNAVAILABLE');
-    if (request.lines.length > MAX_LINES) issues.push('CART_FULL');
+    if (request.lines.length > MAX_CART_LINES) issues.push('CART_FULL');
     if (paymentAmount === 0) issues.push('ZERO_AMOUNT');
     else if (paymentAmount !== null && paymentAmount < MIN_PAYMENT_AMOUNT)
       issues.push('BELOW_MINIMUM_AMOUNT');

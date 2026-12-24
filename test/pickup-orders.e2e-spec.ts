@@ -6,6 +6,7 @@ import {
   OrdersService,
   type OrderRequest,
 } from '../src/pickup/orders/orders.service';
+import { purgeExpiredCarts } from '../src/pickup/carts/cart-purge';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
@@ -192,6 +193,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     if (!prisma || !bpCodeId) return;
     const ofBp = { bpCodeId };
     const ofStore = { storeId };
+    await prisma.pickupCart.deleteMany({ where: ofStore });
     await prisma.pickupPayment.deleteMany({ where: { order: ofBp } });
     await prisma.pickupOrderEvent.deleteMany({ where: { order: ofBp } });
     await prisma.pickupOrderStatusHistory.deleteMany({
@@ -981,6 +983,62 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       );
     });
 
+    it('회원 장바구니를 통째로 비우고 남의 장바구니는 그대로다', async () => {
+      const cartOf = (customerId: number) =>
+        prisma.pickupCart.create({
+          data: {
+            customerId,
+            storeId,
+            items: {
+              create: {
+                productId: coffee,
+                productName: '아메리카노',
+                quantity: 2,
+                options: {
+                  create: {
+                    productOptionId: shot,
+                    optionName: '샷 추가',
+                    quantity: 3,
+                  },
+                },
+              },
+            },
+          },
+        });
+      await cartOf(n);
+      await cartOf(n + 1);
+      const { orderId } = await service.create(customer, request());
+      await complete(n, orderId, new Date());
+
+      expect(
+        await prisma.pickupCart.findUnique({ where: { customerId: n } }),
+      ).toBeNull();
+      expect(
+        await prisma.pickupCartItem.count({ where: { customerId: n } }),
+      ).toBe(0);
+      expect(
+        await prisma.pickupCartItem.count({ where: { customerId: n + 1 } }),
+      ).toBe(1);
+    });
+
+    it('이미 완료한 주문을 다시 완료해도 그 뒤에 담은 장바구니는 지우지 않는다', async () => {
+      const { orderId } = await service.create(customer, request());
+      await complete(n, orderId, new Date());
+      await prisma.pickupCart.create({
+        data: {
+          customerId: n,
+          storeId,
+          items: {
+            create: { productId: milk, productName: '우유', quantity: 1 },
+          },
+        },
+      });
+      await complete(n, orderId, new Date());
+      expect(
+        await prisma.pickupCartItem.count({ where: { customerId: n } }),
+      ).toBe(1);
+    });
+
     it('같은 주문을 동시에 여러 번 완료해도 번호 · 이벤트는 하나다', async () => {
       const { orderId } = await service.create(customer, request());
       const results = await Promise.all(
@@ -1103,6 +1161,47 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       const result = await pay(n, paidAt);
       expect(result.pickupNumber).toBe(900);
       expect(result.orderNumber.slice(-4)).toBe('0101');
+    });
+  });
+
+  describe('장바구니 보관 (F-CRTEDT)', () => {
+    it('마지막으로 바꾼 때부터 7일이 지난 장바구니만 줄 · 옵션과 함께 지운다', async () => {
+      const now = new Date();
+      const daysAgo = (days: number, ms = 0) =>
+        new Date(now.getTime() - days * 24 * 60 * 60_000 + ms);
+      const cartOf = (customerId: number, updatedAt: Date) =>
+        prisma.pickupCart.create({
+          data: {
+            customerId,
+            storeId,
+            updatedAt,
+            items: {
+              create: {
+                productId: coffee,
+                productName: '아메리카노',
+                quantity: 1,
+                options: {
+                  create: { productOptionId: shot, optionName: '샷 추가' },
+                },
+              },
+            },
+          },
+        });
+      await cartOf(n, daysAgo(7, -1));
+      await cartOf(n + 1, daysAgo(7));
+
+      expect(await purgeExpiredCarts(prisma, now)).toBeGreaterThanOrEqual(1);
+      expect(
+        await prisma.pickupCart.findMany({
+          where: { storeId },
+          select: { customerId: true },
+        }),
+      ).toEqual([{ customerId: n + 1 }]);
+      expect(
+        await prisma.pickupCartItemOption.count({
+          where: { item: { customerId: n } },
+        }),
+      ).toBe(0);
     });
   });
 

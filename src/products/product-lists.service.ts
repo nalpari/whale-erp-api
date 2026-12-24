@@ -4,6 +4,10 @@ import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { deleteCategories, unassignProduct } from '../categories/category-tree';
 import { adminNames } from '../common/admin-names';
+import {
+  recordPriceListsDeleted,
+  recordReferencesCleared,
+} from '../prices/price-history';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   AddProductListProductsDto,
@@ -40,6 +44,7 @@ import {
   USED_CATEGORY,
 } from './product-parts';
 import { assertNotInUse, inUseStoresOfProductList } from './list-in-use';
+import { changeMeta } from './product-history';
 import { ensureStandardLists } from './standard-lists';
 
 type Tx = Prisma.TransactionClient;
@@ -496,10 +501,21 @@ export class ProductListsService {
         await deleteCategories(tx, { categoryList: { productListId } });
         await tx.categoryList.deleteMany({ where: { productListId } });
 
+        const meta = changeMeta(callerId);
+        await recordReferencesCleared(
+          tx,
+          { referencePriceList: { productListId } },
+          meta,
+        );
         await tx.priceList.updateMany({
           where: { referencePriceList: { productListId } },
           data: { referencePriceListId: null, updatedBy: callerId },
         });
+        await recordPriceListsDeleted(
+          tx,
+          { productListId, isDeleted: false },
+          meta,
+        );
         await tx.priceList.updateMany({
           where: { productListId, isDeleted: false },
           data: { isDeleted: true, updatedBy: callerId },

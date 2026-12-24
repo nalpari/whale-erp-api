@@ -23,7 +23,7 @@ sources:
     title: 상품 리스트 일정 변경 이력 — 바뀐 줄만 교체(replaceSchedules), 시각 T 에 적용 중이던 줄(storeSchedules · appliedAt · scheduleOnDate), 지난 기본 구간(baseSpans)
     last_modified: 2026-12-24T06:00:00Z
   - id: schedule-history-migration
-    resource: ../../prisma/migrations/20261223160000_team1_product_list_schedule_histories/migration.sql
+    resource: ../../prisma/migrations/20261224152155_team1_product_list_schedule_histories/migration.sql
     title: product_list_schedule_histories 표
     last_modified: 2026-12-24T06:00:00Z
   - id: store-product-rows

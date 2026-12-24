@@ -3,7 +3,7 @@ import {
   ExecutionContext,
   SetMetadata,
 } from '@nestjs/common';
-import { AuthUser, UserType } from './auth.types';
+import { AuthUser, RequestUser, StoreUser, UserType } from './auth.types';
 
 export const IS_PUBLIC = 'isPublic';
 export const USER_TYPES = 'userTypes';
@@ -23,8 +23,22 @@ export const UserTypes = (...types: UserType[]) =>
 export const AllowPasswordChangePending = () =>
   SetMetadata(ALLOW_PASSWORD_CHANGE_PENDING, true);
 
-/** 가드가 검증해 실어 둔 사용자. */
+/** 매장 프로그램 토큰의 점포. store 가 아니면 500 — `@UserTypes('store')` 를 빠뜨린 경로를 개발 중에 드러낸다. */
+export const CurrentStore = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext): StoreUser => {
+    const { user } = ctx.switchToHttp().getRequest<{ user?: RequestUser }>();
+    if (user?.type !== 'store')
+      throw new Error('@CurrentStore() 는 store 토큰 경로에서만 쓴다');
+    return user;
+  },
+);
+
+/** 가드가 검증해 실어 둔 관리자 · 직원. store 면 500 — 그 경로는 `@CurrentStore()` 를 쓴다. */
 export const CurrentUser = createParamDecorator(
-  (_: unknown, ctx: ExecutionContext): AuthUser =>
-    ctx.switchToHttp().getRequest<{ user: AuthUser }>().user,
+  (_: unknown, ctx: ExecutionContext): AuthUser => {
+    const { user } = ctx.switchToHttp().getRequest<{ user: RequestUser }>();
+    if (user?.type === 'store')
+      throw new Error('@CurrentUser() 는 store 토큰 경로에서 쓰지 않는다');
+    return user;
+  },
 );

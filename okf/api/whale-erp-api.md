@@ -4,7 +4,7 @@ title: Whale ERP API
 description: NestJS 11 HTTP service over PostgreSQL via Prisma; every route needs a bearer token.
 tags: [nestjs, api, typescript]
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T01:55:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 sources:
   - id: package-json
     resource: ../../package.json
@@ -17,7 +17,7 @@ sources:
   - id: app-module
     resource: ../../src/app.module.ts
     title: Root module (ConfigModule registration; BulkExportsModule before AuthModule, which reaches StaffMembersModule, so /staff-members/bulk-exports is not taken by /staff-members/:id)
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: code-groups-controller
     resource: ../../src/code-groups/code-groups.controller.ts
     title: 플랫폼 공통코드 관리 routes (/code-groups) — menu guard by the path (`/code-groups`, MN000216 today) + platformOnly, POST create · PUT update · DELETE items
@@ -267,7 +267,7 @@ Commands are defined as npm scripts and run through **pnpm**.[^package-json]
 | `pnpm build` | Compiles to `dist/`; `nest-cli.json` sets `deleteOutDir: true`. |
 | `pnpm start:prod` | Runs `node dist/main`. |
 | `pnpm lint` | ESLint over `src`, `apps`, `libs`, `test`, `scripts` — **writes fixes** (`--fix`). |
-| `pnpm openapi:export` | Builds, then writes `openapi/openapi.json` without opening a port or touching the database (needs `JWT_SECRET`). Run it after changing any DTO or route — front and staff generate types from the committed file. |
+| `pnpm openapi:export` | Builds, then writes `openapi/openapi.json` without opening a port or touching the database (needs `JWT_SECRET` and `POS_JWT_SECRET`). Run it after changing any DTO or route — front and staff generate types from the committed file. |
 
 A `pnpm-workspace.yaml` exists solely to allow the `unrs-resolver` build
 script; pnpm 11+ blocks build scripts unless listed under `allowBuilds`.
