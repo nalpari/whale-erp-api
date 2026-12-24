@@ -17,6 +17,8 @@ export type SendMailInput = {
   variables: Record<string, string>;
   /** mail_send_logs 에 ******** 로 남길 변수 — 임시 비밀번호 · 핀 등 */
   maskedVariables?: readonly string[];
+  /** 켜면 발송 이력에 받는 주소를 가려 저장하고 실패 이유의 주소도 저장하지 않는다. 탈퇴하면 이메일을 삭제해야 하는 고객 메일에 쓴다. */
+  isRecipientMasked?: boolean;
   /** 수신 계정 id — 관리자 메일이면 admin_accounts, 직원 메일이면 accounts.account_id(mail_type_code 로 구분) */
   accountId?: number;
   /** 받는 사람이 직원일 때(직원 상세 발송 이력에 남는다). 직원 레코드가 지워지면 이력의 이 칸은 비워진다 */
@@ -224,12 +226,15 @@ export class MailService {
       accountId: input.accountId ?? null,
       staffMemberId: input.staffMemberId ?? null,
       fromEmail: this.config.username,
-      toEmail: input.to,
+      toEmail: input.isRecipientMasked ? maskEmail(input.to) : input.to,
       subject: masked.subject,
       body: masked.body,
       result:
         failureReason === null ? ('SUCCEEDED' as const) : ('FAILED' as const),
-      failureReason,
+      failureReason:
+        failureReason !== null && input.isRecipientMasked
+          ? '발송 실패'
+          : failureReason,
       sentBy: input.sentBy ?? null,
     };
     try {

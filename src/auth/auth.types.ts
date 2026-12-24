@@ -1,9 +1,9 @@
 /**
  * 인증 주체의 종류. 로그인 테이블과 1:1 로 대응한다 — `admin` 은 1팀 admin_accounts(관리자 웹),
- * `account` 는 3팀 accounts(직원 근무 앱), `store` 는 매장 프로그램(pos_sessions, 점포번호 또는 웨일ERP 계정).
+ * `account` 는 3팀 accounts(직원 근무 앱), `customer` 는 픽업오더 고객 앱(customers), `store` 는 매장 프로그램(pos_sessions, 점포번호 또는 웨일ERP 계정).
  * 견본의 staff / customer 를 지우며 새 로그인 자리로 바꿨다 (2026-10-07).
  */
-export type UserType = 'admin' | 'account' | 'store';
+export type UserType = 'admin' | 'account' | 'customer' | 'store';
 
 /**
  * 가드가 검증을 마치고 요청에 실어 주는 값. 종류에 따라 갈린다 — 둘 다 접속 상태(`sid`)가 반드시 있고,
@@ -16,7 +16,7 @@ export type AuthUser = AccountUser | AdminUser;
  * 가드가 요청에 싣는 값. 매장 프로그램은 `AuthUser` 에 넣지 않는다 — store 토큰은 `@UserTypes('store')` 경로만 열고
  * 그 경로는 `@CurrentStore()` 로 읽으므로, `@CurrentUser()` 를 쓰는 기존 경로의 타입은 그대로다.
  */
-export type RequestUser = AuthUser | StoreUser;
+export type RequestUser = AuthUser | CustomerUser | StoreUser;
 
 export interface StoreUser {
   type: 'store';
@@ -42,6 +42,13 @@ export interface AdminUser {
   id: number;
   loginId: string;
   /** 이 요청의 토큰을 낸 관리자 세션(admin_sessions). 로그아웃이 이 세션만 종료한다. */
+  sid: number;
+}
+
+export interface CustomerUser {
+  type: 'customer';
+  id: number;
+  /** 이 요청의 토큰을 낸 고객 접속(customer_sessions). 로그아웃이 이 접속만 종료한다. */
   sid: number;
 }
 

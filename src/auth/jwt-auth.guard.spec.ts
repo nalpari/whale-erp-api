@@ -7,18 +7,20 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { AdminSessionService } from '../admin-session/admin-session.service';
 import { AuthSessionService } from '../auth-session/auth-session.service';
-import { ALLOW_PASSWORD_CHANGE_PENDING } from './auth.decorators';
+import { ALLOW_PASSWORD_CHANGE_PENDING, USER_TYPES } from './auth.decorators';
 import {
   ACCESS_DENIED_MESSAGE,
   PASSWORD_CHANGE_REQUIRED_MESSAGE,
 } from './access-messages';
 import { PosSessionService } from '../pos/session/pos-session.service';
+import { CustomerSessionService } from '../pickup/customers/customer-session.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
   let jwt: { verifyAsync: jest.Mock };
   let sessions: { isActive: jest.Mock };
+  let customerSessions: { isActive: jest.Mock };
   let adminSessions: { findActive: jest.Mock };
   let posJwt: { verifyAsync: jest.Mock };
   let posSessions: { findActive: jest.Mock };
@@ -46,6 +48,7 @@ describe('JwtAuthGuard', () => {
       }),
     };
     sessions = { isActive: jest.fn().mockResolvedValue(true) };
+    customerSessions = { isActive: jest.fn().mockResolvedValue(true) };
     adminSessions = {
       findActive: jest
         .fn()
@@ -69,6 +72,7 @@ describe('JwtAuthGuard', () => {
       adminSessions as unknown as AdminSessionService,
       posJwt as unknown as JwtService,
       posSessions as unknown as PosSessionService,
+      customerSessions as unknown as CustomerSessionService,
     );
   });
 
@@ -79,6 +83,68 @@ describe('JwtAuthGuard', () => {
       type: 'account',
       email: 'account@whale.test',
       sid: 11,
+    });
+  });
+
+  it.each(['admin', 'account', 'store'] as const)(
+    '%s 토큰은 고객 경로에서 403 이다',
+    async (type) => {
+      const payload = {
+        sub: 3,
+        type,
+        loginId: 'a',
+        email: 'a@b.c',
+        typ: 'access',
+        sid: 21,
+      };
+      if (type === 'store') {
+        jwt.verifyAsync.mockRejectedValue(new Error('invalid signature'));
+        posJwt.verifyAsync.mockResolvedValue(payload);
+      } else jwt.verifyAsync.mockResolvedValue(payload);
+      metadata[USER_TYPES] = ['customer'];
+      await expect(guard.canActivate(context())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    },
+  );
+
+  describe('고객 토큰', () => {
+    beforeEach(() =>
+      jwt.verifyAsync.mockResolvedValue({
+        sub: 3,
+        type: 'customer',
+        typ: 'access',
+        sid: 21,
+      }),
+    );
+
+    it("@UserTypes('customer') 인 경로만 통과한다", async () => {
+      metadata[USER_TYPES] = ['customer'];
+      await expect(guard.canActivate(context())).resolves.toBe(true);
+      expect(request.user).toEqual({ type: 'customer', id: 3, sid: 21 });
+      expect(customerSessions.isActive).toHaveBeenCalledWith(21, 3);
+    });
+
+    it.each([
+      undefined,
+      [],
+      ['admin'],
+      ['account'],
+      ['store'],
+      ['admin', 'account'],
+    ])('허용 목록이 %j 면 403 이다', async (allowed) => {
+      metadata[USER_TYPES] = allowed;
+      await expect(guard.canActivate(context())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('종료된 접속이면 401 이다', async () => {
+      metadata[USER_TYPES] = ['customer'];
+      customerSessions.isActive.mockResolvedValue(false);
+      await expect(guard.canActivate(context())).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
     });
   });
 
