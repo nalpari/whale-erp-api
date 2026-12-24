@@ -21,6 +21,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Public 약관 API](/api/terms-versions.md) - GET /public-terms-versions (list) and /{termsTypeCode} (with Markdown body) without login; tabs follow 공통코드 TERMS_TYPE and the version shown is the one signup records.
 * [이용약관 관리](/api/terms-version-management.md) - 관리자 웹 플랫폼 「이용약관 관리」(/terms-versions): 유형별 버전 목록 · 상세 · 등록 · 시행 예정만 수정 · 삭제, 버전별 동의 이력(관리자 · 직원 · 위치정보), 매시 도는 배치 terms-version-activate 가 시행일이 온 버전으로 적용 버전을 바꾸고 간주 동의(약관변경)를 남긴다.
 * [POS order settings](/api/pos-order-settings.md) - 매장 프로그램의 주문 설정 조회 · 부분 저장(/pickup/pos/order-settings), 번호대는 오늘 번호가 나가기 전이면 바로 · 아니면 다음 0시부터, 설정 행 잠금.
+* [POS acceptance and heartbeats](/api/pos-acceptance.md) - 매장 프로그램의 연결 신호 · 주문받기 켜기/끄기 · 종료 알림(/pickup/pos), 실행 ID 규칙, 잠금 순서.
 * [POS authentication](/api/pos-auth.md) - 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃(/pickup/pos/auth), store 토큰(POS_JWT_SECRET), pos_sessions.
 * [Admin authentication](/api/admin-auth.md) - 관리자 웹 login over admin_sessions, temporary-password issuance and login, login-info (account · menus · stores · codes) fetched once per login, per-request menu-permission guard, the public 공통코드 API (platform BP only), and the 플랫폼 마스터's BP store list.
 * [Kakao Alimtalk (Bizppurio)](/api/alimtalk.md) - Shared AlimtalkService reading ALIMTALK rows of notification_templates, one alimtalk_send_logs row per attempt, SMS fallback; accepted is not delivered, and templates must match Kakao exactly.

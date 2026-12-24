@@ -3,6 +3,7 @@ import type { PickupStoreSetting, Prisma } from '@prisma/client';
 import { pickupNumberRangeOf } from '../../pickup/orders/order-rules';
 import { PrismaService } from '../../prisma/prisma.service';
 import { addDays, kstToday } from '../../staff-members/kst-date';
+import { lockStoreSetting } from '../lock-store-setting';
 import { toKstIso } from '../to-kst-iso';
 import type { OrderSettingsResponseDto } from './dto/order-settings.response.dto';
 import type { PatchOrderSettingsDto } from './dto/patch-order-settings.dto';
@@ -72,15 +73,7 @@ export class OrderSettingsService {
       throw new BadRequestException(['저장할 값을 보내 주세요.']);
 
     return this.prisma.$transaction(async (tx) => {
-      // 잠글 행을 먼저 만든다. 두 PC 가 함께 처음 저장해도 ON CONFLICT DO NOTHING 이라 뒤 요청은 앞 커밋을 기다린다.
-      await tx.pickupStoreSetting.createMany({
-        data: { storeId },
-        skipDuplicates: true,
-      });
-      await tx.$queryRaw`SELECT 1 FROM pickup_store_settings WHERE store_id = ${storeId} FOR UPDATE`;
-      const setting = await tx.pickupStoreSetting.findUniqueOrThrow({
-        where: { storeId },
-      });
+      const setting = await lockStoreSetting(tx, storeId);
       // 날짜는 잠금을 기다린 뒤에 정한다 — 0시를 넘겨 기다렸으면 새 날짜가 오늘이다.
       const today = kstToday();
 

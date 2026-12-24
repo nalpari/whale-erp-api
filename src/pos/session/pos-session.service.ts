@@ -105,11 +105,12 @@ export class PosSessionService {
   async revoke(
     posSessionId: number,
     revokeReason: PosSessionRevokeReason,
+    client: Pick<Prisma.TransactionClient, 'posSession'> = this.prisma,
   ): Promise<void> {
     // undefined 면 Prisma 가 조건을 빼 모든 접속이 종료된다.
     if (!Number.isInteger(posSessionId))
       throw new Error(`세션 ID 가 정수가 아니다: ${String(posSessionId)}`);
-    await this.prisma.posSession.updateMany({
+    await client.posSession.updateMany({
       where: { posSessionId, revokedAt: null },
       data: { revokedAt: new Date(), revokeReason },
     });

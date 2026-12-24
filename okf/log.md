@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Creation**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — 연결 신호 · 주문받기 · 종료 알림(WHALEERP-833). 끝난 실행의 신호 · 켜기/끄기는 409 `RUN_ENDED` 다. [POS authentication](/api/pos-auth.md) 의 로그인 · 로그아웃이 PC 의 실행을 끝내고, [POS order settings](/api/pos-order-settings.md) 의 `updated_at` 서술과 [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」를 갱신. openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 오늘(한국 날짜) 픽업번호가 나가기 전에 저장한 번호대는 바로 적용(WHALEERP-839, 2026-12-24 사용자). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Staff app versions](/api/staff-app-versions.md) — PR 전 코드리뷰 반영: 막는 화면은 [업데이트] 버튼으로 스토어를 연다는 것, 이미 막힌 앱은 읽지 못해도 막힘이 유지되어 풀려면 행을 지우지 말고 `min_version` 을 내린다는 것을 적었다.
 * **Creation**: [Staff app versions](/api/staff-app-versions.md) — 직원 앱 강제 업데이트용 버전 기준 `GET /public-staff-app-versions`(로그인 없음, `20261224133506_team3_staff_app_versions`). [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 77, enum `StaffAppPlatform` 추가. openapi 갱신.
