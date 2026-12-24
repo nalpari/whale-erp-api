@@ -43,7 +43,8 @@ export function listWhere({
   if (searchType && keyword) {
     switch (searchType) {
       case 'CODE':
-        and.push({ customerCode: { equals: keyword, mode: 'insensitive' } });
+        // mode: 'insensitive' 는 ILIKE 라 % · _ 가 아무 글자에나 맞는다. 코드는 늘 대문자다(CHECK).
+        and.push({ customerCode: keyword.toUpperCase() });
         break;
       case 'NAME':
         and.push({ status: 'ACTIVE', name: containsText(keyword) });

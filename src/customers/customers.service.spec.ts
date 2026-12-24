@@ -47,7 +47,7 @@ describe('CustomersService', () => {
 
     it('회원코드는 일치 — 상태를 따로 묶지 않는다', () => {
       expect(listWhere({ searchType: 'CODE', keyword: 'c00000001' })).toEqual({
-        AND: [{ customerCode: { equals: 'c00000001', mode: 'insensitive' } }],
+        AND: [{ customerCode: 'C00000001' }],
       });
     });
 

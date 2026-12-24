@@ -176,6 +176,16 @@ describe('회원 정보 관리 (e2e, DB)', () => {
         maskedPhone: null,
       }),
     ]);
+    // 회원코드는 일치만 — % · _ 는 글자 그대로다
+    expect((await search({ searchType: 'CODE', keyword: '%' })).total).toBe(0);
+    expect(
+      (
+        await search({
+          searchType: 'CODE',
+          keyword: `${withdrawn.customerCode.slice(0, -1)}_`,
+        })
+      ).total,
+    ).toBe(0);
   });
 
   it('상세는 가리지 않고 정해진 약관만 주며, 연 관리자를 남긴다', async () => {
