@@ -4,12 +4,12 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T08:00:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
-    title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
-    last_modified: 2026-12-22T06:30:00Z
+    title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포, 적용 점포에서 빼려는 판매 점포와 409 LIST_IN_USE_BY_STORES
+    last_modified: 2026-12-24T07:00:00Z
   - id: products-service
     resource: ../../src/products/products.service.ts
     title: ProductsService — 목록(상품 리스트 포함 여부) · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
@@ -37,7 +37,7 @@ sources:
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
-    last_modified: 2026-12-24T07:00:00Z
+    last_modified: 2026-12-24T08:00:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
@@ -49,7 +49,7 @@ sources:
   - id: product-lists-controller
     resource: ../../src/products/product-lists.controller.ts
     title: /products/lists 경로와 메뉴 권한
-    last_modified: 2026-12-22T06:30:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: products-module
     resource: ../../src/products/products.module.ts
     title: 컨트롤러 등록 순서
@@ -149,6 +149,19 @@ deleted and remade.
   (`rewriteSchedules`). Taking a store out of 적용 점포 does the same: its base on this list goes back to standard and its running and
   future periods of the list are removed, ended ones stay, and its sold-out settings of the list are kept. The same rule
   guards [카테고리 리스트](/api/categories.md) (through its 상품 리스트) and [가격 리스트](/api/prices.md) (`src/products/list-in-use.ts`).
+- **A store that sells from a list cannot be taken off it** (user decision 2026-12-24). `PUT /products/lists/:id/stores` answers
+  the same 409 `LIST_IN_USE_BY_STORES` when a store it would drop has a schedule line on this list not yet ended — `DEFAULT` or
+  `PERIOD`, `end_date` empty or ≥ KST today, future ones included (`scheduledStoresOfProductList`); a base line ended by a 익일부터
+  copy does not count. `stores` holds only
+  those, name order, and nothing is saved. The other applied stores — never put on a line, or only on ended period lines — and
+  deleted stores still drop as before: their ended period lines are deleted, and a deleted store's lines are reset whatever their
+  dates (period lines deleted, the `DEFAULT` line back to the standard list). This is narrower than 쓰는 점포 above on purpose: every applied open store is a 쓰는 점포, so blocking on that
+  would make an open store impossible to drop, and 비활성 · 삭제 tell the admin to drop the stores first. The way out is changing
+  the store's list choice, which no API writes yet (점포 적용 설정 is not built) — until then a line moves only by migration or
+  by hand, so the block is reached only where someone set one. So the 비활성 · 삭제 409 of a product list and the 미사용 · 삭제
+  409 of a 카테고리 리스트 end in two steps (user decision 2026-12-24): 「적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품
+  리스트 선택부터 바꿔 주세요.」 (카테고리 리스트: 「연결된 상품 리스트의 적용 점포를 …」). 관리자 웹's tests compare these words
+  exactly, so a change here is a change there. The 가격 리스트 delete message is unchanged.
 - **The list detail still carries every product** (`products`), next to `productCount` and `unassignedCount`. `products` is
   deprecated: once 관리자 웹 reads `GET /products/lists/:id/products`, it goes, and the detail keeps only the counts — a list of
   thousands made the detail heavy (front request, 2026-12-22). Ship the api first, then front, then drop the field.

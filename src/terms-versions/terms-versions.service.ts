@@ -59,7 +59,9 @@ export class TermsVersionsService {
   }
 
   private async types() {
-    return (await this.codes.forPlatform(['TERMS_TYPE'])).TERMS_TYPE;
+    const { TERMS_TYPE } = await this.codes.forPlatform(['TERMS_TYPE']);
+    // 픽업오더 고객 앱의 약관은 /pickup/terms 가 준다. 웨일ERP 약관 화면에는 표시하지 않는다.
+    return TERMS_TYPE.filter((t) => !t.value.startsWith('PICKUP_'));
   }
 
   private current(termsTypeCode: string | { in: string[] }) {

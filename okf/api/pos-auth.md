@@ -4,16 +4,20 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃 (/pickup/pos/auth/*), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T02:15:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:55:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
     title: erp-login · refresh · logout
-    last_modified: 2026-12-24T00:30:00Z
+    last_modified: 2026-12-24T07:40:00Z
   - id: pos-auth-controller
     resource: ../../src/pos/auth/pos-auth.controller.ts
     title: /pickup/pos/auth/* 경로 · 요청 한도 · 오류 문서
-    last_modified: 2026-12-24T00:30:00Z
+    last_modified: 2026-12-24T07:00:00Z
+  - id: pos-device-runs
+    resource: ../../src/pos/devices/device-runs.ts
+    title: 로그아웃 · 로그인의 PC 실행 처리
+    last_modified: 2026-12-24T07:55:00Z
   - id: pos-jwt-service
     resource: ../../src/pos/session/pos-jwt.service.ts
     title: POS_JWT_SECRET 검사
@@ -25,7 +29,7 @@ sources:
   - id: pos-session-service
     resource: ../../src/pos/session/pos-session.service.ts
     title: pos_sessions 발급 · 검증 · 종료
-    last_modified: 2026-12-24T00:30:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: pos-error
     resource: ../../src/pos/pos-error.ts
     title: POS 오류 형식(code)과 시각 변환 필터
@@ -41,8 +45,8 @@ sources:
 ---
 
 설계는 `docs/plans/2026-12-23-pos-api-design.md` 다. 로그인은 웨일ERP 계정 것만 있다. 점포번호 로그인
-(`pos_login_attempts` 를 쓴다), 구독 판정, 연결 신호 · 주문받기는 아직 없다. 로그인 뒤에 쓰는 경로는
-[POS order settings](/api/pos-order-settings.md) 가 있다.
+(`pos_login_attempts` 를 쓴다), 구독 판정은 아직 없다. 로그인 뒤에 쓰는 경로는
+[POS order settings](/api/pos-order-settings.md) · [POS acceptance](/api/pos-acceptance.md) 가 있다.
 
 # Routes
 
@@ -120,7 +124,11 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 
 `code` 가 없는 응답은 넷이다 — 입력 검사 400(`message` 가 `string[]`), 가드의 401 · 403, 요청 제한 429.
 
-로그아웃은 접속 종료까지다. PC 종료 · 주문받기 OFF · `ended_run_uids` 는 연결 신호 작업에서 붙인다.
+**로그아웃은 접속을 끝내는 트랜잭션에서 이 PC 의 종료도 기록한다**(종료 알림과 같은 처리 — 켜져 있는 다른 PC 가 없으면 주문받기
+OFF, [POS acceptance](/api/pos-acceptance.md)). 그 점포 · 그 PC 에 더 나중에 만든 살아 있는 접속이 있으면 PC 는 닫지 않는다 —
+늦게 온 로그아웃이 새 로그인을 닫지 않게 한다. 요청 모양은 그대로다. 이 트랜잭션이 실패하면 오류를 기록하고 접속만 따로
+끝낸다 — PC 는 닫히지 않아 신호가 끊긴 것과 같다. 로그인은 그 PC 의 `last_run_uid` 를 `ended_run_uids` 에
+넣고 비운다.
 
 # 배포 순서
 

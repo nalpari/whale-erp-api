@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:40:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T08:00:00Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -14,10 +14,6 @@ sources:
     resource: ../../prisma/migrations/20261216172800_team3_pickup_orders/migration.sql
     title: 픽업오더 주문 표
     last_modified: 2026-12-16T05:53:00Z
-  - id: drop-store-side-migration
-    resource: ../../prisma/migrations/20261222135322_team3_pickup_drop_store_side/migration.sql
-    title: 매장 쪽 표 · 칸 걷어 내기
-    last_modified: 2026-12-22T05:00:56Z
   - id: order-rules
     resource: ../../src/pickup/orders/order-rules.ts
     title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
@@ -70,23 +66,20 @@ sources:
 - 고객 표 — 주문자 이름 · 휴대전화번호를 부르는 쪽이 준다.
 - 픽업오더 구독 확인(SMN-11) — 구독 표가 없어 `StoreCatalogService.isSubscribed` 가 늘 참이다.
 
-# 매장 쪽은 이 저장소의 픽업 범위가 아니다
+# 매장 쪽 주문 처리
 
-접수 뒤 처리(접수 · 제조완료 · 픽업완료 · 거부 · 점포 취소 · 재제조), 주문받기 ON/OFF · 연결 신호, 미접수 자동 취소,
-SSE 는 매장 쪽 담당이 만든다. 한때 있던 코드와 표는 `20261222135322_team3_pickup_drop_store_side` 에서 걷어 냈다(2026-12-22).[^drop-store-side-migration]
-점포 주문 설정 변경은 [POS order settings](/api/pos-order-settings.md) 에 있다.
-남겨 둔 것과 그 까닭:
+접수 뒤 처리(접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조)와 미접수 자동 취소는
+[Pickup store orders and auto-cancel](/api/pickup-store-orders.md) 에 있다(2026-12-23 담당 정정으로 주문 담당이 만든다). 주문받기 ON/OFF ·
+연결 신호([POS acceptance](/api/pos-acceptance.md))와 점포 주문 설정([POS order settings](/api/pos-order-settings.md))은 매장 프로그램 담당이다.
 
-- **주문 표 7개**(주문 · 메뉴 · 옵션 · 상태 이력 · 이벤트 · 클레임 · 클레임 메뉴) — 주문 생성 · 결제 · 고객 취소가 쓴다.[^pickup-orders-migration]
-  `customer_id` 에는 외래키가 없다. 고객 표가 생기는 마이그레이션에서 건다.
-- **점포 주문 설정의 `is_accepting_orders` · `last_heartbeat_at`** — 결제 전에 읽는다(ORD-07). 지금은 쓰는 코드가 없어, 매장 쪽이 연결 신호를
-  쓰기 전에는 어느 점포도 주문을 받지 않는다.
-- **`pickup_orders.auto_cancel_at`** — 접수대기가 될 때 정한다. 그 시각에 취소하는 것은 매장 쪽 몫이다.
+- **점포 주문 설정의 `is_accepting_orders` · `last_heartbeat_at`** — 결제 전에 읽는다(ORD-07). 쓰는 것은
+  [POS acceptance](/api/pos-acceptance.md) 이고, 매장 프로그램이 주문받기를 켜지 않은 점포는 주문을 받지 않는다.
+- **`pickup_orders.auto_cancel_at`** — 접수대기가 될 때 정한다. 그 시각에 자동 취소가 취소한다.
 - 주문의 `updated_at` 은 `nextUpdatedAt` 으로 늘 앞 값보다 늦다 — 받는 쪽이 오래된 변경을 버리는 기준이다(ORD-13).
+- 주문 표의 `customer_id` 에는 외래키가 없다. 고객 표가 생기는 마이그레이션에서 건다.[^pickup-orders-migration]
 
 [^orders-service]: OrdersService
 [^order-rules]: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
 [^store-catalog]: StoreCatalogService
 [^settings-migration]: 점포 주문 설정 · 번호 발급 기록
 [^pickup-orders-migration]: 픽업오더 주문 표
-[^drop-store-side-migration]: 매장 쪽 표 · 칸 걷어 내기

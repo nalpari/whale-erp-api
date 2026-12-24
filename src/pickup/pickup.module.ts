@@ -14,13 +14,30 @@ import { CartPurgeScheduler } from './carts/cart-purge';
 import { CartsController, GuestCartController } from './carts/carts.controller';
 import { CartsService } from './carts/carts.service';
 import { StoreCatalogService } from './catalog/store-catalog.service';
+import { AuthModule } from '../auth/auth.module';
+import { BatchModule } from '../batch/batch.module';
+import { CustomerAuthController } from './customers/customer-auth.controller';
+import { CustomerAuthService } from './customers/customer-auth.service';
+import { CustomerPasswordResetService } from './customers/customer-password-reset.service';
+import { CustomerProfileController } from './customers/customer-profile.controller';
+import { CustomerProfileService } from './customers/customer-profile.service';
+import { CustomerPurgeScheduler } from './customers/customer-purge.scheduler';
+import { CustomerSessionModule } from './customers/customer-session.module';
+import { CustomerTermsService } from './customers/customer-terms.service';
+import { PickupTermsController } from './customers/pickup-terms.controller';
+import {
+  createResetCodeSender,
+  RESET_CODE_SENDER,
+} from './customers/reset-code.sender';
 import { FavoritesController } from './favorites/favorites.controller';
 import { FavoritesService } from './favorites/favorites.service';
+import { AutoCancelService } from './orders/auto-cancel.service';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
 import { readInicisConfig } from './payments/inicis.config';
 import { PaymentsScheduler } from './payments/payments.scheduler';
 import { PaymentsService } from './payments/payments.service';
+import { PickupScheduler } from './pickup.scheduler';
 import { RefundsScheduler } from './refunds/refunds.scheduler';
 import { RefundsService } from './refunds/refunds.service';
 import {
@@ -28,17 +45,23 @@ import {
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
 import { PickupStoresController } from './stores/stores.controller';
+import { StoreOrdersController } from './store-orders/store-orders.controller';
+import { StoreOrdersService } from './store-orders/store-orders.service';
 import { StoresService } from './stores/stores.service';
 
 // 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
 @Module({
-  imports: [StorageModule],
+  imports: [StorageModule, AuthModule, BatchModule, CustomerSessionModule],
   controllers: [
     PickupStoresController,
     FavoritesController,
     AddressesController,
     CartsController,
     GuestCartController,
+    CustomerAuthController,
+    CustomerProfileController,
+    PickupTermsController,
+    StoreOrdersController,
   ],
   providers: [
     StoreCatalogService,
@@ -46,6 +69,9 @@ import { StoresService } from './stores/stores.service';
     FavoritesService,
     AddressSearchService,
     OrdersService,
+    AutoCancelService,
+    StoreOrdersService,
+    PickupScheduler,
     CartsService,
     {
       provide: InicisClient,
@@ -73,6 +99,16 @@ import { StoresService } from './stores/stores.service';
     },
     RefundsScheduler,
     CartPurgeScheduler,
+    CustomerTermsService,
+    CustomerAuthService,
+    CustomerPasswordResetService,
+    CustomerProfileService,
+    CustomerPurgeScheduler,
+    {
+      provide: RESET_CODE_SENDER,
+      inject: [ConfigService, PrismaService],
+      useFactory: createResetCodeSender,
+    },
   ],
 })
 export class PickupModule implements NestModule, OnModuleInit {

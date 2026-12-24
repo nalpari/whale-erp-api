@@ -17,7 +17,7 @@ sources:
   - id: store-open
     resource: ../../src/pickup/stores/store-open.ts
     title: isOpenForBusiness — 화면의 영업중
-    last_modified: 2026-12-23T06:17:41Z
+    last_modified: 2026-12-24T07:20:00Z
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳

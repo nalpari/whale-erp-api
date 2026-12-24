@@ -528,27 +528,32 @@ model IdentityVerification {
 /// 접속 상태
 model AuthSession {
   /// 접속 ID
-  authSessionId    Int       @id @default(autoincrement()) @map("auth_session_id")
+  authSessionId    Int               @id @default(autoincrement()) @map("auth_session_id")
   /// 계정
-  accountId        Int       @map("account_id")
+  accountId        Int               @map("account_id")
   /// 기기 식별 정보 — 한 계정 여러 기기
-  deviceIdentifier String?   @map("device_identifier")
+  deviceIdentifier String?           @map("device_identifier")
   /// 갱신 토큰 해시 — sha256. 한 기기 한 행 — 여러 기기 30일 유지
-  refreshTokenHash String    @map("refresh_token_hash")
+  refreshTokenHash String            @map("refresh_token_hash")
   /// 발급 시각
-  issuedAt         DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  issuedAt         DateTime          @default(now()) @map("issued_at") @db.Timestamptz(6)
   /// 마지막 사용 시각 — 만료는 마지막 사용 + 30일
-  lastUsedAt       DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  lastUsedAt       DateTime          @default(now()) @map("last_used_at") @db.Timestamptz(6)
   /// 만료 시각 — 마지막 접속 후 30일
-  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  expiresAt        DateTime          @map("expires_at") @db.Timestamptz(6)
   /// 자동 로그인 — 켜면 마지막 사용 후 30일, 끄면 7일 (2026-10-20)
-  isRemembered     Boolean   @default(true) @map("is_remembered")
+  isRemembered     Boolean           @default(true) @map("is_remembered")
   /// 종료 시각 — 재설정 시 모두 종료
-  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
-  account          Account   @relation(fields: [accountId], references: [accountId], onDelete: Restrict, onUpdate: NoAction, map: "auth_sessions_account_id_fkey")
+  revokedAt        DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  /// 앱 푸시 토큰(Firebase) — 접속이 끝나면 비운다. 이 두 칸은 생성기 밖에서 손으로 썼다(20261224150253_team3_auth_session_push_token, CHECK 2 · push_token 부분 고유 인덱스는 SQL 에만 있다)
+  pushToken        String?           @map("push_token")
+  /// 토큰을 준 앱 — 안드로이드 · 아이폰
+  pushPlatform     StaffAppPlatform? @map("push_platform")
+  account          Account           @relation(fields: [accountId], references: [accountId], onDelete: Restrict, onUpdate: NoAction, map: "auth_sessions_account_id_fkey")
 
   @@unique([refreshTokenHash], map: "auth_sessions_refresh_token_hash_key")
   @@index([accountId], map: "auth_sessions_account_id_idx")
+  @@index([deviceIdentifier, authSessionId], map: "auth_sessions_device_identifier_idx")
   @@map("auth_sessions")
 }
 
@@ -2429,35 +2434,70 @@ model PickupClaimItem {
   @@map("pickup_claim_items")
 }
 
+// 픽업오더 매장 주문 처리(20261224160404_team3_pickup_store_orders) — 매장 요청 표, 자동 꺼짐 이유 · 미접수 연속 횟수 칸.
+// SQL 에만 있는 것: CHECK 2(pickup_store_settings), 1팀 외래키 1(store_id), 부분 인덱스 1(pickup_orders.auto_cancel_at).
+
+/// 매장 요청의 처음 결과 — 같은 중복 방지 키로 다시 오면 그대로 돌려준다 (ORD-11)
+model PickupStoreRequest {
+  /// 요청 ID
+  pickupStoreRequestId Int      @id @default(autoincrement()) @map("pickup_store_request_id")
+  /// 점포
+  storeId              Int      @map("store_id")
+  /// 중복 방지 키 — 점포 안에서 유일
+  idempotencyKey       String   @map("idempotency_key") @db.Uuid
+  /// 요청 내용 해시 — 같은 키에 다른 내용이 왔는지 가린다
+  requestHash          String   @map("request_hash")
+  /// 응답 상태 코드
+  responseStatus       Int      @map("response_status")
+  /// 응답 본문
+  responseBody         Json     @map("response_body")
+  /// 처리한 시각
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([storeId, idempotencyKey], map: "pickup_store_requests_store_id_idempotency_key_key")
+  @@map("pickup_store_requests")
+}
+
+/// 주문받기가 저절로 꺼진 이유 — 미접수 연속. 다른 이유는 매장 프로그램 담당이 더한다
+enum PickupAutoOffReason {
+  UNACCEPTED_STREAK
+
+  @@map("pickup_auto_off_reason")
+}
+
 // 픽업오더 점포 주문 설정 · 번호 발급 기록(20261217100517_team3_pickup_order_settings).
 // SQL 에만 있는 것: CHECK 6, 1팀 외래키 2(store_id), 부분 고유 인덱스 1(pickup_orders — 회원마다 결제 대기 주문 하나).
 
 /// 점포 주문 설정. 행이 없는 점포는 주문받기 OFF 다
 model PickupStoreSetting {
   /// 점포
-  storeId               Int       @id @map("store_id")
+  storeId               Int                  @id @map("store_id")
   /// 주문받기 ON/OFF (ORD-07)
-  isAcceptingOrders     Boolean   @default(false) @map("is_accepting_orders")
+  isAcceptingOrders     Boolean              @default(false) @map("is_accepting_orders")
   /// 점포의 마지막 매장 프로그램 연결 신호. 30초를 넘으면 주문 · 결제를 막는다
-  lastHeartbeatAt       DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  lastHeartbeatAt       DateTime?            @map("last_heartbeat_at") @db.Timestamptz(3)
   /// 미접수 자동 취소 시간(분) — 5~30, 5분 단위 (ORD-06)
-  autoCancelMinutes     Int       @default(15) @map("auto_cancel_minutes")
+  autoCancelMinutes     Int                  @default(15) @map("auto_cancel_minutes")
   /// 도착 최소 시간(분) — 5~30, 5분 단위. 고객이 고를 수 있는 가장 짧은 픽업시간 (ORD-17)
-  minPickupMinutes      Int       @default(5) @map("min_pickup_minutes")
+  minPickupMinutes      Int                  @default(5) @map("min_pickup_minutes")
   /// 픽업번호 번호대 시작 (ORD-16)
-  pickupNumberStart     Int       @default(900) @map("pickup_number_start")
+  pickupNumberStart     Int                  @default(900) @map("pickup_number_start")
   /// 픽업번호 번호대 끝
-  pickupNumberEnd       Int       @default(999) @map("pickup_number_end")
+  pickupNumberEnd       Int                  @default(999) @map("pickup_number_end")
   /// 바꾼 번호대 시작 — next_pickup_number_date 영업일부터 쓴다
-  nextPickupNumberStart Int?      @map("next_pickup_number_start")
+  nextPickupNumberStart Int?                 @map("next_pickup_number_start")
   /// 바꾼 번호대 끝
-  nextPickupNumberEnd   Int?      @map("next_pickup_number_end")
+  nextPickupNumberEnd   Int?                 @map("next_pickup_number_end")
   /// 바꾼 번호대를 쓰기 시작하는 영업일
-  nextPickupNumberDate  DateTime? @map("next_pickup_number_date") @db.Date
+  nextPickupNumberDate  DateTime?            @map("next_pickup_number_date") @db.Date
+  /// 자동으로 꺼진 이유 — 미접수 연속 2건이면 UNACCEPTED_STREAK. 주문받기를 다시 켜면 비운다(CHECK)
+  autoOffReason         PickupAutoOffReason? @map("auto_off_reason")
+  /// 미접수 자동 취소가 이어진 횟수 — 2건이면 주문받기를 끄고, 점포가 접수하면 0
+  unacceptedStreak      Int                  @default(0) @map("unaccepted_streak")
   /// 등록 시각
-  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   /// 최근 수정 시각
-  updatedAt             DateTime  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedAt             DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("pickup_store_settings")
 }
@@ -3104,6 +3144,7 @@ model TermsVersion {
   privacyAgreedAdminAccounts    AdminAccount[]      @relation("AdminAccountsPrivacyVersion")
   agreementLogs                 TermsAgreementLog[] @relation("TermsAgreementLogsTermsVersion")
   accountAgreementLogs          AccountTermsAgreementLog[]
+  customerAgreements CustomerTermsAgreement[]
 
   @@unique([termsTypeCode, version], map: "terms_versions_terms_type_code_version_key")
   @@map("terms_versions")
@@ -3273,6 +3314,7 @@ model AdminAccount {
   createdHolidayExcludedStores    HolidayExcludedStore[]   @relation("HolidayExcludedStoresCreatedBy")
   updatedHolidayExcludedStores    HolidayExcludedStore[]   @relation("HolidayExcludedStoresUpdatedBy")
   changedBpHolidayChangeHistories BpHolidayChangeHistory[] @relation("BpHolidayChangeHistoriesChangedBy")
+  customerViewLogs                CustomerViewLog[]
 
   @@unique([loginId], map: "admin_accounts_login_id_key")
   @@index([bpCodeId], map: "admin_accounts_bp_code_id_idx")
@@ -5318,4 +5360,219 @@ model BaseInfoCodeCounter {
 
   @@id([bpCodeId, codePrefix])
   @@map("base_info_code_counters")
+}
+
+// 픽업오더 고객 회원(20261224151500_team3_pickup_customers). 근거: 픽업 명세 PL-MEMBER, DC-PKTECH 5절.
+// 생성기 밖에서 손으로 썼다 — 카탈로그에 들어오기 전에 _build_prisma.py 를 다시 돌리면 이 블록이 빠진다.
+// SQL 에만 있는 것: CHECK 4, 회원코드 시퀀스.
+
+/// 이용중 · 탈퇴
+enum CustomerStatus {
+  ACTIVE
+  WITHDRAWN
+
+  @@map("customer_status")
+}
+
+/// 이용할 수 있는 점포 부족 · 앱 사용이 불편하거나 어려움 · 유사한 타 서비스 이용 · 개인정보 변경으로 인한 재가입 · 직접입력
+enum CustomerWithdrawalReason {
+  STORE_SHORTAGE
+  APP_INCONVENIENT
+  OTHER_SERVICE
+  REJOIN
+  DIRECT_INPUT
+
+  @@map("customer_withdrawal_reason")
+}
+
+/// 픽업오더 회원. 탈퇴하면 개인정보와 동의 값을 null 로 바꾸고 회원코드 · 가입 · 탈퇴 일시 · 사유만 유지한다(MBR-37)
+model Customer {
+  /// 회원 ID
+  customerId             Int                        @id @default(autoincrement()) @map("customer_id")
+  /// 회원코드 — C + 숫자 8자리
+  customerCode           String                     @unique(map: "customers_customer_code_key") @default(dbgenerated("('C'::text || lpad((nextval('customers_customer_code_seq'::regclass))::text, 8, '0'::text))")) @map("customer_code")
+  /// 이메일(로그인 아이디), 소문자
+  email                  String?                    @unique(map: "customers_email_key")
+  /// 비밀번호 해시
+  passwordHash           String?                    @map("password_hash")
+  /// 이름
+  name                   String?
+  /// 휴대폰번호 — 숫자만
+  phone                  String?
+  /// 본인인증 연계정보. 본인인증을 붙일 때 채운다(MBR-07)
+  ci                     String?                    @unique(map: "customers_ci_key")
+  /// 상태
+  status                 CustomerStatus             @default(ACTIVE)
+  /// 연속 로그인 실패 횟수
+  failedLoginCount       Int                        @default(0) @map("failed_login_count")
+  /// 로그인 잠금이 풀리는 일시
+  loginLockExpiresAt     DateTime?                  @map("login_lock_expires_at") @db.Timestamptz(3)
+  /// 가입 일시
+  joinedAt               DateTime                   @default(now()) @map("joined_at") @db.Timestamptz(3)
+  /// 마지막 로그인 일시
+  lastLoginAt            DateTime?                  @map("last_login_at") @db.Timestamptz(3)
+  /// 탈퇴 일시
+  withdrawnAt            DateTime?                  @map("withdrawn_at") @db.Timestamptz(3)
+  /// 탈퇴 때 선택한 사유
+  withdrawalReasons      CustomerWithdrawalReason[] @default([]) @map("withdrawal_reasons")
+  /// 마케팅 푸시 수신 동의
+  marketingPushAgreed    Boolean?                   @map("marketing_push_agreed")
+  /// 마케팅 푸시 동의를 바꾼 일시
+  marketingPushChangedAt DateTime?                  @map("marketing_push_changed_at") @db.Timestamptz(3)
+  /// 마케팅 문자 수신 동의
+  marketingSmsAgreed     Boolean?                   @map("marketing_sms_agreed")
+  /// 마케팅 문자 동의를 바꾼 일시
+  marketingSmsChangedAt  DateTime?                  @map("marketing_sms_changed_at") @db.Timestamptz(3)
+  /// 위치기반서비스 이용 동의
+  locationAgreed         Boolean?                   @map("location_agreed")
+  /// 위치기반서비스 동의를 바꾼 일시
+  locationChangedAt      DateTime?                  @map("location_changed_at") @db.Timestamptz(3)
+  /// 만든 시각
+  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 마지막 변경 시각
+  updatedAt              DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions        CustomerSession[]
+  resetCodes      CustomerPasswordResetCode[]
+  loginHistories  CustomerLoginHistory[]
+  termsAgreements CustomerTermsAgreement[]
+
+  @@index([joinedAt(sort: Desc), customerId(sort: Desc)], map: "customers_joined_at_customer_id_idx")
+  @@index([phone], map: "customers_phone_idx")
+  @@map("customers")
+}
+
+/// 회원 상세 열람 기록 — 관리자 웹 회원 정보 관리에서 누가 언제 어느 회원을 열었는지(PL-MEMBER MBR-56). 회원 행이 지워져도 남도록 customer_id 에 외래키가 없다
+model CustomerViewLog {
+  /// 열람 기록 ID
+  customerViewLogId Int      @id @default(autoincrement()) @map("customer_view_log_id")
+  /// 대상 회원
+  customerId        Int      @map("customer_id")
+  /// 연 관리자
+  viewerAccountId   Int      @map("viewer_account_id")
+  /// 연 일시
+  viewedAt          DateTime @default(now()) @map("viewed_at") @db.Timestamptz(3)
+
+  viewer AdminAccount @relation(fields: [viewerAccountId], references: [adminAccountId], onDelete: Restrict, onUpdate: NoAction, map: "customer_view_logs_viewer_account_id_fkey")
+
+  @@index([customerId, viewedAt], map: "customer_view_logs_customer_id_viewed_at_idx")
+  @@index([viewerAccountId], map: "customer_view_logs_viewer_account_id_idx")
+  @@map("customer_view_logs")
+}
+
+/// 고객 앱의 로그인한 기기. auth_sessions 와 같은 규칙이다(마지막 사용 뒤 30일, 자동로그인을 끄면 7일)
+model CustomerSession {
+  /// 접속 ID
+  customerSessionId Int       @id @default(autoincrement()) @map("customer_session_id")
+  /// 회원
+  customerId        Int       @map("customer_id")
+  /// 기기를 구분하는 값
+  deviceIdentifier  String?   @map("device_identifier")
+  /// 갱신 토큰의 해시
+  refreshTokenHash  String    @unique(map: "customer_sessions_refresh_token_hash_key") @map("refresh_token_hash")
+  /// 자동로그인
+  isRemembered      Boolean   @map("is_remembered")
+  /// 로그인한 일시
+  issuedAt          DateTime  @default(now()) @map("issued_at") @db.Timestamptz(3)
+  /// 마지막으로 갱신한 일시
+  lastUsedAt        DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  /// 만료 일시
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// 종료 일시
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  customer Customer @relation(fields: [customerId], references: [customerId], onDelete: Cascade, onUpdate: NoAction, map: "customer_sessions_customer_id_fkey")
+
+  @@index([customerId], map: "customer_sessions_customer_id_idx")
+  @@map("customer_sessions")
+}
+
+/// 비밀번호 찾기 인증번호. 가입하지 않은 이메일로 요청해도 한 줄 만들어 답이 달라지지 않게 한다(MBR-27)
+model CustomerPasswordResetCode {
+  /// 인증번호 ID
+  customerPasswordResetCodeId Int       @id @default(autoincrement()) @map("customer_password_reset_code_id")
+  /// 이메일의 HMAC 값
+  emailKey                    String    @map("email_key")
+  /// 회원. 가입하지 않은 이메일이면 비어 있다
+  customerId                  Int?      @map("customer_id")
+  /// 인증번호 해시
+  codeHash                    String    @map("code_hash")
+  /// 발송을 요청한 일시
+  issuedAt                    DateTime  @map("issued_at") @db.Timestamptz(3)
+  /// 만료 일시
+  expiresAt                   DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// 틀린 횟수
+  attemptCount                Int       @default(0) @map("attempt_count")
+  /// 쓰거나 새 인증번호로 바뀐 일시
+  usedAt                      DateTime? @map("used_at") @db.Timestamptz(3)
+
+  customer Customer? @relation(fields: [customerId], references: [customerId], onDelete: Cascade, onUpdate: NoAction, map: "customer_password_reset_codes_customer_id_fkey")
+
+  @@index([emailKey, issuedAt(sort: Desc)], map: "customer_password_reset_codes_email_key_issued_at_idx")
+  @@index([customerId], map: "customer_password_reset_codes_customer_id_idx")
+  @@index([issuedAt], map: "customer_password_reset_codes_issued_at_idx")
+  @@map("customer_password_reset_codes")
+}
+
+/// 아이디 찾기를 연속으로 틀린 횟수 — 휴대폰번호마다 한 줄(MBR-25)
+model CustomerEmailFindAttempt {
+  /// 휴대폰번호의 HMAC 값
+  phoneKey      String    @id @map("phone_key")
+  /// 연속으로 틀린 횟수
+  failedCount   Int       @map("failed_count")
+  /// 잠금이 풀리는 일시
+  lockExpiresAt DateTime? @map("lock_expires_at") @db.Timestamptz(3)
+  /// 마지막으로 틀린 일시
+  updatedAt     DateTime  @map("updated_at") @db.Timestamptz(3)
+
+  @@map("customer_email_find_attempts")
+}
+
+/// 로그인 기록. 3개월 뒤 삭제한다. 탈퇴해도 그때까지 유지한다(MBR-37)
+model CustomerLoginHistory {
+  /// 로그인 기록 ID
+  customerLoginHistoryId Int      @id @default(autoincrement()) @map("customer_login_history_id")
+  /// 회원
+  customerId             Int      @map("customer_id")
+  /// 성공 여부
+  isSucceeded            Boolean  @map("is_succeeded")
+  /// 시도한 일시
+  attemptedAt            DateTime @default(now()) @map("attempted_at") @db.Timestamptz(3)
+
+  customer Customer @relation(fields: [customerId], references: [customerId], onDelete: Restrict, onUpdate: NoAction, map: "customer_login_histories_customer_id_fkey")
+
+  @@index([customerId], map: "customer_login_histories_customer_id_idx")
+  @@index([attemptedAt], map: "customer_login_histories_attempted_at_idx")
+  @@map("customer_login_histories")
+}
+
+/// 회원이 어느 약관 버전에 언제 동의했는지 — 동의할 때마다 한 줄(MBR-49)
+model CustomerTermsAgreement {
+  /// 동의 ID
+  customerTermsAgreementId Int      @id @default(autoincrement()) @map("customer_terms_agreement_id")
+  /// 회원
+  customerId               Int      @map("customer_id")
+  /// 동의한 약관 버전
+  termsVersionId           Int      @map("terms_version_id")
+  /// 동의 일시
+  agreedAt                 DateTime @map("agreed_at") @db.Timestamptz(3)
+
+  customer     Customer     @relation(fields: [customerId], references: [customerId], onDelete: Cascade, onUpdate: NoAction, map: "customer_terms_agreements_customer_id_fkey")
+  termsVersion TermsVersion @relation(fields: [termsVersionId], references: [termsVersionId], onDelete: Restrict, onUpdate: NoAction, map: "customer_terms_agreements_terms_version_id_fkey")
+
+  @@index([customerId], map: "customer_terms_agreements_customer_id_idx")
+  @@index([termsVersionId], map: "customer_terms_agreements_terms_version_id_idx")
+  @@map("customer_terms_agreements")
+}
+
+/// 탈퇴 때 직접 입력한 의견. 회원과 연결하지 않는다(MBR-37)
+model CustomerWithdrawalComment {
+  /// 의견 ID
+  customerWithdrawalCommentId Int      @id @default(autoincrement()) @map("customer_withdrawal_comment_id")
+  /// 의견
+  comment                     String   @db.VarChar(200)
+  /// 입력한 날짜
+  writtenOn                   DateTime @map("written_on") @db.Date
+
+  @@map("customer_withdrawal_comments")
 }

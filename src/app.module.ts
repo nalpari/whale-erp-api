@@ -46,6 +46,7 @@ import { MyProfileModule } from './my-profile/my-profile.module';
 import { HomeModule } from './home/home.module';
 import { PickupModule } from './pickup/pickup.module';
 import { StoreProductsModule } from './store-products/store-products.module';
+import { CustomersModule } from './customers/customers.module';
 import { PosModule } from './pos/pos.module';
 
 @Module({
@@ -100,6 +101,7 @@ import { PosModule } from './pos/pos.module';
     PricesModule,
     PickupModule,
     StoreProductsModule,
+    CustomersModule,
     PosModule,
     StaffAppVersionsModule,
   ],

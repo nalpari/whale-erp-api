@@ -565,8 +565,8 @@ UPDATE 를 먼저 한다(게시물 · 문의와 같은 방식). 0건이면 지�
 
 # 발송 · 재발송 (WHALEERP-231)
 
-모두 `MN000009` 수정 권한, 범위 · 가림은 상세와 같다. **이메일만 보낸다** — 이 저장소에 앱 푸시 발송(기기 토큰 · FCM)이 없어
-`PUSH_PAYSLIP_*` 템플릿은 쓰지 않고 PUSH 발송 이력도 남기지 않는다. 급여 지급은 하지 않는다.
+모두 `MN000009` 수정 권한, 범위 · 가림은 상세와 같다. 이메일로 보내고, 메일이 나가면 직원 알림(`PUSH_PAYSLIP_*`)도
+만든다 — 앱 푸시는 [Notifications API](/api/notifications-api.md) 「앱 푸시 발송」이 보낸다. 급여 지급은 하지 않는다.
 
 * `POST /payslips/:id/send { updatedAt }` → 200 상세 — 확정만. `POST /payslips/:id/resend { updatedAt }` → 200 상세 — 발송 완료만
   (화면이 확인창을 거친 뒤 부른다). 읽은 뒤 바뀌었으면 409 `PAYSLIP_STALE`, 상태가 아니면 409 `PAYSLIP_STATUS_CONFLICT`. 메일 설정 ·

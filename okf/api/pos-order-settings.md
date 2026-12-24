@@ -4,12 +4,20 @@ title: POS order settings (매장 프로그램 주문 설정)
 description: GET · PATCH /pickup/pos/order-settings — 미접수 자동 취소 시간, 도착 최소 시간, 픽업번호 번호대(오늘 번호가 나가기 전이면 바로, 아니면 다음 0시부터)의 조회 · 부분 저장.
 tags: [pos, pickup, settings]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T05:19:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:40:00Z }
 sources:
   - id: order-settings-service
     resource: ../../src/pos/order-settings/order-settings.service.ts
     title: 조회 · 저장 · 번호대 접기
-    last_modified: 2026-12-24T05:19:00Z
+    last_modified: 2026-12-24T07:00:00Z
+  - id: order-settings-response-dto
+    resource: ../../src/pos/order-settings/dto/order-settings.response.dto.ts
+    title: 응답 모양
+    last_modified: 2026-12-24T07:40:00Z
+  - id: lock-store-setting
+    resource: ../../src/pos/lock-store-setting.ts
+    title: 설정 행 잠금
+    last_modified: 2026-12-24T07:40:00Z
   - id: order-settings-controller
     resource: ../../src/pos/order-settings/order-settings.controller.ts
     title: 경로 · 토큰
@@ -31,7 +39,8 @@ sources:
 | `GET /pickup/pos/order-settings` | `{ autoCancelMinutes, minPickupMinutes, pickupNumberRange, nextPickupNumberRange, updatedAt }` |
 | `PATCH /pickup/pos/order-settings` | 보낸 칸만 저장하고 저장 뒤 전체 값을 준다 |
 
-- `pickup_store_settings` 행이 없으면 GET 은 기본값(15 · 5 · 900~999)과 `updatedAt: null` 이고 행을 만들지 않는다. PATCH 가
+- `pickup_store_settings` 행이 없으면 GET 은 기본값(15 · 5 · 900~999)과 `updatedAt: null` 이고 행을 만들지 않는다. 연결 신호 · 종료 · 로그아웃이 행을 먼저 만든 점포는 저장한
+  적이 없어도 `updatedAt` 이 null 이 아니다. PATCH 가
   만든 행은 주문받기 OFF 다.
 - PATCH 400 의 `message` 는 모두 목록(`string[]`)이다. 깨진 JSON 은 본문 해석 단계의 공통 동작이라 문자열이다.
 - PATCH 400 은 `code` 가 없다 — 빈 본문(「저장할 값을 보내 주세요.」), null, 분이 5~30 · 5분 단위가 아님, 번호대가 1~9999 ·
@@ -62,5 +71,5 @@ sources:
 (결제는 주문 행 → 번호 기록 행) 순서가 겹치는 곳이 없다. **이 행을 주문 행 · 번호 기록 행과 함께 잠그는 코드를 더하면 순서를
 다시 정한다.**
 
-`updated_at` 은 행의 마지막 변경 시각이다. 연결 신호처럼 같은 행에 다른 값을 쓰는 코드가 Prisma `update` 를 쓰면 설정을 바꾸지
-않아도 이 시각이 바뀐다.
+`updated_at` 은 설정의 마지막 변경 시각이다. 같은 행에 신호 · 주문받기를 쓰는 [POS acceptance](/api/pos-acceptance.md) 는 앞 값을
+그대로 넣는다. 이 행에 다른 값을 쓰는 코드를 더하면 Prisma `@updatedAt` 이 바꾸지 않게 같이 해야 한다.

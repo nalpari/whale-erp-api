@@ -1,10 +1,10 @@
 ---
 type: Reference
 title: Team 3 physical schema
-description: The PostgreSQL schema for 3팀's 77 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
+description: The PostgreSQL schema for 3팀's 86 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T05:40:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T08:03:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -62,6 +62,10 @@ sources:
     resource: ../../prisma/migrations/20261021143418_team3_payslip_sending_started_at/migration.sql
     title: 급여명세서 발송 중 표시 (중복 발송 방지)
     last_modified: 2026-10-21T05:34:18Z
+  - id: auth-session-push-token
+    resource: ../../prisma/migrations/20261224150253_team3_auth_session_push_token/migration.sql
+    title: 접속 상태의 앱 푸시 토큰 칸 (WHALEERP-321)
+    last_modified: 2026-12-24T06:08:00Z
   - id: auth-session-remember-me
     resource: ../../prisma/migrations/20261020174901_team3_auth_session_remember_me/migration.sql
     title: 접속 상태의 자동 로그인 칸 (끄면 7일)
@@ -116,8 +120,8 @@ sources:
     last_modified: 2026-12-09T01:01:27Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 77개 + 1팀 60개)
-    last_modified: 2026-12-24T05:40:00Z
+    title: Prisma 스키마 (3팀 86개 + 1팀 60개)
+    last_modified: 2026-12-24T07:30:00Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -150,7 +154,7 @@ sources:
 
 # Status
 
-The 3팀 section holds 77 models. Of the generated ones, 51 were there by 2026-10-27 (with `invitation_code_attempts` — 초대 코드 입력 잠금, JOIN-7, added in
+The 3팀 section holds 86 models. Of the generated ones, 51 were there by 2026-10-27 (with `invitation_code_attempts` — 초대 코드 입력 잠금, JOIN-7, added in
 `20261021103042_team3_staff_signup`, `staff_tax_profile_histories` — 신고 정보 변경 이력, WHALEERP-334,
 added in `20261021110657_team3_staff_tax_profile_histories`, and `location_consent_histories` — 위치정보 동의 이력
 (동의 · 철회 · 잠시 멈춤 · 다시 켜기마다 한 줄, enum `location_consent_action`, 운영 정책 ATT-26 · 2026-10-23 재영), added in
@@ -687,6 +691,18 @@ table document:
   keeps every earlier session at 30 days. The `expires_at` and `last_used_at`
   comments still say 30 days; correcting them takes a `COMMENT ON COLUMN` in a
   migration (and the `_model.ADD` remark for `last_used_at`), left as is for now.
+- **A session holds the app push token** (WHALEERP-321, 2026-12-24 재영).
+  `auth_sessions.push_token` · `push_platform` (enum `staff_app_platform`), both
+  nullable, added by hand in `20261224150253_team3_auth_session_push_token`.[^auth-session-push-token]
+  SQL-only: two CHECKs (both or neither; none on a revoked row) and the partial
+  unique index on `push_token`. A plain index (`device_identifier`,
+  `auth_session_id`) finds the other sessions on one device.
+  `_model.py` · `docs/raw` · the front logical catalog do not have them yet. The
+  rules are in [Authentication](/api/auth.md).
+- **Finding pushes to send** (WHALEERP-261, 2026-12-24). `20261224161445_team3_push_pending_index` adds the partial
+  index `notification_deliveries_pending_idx` (`WHERE result IS NULL`), SQL-only — the
+  sender looks every 10 seconds. No column changed; how `sent_at` · `result` move is in
+  [Notifications API](/api/notifications-api.md).
 - **직원 자료 일괄 저장 tables came in by hand, then joined the generator** (WHALEERP-336,
   2026-10-29). `bulk_exports` (one row per request: BP, requester, role type `BM`/`FM` by CHECK,
   sorted non-empty `store_ids int[]`, `scope_key`, packed `staff_member_ids int[]`, enum `bulk_export_status`, file key/name/size,
@@ -867,8 +883,9 @@ table where it has them; the rest (`invitation_channel`,
 [^physical-erd]: 3팀 물리 ERD 테이블 정의서
 [^physical-sql]: 3팀 물리 스키마 DDL
 [^physical-model]: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-[^prisma-schema]: Prisma 스키마 (3팀 77개 + 1팀 60개)
+[^prisma-schema]: Prisma 스키마 (3팀 86개 + 1팀 60개)
 [^email-change-pins]: 이메일 변경 핀 테이블 (WHALEERP-191)
+[^auth-session-push-token]: 접속 상태의 앱 푸시 토큰 칸 (WHALEERP-321)
 [^auth-session-remember-me]: 접속 상태의 자동 로그인 칸 (끄면 7일)
 [^account-status-migration]: 계정 상태에 탈퇴를 더하는 마이그레이션 (2026-10-07)
 [^bulk-exports]: 직원 자료 일괄 저장 테이블 (WHALEERP-336)

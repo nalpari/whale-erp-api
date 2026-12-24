@@ -51,7 +51,7 @@ sources:
     title: /store-products 경로 여덟과 메뉴 권한
     last_modified: 2026-12-24T09:30:00Z
   - id: migration
-    resource: ../../prisma/migrations/20261218023525_team1_store_products_menu/migration.sql
+    resource: ../../prisma/migrations/20261224182149_team1_store_products_menu/migration.sql
     title: 메뉴 「점포 상품 관리」와 PM000001 · BM000001 권한
     last_modified: 2026-12-18T02:35:25Z
   - id: e2e

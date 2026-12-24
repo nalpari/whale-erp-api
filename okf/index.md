@@ -21,6 +21,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Public 약관 API](/api/terms-versions.md) - GET /public-terms-versions (list) and /{termsTypeCode} (with Markdown body) without login; tabs follow 공통코드 TERMS_TYPE and the version shown is the one signup records.
 * [이용약관 관리](/api/terms-version-management.md) - 관리자 웹 플랫폼 「이용약관 관리」(/terms-versions): 유형별 버전 목록 · 상세 · 등록 · 시행 예정만 수정 · 삭제, 버전별 동의 이력(관리자 · 직원 · 위치정보), 매시 도는 배치 terms-version-activate 가 시행일이 온 버전으로 적용 버전을 바꾸고 간주 동의(약관변경)를 남긴다.
 * [POS order settings](/api/pos-order-settings.md) - 매장 프로그램의 주문 설정 조회 · 부분 저장(/pickup/pos/order-settings), 번호대는 오늘 번호가 나가기 전이면 바로 · 아니면 다음 0시부터, 설정 행 잠금.
+* [POS acceptance and heartbeats](/api/pos-acceptance.md) - 매장 프로그램의 연결 신호 · 주문받기 켜기/끄기 · 종료 알림(/pickup/pos), 실행 ID 규칙, 잠금 순서.
 * [POS authentication](/api/pos-auth.md) - 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃(/pickup/pos/auth), store 토큰(POS_JWT_SECRET), pos_sessions.
 * [Admin authentication](/api/admin-auth.md) - 관리자 웹 login over admin_sessions, temporary-password issuance and login, login-info (account · menus · stores · codes) fetched once per login, per-request menu-permission guard, the public 공통코드 API (platform BP only), and the 플랫폼 마스터's BP store list.
 * [Kakao Alimtalk (Bizppurio)](/api/alimtalk.md) - Shared AlimtalkService reading ALIMTALK rows of notification_templates, one alimtalk_send_logs row per attempt, SMS fallback; accepted is not delivered, and templates must match Kakao exactly.
@@ -56,11 +57,14 @@ responses is the [staff member list](/api/staff-members.md).
 * [TO-DO](/api/todos.md) - 관리자 웹 TO-DO 리스트 관리(MN000026) · 직원 상세 · 직원 근무 앱 TO-DO: 배정 그룹 펼치기(첫 행 ID 가 그룹 ID), 업무 범위 밖 404, 한 명 수행 완료 선점(조건부 UPDATE, 409 TODO_ALREADY_DONE), 대기만 지우는 삭제, 5분마다 도는 수행 임박 알림(dedupe_key 에 수행 예정 일시, 앱 푸시는 발송 대기 행만).
 * [Work schedules](/api/work-schedules.md) - 관리자 웹 근무스케줄 관리(/work-schedules, MN000010) 주간 · 월간 조회(30분 칸 인원, 자정 넘김은 다음 날 새벽 칸에도) · 등록 · 수정 · 삭제: 근무일 + 30분 단위 시각(자정 넘김, 근무일은 시작한 날), 같은 직원 레코드 겹침 409(EXCLUDE), 근무일 기준 계약 기간 · 가입 완료 · 퇴직일 판정, 변경 이력(조회 포함), 일괄 등록 · 지난 주 복사, 저장마다 그 직원에게 앱 푸시(수신 설정을 끄면 알림함에만).
 * [Attendance](/api/attendance.md) - 직원 근무 앱 출퇴근(WHALEERP-207): GET /me/attendance · POST check-in · check-out(고른 근무지, 반경 100m 고정, 계정 행 잠금, 좌표 없이 확인 필요 사유만, 열린 출근은 계정에 하나, 계약 기간 밖 출근 422), 확인 필요 사유(반경 밖 출근 · 반경 밖 퇴근 · 위치 조작 감지, 위치 오차 초과는 안 씀), 3년 보존 뒤 파기 배치 attendance-purge(수신 시각 기준, 짝 출근 · 확인자료 연결을 비우고 보정 이력과 함께 지움).
+* [Customers](/api/customers.md) - 관리자 웹 회원 정보 관리(MN000202): 플랫폼 계정의 픽업오더 회원 목록 · 상세 조회, 가림 규칙, 상세 열람 기록.
+* [Pickup customers](/api/pickup-customers.md) - 픽업오더 고객 앱의 로그인 · 가입 · 찾기 · 내 정보 · 동의 · 탈퇴 · 약관 API, customer 토큰의 범위, 고객 표와 보존 기간.
 * [Staff app versions](/api/staff-app-versions.md) - 직원 앱의 최소 · 최신 버전(안드로이드 · 아이폰 따로): 로그인 없는 GET /public-staff-app-versions, 배포 없이 SQL 로 바꾸는 법과 최소 버전을 올리기 전 확인할 것.
 * [Pickup store screens](/api/pickup-stores.md) - 픽업오더 고객 앱의 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 API(/pickup/stores, 로그인 없음), 영업중 1분 기준, 운영에서 /pickup 을 막는 PICKUP_API_ENABLED, 찜 표.
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
 * [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니, 담기 · 합치기(20개 · 20줄 · 한 점포) · 고치기, 열 때 되돌아오지 않는 변경만 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인과 같은 트랜잭션에서 비우기, 7일 보관(pickup-cart-purge). 경로 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
+* [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) - 픽업오더 매장 쪽 주문 처리: 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조(중복 방지 키), 1분마다 미접수 자동 취소와 연속 2건 주문받기 OFF(updated_at 은 그대로), 매장 프로그램 경로 /pickup/pos/active-orders · /pickup/pos/orders/{id}/accept 등(Idempotency-Key, 응답 시각 +09:00). SSE · 수신 확인은 아직 없다.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
 
 # Design

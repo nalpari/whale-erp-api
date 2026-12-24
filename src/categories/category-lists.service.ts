@@ -364,7 +364,7 @@ async function assertUnused(
   const stores = await inUseStoresOfProductList(tx, productListId);
   assertNotInUse(
     stores,
-    `점포 ${stores.length}곳이 쓰는 카테고리 리스트라 ${action} 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요.`,
+    `점포 ${stores.length}곳이 쓰는 카테고리 리스트라 ${action} 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
   );
 }
 

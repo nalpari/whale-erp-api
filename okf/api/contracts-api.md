@@ -4,7 +4,7 @@ title: Contracts API
 description: GET /contracts (list), POST /contracts (근로계약서 초안 저장), GET /contracts/minimum-wage (지금 최저임금), GET /contracts/tax-free-limits (식대 · 자가운전보조금 비과세 상한), GET · PUT /contracts/:contractId (상세 · 임시저장 이어 쓰기), DELETE /contracts/:contractId (임시저장 삭제), plus GET /contracts/store-options for the 근무지 choice and /contracts/templates (작성 템플릿 저장 · 불러오기); admin tokens only, filtered by the admin scope. Status changes go through one transition table (contract-status).
 tags: [api, contracts, nestjs, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-09T04:38:17Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
 sources:
   - id: contract-status-labels
     resource: ../../prisma/migrations/20261109165622_team3_contract_status_labels/migration.sql
@@ -908,7 +908,7 @@ resent — a new contract instead.
   and the contract is **발송 대기** — "the invitation went out, waiting for 가입". 가입 완료, or an
   account for the number (소속 추가 · 복귀) → the **앱**, and the contract is **서명 대기** at once.
   For a 가입 완료 직원 this writes the `PUSH_CONTRACT_SENT` 알림함 row and, after commit, the **근로계약서 발송
-  알림톡** `TALK_STAFF_CONTRACT_SENT` (WHALEERP-619, below) — the app push itself does not exist yet (#321).
+  알림톡** `TALK_STAFF_CONTRACT_SENT` (WHALEERP-619, below). The app push goes out from the same row ([Notifications API](/api/notifications-api.md), WHALEERP-261).
 - **근로계약서 발송 알림톡** (WHALEERP-619, 2026-11-02 김민식 — registered with Kakao): whenever a 가입 완료 직원 gets
   a contract through the app — save, 재발송, a 수정 요청 contract fixed and sent again — at the same moment as the
   `PUSH_CONTRACT_SENT` 알림함 row. Body = the Kakao registration, word for word (「#{근무지}에서 근로계약서를 보냈습니다.」,
@@ -932,7 +932,7 @@ resent — a new contract instead.
     two tabs re-sending the same contract are stopped by the `expectedSentAt` check (409). The short gap between that
     read and the send remains, as for the 가입 초대. A failed re-read is logged and swallowed like any pre-send failure.
   - **For operators:** switching off (or breaking) the 알림함 template `PUSH_CONTRACT_SENT` also stops this 알림톡 —
-    the 알림톡 follows that template's 수신 설정 decision, and with no app push yet (#321) the 직원 then hears nothing
+    the 알림톡 follows that template's 수신 설정 decision, and no app push goes out either, so the 직원 then hears nothing
     outside the app; nothing is written to `alimtalk_send_logs` either, only a warning or error log.
   - Not sent when the 직원 accepts a 소속 추가 확인 요청 in the app (that path writes `PUSH_CONTRACT_SENT` too, but the
     직원 has just acted in the app themself).
@@ -992,7 +992,7 @@ resent — a new contract instead.
   - 가입 전 and no live account for the number: the 가입 초대 again — the status stays, a new code.
   - **가입 완료 (JOINED)**: the same 앱 알림 as the first send (WHALEERP-611) — `prepare` with
     `joined: true` writes the new `sent_at` · `sign_deadline_at` and one `PUSH_CONTRACT_SENT`
-    notice (알림함 row + 푸시 대기 row; the push itself is still #261 · #321) plus, after commit, the 근로계약서 발송
+    notice (알림함 row + 푸시 대기 row) plus, after commit, the 근로계약서 발송
     알림톡 (above — nothing to undo; a failed 알림톡 is still 200). No 판별: the 직원's own record is 재직, so `decideInvitation`
     would say 「이미 재직 중」; `draftAction` stays what it was sent with. A 발송 대기 contract of a
     joined 직원 (signup moves them all to 서명 대기, so only odd data) is moved to 서명 대기 with an
@@ -1001,7 +1001,7 @@ resent — a new contract instead.
     gets the new deadline and no notice, as on the first send (NTF-25) — the missing account is
     logged as an error (broken data), the withdrawn one as a warning. A switched-off or unusable
     `PUSH_CONTRACT_SENT` template also means 200 with no notice (`noticeStaff` skips). The notice is
-    an 알림함 row; no app push goes out until #261. 502 · 503 only come from the 가입 초대 알림톡. The 직원 app's
+    an 알림함 row; the app push goes out from that row. 502 · 503 only come from the 가입 초대 알림톡. The 직원 app's
     open sign screen then answers 409 `CONTRACT_RESENT` (its `sentAt` is old) — on purpose.
   - An account but not 가입 at this 점포 (소속 추가 확인 · 복귀 확인): a new 소속 추가 확인 요청 (below) — the record's
     `candidate_account_id` is set again from the fresh 판별 (the number's account may have changed), and an old

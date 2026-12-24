@@ -81,6 +81,17 @@ export const DB_ENUMS: EnumSource = {
     ['EXPIRED', '계약 기간 만료'],
     ['ENDED', '계약 종료'],
   ],
+  CustomerStatus: [
+    ['ACTIVE', '이용중'],
+    ['WITHDRAWN', '탈퇴'],
+  ],
+  CustomerWithdrawalReason: [
+    ['STORE_SHORTAGE', '이용할 수 있는 점포 부족'],
+    ['APP_INCONVENIENT', '앱 사용이 불편하거나 어려움'],
+    ['OTHER_SERVICE', '유사한 타 서비스 이용'],
+    ['REJOIN', '개인정보 변경으로 인한 재가입'],
+    ['DIRECT_INPUT', '직접입력'],
+  ],
   DispatchResult: [
     ['SUCCEEDED', '성공'],
     ['FAILED', '실패'],
@@ -235,6 +246,9 @@ export const DB_ENUMS: EnumSource = {
     ['OUTSIDE_CONTRACT', '근로계약 기간 밖 날 포함'],
     ['PAID_IN_PREVIOUS_MONTH', '앞 달 명세서에서 지급'],
     ['COUNTED_IN_NEXT_MONTH', '다음 달 명세서에서 셈'],
+  ],
+  PickupAutoOffReason: [
+    ['UNACCEPTED_STREAK', '미접수 연속'],
   ],
   PickupClaimType: [
     ['CUSTOMER_CANCEL', '고객 취소'],

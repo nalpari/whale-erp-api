@@ -48,8 +48,8 @@ sources:
     last_modified: 2026-10-07T00:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 77개 + 1팀 61개)
-    last_modified: 2026-12-24T06:00:00Z
+    title: Prisma 스키마 (3팀 86개 + 1팀 61개)
+    last_modified: 2026-12-24T07:30:00Z
   - id: base-dates-migration
     resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
@@ -624,7 +624,7 @@ must be absent, and no lunar holiday may appear after 2050.
 
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
-[^prisma-schema]: Prisma 스키마 (3팀 77개 + 1팀 61개)
+[^prisma-schema]: Prisma 스키마 (3팀 86개 + 1팀 61개)
 [^base-info-histories-migration]: 상품 · 가격 리스트 변경 이력 표 · 가격 변경 이력 칸 4개 · CHECK 9개 · 지금 값 이관
 [^base-list-history-migration]: 상품 리스트 일정 변경 이력 표 — 등록 · 수정 · 삭제마다 바뀐 뒤 값, CHECK 3 · 외래키 5
 [^store-product-settings-per-list-migration]: 점포 상품 설정에 상품 리스트 칸 · 고유 키 교체 · 리스트별 복제

@@ -1,4 +1,4 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { AdminScopeService } from '../../admin-scope/admin-scope.service';
@@ -49,6 +49,7 @@ describe('PosAuthService', () => {
     store: { findFirst: jest.Mock; findUnique: jest.Mock };
     adminAccount: { update: jest.Mock; findFirst: jest.Mock };
     posDevice: { upsert: jest.Mock };
+    $executeRaw: jest.Mock;
     $transaction: jest.Mock;
     $queryRaw: jest.Mock;
   };
@@ -81,6 +82,7 @@ describe('PosAuthService', () => {
         }),
       },
       posDevice: { upsert: jest.fn() },
+      $executeRaw: jest.fn(),
       $queryRaw: jest
         .fn()
         .mockResolvedValue([{ storeStatusCode: 'OPEN', isDeleted: false }]),
@@ -389,9 +391,105 @@ describe('PosAuthService', () => {
     );
   });
 
-  it('로그아웃은 접속을 LOGOUT 사유로 끝낸다', async () => {
-    await service.logout(9);
-    expect(sessions.revoke).toHaveBeenCalledWith(9, 'LOGOUT');
+  describe('logout', () => {
+    const user = {
+      type: 'store' as const,
+      storeId: 5,
+      sid: 9,
+      accountKind: 'ERP' as const,
+      adminAccountId: 7,
+    };
+    const pc = {
+      storeId: 5,
+      deviceUid: DTO.deviceUid,
+      closedAt: null,
+      lastHeartbeatAt: null,
+    };
+    const table = () => ({
+      createMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+    });
+    let setting: ReturnType<typeof table>;
+    let device: ReturnType<typeof table>;
+    let session: ReturnType<typeof table>;
+
+    beforeEach(() => {
+      setting = table();
+      device = table();
+      session = table();
+      setting.findUniqueOrThrow.mockResolvedValue({
+        storeId: 5,
+        updatedAt: current.updatedAt,
+      });
+      session.findUniqueOrThrow.mockResolvedValue({
+        deviceUid: DTO.deviceUid,
+      });
+      device.findMany.mockResolvedValue([pc]);
+      Object.assign(prisma, {
+        pickupStoreSetting: setting,
+        posDevice: device,
+        posSession: session,
+      });
+    });
+
+    it('PC 를 닫고 같은 트랜잭션에서 접속을 LOGOUT 사유로 끝낸다', async () => {
+      await service.logout(user);
+
+      expect(device.update).toHaveBeenCalled();
+      expect(setting.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            isAcceptingOrders: false,
+            lastHeartbeatAt: null,
+            updatedAt: current.updatedAt,
+          },
+        }),
+      );
+      expect(sessions.revoke).toHaveBeenCalledWith(9, 'LOGOUT', prisma);
+    });
+
+    it('PC 종료 처리가 실패해도 접속은 따로 끝낸다', async () => {
+      setting.findUniqueOrThrow.mockRejectedValue(new Error('timeout'));
+
+      await expect(service.logout(user)).resolves.toBeUndefined();
+
+      expect(sessions.revoke.mock.calls).toEqual([[9, 'LOGOUT']]);
+    });
+
+    it('PC 종료 실패는 오류 종류와 호출 위치를 기록하고 오류 문장은 넣지 않는다', async () => {
+      const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      setting.findUniqueOrThrow.mockRejectedValue(new Error('secret value'));
+
+      await service.logout(user);
+
+      const [message, stack] = logged.mock.calls[0] as [string, string];
+      expect(message).toBe(
+        '로그아웃의 PC 종료 실패 store=5 session=9 error=Error code=undefined',
+      );
+      expect(stack).toMatch(/^\s+at /);
+      expect(`${message}${stack}`).not.toContain('secret value');
+      logged.mockRestore();
+    });
+
+    it('접속만 끝내는 것도 실패하면 오류다', async () => {
+      setting.findUniqueOrThrow.mockRejectedValue(new Error('timeout'));
+      sessions.revoke.mockRejectedValue(new Error('db down'));
+
+      await expect(service.logout(user)).rejects.toThrow('db down');
+    });
+
+    it('그 PC 에 더 나중의 살아 있는 접속이 있으면 PC 를 닫지 않는다', async () => {
+      session.findFirst.mockResolvedValue({ posSessionId: 10 });
+
+      await service.logout(user);
+
+      expect(device.update).not.toHaveBeenCalled();
+      expect(setting.update).not.toHaveBeenCalled();
+      expect(sessions.revoke).toHaveBeenCalledWith(9, 'LOGOUT', prisma);
+    });
   });
 
   describe('refresh', () => {

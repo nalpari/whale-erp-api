@@ -249,11 +249,11 @@ describe('이용약관 관리 (e2e, DB)', () => {
 
   const ymd = (date: Date) => date.toISOString().slice(0, 10);
 
-  it('플랫폼 마스터는 약관 유형 여섯을 보고, BP 계정은 403', async () => {
+  it('플랫폼 마스터는 약관 유형 열셋(웨일ERP 6 · 픽업오더 7)을 보고, BP 계정은 403', async () => {
     expect((await call('get', '/terms-versions/types', baId)).status).toBe(403);
     const res = await call('get', '/terms-versions/types', pmId);
     expect(res.status).toBe(200);
-    expect(res.body.total).toBe(6);
+    expect(res.body.total).toBe(13);
     expect(
       res.body.items.find((t: any) => t.termsTypeCode === 'TERMS_SERVICE'),
     ).toMatchObject({ activeVersion: { termsVersionId: termsServiceV1 } });
@@ -518,6 +518,16 @@ describe('이용약관 관리 (e2e, DB)', () => {
       pub.body.items.find((t: any) => t.termsTypeCode === 'TERMS_SERVICE')
         ?.version,
     ).toBe(`v97.${n % 10000}`);
+    // 픽업오더 고객 앱의 약관은 웨일ERP 약관 화면에 나오지 않는다
+    expect(
+      pub.body.items.filter((t: { termsTypeCode: string }) =>
+        t.termsTypeCode.startsWith('PICKUP_'),
+      ),
+    ).toEqual([]);
+    const pickup = await request(app.getHttpServer()).get(
+      '/public-terms-versions/PICKUP_SERVICE',
+    );
+    expect(pickup.status).toBe(404);
 
     // 동의 이력 팝업
     const history = await call(

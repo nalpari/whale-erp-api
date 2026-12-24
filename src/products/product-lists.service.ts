@@ -10,6 +10,7 @@ import {
   recordReferencesCleared,
 } from '../prices/price-history';
 import { PrismaService } from '../prisma/prisma.service';
+import { kstToday } from '../staff-members/kst-date';
 import type {
   AddProductListProductsDto,
   CreateProductListDto,
@@ -44,7 +45,11 @@ import {
   tabCounts,
   USED_CATEGORY,
 } from './product-parts';
-import { assertNotInUse, inUseStoresOfProductList } from './list-in-use';
+import {
+  assertNotInUse,
+  inUseStoresOfProductList,
+  scheduledStoresOfProductList,
+} from './list-in-use';
 import { changeMeta } from './product-history';
 import { ensureStandardLists } from './standard-lists';
 
@@ -306,7 +311,7 @@ export class ProductListsService {
           const stores = await inUseStoresOfProductList(tx, productListId);
           assertNotInUse(
             stores,
-            `점포 ${stores.length}곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
+            `점포 ${stores.length}곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
           );
         }
         return touch(tx, productListId, callerId, { isActive });
@@ -406,7 +411,10 @@ export class ProductListsService {
     );
   }
 
-  /** 적용 점포. 빠진 점포에서는 이 리스트를 건 노출 줄도 걷는다(resetSchedules). */
+  /**
+   * 적용 점포. 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄이 이 리스트)는 뺄 수 없어 409 `LIST_IN_USE_BY_STORES` 다.
+   * 그래서 뺀 점포에서 resetSchedules 가 걷는 줄은 끝난 기간 줄과 지운 점포의 줄뿐이다(지운 점포의 기본 줄은 표준으로 되돌린다).
+   */
   updateStores(
     callerId: number,
     bp: TargetBpContext,
@@ -433,6 +441,16 @@ export class ProductListsService {
           storeIds,
         );
         if (dropped.length) {
+          const stores = await scheduledStoresOfProductList(
+            tx,
+            productListId,
+            dropped,
+            kstToday(),
+          );
+          assertNotInUse(
+            stores,
+            `점포 ${stores.length}곳이 이 상품 리스트로 판매하고 있어 뺄 수 없습니다. 점포의 상품 리스트 선택을 먼저 바꿔 주세요.`,
+          );
           const where = { productListId, storeId: { in: dropped } };
           await resetSchedules(tx, bpCodeId, where, callerId);
           await tx.storeProductList.deleteMany({ where });
@@ -472,7 +490,7 @@ export class ProductListsService {
         const stores = await inUseStoresOfProductList(tx, productListId);
         assertNotInUse(
           stores,
-          `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
+          `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
         );
         // 지운 점포의 매핑 · 노출 줄은 걷는다. 폐점 점포의 것은 기록으로 그대로(PL-3)
         const notClosed = {

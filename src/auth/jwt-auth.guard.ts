@@ -17,6 +17,7 @@ import {
   USER_TYPES,
 } from './auth.decorators';
 import { JwtPayload, RequestUser, UserType } from './auth.types';
+import { CustomerSessionService } from '../pickup/customers/customer-session.service';
 import {
   ACCESS_DENIED_MESSAGE,
   PASSWORD_CHANGE_REQUIRED_MESSAGE,
@@ -33,6 +34,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly adminSessions: AdminSessionService,
     private readonly posJwt: PosJwtService,
     private readonly posSessions: PosSessionService,
+    private readonly customerSessions: CustomerSessionService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -76,6 +78,10 @@ export class JwtAuthGuard implements CanActivate {
       if (!session)
         throw new UnauthorizedException('만료되었거나 종료된 접속입니다.');
       user = { type: 'store', storeId: payload.sub, sid, ...session };
+    } else if (payload.type === 'customer') {
+      if (!(await this.customerSessions.isActive(sid, payload.sub)))
+        throw new UnauthorizedException('만료되었거나 종료된 접속입니다.');
+      user = { type: 'customer', id: payload.sub, sid };
     } else {
       const { loginId } = payload;
       const session =
@@ -103,11 +109,11 @@ export class JwtAuthGuard implements CanActivate {
     // 길이를 보지 않는다. 빈 목록(@UserTypes() 처럼 인자를 빠뜨린 경우)을
     // "전체 허용"으로 읽으면, 제한을 거는 모양의 데코레이터가 조용히
     // 아무것도 하지 않는 상태가 된다. 허용 목록이 있으면 그 목록이 전부다.
-    // store 는 반대다 — 허용 목록에 store 가 있는 경로만 연다. 목록이 없는 경로를 열면 매장 PC 토큰 하나로
+    // store · customer 는 반대다 — 허용 목록에 그 종류가 있는 경로만 연다. 목록이 없는 경로를 열면 매장 PC 토큰이나 누구나 가입하는 고객 토큰으로
     // @UserTypes 를 빠뜨린 관리자 · 직원 경로가 열린다.
     const denied = allowed
       ? !allowed.includes(payload.type)
-      : payload.type === 'store';
+      : payload.type === 'store' || payload.type === 'customer';
     if (denied) throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
 
     request.user = user;

@@ -18,6 +18,7 @@ export const POS_ERROR_CODES = [
   'LOGIN_LOCKED',
   'SESSION_EXPIRED',
   'LOGIN_BUSY',
+  'RUN_ENDED',
 ] as const;
 export type PosErrorCode = (typeof POS_ERROR_CODES)[number];
 
