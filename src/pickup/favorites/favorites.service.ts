@@ -52,12 +52,10 @@ export class FavoritesService {
   }
 
   /**
-   * 찜 넣기 (FAV-03 · 04) — 이미 있으면 개수와 상관없이 그대로 성공. 앱에 보이지 않는 점포는 404, 보이는 찜이 100개면 409.
-   * 같은 고객의 동시 요청이 100개를 넘기지 않게 고객마다 잠근다.
+   * 찜 넣기 (FAV-03 · 04) — 이미 있으면(숨긴 찜이어도) 개수와 상관없이 그대로 성공. 앱에 보이지 않는 점포는 404, 보이는 찜이 100개면 409.
+   * 같은 고객의 동시 요청이 100개를 넘기지 않게 고객마다 잠그고, 잠근 트랜잭션의 연결 하나로만 읽는다.
    */
   async add(customerId: number, storeId: number): Promise<void> {
-    if (!(await this.catalog.findStore(storeId)))
-      throw new NotFoundException(STORE_NOT_FOUND);
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pickup_store_favorites:${customerId}`}))`;
       const mine = await tx.pickupStoreFavorite.findMany({
@@ -65,10 +63,13 @@ export class FavoritesService {
         select: { storeId: true },
       });
       if (mine.some((f) => f.storeId === storeId)) return;
-      const visible = await this.catalog.findVisibleStores({
-        storeIds: mine.map((f) => f.storeId),
-      });
-      if (visible.length >= FAVORITE_LIMIT)
+      const visible = await this.catalog.findVisibleStores(
+        { storeIds: [storeId, ...mine.map((f) => f.storeId)] },
+        tx,
+      );
+      if (!visible.some((s) => s.storeId === storeId))
+        throw new NotFoundException(STORE_NOT_FOUND);
+      if (visible.length - 1 >= FAVORITE_LIMIT)
         throw new ConflictException(FAVORITE_LIMIT_REACHED);
       await tx.pickupStoreFavorite.create({ data: { customerId, storeId } });
     });

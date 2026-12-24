@@ -60,7 +60,6 @@ export class PickupStoreListResponseDto {
   total: number;
 }
 
-/** 홈 · 즐겨찾기 카드의 나머지 값 (F-STRLST). */
 /** 검색 결과의 대표 메뉴 — 이름과 그 점포의 픽업오더 적용 가격 (F-STRSCH) */
 export class PickupSearchMenuDto {
   name: string;
@@ -82,6 +81,7 @@ export class PickupStoreSearchResponseDto {
   menuStores: PickupMenuStoreListDto;
 }
 
+/** 홈 · 즐겨찾기 카드의 나머지 값 (F-STRLST). */
 export class PickupStoreCardDto {
   storeId: number;
   /** 도로명주소(상세주소 뺌) — 동 단위 주소는 앱이 끝 괄호에서 뽑는다 */

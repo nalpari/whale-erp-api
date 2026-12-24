@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma, StoreAmenityValue } from '@prisma/client';
+import { containsText } from '../../common/contains-text';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
 import {
@@ -142,16 +143,17 @@ export class StoreCatalogService {
 
   /**
    * 앱에 보이는 점포 (SMN-11) — 홈 목록은 전체, 검색은 점포명 · BP 로, 찜은 번호로 좁힌다. 점포 번호 순서.
-   * 점포명은 대소문자를 가리지 않고 포함 여부로 찾는다.
+   * 점포명은 대소문자를 가리지 않고 포함 여부로 찾는다. 트랜잭션 안에서는 db 로 tx 를 넘겨 연결을 하나만 쓴다.
    */
   async findVisibleStores(
     filter: { name?: string; storeIds?: number[]; bpCodeIds?: number[] } = {},
+    db: Pick<Prisma.TransactionClient, 'store'> = this.prisma,
   ): Promise<CatalogStoreSummary[]> {
-    const stores = await this.prisma.store.findMany({
+    const stores = await db.store.findMany({
       where: {
         ...VISIBLE_STORE,
         ...(filter.name !== undefined && {
-          name: { contains: escapeLike(filter.name), mode: 'insensitive' },
+          name: containsText(filter.name),
         }),
         ...(filter.storeIds && { storeId: { in: filter.storeIds } }),
         ...(filter.bpCodeIds && { bpCodeId: { in: filter.bpCodeIds } }),
@@ -184,7 +186,7 @@ export class StoreCatalogService {
   ): Promise<{ productId: number; bpCodeId: number }[]> {
     return this.prisma.product.findMany({
       where: {
-        name: { contains: escapeLike(name), mode: 'insensitive' },
+        name: containsText(name),
         ...(bpCodeIds && { bpCodeId: { in: bpCodeIds } }),
       },
       select: { productId: true, bpCodeId: true },
@@ -911,11 +913,6 @@ function usedCategoryWhere(
     },
     OR: [{ parentCategoryId: null }, { parentCategory: used }],
   };
-}
-
-/** LIKE 의 %·_·\ 를 글자 그대로 찾게 한다 — Prisma contains 는 이스케이프하지 않는다 */
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, '\\$&');
 }
 
 function toCatalogStore(
