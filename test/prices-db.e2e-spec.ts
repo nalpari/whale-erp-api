@@ -778,6 +778,17 @@ describe('가격 정보 관리 (e2e, DB)', () => {
       expect(cleared.changeBatchId).toBe(deleted.changeBatchId);
     });
 
+    it('지운 리스트를 기준가격으로 쓰지 않던 프로모션에는 줄이 생기지 않는다', async () => {
+      const general = await add(form());
+      const other = await add(form({ name: '다른 일반' }));
+      const untouched = await add(
+        promo({ name: '다른 감사제', referencePriceListId: other }),
+      );
+      const before = (await listHistory(untouched)).length;
+      await call('delete', `/prices/${general}`).expect(204);
+      expect(await listHistory(untouched)).toHaveLength(before);
+    });
+
     it('상품 리스트를 지우면 살아 있는 가격 리스트마다 기준가격 비움 · 삭제 줄이 한 묶음', async () => {
       const general = await add(form());
       const promotion = await add(promo({ referencePriceListId: general }));

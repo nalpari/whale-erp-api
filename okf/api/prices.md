@@ -4,7 +4,7 @@ title: Prices
 description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 쓰는 점포가 없을 때만 되고, 지움 표시와 함께 점포에 저장된 선택을 해제한다.
 tags: [admin, base-info, prices, promotions, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T04:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T05:40:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
@@ -21,7 +21,7 @@ sources:
   - id: price-history
     resource: ../../src/prices/price-history.ts
     title: 가격 · 가격 리스트 변경 이력 쓰기(묶음 · 그 시각 이름)
-    last_modified: 2026-12-24T01:40:00Z
+    last_modified: 2026-12-24T05:40:00Z
   - id: base-info-histories-migration
     resource: ../../prisma/migrations/20261224131121_team1_base_info_histories/migration.sql
     title: 상품 · 가격 리스트 변경 이력 표 · 가격 변경 이력 칸 · 이관

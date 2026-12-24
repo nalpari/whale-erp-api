@@ -100,8 +100,11 @@ export async function recordReferencesCleared(
   meta: ChangeMeta,
 ): Promise<void> {
   const lists = await tx.priceList.findMany({
-    // 이미 지운 리스트는 이력을 잇지 않는다 — 지울 때 삭제 사건 줄로 끝났다
-    where: { ...where, isDeleted: false, referencePriceListId: { not: null } },
+    // 이미 지운 리스트는 이력을 잇지 않는다 — 지울 때 삭제 사건 줄로 끝났다.
+    // AND 로 묶는다 — 펼치면 호출부의 referencePriceListId 조건이 덮어써진다
+    where: {
+      AND: [where, { isDeleted: false, referencePriceListId: { not: null } }],
+    },
     select: { priceListId: true, name: true, referencePriceListId: true },
   });
   if (lists.length)
