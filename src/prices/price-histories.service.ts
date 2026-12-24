@@ -28,6 +28,11 @@ export class PriceHistoriesService {
     const where: Prisma.PriceChangeHistoryWhereInput = {
       product: { bpCodeId },
       priceListId,
+      // 이관 줄과 상품 등록의 첫 표준가격은 추적용 기록이다 — 이 화면은 바뀐 가격만 보여 준다(2026-12-24)
+      AND: [
+        { changeType: { not: 'MIGRATION' } },
+        { NOT: { changeType: 'CREATE', priceListId: null } },
+      ],
       ...(keyword && {
         productId: {
           in: await idsMatching(this.prisma, bpCodeId, keyword, 'products'),

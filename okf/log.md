@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-24
+* **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Products and product lists](/api/products.md) · [Prices](/api/prices.md) — 기초정보 변경 이력(개발자 추적용, 화면 · 조회 API 없음, 보존 5년): `20261224131121_team1_base_info_histories` 가 `product_change_histories` · `price_list_histories` 와 enum 4개를 만들고 `price_change_histories` 에 `change_type` · `change_batch_id` · 그 시각 이름 칸을 더한다(`changed_by` 는 이관 줄만 비움, SQL 전용 CHECK 9개 → 146). 지금 값은 `MIGRATION` 줄로 이관. 상품 등록 · 수정 · 상태 · 적용 점포 저장, 옵션 상품 가격 반영, 가격 리스트 등록 · 기간 · 기준가격 · 삭제, 상품 리스트 삭제가 바뀐 칸마다 한 줄씩 기록하고 한 저장은 같은 묶음. `GET /prices/histories` 는 이관 줄과 상품 등록의 첫 표준가격 줄을 빼 응답이 그대로다. 1팀 모델 58 → 60(CLAUDE.md 도). openapi 변경 없음.
+* **Update**: 같은 작업의 코드 리뷰 반영 — 상품 등록의 사용 여부를 사건 줄이 아니라 `is_active` 칸 줄로(이관 줄과 같은 모양), 상태 · 적용 점포 저장은 상품 칸만 비교(옵션 상품 잠금 없이 그사이 반영된 옵션 가격을 그 관리자 변경으로 기록하지 않게), 이미 지운 가격 리스트에는 기준가격 비움 줄을 기록하지 않음, 옵션 상품 가격 반영 줄은 `optionProductPriceRow` 하나로. [Products and product lists](/api/products.md) · [Prices](/api/prices.md) 보강.
+
 ## 2026-12-23
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 홈 목록 · 카드(`GET /pickup/stores` · `/pickup/stores/cards`)와 주소 검색 · 좌표(`/pickup/addresses`, 같은 IP 경로마다 분당 30건, `JUSO_API_KEY` · `KAKAO_REST_API_KEY` 는 `.env.example` 에 이름만). 영업중 · 주문수 · 찜 수를 점포 묶음으로 읽는 곳을 하나씩(`openStoreIds` · `countsOf`)으로 모음. 분류를 쓰지 않는 상품 리스트의 순서가 명세(SMN-03 상품 등록순)와 같다고 고침. openapi 갱신, 마이그레이션 없음.
 * **Creation**: [Pickup store screens](/api/pickup-stores.md) — 첫 `/pickup` 경로 네 개(점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세), 운영 스위치 `PICKUP_API_ENABLED`, 점포 찜 표(`20261223150000_team3_pickup_store_favorites`). [Pickup order creation](/api/pickup-orders.md) 은 카탈로그가 판매가 · 기본 선택을 더 주고 구독을 임시 함수로 보는 것만 반영 — 주문 금액은 그대로. [Naming conventions](/conventions/naming.md) 에 `/pickup` 경로 규칙. openapi 갱신.

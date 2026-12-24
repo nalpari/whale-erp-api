@@ -28,6 +28,7 @@ import type {
   ProductPageResponseDto,
   UpdateProductResponseDto,
 } from './dto/product.response.dto';
+import { recordPriceChanges } from '../prices/price-history';
 import { IMAGE_SELECT, ProductImagesService } from './product-images.service';
 import {
   categoriesOf,
@@ -44,6 +45,12 @@ import {
   tabCounts,
   USED_CATEGORY,
 } from './product-parts';
+import {
+  changeMeta,
+  productOnly,
+  recordProductChanges,
+  snapshotProduct,
+} from './product-history';
 import { assertComposition } from './product-rules';
 import {
   assertNotInSet,
@@ -463,6 +470,26 @@ export class ProductsService {
         data: { productListId, productId, createdBy: callerId },
       });
       await saveParts({ tx, bpCodeId, productId, by: callerId }, dto);
+      const meta = changeMeta(callerId);
+      await recordProductChanges(
+        tx,
+        null,
+        await snapshotProduct(tx, productId),
+        meta,
+      );
+      await recordPriceChanges(
+        tx,
+        'CREATE',
+        [
+          {
+            productId,
+            priceListId: null,
+            beforeAmount: null,
+            afterAmount: dto.standardPriceAmount,
+          },
+        ],
+        meta,
+      );
       return product;
     });
   }
@@ -480,21 +507,36 @@ export class ProductsService {
       const before = await findProduct(tx, bpCodeId, productId, dto.updatedAt);
       if (before.productType === 'SINGLE' && dto.productType === 'SET')
         await assertNotInSet(tx, productId, '세트 상품으로 바꿀 수 있습니다');
+      const meta = changeMeta(callerId);
+      const snapshot = await snapshotProduct(tx, productId);
       await saveParts({ tx, bpCodeId, productId, by: callerId }, dto);
       if (before.standardPriceAmount !== dto.standardPriceAmount)
-        await tx.priceChangeHistory.create({
-          data: {
-            productId,
-            beforeAmount: before.standardPriceAmount,
-            afterAmount: dto.standardPriceAmount,
-            changedBy: callerId,
-          },
-        });
-      return tx.product.update({
+        await recordPriceChanges(
+          tx,
+          'UPDATE',
+          [
+            {
+              productId,
+              priceListId: null,
+              beforeAmount: before.standardPriceAmount,
+              afterAmount: dto.standardPriceAmount,
+            },
+          ],
+          meta,
+          new Map([[productId, dto.name]]),
+        );
+      const saved = await tx.product.update({
         where: { productId },
         data: { ...fieldsOf(dto), updatedBy: callerId },
         select: { updatedAt: true },
       });
+      await recordProductChanges(
+        tx,
+        snapshot,
+        await snapshotProduct(tx, productId),
+        meta,
+      );
+      return saved;
     });
   }
 
@@ -514,7 +556,8 @@ export class ProductsService {
         productId,
         updatedAt,
       );
-      return tx.product.update({
+      const snapshot = await snapshotProduct(tx, productId);
+      const saved = await tx.product.update({
         where: { productId },
         data: {
           isActive,
@@ -524,6 +567,13 @@ export class ProductsService {
         },
         select: { updatedAt: true },
       });
+      await recordProductChanges(
+        tx,
+        snapshot,
+        productOnly(snapshot, await snapshotProduct(tx, productId)),
+        changeMeta(callerId),
+      );
+      return saved;
     });
   }
 
@@ -537,16 +587,24 @@ export class ProductsService {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       await findProduct(tx, bpCodeId, productId, dto.updatedAt);
+      const snapshot = await snapshotProduct(tx, productId);
       await saveStores({ tx, bpCodeId, productId, by: callerId }, dto);
-      return tx.product.update({
+      const saved = await tx.product.update({
         where: { productId },
         data: { isAllStores: dto.isAllStores, updatedBy: callerId },
         select: { updatedAt: true },
       });
+      await recordProductChanges(
+        tx,
+        snapshot,
+        productOnly(snapshot, await snapshotProduct(tx, productId)),
+        changeMeta(callerId),
+      );
+      return saved;
     });
   }
 
-  /** 한 번도 활성화하지 않은 상품만 — 가리키는 행을 바깥부터 모두 지운다(가격 변경 이력 포함, 2026-12-16 사용자 결정). */
+  /** 한 번도 활성화하지 않은 상품만 — 가리키는 행을 바깥부터 모두 지운다(가격 변경 이력 2026-12-16 · 상품 변경 이력 2026-12-24 사용자 결정). */
   async remove(
     callerId: number,
     bp: TargetBpContext,
@@ -587,6 +645,7 @@ export class ProductsService {
         });
         await tx.priceListItem.deleteMany({ where });
         await tx.priceChangeHistory.deleteMany({ where });
+        await tx.productChangeHistory.deleteMany({ where });
         await tx.productListItem.deleteMany({ where });
         await tx.productImageFile.deleteMany({ where });
         await tx.product.delete({ where });
