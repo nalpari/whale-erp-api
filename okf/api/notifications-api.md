@@ -4,7 +4,7 @@ title: Operations notifications
 description: 운영 알림 — 업무 쪽이 부르는 공통 함수 OpsNotificationService.notify와 수신자 판정 셋, 관리자 웹 운영 알림함 API(GET /notifications · 읽음 · 모두 읽음 · 선택 삭제), 직원 근무 앱 알림함(/me/notifications)과 알림 수신 설정(/me/notification-preferences).
 tags: [notifications, admin, inbox, template, staff-app]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T03:50:43Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:08:00Z }
 sources:
   - id: ops-notification-service
     resource: ../../src/notifications/ops-notification.service.ts
@@ -142,7 +142,7 @@ await this.opsNotification.notify({
 - 직원 알림을 만드는 곳은 넷이다 — 근무스케줄 변경(`work-schedule-notice.ts`) · TO-DO 수행 임박(`todo-due-soon.service.ts`) · 근로계약서 발송 · 급여명세서 발송(#259). 뒤의 둘은 공통 함수 `noticeStaff`(`staff-notice.ts`)를 쓴다 — 템플릿 확인 · 렌더 → 직원 알림 · 받는 사람 → 수신 설정 묶음을 끄지 않았으면 앱 푸시 발송 대기. 템플릿 문제면 만들지 않고 업무는 그대로 간다. 만들었으면 앱 푸시 발송 대기까지(`'QUEUED'`) · 묶음을 꺼 알림함 줄만(`'MUTED'`)인지를, 못 만들었으면 `false` 를 돌려준다.
   - 근로계약서(PUSH_CONTRACT_SENT): `ContractDeliveryService.prepare` 가 앱으로 받는 가입한 직원일 때(저장 · 재발송 · 수정 요청 고침). 계정만 있는 번호(소속 확인 대기)와 직원이 스스로 가입하며 서명 대기로 넘어가는 경우는 만들지 않는다. `'QUEUED'` 이면 커밋 뒤 같은 변수의 근로계약서 발송 알림톡(`TALK_STAFF_CONTRACT_SENT`, WHALEERP-619)도 간다 — 묶음을 끈 직원은 알림함 줄만 있고 알림톡은 없다([Contracts API](/api/contracts-api.md)).
   - 급여명세서(PUSH_PAYSLIP_SENT · RESENT, 문구는 같다 NOTI-6): 메일이 나가 상태가 발송 완료로 옮겨진 트랜잭션에서. 퇴직한 직원도 받는다.
-- 실제 푸시 발송 · 발송 결과(#261 · #321, NOTI-4)는 아직이다.
+- 앱 푸시 토큰 등록은 `PUT /me/push-token`([Authentication](/api/auth.md), #321)이 한다. 실제 푸시 발송 · 발송 결과(#261, NOTI-4)는 아직이다.
 
 # 검증
 
