@@ -119,11 +119,17 @@ describe('직원 앱 푸시 발송 (e2e, DB)', () => {
     return { authSessionId, token };
   };
   /** 업무 저장이 만드는 것과 같은 발송 대기 줄 */
-  const queue = async (accountId: number, ageMs = 0, sentAt?: Date) => {
+  const queue = async (
+    accountId: number,
+    ageMs = 0,
+    sentAt?: Date,
+    relatedType = 'WORK_SCHEDULE',
+  ) => {
     const { notificationRecipients } = await prisma.notification.create({
       data: {
         notificationTarget: 'STAFF',
         templateCode: 'PUSH_SCHEDULE_CHANGED',
+        relatedType,
         title: '근무스케줄 변경',
         body: '10월 21일(수)',
         notificationRecipients: {
@@ -171,6 +177,20 @@ describe('직원 앱 푸시 발송 (e2e, DB)', () => {
     expect(await stateOf(deliveryId)).toEqual(SUCCEEDED);
     await push.processDue();
     expect(sent).toHaveLength(2);
+  });
+
+  it('TO-DO 알림은 1시간, 나머지는 24시간이 지나면 전하지 않게 한다', async () => {
+    const accountId = await createAccount();
+    await addDevice(accountId);
+    const todo = await queue(accountId, 0, undefined, 'TODO');
+    const others = ['WORK_SCHEDULE', 'CONTRACT', 'PAYSLIP'];
+    for (const type of others) await queue(accountId, 0, undefined, type);
+    await push.processDue();
+    const ttl = new Map(sent.map((m) => [m.path, m.ttlSeconds]));
+    expect(ttl.get(`/notifications/${todo.recipientId}`)).toBe(3600);
+    expect([...ttl.values()].sort((a, b) => a - b)).toEqual([
+      3600, 86400, 86400, 86400,
+    ]);
   });
 
   it('로그아웃 · 만료 · 탈퇴한 접속에는 보내지 않고, 보낼 기기가 없으면 줄을 삭제한다', async () => {

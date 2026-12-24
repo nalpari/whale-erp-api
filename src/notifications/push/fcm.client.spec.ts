@@ -8,6 +8,7 @@ const message = {
   body: '본문',
   path: '/notifications/7',
   tag: 'notification-7',
+  ttlSeconds: 3600,
 };
 
 describe('FcmClient', () => {
@@ -78,11 +79,16 @@ describe('FcmClient', () => {
         token: 'device',
         notification: { title: '제목', body: '본문' },
         data: { path: '/notifications/7' },
-        android: { priority: 'HIGH', notification: { tag: 'notification-7' } },
+        android: {
+          priority: 'HIGH',
+          ttl: '3600s',
+          notification: { tag: 'notification-7' },
+        },
         apns: {
           headers: {
             'apns-priority': '10',
             'apns-collapse-id': 'notification-7',
+            'apns-expiration': String(now / 1000 + 3600),
           },
           payload: { aps: { sound: 'default' } },
         },

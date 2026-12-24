@@ -9,6 +9,8 @@ export type PushMessage = {
   path: string;
   /** 같은 알림을 다시 보내면 기기에서 앞의 것을 바꾼다. 응답만 잃은 발송을 다시 해도 두 줄이 되지 않는다 */
   tag: string;
+  /** 폰이 꺼져 있거나 연결이 없을 때 Firebase · 애플이 맡아 두는 시간(초). 지나면 전하지 않는다 */
+  ttlSeconds: number;
 };
 
 export type PushResult =
@@ -61,7 +63,7 @@ export class FcmClient {
             authorization: `Bearer ${accessToken}`,
             'content-type': 'application/json',
           },
-          body: JSON.stringify({ message: toFcm(message) }),
+          body: JSON.stringify({ message: toFcm(message, this.now()) }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },
       );
@@ -143,14 +145,22 @@ class HttpStatusError extends Error {
   }
 }
 
-function toFcm({ token, title, body, path, tag }: PushMessage) {
+function toFcm(
+  { token, title, body, path, tag, ttlSeconds }: PushMessage,
+  now: number,
+) {
   return {
     token,
     notification: { title, body },
     data: { path },
-    android: { priority: 'HIGH', notification: { tag } },
+    android: { priority: 'HIGH', ttl: `${ttlSeconds}s`, notification: { tag } },
     apns: {
-      headers: { 'apns-priority': '10', 'apns-collapse-id': tag },
+      headers: {
+        'apns-priority': '10',
+        'apns-collapse-id': tag,
+        // 안드로이드의 ttl 과 달리 끝나는 시각(초)이다
+        'apns-expiration': String(Math.floor(now / 1000) + ttlSeconds),
+      },
       payload: { aps: { sound: 'default' } },
     },
   };

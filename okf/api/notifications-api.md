@@ -4,7 +4,7 @@ title: Operations notifications
 description: 운영 알림 — 업무 쪽이 부르는 공통 함수 OpsNotificationService.notify와 수신자 판정 셋, 관리자 웹 운영 알림함 API(GET /notifications · 읽음 · 모두 읽음 · 선택 삭제), 직원 근무 앱 알림함(/me/notifications)과 알림 수신 설정(/me/notification-preferences).
 tags: [notifications, admin, inbox, template, staff-app]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T08:03:00Z }
 sources:
   - id: ops-notification-service
     resource: ../../src/notifications/ops-notification.service.ts
@@ -41,11 +41,11 @@ sources:
   - id: push-send-service
     resource: ../../src/notifications/push/push-send.service.ts
     title: 직원 앱 푸시 발송 · 결과 기록 (WHALEERP-261)
-    last_modified: 2026-12-24T07:17:00Z
+    last_modified: 2026-12-24T08:03:00Z
   - id: fcm-client
     resource: ../../src/notifications/push/fcm.client.ts
     title: Firebase Cloud Messaging HTTP v1 호출
-    last_modified: 2026-12-24T07:17:00Z
+    last_modified: 2026-12-24T08:03:00Z
   - id: push-pending-index
     resource: ../../prisma/migrations/20261224161445_team3_push_pending_index/migration.sql
     title: 결과가 없는 발송 줄의 부분 인덱스
@@ -173,6 +173,8 @@ await this.opsNotification.notify({
 - **받는 기기**: 보내기 직전에 그 계정의 살아 있는 접속에서 토큰을 읽는다 — 끝난 접속 · 만료된 접속 · 탈퇴 계정은 뺀다.
 - **싣는 값**: 제목 · 본문과 `data.path` = `/notifications/<받는 사람별 행 번호>` 하나. 근무지 값은 싣지 않는다. 직원 웹이 그 번호로
   `POST /me/notifications/:id/read` 를 불러 본인 알림인지 확인하고(남의 것은 404) `target` 으로 화면을 연다.
+- **유효 시간**: 폰이 꺼져 있거나 연결이 없으면 TO-DO 수행 임박(`related_type = TODO`)은 1시간, 나머지는 24시간까지만 전한다
+  (`android.ttl` · `apns-expiration`, 2026-12-24 재영). 이미 지난 TO-DO 알림이 폰을 켠 뒤 울리지 않게 한다. 알림함 줄은 그대로다.
 - **보낼 기기가 없으면** 보낸 것이 없어 발송 대기 줄을 삭제한다. 알림함 줄은 그대로다.
 - **만든 지 10분이 지난 발송 대기 줄은 보내지 않고 삭제한다** — 앱 푸시를 켜기 전에 쌓인 줄을 정리하는 규칙(NTF-18)이고, 서버가 오래
   멈췄다 떴을 때 늦은 알림이 한꺼번에 가는 것도 막는다. Firebase 장애로 쉬는 동안 지난 줄은 `FAILED` 로 기록한다.

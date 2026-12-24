@@ -13,6 +13,9 @@ const CONCURRENCY = 10;
 const SEND_WINDOW_MS = 10 * 60_000;
 /** 잡은 서버가 꺼졌다고 보는 시간. 한 줄의 발송은 1분 안에 끝난다. */
 const STUCK_MS = 5 * 60_000;
+/** 꺼져 있던 폰에 늦게 전하지 않는 시간. TO-DO 수행 임박은 1시간 전 알림이라 그 뒤에는 이미 지난 일이다(2026-12-24 재영). */
+const TODO_TTL_SECONDS = 60 * 60;
+const TTL_SECONDS = 24 * 60 * 60;
 const MIN_PAUSE_MS = 10_000;
 const MAX_PAUSE_MS = 2 * 60_000;
 
@@ -23,7 +26,7 @@ const ROW_SELECT = {
     select: {
       accountId: true,
       createdAt: true,
-      notification: { select: { title: true, body: true } },
+      notification: { select: { relatedType: true, title: true, body: true } },
     },
   },
 } as const satisfies Prisma.NotificationDeliverySelect;
@@ -108,6 +111,11 @@ export class PushSendService {
           // 근무지 값은 싣지 않는다 — 웹이 이 번호로 본인 알림인지 확인하고 근무지를 정한다(S-IMFWJT)
           path: `/notifications/${notificationRecipientId}`,
           tag: `notification-${notificationRecipientId}`,
+          // 템플릿 코드는 운영자가 바꿀 수 있어 관련 업무로 가린다
+          ttlSeconds:
+            notification.relatedType === 'TODO'
+              ? TODO_TTL_SECONDS
+              : TTL_SECONDS,
         });
         if (result.type === 'UNREGISTERED')
           // 삭제하지 못해도 다른 기기의 결과는 기록한다. 다음 발송에서 같은 답을 받아 다시 삭제한다
