@@ -29,7 +29,12 @@ describe('OrderSettingsService', () => {
     createMany: jest.fn(),
     update: jest.fn(),
   };
-  const tx = { pickupStoreSetting: table, $queryRaw: jest.fn() };
+  const counter = { findUnique: jest.fn() };
+  const tx = {
+    pickupStoreSetting: table,
+    pickupNumberCounter: counter,
+    $queryRaw: jest.fn(),
+  };
   const prisma = {
     pickupStoreSetting: table,
     $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
@@ -41,6 +46,8 @@ describe('OrderSettingsService', () => {
     // 한국 2026-12-24 23:59:59.999
     jest.useFakeTimers({ now: new Date('2026-12-24T14:59:59.999Z') });
     table.update.mockImplementation(({ data }: { data: object }) => row(data));
+    // 기본은 오늘 픽업번호가 이미 나간 점포다.
+    counter.findUnique.mockResolvedValue({ storeId: 7 });
     const module = await Test.createTestingModule({
       providers: [
         OrderSettingsService,
@@ -112,9 +119,63 @@ describe('OrderSettingsService', () => {
       table.findUniqueOrThrow.mock.invocationCallOrder[0],
     );
     expect(written()).toEqual({ autoCancelMinutes: 20 });
+    expect(counter.findUnique).not.toHaveBeenCalled();
   });
 
-  it('새 번호대는 내일(한국 날짜)부터 — 오늘 값은 그대로다', async () => {
+  it('오늘 번호가 나가기 전이면 오늘 날짜로 적어 바로 쓴다 — 어제 번호대는 그대로다', async () => {
+    current(reserved('2026-12-25'));
+    counter.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.patch(7, { pickupNumberRange: { start: 500, end: 599 } }),
+    ).resolves.toMatchObject({
+      pickupNumberRange: { start: 500, end: 599 },
+      nextPickupNumberRange: null,
+    });
+    expect(written()).toEqual({
+      pickupNumberStart: 900,
+      pickupNumberEnd: 999,
+      nextPickupNumberStart: 500,
+      nextPickupNumberEnd: 599,
+      nextPickupNumberDate: day('2026-12-24'),
+    });
+  });
+
+  it('지난 예약이 있고 오늘 번호가 안 나갔으면 예약을 현재 값으로 옮기고 오늘부터 새 값이다', async () => {
+    current(reserved('2026-12-23'));
+    counter.findUnique.mockResolvedValue(null);
+
+    await service.patch(7, { pickupNumberRange: { start: 500, end: 599 } });
+
+    expect(written()).toEqual({
+      pickupNumberStart: 100,
+      pickupNumberEnd: 299,
+      nextPickupNumberStart: 500,
+      nextPickupNumberEnd: 599,
+      nextPickupNumberDate: day('2026-12-24'),
+    });
+  });
+
+  it('어제 카운터만 있으면 바로 쓴다 — 오늘 영업일의 행만 본다', async () => {
+    current();
+    counter.findUnique.mockResolvedValue(null);
+
+    await service.patch(7, { pickupNumberRange: { start: 100, end: 299 } });
+
+    expect(counter.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          storeId_businessDate: {
+            storeId: 7,
+            businessDate: day('2026-12-24'),
+          },
+        },
+      }),
+    );
+    expect(written().nextPickupNumberDate).toEqual(day('2026-12-24'));
+  });
+
+  it('번호가 나간 뒤의 새 번호대는 내일(한국 날짜)부터 — 오늘 값은 그대로다', async () => {
     current();
 
     await expect(
@@ -123,6 +184,9 @@ describe('OrderSettingsService', () => {
       pickupNumberRange: { start: 900, end: 999 },
       nextPickupNumberRange: { start: 100, end: 299, startsOn: '2026-12-25' },
     });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      counter.findUnique.mock.invocationCallOrder[0],
+    );
     expect(written()).toEqual({
       pickupNumberStart: 900,
       pickupNumberEnd: 999,
@@ -130,7 +194,7 @@ describe('OrderSettingsService', () => {
     });
   });
 
-  it('한국 0시에 저장하면 그 다음 날부터다', async () => {
+  it('번호가 나간 뒤 한국 0시에 저장하면 그 다음 날부터다', async () => {
     jest.setSystemTime(new Date('2026-12-24T15:00:00.000Z'));
     current();
 
@@ -139,7 +203,7 @@ describe('OrderSettingsService', () => {
     expect(written().nextPickupNumberDate).toEqual(day('2026-12-26'));
   });
 
-  it('잠금을 기다리다 한국 0시를 넘기면 새 날짜의 다음 날부터다', async () => {
+  it('번호가 나간 뒤 잠금을 기다리다 한국 0시를 넘기면 새 날짜의 다음 날부터다', async () => {
     current();
     tx.$queryRaw.mockImplementationOnce(() => {
       jest.setSystemTime(new Date('2026-12-24T15:00:00.000Z'));
