@@ -10,6 +10,7 @@
 * **Creation**: [POS authentication](/api/pos-auth.md) — 매장 프로그램 웨일ERP 계정 로그인 · 재발급 · 로그아웃, 토큰 종류 `store`(`POS_JWT_SECRET`), `pos_sessions` · `pos_devices` · `pos_login_attempts`(`20261223161555_team3_pos_sessions`) (WHALEERP-830). [Admin authentication](/api/admin-auth.md) 의 판정을 `verifyCredentials` · `confirmUnderLock` 으로 떼어 냄(동작 변경 없음), [Authentication](/api/auth.md) 가드에 `store` 분기.
 * **Update**: [POS authentication](/api/pos-auth.md) — 폐점 점포 ERP 로그인 403, `revoke_reason` 에 계정 사용 불가 · 관리 점포 제외 추가, `POS_JWT_SECRET` = `JWT_SECRET` 이면 기동 거부, 재발급의 강제 변경 확인, 회원 탈퇴 때 ERP 접속 종료.
 * **Update**: [POS authentication](/api/pos-auth.md) · [Admin authentication](/api/admin-auth.md) — 관리자 비밀번호 본인 변경 · 강제 변경 · 초기화 때 그 계정의 ERP POS 접속만 바로 종료, 관리자 웹 접속은 유지(매장 PC 에 남은 접속 차단).
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 홈 목록 · 카드(`GET /pickup/stores` · `/pickup/stores/cards`)와 주소 검색 · 좌표(`/pickup/addresses`, 같은 IP 경로마다 분당 30건, `JUSO_API_KEY` · `KAKAO_REST_API_KEY` 는 `.env.example` 에 이름만). 영업중 · 주문수 · 찜 수를 점포 묶음으로 읽는 곳을 하나씩(`openStoreIds` · `countsOf`)으로 모음. 분류를 쓰지 않는 상품 리스트의 순서가 명세(SMN-03 상품 등록순)와 같다고 고침. openapi 갱신, 마이그레이션 없음.
 * **Creation**: [Pickup store screens](/api/pickup-stores.md) — 첫 `/pickup` 경로 네 개(점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세), 운영 스위치 `PICKUP_API_ENABLED`, 점포 찜 표(`20261223150000_team3_pickup_store_favorites`). [Pickup order creation](/api/pickup-orders.md) 은 카탈로그가 판매가 · 기본 선택을 더 주고 구독을 임시 함수로 보는 것만 반영 — 주문 금액은 그대로. [Naming conventions](/conventions/naming.md) 에 `/pickup` 경로 규칙. openapi 갱신.
 
 ## 2026-12-22

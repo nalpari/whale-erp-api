@@ -8,6 +8,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageModule } from '../storage/storage.module';
+import { AddressSearchService } from './addresses/address-search';
+import { AddressesController } from './addresses/addresses.controller';
 import { StoreCatalogService } from './catalog/store-catalog.service';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
@@ -26,10 +28,11 @@ import { StoresService } from './stores/stores.service';
 // 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
 @Module({
   imports: [StorageModule],
-  controllers: [StoresController],
+  controllers: [StoresController, AddressesController],
   providers: [
     StoreCatalogService,
     StoresService,
+    AddressSearchService,
     OrdersService,
     {
       provide: InicisClient,
