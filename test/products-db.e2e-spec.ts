@@ -1813,6 +1813,34 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         ]);
       });
 
+      it('상품 리스트 — 오늘(한국 날짜) 끝나는 기간 줄이 있는 점포도 판매 중이라 뺄 수 없다', async () => {
+        const id = await addList('오늘까지 판매 리스트');
+        const storeId = await addStore('오늘까지 판매');
+        await putStores(id, 200, [storeId]);
+        // 서버는 요청 때 날짜로 본다 — 한국 자정 10초 안이면 자정을 넘긴 뒤에 준비해 준비와 요청이 같은 날이 되게 한다
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const toMidnight =
+          DAY_MS - ((Date.now() + 9 * 60 * 60 * 1000) % DAY_MS);
+        if (toMidnight < 10_000)
+          await new Promise((resolve) => setTimeout(resolve, toMidnight + 500));
+        const today = new Date(Date.now() + 9 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+        await prisma.productListSchedule.create({
+          data: {
+            storeId,
+            productListId: id,
+            listRole: 'PERIOD',
+            startDate: new Date('2020-01-01'),
+            endDate: new Date(today),
+            createdBy: by,
+          },
+        });
+        expect(conflict(await putStores(id, 409, []))).toMatchObject(
+          inUse([storeId]),
+        );
+      });
+
       it('상품 리스트 — 비활성 · 삭제는 적용한 영업 점포가 있으면 409, 폐점하면 풀린다', async () => {
         const id = await addList('쓰는 상품 리스트');
         const path = `/products/lists/${id}`;
