@@ -7,6 +7,9 @@ import type {
 /** 매장 프로그램의 마지막 연결 신호가 이보다 오래되면 주문 · 결제를 막는다 (ORD-07). */
 const HEARTBEAT_MS = 30_000;
 const MAX_PICKUP_MINUTES = 60;
+/** 장바구니 최대 줄 수 · 한 줄 최대 수량 — 모든 점포에 같다 (S-MDCART). */
+export const MAX_CART_LINES = 20;
+export const MAX_LINE_QUANTITY = 20;
 
 export type OrderLine = {
   productId: number;
@@ -57,7 +60,7 @@ function addedAmountOf(option: CatalogOption, quantity: number): number {
 
 /** 장바구니 한 줄을 지금 메뉴 값으로 다시 본다. 금액을 셈할 수 없는 줄은 priced 가 null 이다. */
 export function checkLine(
-  line: OrderLine,
+  line: Omit<OrderLine, 'shownLineAmount'> & { shownLineAmount?: number },
   product: CatalogProduct | undefined,
 ): { issues: LineIssue[]; priced: PricedLine | null } {
   if (!product) return { issues: ['PRODUCT_REMOVED'], priced: null };
@@ -105,7 +108,9 @@ export function checkLine(
   }));
   const optionsAmount = options.reduce((sum, o) => sum + o.addedAmount, 0);
   const lineAmount = (product.priceAmount + optionsAmount) * line.quantity;
-  if (lineAmount !== line.shownLineAmount) issues.push('PRICE_CHANGED');
+  // 보인 금액을 주지 않으면(장바구니 보기) 가격 바뀜은 보지 않는다
+  if (line.shownLineAmount !== undefined && lineAmount !== line.shownLineAmount)
+    issues.push('PRICE_CHANGED');
   return {
     issues,
     priced: {

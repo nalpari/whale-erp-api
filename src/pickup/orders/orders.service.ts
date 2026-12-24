@@ -19,6 +19,7 @@ import {
   checkLine,
   isPickupMinutesAllowed,
   isTakingOrders,
+  MAX_CART_LINES,
   orderNumberOf,
   pickupNumberRangeOf,
   type OrderLine,
@@ -26,8 +27,6 @@ import {
   nextUpdatedAt,
 } from './order-rules';
 
-/** 장바구니 최대 줄 수 (S-MDCART). */
-const MAX_LINES = 20;
 const DEFAULT_MIN_PICKUP_MINUTES = 5;
 /** 이니시스 결제창의 최소 결제 금액(원). */
 const MIN_PAYMENT_AMOUNT = 1000;
@@ -353,7 +352,7 @@ export class OrdersService {
       issues.push('STORE_NOT_ACCEPTING');
     if (!isPickupMinutesAllowed(request.pickupMinutes, minPickupMinutes))
       issues.push('PICKUP_MINUTES_UNAVAILABLE');
-    if (request.lines.length > MAX_LINES) issues.push('CART_FULL');
+    if (request.lines.length > MAX_CART_LINES) issues.push('CART_FULL');
     if (paymentAmount === 0) issues.push('ZERO_AMOUNT');
     else if (paymentAmount !== null && paymentAmount < MIN_PAYMENT_AMOUNT)
       issues.push('BELOW_MINIMUM_AMOUNT');

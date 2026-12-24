@@ -57,7 +57,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Attendance](/api/attendance.md) - 직원 근무 앱 출퇴근(WHALEERP-207): GET /me/attendance · POST check-in · check-out(고른 근무지, 반경 100m 고정, 계정 행 잠금, 좌표 없이 확인 필요 사유만, 열린 출근은 계정에 하나, 계약 기간 밖 출근 422), 확인 필요 사유(반경 밖 출근 · 반경 밖 퇴근 · 위치 조작 감지, 위치 오차 초과는 안 씀), 3년 보존 뒤 파기 배치 attendance-purge(수신 시각 기준, 짝 출근 · 확인자료 연결을 비우고 보정 이력과 함께 지움).
 * [Pickup store screens](/api/pickup-stores.md) - 픽업오더 고객 앱의 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 API(/pickup/stores, 로그인 없음), 영업중 1분 기준, 운영에서 /pickup 을 막는 PICKUP_API_ENABLED, 찜 표.
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
-* [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니 표, 결제 승인과 같은 트랜잭션에서 비우기, 마지막으로 바꾼 때부터 7일 보관(pickup-cart-purge). 담기 · 고치기와 경로는 아직 없다.
+* [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니, 담기 · 합치기(20개 · 20줄 · 한 점포) · 고치기, 열 때 되돌아오지 않는 변경만 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인과 같은 트랜잭션에서 비우기, 7일 보관(pickup-cart-purge). 경로는 아직 없다.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
 

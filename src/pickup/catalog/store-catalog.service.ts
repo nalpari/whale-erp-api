@@ -577,6 +577,31 @@ export class StoreCatalogService {
     return this.productsOf(store, schedule, productIds, today);
   }
 
+  /**
+   * 운영 중인 옵션 → 그 옵션의 상품. 옵션 · 옵션 묶음 · 옵션 상품이 활성이고 지워지지 않은 것만 있다.
+   * 점포의 판매 중지 · 품절은 보지 않는다 — 장바구니를 열 때 되돌아오지 않는 변경만 정리하는 데 쓴다 (F-CRTEDT).
+   */
+  async findOperatingOptions(
+    productOptionIds: number[],
+  ): Promise<Map<number, number>> {
+    const options = await this.prisma.productOption.findMany({
+      where: {
+        productOptionId: { in: productOptionIds },
+        isActive: true,
+        optionProduct: { isActive: true, isDeleted: false },
+        // 연결 상품별 묶음은 픽업오더에서 쓰지 않는다 (MNU-06)
+        productOptionSet: { isActive: true, productComponentId: null },
+      },
+      select: {
+        productOptionId: true,
+        productOptionSet: { select: { productId: true } },
+      },
+    });
+    return new Map(
+      options.map((o) => [o.productOptionId, o.productOptionSet.productId]),
+    );
+  }
+
   /** 노출 조건에 맞는 메뉴만, 목록 · 상세에 더 보일 값과 함께. */
   private async menusOf(
     store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
