@@ -74,6 +74,10 @@ export class CustomerProfileService {
       marketingPush: row.marketingPushAgreed === true,
       marketingSms: row.marketingSmsAgreed === true,
       location: row.locationAgreed === true,
+      locationChangedAt: row.locationChangedAt,
+      locationTermsVersion: row.locationAgreed
+        ? await this.terms.agreedVersion(customerId, 'PICKUP_LOCATION')
+        : null,
     };
   }
 

@@ -42,6 +42,19 @@ export class CustomerTermsService {
     });
   }
 
+  /** 가장 최근에 동의한 버전. 동의한 적이 없으면 null 이다. */
+  async agreedVersion(
+    customerId: number,
+    type: PickupTermsType,
+  ): Promise<string | null> {
+    const latest = await this.prisma.customerTermsAgreement.findFirst({
+      where: { customerId, termsVersion: { termsTypeCode: type } },
+      orderBy: [{ agreedAt: 'desc' }, { customerTermsAgreementId: 'desc' }],
+      select: { termsVersion: { select: { version: true } } },
+    });
+    return latest?.termsVersion.version ?? null;
+  }
+
   /** 화면에 보인 버전이 지금 버전이면 동의를 저장한다. 다르면 다시 동의를 받아야 한다(MBR-47). */
   async agree(
     tx: Prisma.TransactionClient,
