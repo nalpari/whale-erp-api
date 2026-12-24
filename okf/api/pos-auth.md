@@ -4,7 +4,7 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃 (/pickup/pos/auth/*), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T00:30:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T01:05:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
@@ -47,7 +47,7 @@ sources:
 
 | Route | Public | Does |
 |---|---|---|
-| `POST /pickup/pos/auth/erp-login` | yes | `{ loginId, password, storeCode, deviceUid, deviceName? }` → 200 접속 |
+| `POST /pickup/pos/auth/erp-login` | yes | `{ loginId, password, storeCode, deviceUid, deviceName? }`(`deviceName` 은 `null` 가능) → 200 접속 |
 | `POST /pickup/pos/auth/refresh` | yes | `{ refreshToken }` → 새 접근 토큰. `refreshToken` 은 `null`(회전 없음) |
 | `POST /pickup/pos/auth/logout` | `@UserTypes('store')` | 204, 이 접속만 종료 |
 
@@ -98,7 +98,7 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 # 관리자 계정이 바뀔 때
 
 **비밀번호가 바뀌면 관리자 웹 접속은 유지하고 POS 의 ERP 접속만 끊는다**(2026-12-23 사용자, S-PTWREE 는 그대로). 까닭은
-매장 PC 에 남은 접속을 막는 것이다 — 켜 둔 PC 는 재발급이 이어져, 끊지 않으면 옛 비밀번호로 받은 접속이 계속 산다.
+매장 PC 에서 종료되지 않은 접속을 막는 것이다 — 켜 둔 PC 는 재발급이 이어져, 끊지 않으면 옛 비밀번호로 받은 접속이 계속 산다.
 
 | 관리자 웹의 일 | 관리자 웹 접속 | 매장 프로그램 ERP 접속 |
 |---|---|---|

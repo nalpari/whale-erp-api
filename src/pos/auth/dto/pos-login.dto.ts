@@ -39,5 +39,5 @@ export class PosErpLoginDto {
   // MaxLength 는 U+FE0F 를 세지 않는다. DB CHECK(char_length)와 같게 코드 포인트로 다시 센다.
   @Matches(/^.{0,64}$/su)
   @Matches(NO_NUL)
-  deviceName?: string;
+  deviceName?: string | null;
 }

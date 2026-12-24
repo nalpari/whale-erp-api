@@ -51747,6 +51747,7 @@
           },
           "deviceName": {
             "type": "string",
+            "nullable": true,
             "description": "Windows 컴퓨터 이름.",
             "maxLength": 64,
             "pattern": "^.{0,64}$"

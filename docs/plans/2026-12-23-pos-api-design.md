@@ -183,10 +183,10 @@ class PosStoreLoginDto {
   storeCode: string;   // 대문자 · 앞뒤 공백 정리 뒤 ^ST[0-9]{6}$ 아니면 틀림과 같은 401(형식으로 존재를 가르지 않는다)
   password: string;    // 1~20자
   deviceUid: string;   // UUID — PC 식별값(처음 실행 때 만들어 저장)
-  deviceName?: string; // Windows 컴퓨터 이름, 0~64자, 없으면 빈 값
+  deviceName?: string | null; // Windows 컴퓨터 이름, 0~64자, 없으면 빈 값
 }
 class PosErpLoginDto {
-  loginId: string; password: string; storeCode: string; deviceUid: string; deviceName?: string;
+  loginId: string; password: string; storeCode: string; deviceUid: string; deviceName?: string | null;
 }
 class PosSessionResponseDto {
   accountKind: 'STORE' | 'ERP';
@@ -450,7 +450,7 @@ class ChangeSoldOutModeDto extends SoldOutTarget { mode: 'SOLD_OUT' | 'HIDDEN' }
 | 삭제 | `is_sold_out = false`, `PICK_UP_ORDER` 판매 여부 행 삭제 |
 
 - 쓰기는 raw `INSERT … ON CONFLICT (store_id, product_id, product_option_id)` — 고유 제약이 SQL 에만 있어 Prisma `upsert` 를 쓸 수 없다
-  (`okf/domain/team1-physical-schema.md`). 옵션 줄은 `productOptionId: null` 을 반드시 적는다(`undefined` 면 모든 옵션 줄이 바뀐다).
+  (`okf/domain/team1-physical-schema.md`). 옵션 줄은 `productOptionId` 를 명시적으로 `null` 로 설정한다(`undefined` 면 모든 옵션 줄이 변경된다).
 - `updated_by` 는 「협의 필요」 J. 품절 · 숨김은 웨일ERP 와 같은 데이터라 고객 앱 · 결제 전 확인(`order-rules.ts`)이 그대로 따른다.
 - 메뉴 목록은 `StoreCatalogService.listStoreMenu(store, now)` — 지금 `findProducts` 의 노출 조건(상품 리스트 · 매핑 · 카테고리 · 사용 여부)을
   상품 id 목록 없이 돈다. 숨김 상품도 목록에 포함한다(숨김을 풀 수 있어야 해서) — 노출 조건에서 판매 여부 하나만 빼고 본다.
