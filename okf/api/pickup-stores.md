@@ -4,12 +4,12 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 임시 고객 가드). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T08:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:30:00Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
-    title: StoresController — /pickup/stores 경로
-    last_modified: 2026-12-24T02:09:55Z
+    title: PickupStoresController — /pickup/stores 경로
+    last_modified: 2026-12-24T09:30:00Z
   - id: stores-service
     resource: ../../src/pickup/stores/stores.service.ts
     title: StoresService — 영업중 · 찜 수 · 주문수 · 이미지 주소 · 검색
@@ -131,7 +131,7 @@ sources:
 - **100개 제한은 보이는 찜만 센다.** 넣기는 고객마다 `pg_advisory_xact_lock` 으로 잠근 트랜잭션에서 이미 있는지 먼저 보고(있으면 개수와 상관없이 204), 그다음 점포 노출과 개수를 같은 연결로 한 번에 읽는다.
   숨긴 찜이 다시 보여 100개를 넘으면 그대로 두고 새로 넣기만 막는다.[^favorites-service]
 
-[^stores-controller]: StoresController
+[^stores-controller]: PickupStoresController
 [^stores-service]: StoresService
 [^store-open]: isOpenForBusiness
 [^store-catalog]: StoreCatalogService

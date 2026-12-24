@@ -34,6 +34,7 @@ import {
   SaveStoreProductSettingsDto,
   StoreCategoriesQueryDto,
   StoreProductRowsQueryDto,
+  StoreScheduleHistoriesQueryDto,
 } from './dto/store-product.dto';
 import {
   CopyStoreApplyResponseDto,
@@ -42,6 +43,7 @@ import {
   StoreCategoriesResponseDto,
   StoreProductRowsResponseDto,
   StoreProductStoresResponseDto,
+  StoreScheduleHistoriesResponseDto,
 } from './dto/store-product.response.dto';
 import {
   STORE_NOT_FOUND,
@@ -91,6 +93,23 @@ export class StoreProductsController {
     @Param('storeId') rawId: string,
   ): Promise<StoreApplyResponseDto> {
     return this.storeProducts.apply(user.id, bp, storeIdOf(rawId));
+  }
+
+  /** 일정 변경 이력 — 바뀌거나 없어지기 전 줄, 바뀐 시각 최근순. 지금 줄은 넣지 않는다. 가맹 역할 · 폐점 점포도 볼 수 있다 */
+  @Get(':storeId/schedule-histories')
+  @MenuPermission('read')
+  scheduleHistories(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Query() query: StoreScheduleHistoriesQueryDto,
+  ): Promise<StoreScheduleHistoriesResponseDto> {
+    return this.storeProducts.scheduleHistories(
+      user.id,
+      bp,
+      storeIdOf(rawId),
+      query,
+    );
   }
 
   /** 점포 적용 저장 — 기본 · 기간 줄을 통째로 바꾼다. BP 역할만, 폐점 점포는 409. */

@@ -212,3 +212,26 @@ export class CopyStoreApplyDto {
   @ApiProperty({ type: String, nullable: true })
   updatedAt: string | null;
 }
+
+/** 일정 변경 이력 조회 — 바뀐 시각 최근순, 목록 규칙(page · pageSize) */
+export class StoreScheduleHistoriesQueryDto {
+  /** 주면 그 상품 리스트의 줄만, 빼면 전체 */
+  @IsOptional()
+  @Type(() => Number)
+  @IsId()
+  productListId?: number;
+
+  /** 1부터 */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  pageSize: number = 20;
+}

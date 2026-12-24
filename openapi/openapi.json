@@ -24337,7 +24337,7 @@
     },
     "/pickup/stores": {
       "get": {
-        "operationId": "StoresController_list",
+        "operationId": "PickupStoresController_list",
         "parameters": [],
         "responses": {
           "200": {
@@ -24353,13 +24353,13 @@
         },
         "summary": "홈 점포 목록 (픽업 API 1)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
     "/pickup/stores/cards": {
       "get": {
-        "operationId": "StoresController_cards",
+        "operationId": "PickupStoresController_cards",
         "parameters": [
           {
             "name": "ids",
@@ -24393,13 +24393,13 @@
         },
         "summary": "홈 점포 카드 (픽업 API 2)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
     "/pickup/stores/search": {
       "get": {
-        "operationId": "StoresController_search",
+        "operationId": "PickupStoresController_search",
         "parameters": [
           {
             "name": "q",
@@ -24429,13 +24429,13 @@
         },
         "summary": "점포 · 메뉴 검색 (픽업 API 3)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
     "/pickup/stores/{storeId}": {
       "get": {
-        "operationId": "StoresController_store",
+        "operationId": "PickupStoresController_store",
         "parameters": [
           {
             "name": "storeId",
@@ -24469,13 +24469,13 @@
         },
         "summary": "점포 메인 머리 (픽업 API 4)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
     "/pickup/stores/{storeId}/menus": {
       "get": {
-        "operationId": "StoresController_menus",
+        "operationId": "PickupStoresController_menus",
         "parameters": [
           {
             "name": "storeId",
@@ -24500,13 +24500,13 @@
         },
         "summary": "점포 메인 메뉴 목록 (픽업 API 5)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
     "/pickup/stores/{storeId}/info": {
       "get": {
-        "operationId": "StoresController_info",
+        "operationId": "PickupStoresController_info",
         "parameters": [
           {
             "name": "storeId",
@@ -24531,13 +24531,13 @@
         },
         "summary": "매장정보 (픽업 API 6)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
     "/pickup/stores/{storeId}/menus/{productId}": {
       "get": {
-        "operationId": "StoresController_menu",
+        "operationId": "PickupStoresController_menu",
         "parameters": [
           {
             "name": "storeId",
@@ -24570,7 +24570,7 @@
         },
         "summary": "메뉴 상세 (픽업 API 7)",
         "tags": [
-          "Stores"
+          "PickupStores"
         ]
       }
     },
@@ -25255,6 +25255,94 @@
           }
         ],
         "summary": "점포 적용 저장 — 기본 · 기간 줄을 통째로 바꾼다. BP 역할만, 폐점 점포는 409.",
+        "tags": [
+          "StoreProducts"
+        ]
+      }
+    },
+    "/store-products/{storeId}/schedule-histories": {
+      "get": {
+        "operationId": "StoreProductsController_scheduleHistories",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productListId",
+            "required": false,
+            "in": "query",
+            "description": "주면 그 상품 리스트의 줄만, 빼면 전체",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "1부터",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreScheduleHistoriesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 고를 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
+          },
+          "404": {
+            "description": "없거나 지운 점포 · 관리 범위 밖 · 본사 점포 · 다른 BP 의 점포"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "일정 변경 이력 — 바뀌거나 없어지기 전 줄, 바뀐 시각 최근순. 지금 줄은 넣지 않는다. 가맹 역할 · 폐점 점포도 볼 수 있다",
         "tags": [
           "StoreProducts"
         ]
@@ -53669,6 +53757,130 @@
           "periods",
           "baseHistories",
           "choices"
+        ]
+      },
+      "ScheduleHistoryDto": {
+        "type": "object",
+        "properties": {
+          "listRole": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductListRole"
+              }
+            ]
+          },
+          "productListScheduleHistoryId": {
+            "type": "number"
+          },
+          "changedAt": {
+            "type": "string",
+            "description": "바뀐 시각(ISO) — 이 줄이 바뀌거나 없어진 때"
+          },
+          "changedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "바꾼 관리자 이름 — 탈퇴로 지워졌으면 null"
+          },
+          "appliedAt": {
+            "type": "string",
+            "description": "이 줄을 등록한 시각(ISO)"
+          },
+          "productListId": {
+            "type": "number"
+          },
+          "productListName": {
+            "type": "string"
+          },
+          "isProductListDeleted": {
+            "type": "boolean",
+            "description": "상품 리스트가 삭제됐는가 — 화면은 이름 뒤에 「(삭제)」"
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD. 기본 줄은 비면 처음부터"
+          },
+          "endDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD. 기본 줄은 비면 계속"
+          },
+          "generalPriceListName": {
+            "type": "string",
+            "nullable": true
+          },
+          "isGeneralPriceListDeleted": {
+            "type": "boolean"
+          },
+          "promotionPriceListName": {
+            "type": "string",
+            "nullable": true
+          },
+          "isPromotionPriceListDeleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listRole",
+          "productListScheduleHistoryId",
+          "changedAt",
+          "changedByName",
+          "appliedAt",
+          "productListId",
+          "productListName",
+          "isProductListDeleted",
+          "startDate",
+          "endDate",
+          "generalPriceListName",
+          "isGeneralPriceListDeleted",
+          "promotionPriceListName",
+          "isPromotionPriceListDeleted"
+        ]
+      },
+      "ScheduleHistoryListDto": {
+        "type": "object",
+        "properties": {
+          "productListId": {
+            "type": "number"
+          },
+          "productListName": {
+            "type": "string"
+          },
+          "isProductListDeleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "productListId",
+          "productListName",
+          "isProductListDeleted"
+        ]
+      },
+      "StoreScheduleHistoriesResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "바뀐 시각 최근순, 같으면 이력 ID 큰 순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleHistoryDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "productLists": {
+            "description": "productListId 와 관계없이 그 점포 이력 전체의 상품 리스트, 이름순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleHistoryListDto"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "productLists"
         ]
       },
       "ScheduleInputDto": {

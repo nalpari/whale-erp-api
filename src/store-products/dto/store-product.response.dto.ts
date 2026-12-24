@@ -248,3 +248,43 @@ export class CopyStoreApplyResponseDto {
   /** 보낸 대상 순서 */
   results: CopyStoreResultDto[];
 }
+
+/** 일정 변경 이력 한 줄 — 바뀌거나 없어지기 전 점포 적용 줄과 그 줄을 쓴 때(PL-3 · PL-5) */
+export class ScheduleHistoryDto {
+  productListScheduleHistoryId: number;
+  /** 바뀐 시각(ISO) — 이 줄이 바뀌거나 없어진 때 */
+  changedAt: string;
+  /** 바꾼 관리자 이름 — 탈퇴로 지워졌으면 null */
+  changedByName: string | null;
+  /** 이 줄을 등록한 시각(ISO) */
+  appliedAt: string;
+  @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
+  listRole: ProductListRole;
+  productListId: number;
+  productListName: string;
+  /** 상품 리스트가 삭제됐는가 — 화면은 이름 뒤에 「(삭제)」 */
+  isProductListDeleted: boolean;
+  /** YYYY-MM-DD. 기본 줄은 비면 처음부터 */
+  startDate: string | null;
+  /** YYYY-MM-DD. 기본 줄은 비면 계속 */
+  endDate: string | null;
+  generalPriceListName: string | null;
+  isGeneralPriceListDeleted: boolean;
+  promotionPriceListName: string | null;
+  isPromotionPriceListDeleted: boolean;
+}
+
+/** 이력 팝업 「상품 리스트」 선택칸 — 그 점포 이력에 나오는 상품 리스트 */
+export class ScheduleHistoryListDto {
+  productListId: number;
+  productListName: string;
+  isProductListDeleted: boolean;
+}
+
+export class StoreScheduleHistoriesResponseDto {
+  /** 바뀐 시각 최근순, 같으면 이력 ID 큰 순 */
+  items: ScheduleHistoryDto[];
+  total: number;
+  /** productListId 와 관계없이 그 점포 이력 전체의 상품 리스트, 이름순 */
+  productLists: ScheduleHistoryListDto[];
+}

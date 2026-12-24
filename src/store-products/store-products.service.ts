@@ -22,6 +22,7 @@ import type {
   SaveStoreApplyDto,
   SaveStoreCategoriesDto,
   SaveStoreProductSettingsDto,
+  StoreScheduleHistoriesQueryDto,
 } from './dto/store-product.dto';
 import type {
   ApplyChoiceDto,
@@ -35,6 +36,7 @@ import type {
   StoreProductRowsResponseDto,
   StoreProductStoreDto,
   StoreProductStoresResponseDto,
+  StoreScheduleHistoriesResponseDto,
 } from './dto/store-product.response.dto';
 import {
   applyFromDate,
@@ -185,6 +187,77 @@ export class StoreProductsService {
         today,
       ).map(historyOf),
       choices,
+    };
+  }
+
+  /**
+   * 일정 변경 이력(PL-5) — 바뀌거나 없어지기 전 줄만, 지금 줄은 넣지 않는다. 조회 권한은 점포 적용과 같다(가맹 역할 · 폐점 점포도
+   * 볼 수 있다). productLists 는 productListId 와 관계없이 그 점포 이력 전체의 상품 리스트다.
+   */
+  async scheduleHistories(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    query: StoreScheduleHistoriesQueryDto,
+  ): Promise<StoreScheduleHistoriesResponseDto> {
+    await this.storeOf(callerId, bp, storeId);
+    const { productListId, page, pageSize } = query;
+    const where = { storeId, ...(productListId && { productListId }) };
+    const [rows, total, lists] = await this.prisma.$transaction([
+      this.prisma.productListScheduleHistory.findMany({
+        where,
+        orderBy: [
+          { createdAt: 'desc' },
+          { productListScheduleHistoryId: 'desc' },
+        ],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: HISTORY_INCLUDE,
+      }),
+      this.prisma.productListScheduleHistory.count({ where }),
+      this.prisma.productListScheduleHistory.findMany({
+        where: { storeId },
+        distinct: ['productListId'],
+        select: { productListId: true, productList: NAME },
+      }),
+    ]);
+    // created_by 의 외래키는 SQL 에만 있다 — 이름은 따로 읽는다
+    const admins = await this.prisma.adminAccount.findMany({
+      where: {
+        adminAccountId: { in: [...new Set(rows.map((r) => r.createdBy))] },
+      },
+      select: { adminAccountId: true, name: true },
+    });
+    const nameOf = new Map(admins.map((a) => [a.adminAccountId, a.name]));
+    return {
+      items: rows.map((row) => ({
+        productListScheduleHistoryId: row.productListScheduleHistoryId,
+        changedAt: row.createdAt.toISOString(),
+        changedByName: nameOf.get(row.createdBy) ?? null,
+        appliedAt: row.appliedAt.toISOString(),
+        listRole: row.listRole,
+        productListId: row.productListId,
+        productListName: row.productList.name,
+        isProductListDeleted: row.productList.isDeleted,
+        startDate: dateOnly(row.startDate),
+        endDate: dateOnly(row.endDate),
+        generalPriceListName: row.generalPriceList?.name ?? null,
+        isGeneralPriceListDeleted: row.generalPriceList?.isDeleted ?? false,
+        promotionPriceListName: row.promotionPriceList?.name ?? null,
+        isPromotionPriceListDeleted: row.promotionPriceList?.isDeleted ?? false,
+      })),
+      total,
+      productLists: lists
+        .map((l) => ({
+          productListId: l.productListId,
+          productListName: l.productList.name,
+          isProductListDeleted: l.productList.isDeleted,
+        }))
+        .sort(
+          (a, b) =>
+            a.productListName.localeCompare(b.productListName) ||
+            a.productListId - b.productListId,
+        ),
     };
   }
 

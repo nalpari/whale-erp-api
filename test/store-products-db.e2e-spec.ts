@@ -799,4 +799,75 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       }),
     ).toBe(0);
   });
+
+  it('일정 변경 이력 — 바뀐 시각 최근순 · 리스트로 거르기 · 이력에 나온 리스트 목록, 폐점 점포도 조회', async () => {
+    const store = await addStore('이력점');
+    await prisma.storeProductList.create({
+      data: { storeId: store, productListId: summer, createdBy: by },
+    });
+    const save = async (base: number, periods: object[]) =>
+      call('put', `/store-products/${store}`, {
+        base: { productListId: base },
+        periods,
+        updatedAt: (await applyOf(store)).updatedAt,
+      }).expect(200);
+    const period = {
+      productListId: summer,
+      startDate: day(5),
+      endDate: day(9),
+    };
+    await save(summer, [period]); // 표준 기본 → 이력 1
+    await save(standardId, [{ ...period, endDate: day(10) }]); // 여름 기본 · 기간 → 이력 2 · 3
+    type Res = {
+      items: {
+        listRole: string;
+        productListId: number;
+        changedAt: string;
+        changedByName: string | null;
+        endDate: string | null;
+      }[];
+      total: number;
+      productLists: { productListId: number; productListName: string }[];
+    };
+    const histories = async (query = '', token = bm) =>
+      (
+        await call(
+          'get',
+          `/store-products/${store}/schedule-histories${query}`,
+          undefined,
+          token,
+        ).expect(200)
+      ).body as Res;
+
+    const all = await histories();
+    expect(all.total).toBe(3);
+    expect(all.items[0].changedAt >= all.items[2].changedAt).toBe(true);
+    expect(all.items.at(-1)).toMatchObject({
+      listRole: 'DEFAULT',
+      productListId: standardId,
+      changedByName: '점포 상품 시험',
+    });
+    expect(all.productLists.map((l) => l.productListId).sort()).toEqual(
+      [standardId, summer].sort(),
+    );
+    // 여름만 — 기본 줄과 기간 줄, 목록은 그대로 전체
+    const onlySummer = await histories(`?productListId=${summer}`);
+    expect(onlySummer.total).toBe(2);
+    expect(onlySummer.items.every((i) => i.productListId === summer)).toBe(
+      true,
+    );
+    expect(onlySummer.productLists).toHaveLength(2);
+    // 페이지 — 1개씩, 마지막을 넘기면 빈 목록
+    const second = await histories('?page=2&pageSize=1');
+    expect([second.total, second.items.length]).toEqual([3, 1]);
+    expect((await histories('?page=9&pageSize=1')).items).toEqual([]);
+    await call(
+      'get',
+      `/store-products/${store}/schedule-histories?pageSize=201`,
+    ).expect(400);
+    // 폐점 점포도 조회된다(가맹 역할은 메뉴 권한을 받으면 GET :storeId 와 같이 조회된다 — 서비스는 역할로 막지 않는다)
+    await call('get', `/store-products/${closed}/schedule-histories`).expect(
+      200,
+    );
+  });
 });
