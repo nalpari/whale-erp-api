@@ -70,6 +70,7 @@ describe('BpMastersService', () => {
     codeItem: { findMany: jest.Mock; createMany: jest.Mock };
     productBadge: { createMany: jest.Mock };
     productList: { findFirst: jest.Mock };
+    posSession: { updateMany: jest.Mock };
     temporaryPassword: {
       create: jest.Mock;
       updateMany: jest.Mock;
@@ -236,6 +237,7 @@ describe('BpMastersService', () => {
       productList: {
         findFirst: jest.fn().mockResolvedValue({ productListId: 1 }),
       },
+      posSession: { updateMany: jest.fn() },
       temporaryPassword: {
         create: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),
         findFirst: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),
@@ -1493,6 +1495,27 @@ describe('BpMastersService', () => {
           to: 'ceo@hangang.test',
         }),
       );
+    });
+
+    it('ERP 접속 종료는 초기화와 같은 트랜잭션에서 한다', async () => {
+      const posSession = { updateMany: jest.fn() };
+      prisma.$transaction.mockImplementationOnce(
+        (fn: (tx: unknown) => unknown) => fn({ ...prisma, posSession }),
+      );
+      await service.resetPassword(CALLER, 12);
+      expect(posSession.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.posSession.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('그 계정의 매장 프로그램 ERP 접속을 끝낸다', async () => {
+      await service.resetPassword(CALLER, 12);
+      expect(prisma.posSession.updateMany).toHaveBeenCalledWith({
+        where: { adminAccountId: { in: [50] }, revokedAt: null },
+        data: {
+          revokedAt: expect.any(Date) as Date,
+          revokeReason: 'PASSWORD_CHANGED',
+        },
+      });
     });
 
     it('관리자 변경 이력에 값 없이 「비밀번호」 줄을 남긴다(BP 관리자 초기화와 같다)', async () => {

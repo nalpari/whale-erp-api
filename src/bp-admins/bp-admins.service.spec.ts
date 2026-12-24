@@ -129,6 +129,7 @@ describe('BpAdminsService', () => {
     adminStoreMapping: Record<string, jest.Mock>;
     adminChangeHistory: Record<string, jest.Mock>;
     bpCode: Record<string, jest.Mock>;
+    posSession: { updateMany: jest.Mock };
     temporaryPassword: Record<string, jest.Mock>;
   };
 
@@ -205,6 +206,7 @@ describe('BpAdminsService', () => {
           stores: [{ businessProfile: { bizTradeName: '모리커피' } }],
         }),
       },
+      posSession: { updateMany: jest.fn() },
       temporaryPassword: {
         create: jest.fn().mockResolvedValue({ temporaryPasswordId: 7 }),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -1222,6 +1224,14 @@ describe('BpAdminsService', () => {
       expect(prisma.temporaryPassword.create).toHaveBeenCalledWith(
         partial({ data: partial({ purpose: 'RESET' }) }),
       );
+      // 매장 프로그램의 웨일ERP 계정 접속은 바로 끝낸다.
+      expect(prisma.posSession.updateMany).toHaveBeenCalledWith({
+        where: { adminAccountId: { in: [2] }, revokedAt: null },
+        data: {
+          revokedAt: expect.any(Date) as Date,
+          revokeReason: 'PASSWORD_CHANGED',
+        },
+      });
       expect(mail.send).toHaveBeenCalledWith(
         partial({ templateCode: 'EMAIL_PASSWORD_RESET' }),
       );
@@ -1238,6 +1248,16 @@ describe('BpAdminsService', () => {
           data: partial({ passwordHash: '!' }),
         }),
       );
+    });
+
+    it('ERP 접속 종료는 초기화와 같은 트랜잭션에서 한다', async () => {
+      const posSession = { updateMany: jest.fn() };
+      prisma.$transaction.mockImplementationOnce(
+        (fn: (tx: unknown) => unknown) => fn({ ...prisma, posSession }),
+      );
+      await service.resetPassword(1, bp, 2);
+      expect(posSession.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.posSession.updateMany).not.toHaveBeenCalled();
     });
 
     it('메일 설정이 없으면 아무것도 쓰지 않고 503', async () => {

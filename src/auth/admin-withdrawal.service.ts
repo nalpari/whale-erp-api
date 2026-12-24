@@ -21,6 +21,7 @@ import { ADMIN_PASSWORD_MESSAGES } from './admin-password-policy';
 import type { WithdrawEligibilityResponseDto } from './dto/admin-withdrawal-eligibility.response.dto';
 import type { CreateWithdrawalDto } from './dto/admin-withdrawal.dto';
 import { verifyPassword } from './password';
+import { revokeErpPosSessions } from '../pos/session/revoke-erp-pos-sessions';
 
 const NOT_FOUND = '관리자 계정을 찾을 수 없습니다.';
 const NOT_BP_MASTER = 'BP 마스터만 탈퇴할 수 있습니다.';
@@ -229,6 +230,12 @@ export class AdminWithdrawalService {
               },
               data: { revokedAt: now },
             });
+            await revokeErpPosSessions(
+              tx,
+              [adminAccountId, ...subAdminIds],
+              'ACCOUNT_UNAVAILABLE',
+              now,
+            );
 
             await tx.bpCode.update({
               where: { bpCodeId },
