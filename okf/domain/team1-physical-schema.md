@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T02:10:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T04:30:00Z }
 sources:
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
@@ -17,7 +17,7 @@ sources:
   - id: base-info-histories-migration
     resource: ../../prisma/migrations/20261224131121_team1_base_info_histories/migration.sql
     title: 상품 · 가격 리스트 변경 이력 표 · 가격 변경 이력 칸 · 이관
-    last_modified: 2026-12-24T01:40:00Z
+    last_modified: 2026-12-24T04:30:00Z
   - id: products-api-migration
     resource: ../../prisma/migrations/20261217091151_team1_products_api/migration.sql
     title: 기초정보 채번 표 · 기존 BP 와 점포의 표준 행 · 상품 정보 관리 메뉴
@@ -320,7 +320,8 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   field row has one, values only beside a field name, the target ids match the target type, and `price_list_name` exactly when there is
   a list. Old `price_change_histories` rows become `UPDATE`, grouped into one batch per (`changed_at`, `changed_by`), with today's names.
   The current state of every product, SET, line, live list and price is copied as `MIGRATION` rows in one batch, and a `DO` block
-  refuses to finish if any is missing. `changed_by` foreign keys are SQL-only; the product and list relations are in Prisma, `RESTRICT`
+  refuses to finish if a product, SET, line, live list, 표준가격, list price or 부가서비스 price has none. Old and new api cannot
+  share the database across it (NOT NULL columns): replace the container right after `pnpm db:deploy`. `changed_by` foreign keys are SQL-only; the product and list relations are in Prisma, `RESTRICT`
   (a never-activated product's histories are deleted with it). Checked on PGlite: applies to an empty database and to one with data
   (backfill rows as expected), and the products · prices e2e pass.[^base-info-histories-migration]
 - **이용약관 관리** — `20261203144259_team1_terms_version_management` ([이용약관 관리](/api/terms-version-management.md)) —

@@ -4,7 +4,7 @@ import { type ChangeMeta, textOf } from '../products/product-history';
 
 type Tx = Prisma.TransactionClient;
 
-/** 가격 리스트 이력에 쓰는 칸 — 등록은 모두, 수정은 기간과 기준 가격 리스트만(이름만 바꾼 것은 기록하지 않는다, 2026-12-24). */
+/** 가격 리스트 이력에 쓰는 칸 — 등록은 모두, 수정은 기간과 기준 가격 리스트만(이름은 등록 뒤 바꾸는 경로가 없다 — 생겨도 이름만 바꾼 것은 기록하지 않는다, 2026-12-24). */
 export interface PriceListSnapshot {
   priceListId: number;
   name: string;

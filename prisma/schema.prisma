@@ -4401,7 +4401,6 @@ enum ProductType {
   @@map("product_type")
 }
 
-/// 과세 · 면세 · 비과세
 /// 상품 변경 이력 사건 — 이관 · 등록 · 수정 · 삭제 · 사용 · 미사용 · 옵션 상품 가격 반영
 enum ProductChangeType {
   MIGRATION
@@ -4444,6 +4443,7 @@ enum PriceChangeType {
   @@map("price_change_type")
 }
 
+/// 과세 · 면세 · 비과세
 enum ProductTaxType {
   TAXABLE
   EXEMPT
@@ -4958,8 +4958,8 @@ model PriceListItemServicePrice {
   @@map("price_list_item_service_prices")
 }
 
-/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.
-/// SQL 에만 있는 것: CHECK 5, 외래키 changed_by.
+/// 가격 변경 이력 — 표준가격 · 가격 리스트 가격이 정해지거나 바뀔 때마다 칸마다 한 행(PL-37). 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다.
+/// SQL 에만 있는 것: CHECK 7(변경자 · 가격 리스트명 포함), 외래키 changed_by.
 model PriceChangeHistory {
   /// 변경 이력 ID
   priceChangeHistoryId Int      @id @default(autoincrement()) @map("price_change_history_id")
@@ -4977,9 +4977,9 @@ model PriceChangeHistory {
   productName          String   @map("product_name")
   /// 가격 리스트명 — 그 시각 값, 표준가격이면 비움
   priceListName        String?  @map("price_list_name")
-  /// 이전 값 — 비면 빈 칸이었다
+  /// 이전 값 — 비면 빈 칸이었거나 등록 · 이관 줄
   beforeAmount         Int?     @map("before_amount")
-  /// 새 값 — 비면 빈 칸으로 바꿨다. 표준가격은 비울 수 없어 늘 있다
+  /// 새 값 — 비면 빈 칸으로 바꿨거나 삭제 줄. 표준가격은 비울 수 없어 늘 있다
   afterAmount          Int?     @map("after_amount")
   /// 변경 일시
   changedAt            DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)

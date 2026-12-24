@@ -17,7 +17,7 @@ COMMENT ON TYPE "price_list_change_type" IS '이관 · 등록 · 수정 · 삭�
 CREATE TYPE "price_change_type" AS ENUM ('MIGRATION', 'CREATE', 'UPDATE', 'DELETE');
 COMMENT ON TYPE "price_change_type" IS '이관 · 등록 · 수정 · 삭제';
 
--- 2. 상품 변경 이력 — 바뀐 칸마다 한 줄. 사용 여부 · 삭제는 값 칸 없이 사건 한 줄.
+-- 2. 상품 변경 이력 — 바뀐 칸마다 한 줄. 사용 · 미사용 전환과 삭제는 값 칸 없이 사건 한 줄(등록 · 이관의 사용 여부는 is_active 칸 줄).
 CREATE TABLE "product_change_histories" (
     "product_change_history_id" INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
     "change_batch_id" UUID NOT NULL,
@@ -51,7 +51,7 @@ CREATE INDEX "product_change_histories_change_batch_id_idx" ON "product_change_h
 COMMENT ON TABLE "product_change_histories" IS '상품 변경 이력 — 상품 기본 칸 · 옵션 SET · 옵션 줄이 바뀔 때 칸마다 한 행. 표준가격은 price_change_histories. 지우지 않는다 — 한 번도 활성화하지 않은 상품을 지울 때만 그 상품 것을 함께 지운다. 보존 5년';
 COMMENT ON COLUMN "product_change_histories"."product_change_history_id" IS '상품 변경 이력 ID';
 COMMENT ON COLUMN "product_change_histories"."change_batch_id" IS '저장 묶음 — 저장 한 번에 생긴 줄(세 이력 표 공통)이 같은 값';
-COMMENT ON COLUMN "product_change_histories"."change_type" IS '사건 — 사용 · 미사용 · 삭제는 칸 이름 없이 한 줄. 이관은 사용 여부도 칸(is_active) 한 줄';
+COMMENT ON COLUMN "product_change_histories"."change_type" IS '사건 — 사용 · 미사용 전환과 삭제는 칸 이름 없이 한 줄. 등록 · 이관의 사용 여부는 칸(is_active) 한 줄';
 COMMENT ON COLUMN "product_change_histories"."product_id" IS '상품 — products FK';
 COMMENT ON COLUMN "product_change_histories"."product_code" IS '상품코드 — 그 시각 값';
 COMMENT ON COLUMN "product_change_histories"."product_name" IS '상품명 — 그 시각 값';
@@ -89,7 +89,7 @@ ALTER TABLE "price_list_histories" ADD CONSTRAINT "price_list_histories_field_na
 ALTER TABLE "price_list_histories" ADD CONSTRAINT "price_list_histories_values_with_field" CHECK ("field_name" IS NOT NULL OR ("before_value" IS NULL AND "after_value" IS NULL));
 CREATE INDEX "price_list_histories_price_list_id_changed_at_idx" ON "price_list_histories" ("price_list_id", "changed_at");
 CREATE INDEX "price_list_histories_change_batch_id_idx" ON "price_list_histories" ("change_batch_id");
-COMMENT ON TABLE "price_list_histories" IS '가격 리스트 이력 — 등록 · 적용 기간 · 기준 가격 리스트 변경은 칸마다 한 행, 삭제는 사건 한 행. 가격 금액은 price_change_histories. 이름만 바꾼 것은 기록하지 않는다. 보존 5년';
+COMMENT ON TABLE "price_list_histories" IS '가격 리스트 이력 — 등록 · 적용 기간 · 기준 가격 리스트 변경은 칸마다 한 행, 삭제는 사건 한 행. 가격 금액은 price_change_histories. 이름은 등록 뒤 바꾸는 경로가 없다 — 생겨도 이름만 바꾼 것은 기록하지 않는다. 보존 5년';
 COMMENT ON COLUMN "price_list_histories"."price_list_history_id" IS '가격 리스트 이력 ID';
 COMMENT ON COLUMN "price_list_histories"."change_batch_id" IS '저장 묶음 — 저장 한 번에 생긴 줄(세 이력 표 공통)이 같은 값';
 COMMENT ON COLUMN "price_list_histories"."change_type" IS '사건 — 삭제는 칸 이름 없이 한 줄';
@@ -204,7 +204,7 @@ SELECT b."batch_id", 'MIGRATION', p."product_id", p."name", l."price_list_id", l
 
 DROP TABLE "_base_info_migration_batch";
 
--- 6. 확인 — 이관이 누락된 상품 · 옵션 · 가격 리스트 · 가격 칸이 있으면 멈춘다
+-- 6. 확인 — 이관이 누락된 상품 · 옵션 SET · 옵션 줄 · 가격 리스트 · 표준가격 · 가격 리스트 가격 · 부가서비스 가격이 있으면 멈춘다
 DO $$
 DECLARE
   missing INTEGER;
@@ -215,12 +215,23 @@ BEGIN
   IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 상품 %건', missing; END IF;
 
   SELECT count(*) INTO missing FROM "product_options" o
-   WHERE NOT EXISTS (SELECT 1 FROM "product_change_histories" h WHERE h."product_option_id" = o."product_option_id" AND h."field_name" = 'extra_price_amount');
+   WHERE NOT EXISTS (SELECT 1 FROM "product_change_histories" h WHERE h."product_option_id" = o."product_option_id" AND h."change_type" = 'MIGRATION' AND h."field_name" = 'extra_price_amount');
   IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 옵션 줄 %건', missing; END IF;
 
+  SELECT count(*) INTO missing FROM "product_option_sets" s
+   WHERE NOT EXISTS (SELECT 1 FROM "product_change_histories" h WHERE h."product_option_set_id" = s."product_option_set_id" AND h."target_type" = 'OPTION_SET' AND h."change_type" = 'MIGRATION' AND h."field_name" = 'is_active');
+  IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 옵션 SET %건', missing; END IF;
+
   SELECT count(*) INTO missing FROM "price_lists" l
-   WHERE NOT l."is_deleted" AND NOT EXISTS (SELECT 1 FROM "price_list_histories" h WHERE h."price_list_id" = l."price_list_id" AND h."field_name" = 'name');
+   WHERE NOT l."is_deleted" AND NOT EXISTS (SELECT 1 FROM "price_list_histories" h WHERE h."price_list_id" = l."price_list_id" AND h."change_type" = 'MIGRATION' AND h."field_name" = 'name');
   IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 가격 리스트 %건', missing; END IF;
+
+  SELECT count(*) INTO missing FROM "price_list_items" i
+    JOIN "price_lists" l ON l."price_list_id" = i."price_list_id"
+   WHERE NOT l."is_deleted" AND i."base_price_amount" IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM "price_change_histories" h
+          WHERE h."change_type" = 'MIGRATION' AND h."price_list_id" = i."price_list_id" AND h."product_id" = i."product_id" AND h."service_code" IS NULL);
+  IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 가격 리스트 가격 %건', missing; END IF;
 
   SELECT count(*) INTO missing FROM "price_list_item_service_prices" sp
     JOIN "price_list_items" i ON i."price_list_item_id" = sp."price_list_item_id"

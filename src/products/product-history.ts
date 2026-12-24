@@ -5,7 +5,7 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * 기초정보 변경 이력(2026-12-24) — 화면 없이 개발자가 DB 로 추적하는 기록이다. 저장 한 번에 생긴 줄은 상품 · 가격 리스트 · 가격 이력
- * 모두 같은 change_batch_id 로 묶는다. 서비스가 저장마다 하나 만들어 넘긴다.
+ * 모두 같은 change_batch_id 로 묶는다. 저장마다 하나 만든다 — 서비스가, 또는 그 저장의 유일한 이력을 쓰는 함수가.
  */
 export interface ChangeMeta {
   batchId: string;
