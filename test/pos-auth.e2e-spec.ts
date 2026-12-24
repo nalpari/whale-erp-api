@@ -13,6 +13,7 @@ import { PLATFORM_ADMIN_MAIL } from '../src/platform-admins/platform-admin-mail'
 import { revokeErpPosSessions } from '../src/pos/session/revoke-erp-pos-sessions';
 import { PosSessionService } from '../src/pos/session/pos-session.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { countBlockedBy } from './blocked-by';
 import { createBp, deleteBps } from './hq-bp';
 
 const PASSWORD = 'Whale-admin-1';
@@ -511,15 +512,14 @@ describe('매장 프로그램 로그인 (e2e, DB)', () => {
     let response: Promise<request.Response> | undefined;
     const locked = prisma.$transaction(
       async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid`;
         await work(tx);
         // then 을 불러야 요청이 나간다.
         response = send().then((res) => res);
         for (let i = 0; i < 100; i++) {
-          const [{ waiting }] = await prisma.$queryRaw<
-            { waiting: number }[]
-          >`SELECT count(*)::int AS waiting FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-           WHERE NOT l.granted AND a.datname = current_database()`;
-          if (waiting > 0) return;
+          if ((await countBlockedBy(prisma, pid)) > 0) return;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         throw new Error('요청이 잠금에서 기다리지 않았다');

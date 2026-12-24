@@ -12,6 +12,7 @@ import { hashPassword } from '../src/auth/password';
 import { OPTIONAL_MAIL_SERVICE } from '../src/mail/mail.module';
 import type { PosSessionResponseDto } from '../src/pos/auth/dto/pos-session.response.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { countBlockedBy } from './blocked-by';
 import { createBp, deleteBps } from './hq-bp';
 
 const PASSWORD = 'Whale-admin-1';
@@ -476,17 +477,19 @@ describe('회원 탈퇴 (e2e, DB)', () => {
 
       let release!: () => void;
       const released = new Promise<void>((resolve) => (release = resolve));
-      let holding!: () => void;
-      const held = new Promise<void>((resolve) => (holding = resolve));
+      let holding!: (pid: number) => void;
+      const held = new Promise<number>((resolve) => (holding = resolve));
       const holder = prisma.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT 1 FROM stores WHERE store_id = ${s.open.storeId} FOR NO KEY UPDATE`;
-          holding();
+          const [{ pid }] = await tx.$queryRaw<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid FROM stores WHERE store_id = ${s.open.storeId} FOR NO KEY UPDATE`;
+          holding(pid);
           await released;
         },
         { timeout: 20_000 },
       );
-      await held;
+      const holderPid = await held;
 
       const responses: Promise<request.Response>[] = [];
       let warned = '';
@@ -495,9 +498,7 @@ describe('회원 탈퇴 (e2e, DB)', () => {
           responses.push(send().then((res) => res));
           let waiting = 0;
           for (let i = 0; i < 200 && waiting < responses.length; i++) {
-            [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
-            SELECT count(*)::int AS waiting FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-            WHERE NOT l.granted AND a.datname = current_database()`;
+            waiting = await countBlockedBy(prisma, holderPid);
             await new Promise((r) => setTimeout(r, 25));
           }
           expect(waiting).toBe(responses.length);
@@ -535,17 +536,19 @@ describe('회원 탈퇴 (e2e, DB)', () => {
       const { loginId, adminAccountId } = s.sub;
       let release!: () => void;
       const released = new Promise<void>((resolve) => (release = resolve));
-      let holding!: () => void;
-      const held = new Promise<void>((resolve) => (holding = resolve));
+      let holding!: (pid: number) => void;
+      const held = new Promise<number>((resolve) => (holding = resolve));
       const holder = prisma.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT 1 FROM stores WHERE store_id = ${s.open.storeId} FOR NO KEY UPDATE`;
-          holding();
+          const [{ pid }] = await tx.$queryRaw<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid FROM stores WHERE store_id = ${s.open.storeId} FOR NO KEY UPDATE`;
+          holding(pid);
           await released;
         },
         { timeout: 20_000 },
       );
-      await held;
+      const holderPid = await held;
 
       const responses: Promise<request.Response>[] = [];
       const sends = [
@@ -563,9 +566,7 @@ describe('회원 탈퇴 (e2e, DB)', () => {
           responses.push(send().then((res) => res));
           let waiting = 0;
           for (let i = 0; i < 200 && waiting < responses.length; i++) {
-            [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
-            SELECT count(*)::int AS waiting FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-             WHERE NOT l.granted AND a.datname = current_database()`;
+            waiting = await countBlockedBy(prisma, holderPid);
             await new Promise((r) => setTimeout(r, 25));
           }
           expect(waiting).toBe(responses.length);
