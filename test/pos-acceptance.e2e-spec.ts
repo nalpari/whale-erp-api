@@ -283,6 +283,25 @@ describe('매장 프로그램 연결 신호 · 주문받기 (e2e, DB)', () => {
     await expect(closedAtOf(crashed.deviceUid)).resolves.not.toBeNull();
   });
 
+  it('재로그인해 첫 신호 전인 PC 는 다른 PC 가 종료할 때 켜진 PC 로 세지 않는다', async () => {
+    const a = await pc();
+    await a.accept(true).expect(200);
+    const b = await pc();
+    await b.beat().expect(200);
+    const again = await pc(a.deviceUid);
+
+    await b.close().expect(204);
+
+    await expect(settingOf()).resolves.toMatchObject({
+      isAcceptingOrders: false,
+      lastHeartbeatAt: null,
+    });
+    await expect(again.beat()).resolves.toMatchObject({
+      status: 200,
+      body: { isAcceptingOrders: false },
+    });
+  });
+
   it('다른 PC 의 나중 접속은 이 PC 의 로그아웃을 막지 않는다', async () => {
     const a = await pc();
     await pc();
@@ -383,16 +402,26 @@ describe('매장 프로그램 연결 신호 · 주문받기 (e2e, DB)', () => {
     meanwhile: () => Promise<unknown>,
   ) {
     let response!: Promise<request.Response>;
-    await prisma.$transaction(async (tx) => {
+    const locked = prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM pickup_store_settings WHERE store_id = ${store.storeId} FOR UPDATE`;
       const [{ pid }] = await tx.$queryRaw<
         { pid: number }[]
       >`SELECT pg_backend_pid() AS pid`;
+      // then 을 불러야 요청이 나간다.
       response = send().then((res) => res);
-      while ((await countBlockedBy(prisma, pid)) === 0)
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      await meanwhile();
+      // 3초 — 트랜잭션 제한(5초)보다 먼저 까닭을 알린다.
+      for (let i = 0; i < 60; i++) {
+        if ((await countBlockedBy(prisma, pid)) > 0) return meanwhile();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error('요청이 잠금에서 기다리지 않았다');
     });
+    try {
+      await locked;
+    } finally {
+      // 실패하면 잠금은 롤백으로 풀린다. 보낸 요청이 다음 테스트로 넘어가지 않게 기다린다.
+      await Promise.allSettled([response]);
+    }
     return response;
   }
 

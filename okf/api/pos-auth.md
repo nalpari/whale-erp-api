@@ -4,7 +4,7 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃 (/pickup/pos/auth/*), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:40:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:55:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
@@ -17,7 +17,7 @@ sources:
   - id: pos-device-runs
     resource: ../../src/pos/devices/device-runs.ts
     title: 로그아웃 · 로그인의 PC 실행 처리
-    last_modified: 2026-12-24T07:40:00Z
+    last_modified: 2026-12-24T07:55:00Z
   - id: pos-jwt-service
     resource: ../../src/pos/session/pos-jwt.service.ts
     title: POS_JWT_SECRET 검사

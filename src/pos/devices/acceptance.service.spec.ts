@@ -143,6 +143,17 @@ describe('AcceptanceService — 판정 (ORD-07)', () => {
       });
     });
 
+    it('로그인만 하고 첫 신호 전인 다른 PC 는 켜져 있지 않다', async () => {
+      devices(
+        device(MINE, { lastRunUid: OLD }),
+        device(OTHER, { lastRunUid: null }),
+      );
+
+      await expect(service.heartbeat(STORE, RUN)).resolves.toMatchObject({
+        isAcceptingOrders: false,
+      });
+    });
+
     it('종료를 알린 다른 PC 는 켜져 있지 않다', async () => {
       devices(
         device(MINE, { lastRunUid: OLD }),
@@ -299,6 +310,18 @@ describe('AcceptanceService — 판정 (ORD-07)', () => {
       await service.close(STORE, RUN);
 
       expect(savedSetting().isAcceptingOrders).toBe(saved);
+    });
+
+    it('첫 신호 전인 다른 PC 만 있으면 OFF 이고 그 PC 의 신호 시각은 쓰지 않는다', async () => {
+      devices(device(MINE), device(OTHER, { lastRunUid: null }));
+
+      await service.close(STORE, RUN);
+
+      expect(savedSetting()).toEqual({
+        isAcceptingOrders: false,
+        lastHeartbeatAt: null,
+        updatedAt: SAVED_AT,
+      });
     });
 
     it('PC 행이 없으면 기록만 하고 바꾸지 않는다', async () => {

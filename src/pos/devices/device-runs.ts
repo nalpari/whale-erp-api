@@ -9,10 +9,14 @@ const logger = new Logger('PosDevices');
 /** 끝난 실행 ID 를 기억하는 수 — DB CHECK 와 같다. */
 const KEPT_ENDED_RUNS = 20;
 
+/** 실행이 있는 PC — 종료를 알리지 않았고, 로그인 뒤 첫 신호를 보냈다. 로그인은 `last_run_uid` 만 비우고 신호 시각은 둔다. */
+const isRunning = (device: PosDevice): boolean =>
+  !device.closedAt && device.lastRunUid !== null;
+
 /** 켜져 있는 PC — 종료를 알리지 않았고 1분 안(60초 포함)에 신호를 보냈다. */
 export function isOn(device: PosDevice, now: Date): boolean {
   return (
-    !device.closedAt &&
+    isRunning(device) &&
     !!device.lastHeartbeatAt &&
     now.getTime() - device.lastHeartbeatAt.getTime() <= OPEN_HEARTBEAT_MS
   );
@@ -39,7 +43,7 @@ export async function lockDevices(
 }
 
 /**
- * 이 PC 의 종료를 기록한다. 점포의 마지막 신호는 닫히지 않은 다른 PC 의 것으로 바꾸고(결제 전 30초 확인이 종료한 PC 의
+ * 이 PC 의 종료를 기록한다. 점포의 마지막 신호는 실행이 있는 다른 PC 의 것으로 바꾸고(결제 전 30초 확인이 종료한 PC 의
  * 시각으로 통과하지 않게), 켜져 있는 다른 PC 가 없으면 주문받기를 끈다. 이미 닫힌 PC 면 아무것도 바꾸지 않는다.
  */
 export async function closeDevice(
@@ -56,7 +60,7 @@ export async function closeDevice(
     data: { closedAt: now },
   });
   const beats = others.flatMap((d) =>
-    !d.closedAt && d.lastHeartbeatAt ? [d.lastHeartbeatAt.getTime()] : [],
+    isRunning(d) && d.lastHeartbeatAt ? [d.lastHeartbeatAt.getTime()] : [],
   );
   await tx.pickupStoreSetting.update({
     where: { storeId },

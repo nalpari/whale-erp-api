@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — PR #401 리뷰: 재로그인해 첫 신호 전인 PC(`last_run_uid` 없음)는 켜져 있는 PC 로 세지 않고, 종료 때 점포의 마지막 신호에서도 뺀다.
 * **Creation**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — 연결 신호 · 주문받기 · 종료 알림(WHALEERP-833). 끝난 실행의 신호 · 켜기/끄기는 409 `RUN_ENDED` 다. [POS authentication](/api/pos-auth.md) 의 로그인 · 로그아웃이 PC 의 실행을 끝내고, [POS order settings](/api/pos-order-settings.md) 의 `updated_at` 서술과 [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」를 갱신. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Products and product lists](/api/products.md) · [Categories](/api/categories.md) — 상품 리스트 비활성 · 삭제와 카테고리 리스트 미사용 · 삭제 409 의 끝 안내를 두 단계로 바꿨다(「… 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.」, 2026-12-24 사용자 결정). 판매 중인 점포는 적용 점포에서 뺄 수 없어서다. 응답 모양은 그대로이고, message 예시는 openapi 에 나가지 않아 openapi 변경 없음.
 * **Update**: [Categories](/api/categories.md) · [Prices](/api/prices.md) — 같은 작업(PR #399)이 출처 `list-in-use.ts` 를 고쳐 출처 시각만 맞췄다. 카테고리 · 가격 리스트의 동작은 그대로다.

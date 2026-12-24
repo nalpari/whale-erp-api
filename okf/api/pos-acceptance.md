@@ -4,7 +4,7 @@ title: POS acceptance and heartbeats (매장 프로그램 연결 신호 · 주�
 description: POST /pickup/pos/heartbeats · PUT /pickup/pos/accepting-orders · POST /pickup/pos/devices/current/close — 실행 ID 로 새로 켜짐 · 종료를 가려 점포의 주문받기를 저장한다.
 tags: [pos, pickup, orders]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:40:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:55:00Z }
 sources:
   - id: acceptance-service
     resource: ../../src/pos/devices/acceptance.service.ts
@@ -13,7 +13,7 @@ sources:
   - id: device-runs
     resource: ../../src/pos/devices/device-runs.ts
     title: 실행 · 종료 규칙과 PC 행 잠금
-    last_modified: 2026-12-24T07:40:00Z
+    last_modified: 2026-12-24T07:55:00Z
   - id: lock-store-setting
     resource: ../../src/pos/lock-store-setting.ts
     title: 설정 행 잠금
@@ -41,13 +41,14 @@ sources:
 
 # 규칙 (ORD-07 · S-SYACPT)
 
-- 켜져 있는 PC = 1분 안(60초 포함, 고객 화면 영업중과 같은 `OPEN_HEARTBEAT_MS`)에 신호를 보냈고 `closed_at` 이 없는 PC.
+- 켜져 있는 PC = 1분 안(60초 포함, 고객 화면 영업중과 같은 `OPEN_HEARTBEAT_MS`)에 신호를 보냈고 `closed_at` 이 없으며 `last_run_uid` 가 있는 PC. 재로그인해
+  첫 신호 전인 PC 는 세지 않는다 — 그래서 A 가 재로그인한 직후 B 가 새로 켜지면 OFF 다.
 - 신호의 실행 ID 가 그 PC 의 `last_run_uid` 와 다르면(첫 신호 포함) 새로 켠 것이다. 켜져 있는 다른 PC 가 없으면 OFF 저장.
 - 모든 PC 가 끊겨도 바꾸지 않는다. 주기 작업이 없다.
 - 켜기 · 끄기는 연결 신호로 먼저 처리한 뒤 보낸 값을 저장한다. 품절 · 밀린 주문은 확인하지 않는다.
 - 신호마다 PC 와 점포(`pickup_store_settings`)의 `last_heartbeat_at` 을 고친다. 새 실행이면 앞 실행을 `ended_run_uids`(최근
   20개)에 넣고 `closed_at` 을 비운다.
-- 종료: `closed_at` 을 기록하고 점포의 `last_heartbeat_at` 을 닫히지 않은 다른 PC 의 가장 늦은 신호로 다시 정한다(없으면
+- 종료: `closed_at` 을 기록하고 점포의 `last_heartbeat_at` 을 닫히지 않았고 `last_run_uid` 가 있는 다른 PC 의 가장 늦은 신호로 다시 정한다(없으면
   null — 결제 전 30초 확인이 바로 막힌다). 켜져 있는 다른 PC 가 없으면 OFF. 이미 닫힌 PC 면 아무것도 바꾸지 않는다.
 - 끝난 실행(`closed_at` 이 있는 같은 실행, `ended_run_uids` 의 실행)의 신호 · 켜기/끄기는 **409 `RUN_ENDED`** 「이미 종료한
   실행입니다. 새 실행 ID로 다시 보내 주세요.」이고 아무것도 저장하지 않는다(2026-12-24 사용자). 종료 알림은 그대로 204 다.
