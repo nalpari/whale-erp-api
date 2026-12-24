@@ -2,6 +2,12 @@
 
 ## 2026-12-24
 * **Creation**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — 연결 신호 · 주문받기 · 종료 알림(WHALEERP-833). 끝난 실행의 신호 · 켜기/끄기는 409 `RUN_ENDED` 다. [POS authentication](/api/pos-auth.md) 의 로그인 · 로그아웃이 PC 의 실행을 끝내고, [POS order settings](/api/pos-order-settings.md) 의 `updated_at` 서술과 [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」를 갱신. openapi 갱신, 마이그레이션 없음.
+* **Update**: [Products and product lists](/api/products.md) · [Categories](/api/categories.md) — 상품 리스트 비활성 · 삭제와 카테고리 리스트 미사용 · 삭제 409 의 끝 안내를 두 단계로 바꿨다(「… 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.」, 2026-12-24 사용자 결정). 판매 중인 점포는 적용 점포에서 뺄 수 없어서다. 응답 모양은 그대로이고, message 예시는 openapi 에 나가지 않아 openapi 변경 없음.
+* **Update**: [Categories](/api/categories.md) · [Prices](/api/prices.md) — 같은 작업(PR #399)이 출처 `list-in-use.ts` 를 고쳐 출처 시각만 맞췄다. 카테고리 · 가격 리스트의 동작은 그대로다.
+* **Update**: 같은 작업의 PR 리뷰 반영 — [Products and product lists](/api/products.md): 지운 점포는 날짜와 관계없이 노출 줄이 정리된다는 것, 비활성 · 삭제 409 의 「적용 점포를 먼저 빼 주세요」는 점포 적용 설정을 만들 때 다시 본다는 것을 적었다. 409 응답 `stores` 설명 · 잠금 주석 정정, openapi 갱신.
+* **Update**: [Products and product lists](/api/products.md) — 상품 리스트 적용 점포 저장(`PUT /products/lists/:id/stores`)에서 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)를 빼면 삭제처럼 409 `LIST_IN_USE_BY_STORES` 와 그 점포 목록(2026-12-24 사용자 결정). 노출 줄에 걸지 않았거나 끝난 기간 줄뿐인 점포 · 지운 점포는 그대로 제외된다. openapi 갱신, 마이그레이션 없음.
+* **Creation**: [Customers](/api/customers.md) — 관리자 웹 회원 정보 관리 `GET /customers` · `GET /customers/{id}`(WHALEERP-784). `20261224153000_team3_customer_view_logs` 가 열람 기록 표를 만들고 메뉴 MN000201 · MN000202(/customers)를 켠다. openapi 갱신.
+* **Update**: [Authentication](/api/auth.md) — 직원 앱 푸시 토큰 등록 `PUT /me/push-token`(WHALEERP-321). 토큰은 로그인 접속 하나에 잇고, 접속이 끝나거나 같은 기기에 다른 사람이 로그인하면 서버가 삭제한다(`20261224150253_team3_auth_session_push_token`, `auth_sessions` 두 칸 · CHECK 2 · 인덱스 2). 같은 기기에 더 나중 로그인이 있으면 앞 접속의 등록은 409. [Team 3 physical schema](/domain/team3-physical-schema.md) · [Notifications API](/api/notifications-api.md) 갱신. openapi 갱신.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 오늘(한국 날짜) 픽업번호가 나가기 전에 저장한 번호대는 바로 적용(WHALEERP-839, 2026-12-24 사용자). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Staff app versions](/api/staff-app-versions.md) — PR 전 코드리뷰 반영: 막는 화면은 [업데이트] 버튼으로 스토어를 연다는 것, 이미 막힌 앱은 읽지 못해도 막힘이 유지되어 풀려면 행을 지우지 말고 `min_version` 을 내린다는 것을 적었다.
 * **Creation**: [Staff app versions](/api/staff-app-versions.md) — 직원 앱 강제 업데이트용 버전 기준 `GET /public-staff-app-versions`(로그인 없음, `20261224133506_team3_staff_app_versions`). [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 77, enum `StaffAppPlatform` 추가. openapi 갱신.
@@ -17,6 +23,7 @@
 * **Creation**: [Pickup carts](/api/pickup-carts.md) — 회원 장바구니 표 3개(`20261224104655_team3_pickup_carts`), 결제 승인 때 `completePayment` 가 같은 트랜잭션에서 회원 장바구니를 비움, 7일 지난 장바구니를 지우는 크론 `pickup-cart-purge`. [Pickup order creation](/api/pickup-orders.md) 갱신. 3팀 모델 수 76 으로 맞춤([Team 1 physical schema](/domain/team1-physical-schema.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · CLAUDE.md).
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 주소 검색 · 좌표를 `POST /pickup/addresses/search` · `/coordinates`(본문으로 받음, 200)로 바꿈 — 검색어와 선택한 주소가 접속 기록에 남지 않게. 도로명주소 검색어 오류는 원문 대신 우리 문구(`KEYWORD_ERRORS`), 오류 코드가 글자가 아니거나 결과 목록 모양이 다르면 502. 하루 사용 상한은 미정. openapi 갱신.
 * **Update**: [POS authentication](/api/pos-auth.md) — 로그인이 두 번 교착하거나 시간을 넘기면 409 `LOGIN_BUSY`(로그인 문구). openapi 갱신.
+* **Creation**: [Pickup customers](/api/pickup-customers.md) — 고객 앱 회원 API 와 표 7개(`20261224151500_team3_pickup_customers`), 고객 앱 약관 7종. [Auth](/api/auth.md) — 전역 가드에 `customer` 토큰을 추가했다. `@UserTypes('customer')` 가 없는 경로는 고객 토큰을 403 으로 거부한다.
 
 ## 2026-12-23
 * **Update**: [POS authentication](/api/pos-auth.md) — 2차 리뷰 반영: 로그인 트랜잭션 교착 재시도(BP 마스터 탈퇴 × 하위 관리자 로그인), 같은 새 PC 동시 첫 로그인, 재발급 토큰 모양 · PC 이름 64자 검사, 400 · `code` enum 문서화, 배포 순서. [Authentication](/api/auth.md) · [BP masters](/api/bp-masters.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) · [Naming conventions](/conventions/naming.md) 의 누락 보충.

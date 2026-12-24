@@ -1363,6 +1363,48 @@
         ]
       }
     },
+    "/me/push-token": {
+      "put": {
+        "operationId": "MyPushTokenController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPushTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "등록됨"
+          },
+          "400": {
+            "description": "토큰 · 플랫폼 형식 오류"
+          },
+          "401": {
+            "description": "만료되었거나 종료된 접속"
+          },
+          "403": {
+            "description": "관리자 토큰"
+          },
+          "409": {
+            "description": "같은 기기에 나중에 로그인한 접속이 있음 — 다시 부르지 않는다"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "이 로그인(접속)에 앱 푸시 토큰을 등록한다. 로그인할 때마다, 그리고 토큰이 바뀔 때 부른다. 여러 번 불러도 된다.\n어느 접속인지는 로그인 토큰에서 읽는다. 로그아웃 · 탈퇴 · 비밀번호 재설정으로 접속이 끝나면 토큰도 삭제된다.",
+        "tags": [
+          "MyPushToken"
+        ]
+      }
+    },
     "/public-code-items": {
       "get": {
         "operationId": "CodesController_findAll",
@@ -22117,7 +22159,14 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "그 사이 다른 관리자가 고침"
+            "description": "빼려는 점포가 이 리스트로 판매하고 있음 — 기본 줄이나 끝나지 않은 기간 줄이 이 리스트다(`code: LIST_IN_USE_BY_STORES` 와 그 점포들의 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInUseConflictResponseDto"
+                }
+              }
+            }
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -22128,7 +22177,7 @@
             "bearer": []
           }
         ],
-        "summary": "적용 점포 — 전체를 보낸다. 뺀 점포는 이 리스트의 기간 노출이 지워지고 기본 리스트였으면 표준으로 돌아간다.",
+        "summary": "적용 점포 — 전체를 보낸다. 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)는 뺄 수 없다. 뺀 점포의 이 리스트 기간 노출은 지우고, 지운 점포의 기본 노출은 표준으로 되돌린다.",
         "tags": [
           "ProductLists"
         ]
@@ -25086,6 +25135,790 @@
         ]
       }
     },
+    "/pickup/auth/login": {
+      "post": {
+        "operationId": "CustomerAuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerLoginResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "LOGIN_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "LOGIN_LOCKED(연속 5회 실패, 5분) 또는 요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "고객 로그인",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/refresh": {
+      "post": {
+        "operationId": "CustomerAuthController_refresh",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccessTokenResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "고객 액세스 토큰 갱신",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/me": {
+      "get": {
+        "operationId": "CustomerAuthController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "로그인한 고객",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/logout": {
+      "post": {
+        "operationId": "CustomerAuthController_logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "이 기기 로그아웃",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/email-availability": {
+      "post": {
+        "operationId": "CustomerAuthController_emailAvailability",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerEmailDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerEmailAvailabilityResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "가입할 이메일 중복확인",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/signup": {
+      "post": {
+        "operationId": "CustomerAuthController_signUp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerSignupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerLoginResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "EMAIL_TAKEN · TERMS_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "고객 가입 — 가입하면 로그인된다",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/email-find": {
+      "post": {
+        "operationId": "CustomerAuthController_findEmail",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerEmailFindDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerEmailFindResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MEMBER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "FIND_LOCKED(연속 5회 불일치, 5분) 또는 요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "아이디(이메일) 찾기",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/password-reset-codes": {
+      "post": {
+        "operationId": "CustomerAuthController_sendResetCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerEmailDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "429": {
+            "description": "CODE_TOO_SOON(1분) · CODE_DAILY_LIMIT(10회) 또는 요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "비밀번호 찾기 인증번호 발송",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/password-reset-codes/verify": {
+      "post": {
+        "operationId": "CustomerAuthController_verifyResetCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerResetCodeVerifyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "CODE_MISMATCH · CODE_EXPIRED · CODE_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "비밀번호 찾기 인증번호 확인",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/auth/password-reset": {
+      "post": {
+        "operationId": "CustomerAuthController_resetPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerPasswordResetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerLoginResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CODE_MISMATCH · CODE_EXPIRED · CODE_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "인증번호로 비밀번호 바꾸기",
+        "tags": [
+          "CustomerAuth"
+        ]
+      }
+    },
+    "/pickup/me/password-verification": {
+      "post": {
+        "operationId": "CustomerProfileController_verifyPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerPasswordVerificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "PASSWORD_MISMATCH",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "현재 비밀번호 확인",
+        "tags": [
+          "CustomerProfile"
+        ]
+      }
+    },
+    "/pickup/me/password": {
+      "put": {
+        "operationId": "CustomerProfileController_changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerPasswordChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "PASSWORD_MISMATCH 또는 비밀번호 규칙 위반",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "비밀번호 변경",
+        "tags": [
+          "CustomerProfile"
+        ]
+      }
+    },
+    "/pickup/me/consents": {
+      "get": {
+        "operationId": "CustomerProfileController_consents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerConsentsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "마케팅 · 위치 동의 조회",
+        "tags": [
+          "CustomerProfile"
+        ]
+      },
+      "patch": {
+        "operationId": "CustomerProfileController_saveConsent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerConsentUpdateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerConsentUpdateResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TERMS_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "마케팅 · 위치 동의 변경",
+        "tags": [
+          "CustomerProfile"
+        ]
+      }
+    },
+    "/pickup/me/withdrawal": {
+      "post": {
+        "operationId": "CustomerProfileController_withdraw",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerWithdrawalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "ORDER_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "회원탈퇴",
+        "tags": [
+          "CustomerProfile"
+        ]
+      }
+    },
+    "/pickup/terms/{type}": {
+      "get": {
+        "operationId": "PickupTermsController_findOne",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "PICKUP_SERVICE",
+                "PICKUP_PRIVACY",
+                "PICKUP_THIRD_PARTY",
+                "PICKUP_POLICY",
+                "PICKUP_LOCATION",
+                "PICKUP_FINANCE",
+                "PICKUP_MARKETING"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupTermsResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "시행 중인 버전 없음"
+          }
+        },
+        "summary": "지금 시행 중인 고객 앱 약관",
+        "tags": [
+          "PickupTerms"
+        ]
+      }
+    },
+    "/customers": {
+      "get": {
+        "operationId": "CustomersController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "쪽 번호. 1부터, 최대 10,000,000 — 건너뛸 행 수가 integer 범위를 넘지 않게.",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000000,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": true,
+            "in": "query",
+            "description": "한 쪽 건수. 20 · 50 · 100, 기본 20.",
+            "schema": {
+              "default": 20,
+              "type": "number",
+              "enum": [
+                20,
+                50,
+                100
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "회원 상태. 이용중 · 탈퇴, 주지 않으면 둘 다.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "WITHDRAWN"
+              ]
+            }
+          },
+          {
+            "name": "searchType",
+            "required": false,
+            "in": "query",
+            "description": "검색 기준. 검색어와 함께 줘야 검색한다 — 하나만 주면 검색하지 않는다. 회원코드는 일치, 이름 · 이메일 · 휴대폰번호는\n포함(휴대폰번호는 숫자만 견준다). 이름 · 이메일 · 휴대폰번호는 이용중 회원에서만 찾는다(탈퇴 회원의 개인정보는 삭제됐다).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CODE",
+                "NAME",
+                "EMAIL",
+                "PHONE"
+              ]
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "검색어. 대소문자 구분 없음.",
+            "schema": {
+              "maxLength": 100,
+              "example": "kim",
+              "type": "string"
+            }
+          },
+          {
+            "name": "joinedFrom",
+            "required": false,
+            "in": "query",
+            "description": "가입일 시작(한국 날짜, 그날 포함).",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "joinedTo",
+            "required": false,
+            "in": "query",
+            "description": "가입일 끝(한국 날짜, 그날 포함).",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "검색 조건 형식"
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "목록. 가입 일시 최신순, 이름 · 이메일 · 휴대폰번호는 가린다. 탈퇴 회원은 셋 다 null.",
+        "tags": [
+          "Customers"
+        ]
+      }
+    },
+    "/customers/{id}": {
+      "get": {
+        "operationId": "CustomersController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDetailResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "메뉴 권한 없음 · 플랫폼 계정이 아님"
+          },
+          "404": {
+            "description": "없는 회원"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "상세. 가리지 않는다 — 연 관리자와 시각을 customer_view_logs 에 기록하고, 기록하지 못하면 상세도 주지 않는다.",
+        "tags": [
+          "Customers"
+        ]
+      }
+    },
     "/pickup/pos/auth/erp-login": {
       "post": {
         "operationId": "PosAuthController_erpLogin",
@@ -27233,6 +28066,37 @@
         },
         "required": [
           "verificationToken"
+        ]
+      },
+      "StaffAppPlatform": {
+        "type": "string",
+        "enum": [
+          "ANDROID",
+          "IOS"
+        ],
+        "description": "토큰을 준 앱"
+      },
+      "RegisterPushTokenDto": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "description": "토큰을 준 앱",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StaffAppPlatform"
+              }
+            ]
+          },
+          "token": {
+            "type": "string",
+            "description": "앱 브리지 `pushToken` 이 준 Firebase 기기 토큰. 값의 모양은 Firebase 가 정하므로 공백 없는 글자인지만 본다.",
+            "maxLength": 2048,
+            "pattern": "^[\\x21-\\x7e]+$"
+          }
+        },
+        "required": [
+          "platform",
+          "token"
         ]
       },
       "CodeItemsResponseDto": {
@@ -49261,7 +50125,7 @@
             "example": "LIST_IN_USE_BY_STORES"
           },
           "stores": {
-            "description": "쓰는 점포 — 이름순",
+            "description": "막은 까닭이 된 점포 — 이름순. 상품 리스트 적용 점포 저장에서는 빼려는 점포 중 판매하는 점포만",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InUseStoreDto"
@@ -53048,6 +53912,727 @@
         },
         "required": [
           "options"
+        ]
+      },
+      "CustomerLoginDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "rememberMe": {
+            "type": "boolean",
+            "description": "자동로그인. 켜면 마지막 사용 뒤 30일, 끄면 7일 유지한다(MBR-20)."
+          },
+          "deviceIdentifier": {
+            "type": "string",
+            "description": "기기를 구분하는 값. 같은 기기로 다시 로그인하면 그 기기의 이전 접속만 종료된다.",
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "description": "대소문자를 구분하지 않는다. 소문자로 저장하고 찾는다."
+          }
+        },
+        "required": [
+          "password",
+          "rememberMe",
+          "email"
+        ]
+      },
+      "CustomerResponseDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "number"
+          },
+          "customerCode": {
+            "type": "string",
+            "example": "C00000001"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "description": "숫자만. 앱이 가려서 보인다"
+          }
+        },
+        "required": [
+          "customerId",
+          "customerCode",
+          "email",
+          "name",
+          "phone"
+        ]
+      },
+      "CustomerLoginResponseDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "description": "바뀌지 않는다. 갱신할 때마다 같은 것을 쓴다"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerResponseDto"
+          },
+          "accessToken": {
+            "type": "string",
+            "description": "15분"
+          },
+          "refreshTokenExpiresAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "이때까지 갱신하지 않으면 다시 로그인해야 한다"
+          }
+        },
+        "required": [
+          "refreshToken",
+          "customer",
+          "accessToken",
+          "refreshTokenExpiresAt"
+        ]
+      },
+      "CustomerErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "앱이 문구를 가르는 값",
+            "enum": [
+              "LOGIN_FAILED",
+              "LOGIN_LOCKED",
+              "EMAIL_TAKEN",
+              "TERMS_CHANGED",
+              "MEMBER_NOT_FOUND",
+              "FIND_LOCKED",
+              "CODE_MISMATCH",
+              "CODE_EXPIRED",
+              "CODE_LOCKED",
+              "CODE_TOO_SOON",
+              "CODE_DAILY_LIMIT",
+              "PASSWORD_MISMATCH",
+              "ORDER_IN_PROGRESS"
+            ],
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "statusCode",
+          "message"
+        ]
+      },
+      "CustomerAccessTokenResponseDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "15분"
+          },
+          "refreshTokenExpiresAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "이때까지 갱신하지 않으면 다시 로그인해야 한다"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshTokenExpiresAt"
+        ]
+      },
+      "CustomerEmailDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "대소문자를 구분하지 않는다. 소문자로 저장하고 찾는다."
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "CustomerEmailAvailabilityResponseDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ]
+      },
+      "CustomerTermsVersionsDto": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "서비스 이용약관(PICKUP_SERVICE)",
+            "maxLength": 50
+          },
+          "privacy": {
+            "type": "string",
+            "description": "개인정보 수집 · 이용(PICKUP_PRIVACY)",
+            "maxLength": 50
+          },
+          "thirdParty": {
+            "type": "string",
+            "description": "개인정보 제3자 제공(PICKUP_THIRD_PARTY)",
+            "maxLength": 50
+          },
+          "marketing": {
+            "type": "string",
+            "description": "마케팅 정보 수신(PICKUP_MARKETING). 푸시나 문자에 동의했으면 필요하다",
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "service",
+          "privacy",
+          "thirdParty"
+        ]
+      },
+      "CustomerSignupDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "대소문자를 구분하지 않는다. 소문자로 저장하고 찾는다."
+          },
+          "password": {
+            "type": "string",
+            "description": "영문 · 숫자 · 특수문자를 모두 포함한 8~20자"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "description": "숫자만",
+            "example": "01012345678"
+          },
+          "termsVersions": {
+            "$ref": "#/components/schemas/CustomerTermsVersionsDto"
+          },
+          "isAge14OrOlder": {
+            "type": "boolean",
+            "description": "만 14세 이상 확인. true 만 받는다(MBR-15)"
+          },
+          "marketingPushAgreed": {
+            "type": "boolean"
+          },
+          "marketingSmsAgreed": {
+            "type": "boolean"
+          },
+          "deviceIdentifier": {
+            "type": "string",
+            "description": "기기를 구분하는 값. 같은 기기로 다시 로그인하면 그 기기의 이전 접속만 종료된다.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "name",
+          "phone",
+          "termsVersions",
+          "isAge14OrOlder",
+          "marketingPushAgreed",
+          "marketingSmsAgreed"
+        ]
+      },
+      "CustomerEmailFindDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "description": "숫자만",
+            "example": "01012345678"
+          }
+        },
+        "required": [
+          "name",
+          "phone"
+        ]
+      },
+      "CustomerEmailFindResponseDto": {
+        "type": "object",
+        "properties": {
+          "maskedEmail": {
+            "type": "string",
+            "example": "kj***@naver.com"
+          }
+        },
+        "required": [
+          "maskedEmail"
+        ]
+      },
+      "CustomerResetCodeVerifyDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "대소문자를 구분하지 않는다. 소문자로 저장하고 찾는다."
+          },
+          "code": {
+            "type": "string",
+            "description": "메일로 받은 숫자 6자리",
+            "pattern": "^\\d{6}$"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ]
+      },
+      "CustomerPasswordResetDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "대소문자를 구분하지 않는다. 소문자로 저장하고 찾는다."
+          },
+          "code": {
+            "type": "string",
+            "description": "메일로 받은 숫자 6자리",
+            "pattern": "^\\d{6}$"
+          },
+          "password": {
+            "type": "string",
+            "description": "영문 · 숫자 · 특수문자를 모두 포함한 8~20자"
+          },
+          "deviceIdentifier": {
+            "type": "string",
+            "description": "기기를 구분하는 값. 같은 기기로 다시 로그인하면 그 기기의 이전 접속만 종료된다.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "email",
+          "code",
+          "password"
+        ]
+      },
+      "CustomerPasswordVerificationDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
+      "CustomerPasswordChangeDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "newPassword": {
+            "type": "string",
+            "description": "영문 · 숫자 · 특수문자를 모두 포함한 8~20자"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ]
+      },
+      "CustomerConsentsResponseDto": {
+        "type": "object",
+        "properties": {
+          "marketingPush": {
+            "type": "boolean"
+          },
+          "marketingSms": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "marketingPush",
+          "marketingSms",
+          "location"
+        ]
+      },
+      "CustomerConsentUpdateDto": {
+        "type": "object",
+        "properties": {
+          "consent": {
+            "type": "string",
+            "description": "마케팅 푸시 · 마케팅 문자 · 위치기반서비스",
+            "enum": [
+              "MARKETING_PUSH",
+              "MARKETING_SMS",
+              "LOCATION"
+            ]
+          },
+          "agreed": {
+            "type": "boolean"
+          },
+          "termsVersion": {
+            "type": "string",
+            "description": "동의할 때 필요한 약관 버전 — 마케팅은 PICKUP_MARKETING, 위치는 PICKUP_LOCATION. 다르면 409 TERMS_CHANGED",
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "consent",
+          "agreed"
+        ]
+      },
+      "CustomerConsentUpdateResponseDto": {
+        "type": "object",
+        "properties": {
+          "changedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changedAt"
+        ]
+      },
+      "CustomerWithdrawalDto": {
+        "type": "object",
+        "properties": {
+          "reasons": {
+            "type": "array",
+            "description": "선택한 탈퇴 이유. 비어 있어도 된다",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "STORE_SHORTAGE",
+                "APP_INCONVENIENT",
+                "OTHER_SERVICE",
+                "REJOIN"
+              ]
+            }
+          },
+          "comment": {
+            "type": "string",
+            "description": "직접 입력한 이유. 회원과 연결하지 않고 저장한다(MBR-37)",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "reasons"
+        ]
+      },
+      "PickupTermsResponseDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "description": "Markdown"
+          }
+        },
+        "required": [
+          "title",
+          "version",
+          "content"
+        ]
+      },
+      "CustomerStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "WITHDRAWN"
+        ],
+        "description": "회원 상태. 이용중 · 탈퇴."
+      },
+      "CustomerSummaryResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "회원 상태. 이용중 · 탈퇴.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerStatus"
+              }
+            ]
+          },
+          "customerId": {
+            "type": "number"
+          },
+          "customerCode": {
+            "type": "string",
+            "description": "회원코드.",
+            "example": "C00000001"
+          },
+          "maskedName": {
+            "type": "string",
+            "nullable": true,
+            "description": "가린 이름. 탈퇴 회원은 null — 화면은 「탈퇴로 삭제됨」.",
+            "example": "홍*동"
+          },
+          "maskedEmail": {
+            "type": "string",
+            "nullable": true,
+            "description": "가린 이메일. 탈퇴 회원은 null.",
+            "example": "kj***@naver.com"
+          },
+          "maskedPhone": {
+            "type": "string",
+            "nullable": true,
+            "description": "가린 휴대폰번호. 탈퇴 회원은 null.",
+            "example": "010-****-4567"
+          },
+          "joinedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "가입 일시"
+          }
+        },
+        "required": [
+          "status",
+          "customerId",
+          "customerCode",
+          "maskedName",
+          "maskedEmail",
+          "maskedPhone",
+          "joinedAt"
+        ]
+      },
+      "CustomerListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSummaryResponseDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "조건에 맞는 전체 건수"
+          },
+          "totalCount": {
+            "type": "number",
+            "description": "조건 없이 센 전체 회원 수 — 0 이면 빈 목록 문구가 「가입한 회원이 없습니다.」"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "totalCount"
+        ]
+      },
+      "CustomerConsentStateResponseDto": {
+        "type": "object",
+        "properties": {
+          "agreed": {
+            "type": "boolean",
+            "description": "켬 · 끔"
+          },
+          "changedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "마지막으로 바꾼 일시. 없으면 null."
+          }
+        },
+        "required": [
+          "agreed",
+          "changedAt"
+        ]
+      },
+      "CustomerConsentStatesResponseDto": {
+        "type": "object",
+        "properties": {
+          "marketingPush": {
+            "description": "마케팅 Push",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerConsentStateResponseDto"
+              }
+            ]
+          },
+          "marketingSms": {
+            "description": "마케팅 문자(SMS)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerConsentStateResponseDto"
+              }
+            ]
+          },
+          "location": {
+            "description": "위치기반서비스 이용동의",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerConsentStateResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "marketingPush",
+          "marketingSms",
+          "location"
+        ]
+      },
+      "CustomerWithdrawalReason": {
+        "type": "string",
+        "enum": [
+          "STORE_SHORTAGE",
+          "APP_INCONVENIENT",
+          "OTHER_SERVICE",
+          "REJOIN",
+          "DIRECT_INPUT"
+        ],
+        "description": "탈퇴할 때 선택한 사유. 이용중이면 빈 배열. 직접입력 글은 저장하지 않는다."
+      },
+      "CustomerTermsType": {
+        "type": "string",
+        "enum": [
+          "PICKUP_SERVICE",
+          "PICKUP_PRIVACY",
+          "PICKUP_THIRD_PARTY"
+        ]
+      },
+      "CustomerTermAgreementResponseDto": {
+        "type": "object",
+        "properties": {
+          "termsType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerTermsType"
+              }
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "동의한 약관 버전.",
+            "example": "v1.0"
+          },
+          "agreedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "동의 일시"
+          }
+        },
+        "required": [
+          "termsType",
+          "version",
+          "agreedAt"
+        ]
+      },
+      "CustomerDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerStatus"
+              }
+            ]
+          },
+          "consents": {
+            "nullable": true,
+            "description": "수신 동의. 탈퇴 회원은 null.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerConsentStatesResponseDto"
+              }
+            ]
+          },
+          "withdrawalReasons": {
+            "type": "array",
+            "description": "탈퇴할 때 선택한 사유. 이용중이면 빈 배열. 직접입력 글은 저장하지 않는다.",
+            "items": {
+              "$ref": "#/components/schemas/CustomerWithdrawalReason"
+            }
+          },
+          "customerId": {
+            "type": "number"
+          },
+          "customerCode": {
+            "type": "string",
+            "description": "회원코드.",
+            "example": "C00000001"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "이름. 탈퇴 회원은 null."
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "이메일. 탈퇴 회원은 null."
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "휴대폰번호(하이픈 넣음). 탈퇴 회원은 null.",
+            "example": "010-1234-5678"
+          },
+          "joinedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "가입 일시"
+          },
+          "lastLoginAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "최근 접속 일시. 없으면 null."
+          },
+          "terms": {
+            "description": "약관 동의 — 종류마다 최근 동의 하나, 서비스 이용약관 · 개인정보 수집 및 이용 · 제3자 제공 순. 만 14세 이상 확인은 가입의 필수 조건이라 가입 일시가 곧 확인 일시다.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerTermAgreementResponseDto"
+            }
+          },
+          "withdrawnAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "탈퇴 일시. 이용중이면 null."
+          }
+        },
+        "required": [
+          "status",
+          "consents",
+          "withdrawalReasons",
+          "customerId",
+          "customerCode",
+          "name",
+          "email",
+          "phone",
+          "joinedAt",
+          "lastLoginAt",
+          "terms",
+          "withdrawnAt"
         ]
       },
       "PosErpLoginDto": {

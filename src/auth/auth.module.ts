@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { CustomerSessionModule } from '../pickup/customers/customer-session.module';
 import { AdminScopeModule } from '../admin-scope/admin-scope.module';
 import { AdminSessionModule } from '../admin-session/admin-session.module';
 import { BusinessVerificationService } from '../admin-signup/business-verification.service';
@@ -53,6 +54,8 @@ import { AUTH_THROTTLERS } from './throttle';
     AuthSessionModule,
     AdminSessionModule,
     PosSessionModule,
+    // 전역 가드가 고객 앱의 접속을 확인한다.
+    CustomerSessionModule,
     AdminScopeModule,
     CodesModule,
     // 내 BP 사업자정보 재인증(S-UOJVUR)이 가입과 같은 국세청 클라이언트를 쓴다.

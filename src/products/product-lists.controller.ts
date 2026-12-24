@@ -218,10 +218,14 @@ export class ProductListsController {
     );
   }
 
-  /** 적용 점포 — 전체를 보낸다. 뺀 점포는 이 리스트의 기간 노출이 지워지고 기본 리스트였으면 표준으로 돌아간다. */
+  /** 적용 점포 — 전체를 보낸다. 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)는 뺄 수 없다. 뺀 점포의 이 리스트 기간 노출은 지우고, 지운 점포의 기본 노출은 표준으로 되돌린다. */
   @Put(':id/stores')
   @MenuPermission('update')
-  @ApiConflictResponse({ description: '그 사이 다른 관리자가 고침' })
+  @ApiConflictResponse({
+    type: ListInUseConflictResponseDto,
+    description:
+      '빼려는 점포가 이 리스트로 판매하고 있음 — 기본 줄이나 끝나지 않은 기간 줄이 이 리스트다(`code: LIST_IN_USE_BY_STORES` 와 그 점포들의 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
+  })
   updateStores(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
