@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AdminAuthService,
@@ -7,9 +7,12 @@ import {
   LOCKED_MESSAGE,
 } from '../../auth/admin-auth.service';
 import { AdminScopeService } from '../../admin-scope/admin-scope.service';
-import { JwtPayload } from '../../auth/auth.types';
+import { JwtPayload, type StoreUser } from '../../auth/auth.types';
+import { errorKind } from '../../common/error-kind';
 import { PrismaService } from '../../prisma/prisma.service';
 import { retryOnDeadlock } from '../../store-closings/store-closings.service';
+import { closeDeviceOnLogout, endCurrentRun } from '../devices/device-runs';
+import { lockStoreSetting } from '../lock-store-setting';
 import { posError, sessionExpired } from '../pos-error';
 import { PosJwtService } from '../session/pos-jwt.service';
 import { PosSessionService } from '../session/pos-session.service';
@@ -67,6 +70,8 @@ const storeNotManaged = () =>
 
 @Injectable()
 export class PosAuthService {
+  private readonly logger = new Logger(PosAuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly adminAuth: AdminAuthService,
@@ -155,6 +160,7 @@ export class PosAuthService {
         // deviceUid 를 넣어야 이름이 없을 때도 ON CONFLICT 한 문장이 된다 — 비면 조회 뒤 INSERT 라 동시 첫 로그인이 500 이다.
         update: { deviceUid: dto.deviceUid, deviceName },
       });
+      await endCurrentRun(tx, store.storeId, dto.deviceUid);
       const session = await this.sessions.issue(tx, {
         storeId: store.storeId,
         deviceUid: dto.deviceUid,
@@ -255,9 +261,30 @@ export class PosAuthService {
     return this.respond(store, account, posSessionId, null, expiresAt);
   }
 
-  /** 로그아웃 — 이 접속만 끝낸다. */
-  logout(sessionId: number): Promise<void> {
-    return this.sessions.revoke(sessionId, 'LOGOUT');
+  /**
+   * 로그아웃 — 이 접속을 끝내고, 같은 트랜잭션에서 이 PC 의 종료를 기록한다. 그 트랜잭션이 실패해도 접속은 끝낸다 —
+   * 이때 PC 는 닫히지 않고 신호가 끊긴 것과 같아진다.
+   */
+  async logout({ storeId, sid }: StoreUser): Promise<void> {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const setting = await lockStoreSetting(tx, storeId);
+        await closeDeviceOnLogout(tx, setting, sid);
+        await this.sessions.revoke(sid, 'LOGOUT', tx);
+      });
+    } catch (error) {
+      // 오류 문장에는 쿼리에 넣은 값이 섞일 수 있어 호출 위치만 넣는다.
+      this.logger.error(
+        `로그아웃의 PC 종료 실패 store=${storeId} session=${sid} ${errorKind(error)}`,
+        error instanceof Error
+          ? error.stack
+              ?.split('\n')
+              .filter((line) => /^\s+at /.test(line))
+              .join('\n')
+          : undefined,
+      );
+      await this.sessions.revoke(sid, 'LOGOUT');
+    }
   }
 
   private async respond(

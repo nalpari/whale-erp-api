@@ -18,7 +18,7 @@ export class OrderSettingsResponseDto {
   /** 내일 0시부터 쓸 번호대. 바뀐 것이 없거나 바로 적용했으면 null. */
   @ApiProperty({ type: () => NextPickupNumberRangeDto, nullable: true })
   nextPickupNumberRange: NextPickupNumberRangeDto | null;
-  /** 한국 시각 +09:00. 저장한 적이 없으면 null. */
+  /** 한국 시각 +09:00. 설정 행이 없으면 null — 연결 신호 · 종료 · 로그아웃이 행을 먼저 만든 점포는 저장한 적이 없어도 null 이 아니다. */
   @ApiProperty({ type: String, nullable: true })
   updatedAt: string | null;
 }

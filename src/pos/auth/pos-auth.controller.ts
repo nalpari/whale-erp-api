@@ -107,6 +107,6 @@ export class PosAuthController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   logout(@CurrentStore() store: StoreUser): Promise<void> {
-    return this.auth.logout(store.sid);
+    return this.auth.logout(store);
   }
 }

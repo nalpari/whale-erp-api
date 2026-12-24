@@ -39,7 +39,7 @@
 ## 먼저 알아야 할 것 (읽고 확인한 사실)
 
 1. **매장 쪽 코드 · 표는 2026-12-22 에 걷어 냈다**(`20261222135322_team3_pickup_drop_store_side`). `pickup_store_devices`,
-   `pickup_store_requests`(중복 방지 키), `auto_off_reason` · `unaccepted_streak` 가 없다. 걷어 내기 전 코드(주문받기 ·
+   `pickup_store_requests`(중복 방지 키), `auto_off_reason` · `unaccepted_streak` 가 없다(두 칸은 2026-12-24 #400 에서 돌아왔다). 걷어 내기 전 코드(주문받기 ·
    연결 신호 서비스, e2e 532줄)는 git 에 있어 다시 쓸 수 있다.
 2. **2026-12-23 재영 결정으로 주문받기 규칙이 바뀌었다**(PL-ORDPAY ORD-07 · S-SYACPT). 모든 PC 신호가 1분 없어도 서버는 주문받기를
    **바꾸지 않는다** — 고객 앱에 「영업중 = 주문받기 ON 이고 1분 안에 신호를 보낸 PC 가 있음」으로 계산해 보일 뿐이다. 그래서
@@ -381,7 +381,7 @@ class OrderSettingsResponseDto {
   minPickupMinutes: number;         // 5~30, 5분 단위
   pickupNumberRange: { start: number; end: number };          // 오늘 쓰는 번호대
   nextPickupNumberRange: { start: number; end: number; startsOn: string } | null; // 내일 0시부터 쓸 값, 바뀐 게 없거나 바로 적용했으면 null
-  updatedAt: string | null;       // 저장한 적이 없는 점포(행 없음)는 null(2026-12-24 사용자)
+  updatedAt: string | null;       // 설정 행이 없으면 null(2026-12-24 사용자). 신호 · 종료 · 로그아웃이 행을 먼저 만든 점포는 null 이 아니다
 }
 class PatchOrderSettingsDto {
   autoCancelMinutes?: number; minPickupMinutes?: number;
@@ -483,13 +483,18 @@ store 토큰. 두 계정 모두(S-SOREGI 결정, 기획 답 대기 Q58). 표: 1�
 
 ### 규칙 (PL-ORDPAY ORD-07 · S-SYACPT, 2026-12-23 재영 결정)
 
-- 켜져 있는 PC = 1분 안에 신호를 보냈고 종료를 알리지 않은 PC.
+- 켜져 있는 PC = 1분 안에 신호를 보냈고 종료를 알리지 않았으며 마지막 실행 ID 가 있는 PC. 재로그인해 첫 신호 전인 PC 는 세지 않는다 — 그래서
+  A 가 재로그인한 직후 B 가 새로 켜지면 OFF 다.
 - 신호의 실행 ID 가 그 PC 의 마지막 실행 ID 와 다르면(처음 보는 PC 포함) 새로 켜진 것 — 켜져 있는 **다른** PC 가 없으면 주문받기 OFF 저장.
   같으면 그대로.
 - 로그아웃 · 종료 알림 — 켜져 있는 다른 PC 가 없으면 바로 OFF.
 - 모든 PC 가 끊겨도 바꾸지 않는다. 주기 작업 없음.
 - 응답에는 위 규칙을 처리한 뒤의 **저장된** 주문받기 값.
-- 사람이 켜고 끄면 「자동으로 꺼진 이유」를 비운다(그 칸이 생기면, 「협의 필요」 U).
+- 「자동으로 꺼진 이유」(`autoOffReason`): 신호 · 켜기/끄기 응답에 저장값을 넣는다. 켜기 · 끄기는 이유를 비우고, 켜기는 미접수 횟수도 0 으로
+  한다. 신호 · 새 실행의 OFF · 종료 · 로그아웃은 둘 다 바꾸지 않는다. 칸은 #400 의 마이그레이션에 있다(2026-12-24 사용자).
+- 종료 알림은 `{ runUid }` 를 받고 그 PC 의 마지막 실행 ID 와 같을 때 PC 를 닫는다(2026-12-24 사용자). 옛 실행의 늦은 알림이 새 실행을 닫지 않게 한다. 다르면 그 실행을 끝난 실행에 넣고, 첫 신호 전(마지막 실행 ID 없음)이고 더 나중의 살아 있는 접속이 없으면 PC 도 닫는다(2026-12-24 사용자).
+- 로그아웃은 접속을 끝내는 트랜잭션에서 종료와 같은 처리를 한다. 요청 모양은 그대로다. 그 점포 · 그 PC 에 더 나중에 만든 살아 있는 접속이 있으면 PC 를 닫지 않는다(2026-12-24 사용자).
+- 연결 신호 · 켜기/끄기 · 종료는 `pickup_store_settings.updated_at` 을 바꾸지 않는다(2026-12-24 사용자).
 - 주문받기 상태 조회 GET 은 만들지 않는다 — 연결 신호 응답이 저장값을 준다(결정 V-1, pickup S-SYACPT 의 미정 질문을 닫을 수 있다).
 
 ### 경로
@@ -505,7 +510,7 @@ class HeartbeatDto { runUid: string }              // UUID. PC 식별값은 받�
 class SetAcceptingOrdersDto extends HeartbeatDto { isAcceptingOrders: boolean }
 class AcceptanceResponseDto {
   isAcceptingOrders: boolean;   // 저장값(계산한 영업중 여부가 아님)
-  autoOffReason: 'UNACCEPTED_STREAK' | null;  // 「협의 필요」 U · S-SYACPT 미정 질문
+  autoOffReason: 'UNACCEPTED_STREAK' | null;   // 저장값. 사람이 켜거나 끄면 null
   serverTime: string;           // POS 요청 8.3 의 24번 — 시계 보정
 }
 ```
@@ -515,21 +520,26 @@ class AcceptanceResponseDto {
 - 모든 판단은 `pickup_store_settings` 행을 `FOR UPDATE` 로 잠그고 한다(행이 없으면 만든다). 주문과 같이 잠글 때는 늘 주문 → 설정 순서
   (걷어 낸 코드의 규칙, 백엔드의 자동 취소와 같은 순서를 맞춘다).
 - 신호마다 PC 행의 `last_heartbeat_at` 과 점포 `pickup_store_settings.last_heartbeat_at`(결제 전 30초 확인 · 고객 앱 영업중 계산이
-  읽는 값)을 고친다. 종료 알림이 오면 점포 값을 남은 켜진 PC 의 가장 늦은 신호로 다시 계산한다 — 아니면 한 대만 있던 점포가 종료한 뒤
+  읽는 값)을 고친다. 종료 알림이 오면 점포 값을 닫히지 않았고 마지막 실행 ID 가 있는 다른 PC 의 가장 늦은 신호로 다시 계산한다 — 아니면 한 대만 있던 점포가 종료한 뒤
   30초 동안 결제가 통과한다.
 - **PC 는 세션의 `pos_sessions.device_uid` 로 정한다.** 요청에서 PC 식별값을 받지 않는다. 로그인 때 받은 값이 세션에 기록돼 있고, 요청 값을
   믿으면 한 PC 의 토큰으로 다른 PC 를 종료로 표시하거나 「새 실행」으로 읽혀 점포 주문받기를 끌 수 있다. 요청에 남길 까닭은 찾지 못했다 — PC 가
   저장한 식별값을 잃으면 다시 로그인하므로(자동 로그인 토큰도 같이 잃는다) 세션과 PC 가 어긋날 일이 없다. 실행 ID 는 세션에서 알 수 없다(자동
   로그인 재개는 같은 세션의 새 실행이다) — 그래서 요청으로 받는다.
-- 늦게 온 요청: 종료를 알린 실행(`closed_at` 이 있는 같은 실행 ID, 또는 `ended_run_uids` 에 있는 실행)의 신호 · 켜기 · 끄기는 무시하고 지금
-  저장값을 답한다. 새로 로그인하면 앞 실행 ID 를 `ended_run_uids`(최근 20개)에 더한다 — 늦게 온 옛 실행 신호가 「새 실행」으로 읽혀 점포를
+- 늦게 온 요청: 종료를 알린 실행(`closed_at` 이 있는 같은 실행 ID, 또는 `ended_run_uids` 에 있는 실행)의 신호 · 켜기 · 끄기는 아무것도
+  저장하지 않고 409 `RUN_ENDED` 로 답한다. 매장 프로그램은 새 실행 ID 를 만들어 다시 보낸다. 잠금을 기다리는 사이 접속이 끝났으면 401
+  이다(2026-12-24 사용자). 새로 로그인하면 앞 실행 ID 를 `ended_run_uids`(최근 20개)에 더한다 — 늦게 온 옛 실행 신호가 「새 실행」으로 읽혀 점포를
   끄지 않게 한다(`cf97ea44` 에서 겪은 문제).
+- 매장 프로그램이 지킬 것: PC 마다 하나만 실행한다(둘이 살아 있으면 서로의 실행을 끝내 409 와 OFF 가 되풀이된다). 새 실행 ID 로 회복한 뒤 곧바로
+  또 409 면 자동 재전송을 멈춘다(화면에 보일 것은 WHALEERPPO-64). 실행 ID 는 프로그램 안에서 하나를 함께 쓰고, 409 를 받은 요청의 `runUid` 가
+  지금 ID 와 같을 때만 새로 만든다 — 이미 바뀌었으면 지금 ID 로 다시 보낸다. 서버는 409 때 점포 · 접속 id 를 warn 으로 기록한다.
 - 켜기는 다른 조건을 보지 않는다(품절 · 밀린 주문 확인은 매장 몫, S-ACTOGL).
 - 부하: PC 한 대가 15초마다 행 잠금 하나와 UPDATE 두 번. 점포 수 × PC 수 / 15초. 한도(throttle)는 걸지 않는다.
 
 ### 오류
 
-400 `runUid` 형식. PC 행은 로그인이 만들고 세션이 가리키므로 「없는 PC」 오류는 없다.
+400 `runUid` 형식. 409 `RUN_ENDED` 끝난 실행의 신호 · 켜기 · 끄기(종료 알림에는 없다). 401 `SESSION_EXPIRED` 잠금을 기다리는 사이 끝난 접속의
+신호 · 켜기 · 끄기. PC 행은 로그인이 만들고 세션이 가리키므로 「없는 PC」 오류는 없다.
 
 ### 표 · 마이그레이션
 
@@ -549,13 +559,13 @@ CREATE TABLE "pos_devices" (
 );
 ```
 
-CHECK: `device_name` 길이, `cardinality(ended_run_uids) <= 20`. 「자동으로 꺼진 이유」 · 미접수 연속 횟수 칸은 「협의 필요」 U. `pos_*` 표 셋은 한 마이그레이션이다.
+CHECK: `device_name` 길이, `cardinality(ended_run_uids) <= 20`. 「자동으로 꺼진 이유」 · 미접수 연속 횟수 칸은 `pickup_store_settings` 에 있다(#400, 「협의 필요」 U 가 정해졌다). `pos_*` 표 셋은 한 마이그레이션이다.
 고객 앱 영업중 계산(점포 목록 등)은 `is_accepting_orders && last_heartbeat_at 1분 안` 으로 점포 행 하나만 읽으면 된다 — PC 표를 읽지 않는다.
 
 ### 테스트
 
 - 단위: 판정 표 — 새 실행 · 다른 PC 없음 → OFF, 새 실행 · 다른 PC 켜짐 → 그대로, 같은 실행 → 그대로, 종료 알림 · 다른 PC 없음 → OFF,
-  종료한 실행의 늦은 신호 무시, 옛 실행(ended)의 늦은 신호 무시, 1분 경계(59.9초 · 60초).
+  종료한 실행의 늦은 신호 409, 옛 실행(ended)의 늦은 신호 409, 1분 경계(59.9초 · 60초).
 - e2e(걷어 낸 `test/pickup-store-acceptance.e2e-spec.ts` 를 바탕으로): PC 두 대 시나리오, 모든 PC 끊김 뒤 같은 실행 복귀 → 저장값 그대로,
   다른 실행 복귀 → OFF, 종료 뒤 결제 전 확인이 막힘, 병렬 신호(두 PC 동시 첫 신호에서 OFF 가 한 번만 판정).
 
@@ -724,7 +734,7 @@ class PosOrderDetailDto {
 | 주문 설정 | `pickupRange`(저장값) · `activePickupRange`(오늘) | `pickupNumberRange`(오늘) · `nextPickupNumberRange`(내일부터, 없으면 null) |
 | 주문 설정 | `save(전체)` → void | `PATCH` 부분 저장 → 저장 뒤 전체 값 |
 | 주문받기 | `setAcceptingOrders(bool)` → void | `PUT` 에 `runUid` 포함(PC 는 세션에서) → 저장값 · `serverTime` |
-| 주문받기 | `sendHeartbeat()` 본문 없음, `serverTime` ms | `runUid` 필수(PC 는 세션에서), 응답에 저장값 · 이유 · `serverTime`(`+09:00`) |
+| 주문받기 | `sendHeartbeat()` 본문 없음, `serverTime` ms | `runUid` 필수(PC 는 세션에서), 응답에 저장값 · `autoOffReason` · `serverTime`(`+09:00`) |
 | 주문받기 | `getAcceptingOrders()` | 없음 — 신호 응답으로 대신(결정 V-1) |
 | 주문받기 | 끊기면 서버가 OFF, 이어지면 직전 상태 | 끊겨도 저장값 그대로(2026-12-23 재영) — 모의 서버 동작을 바꿔야 한다 |
 | 품절 | 대상은 코드 문자열(`M001` · `O001`) | `productId` · `optionProductId`(K-1 일 때, 협의 필요) |
@@ -758,7 +768,7 @@ class PosOrderDetailDto {
 | 끊겼다 돌아옴 | 서버가 「끊기기 전 상태」를 기억했다가 되돌린다(ACP-07, S-ACAUTO 예외) | 되돌릴 것이 없다 — 저장값이 그대로라 같은 실행 ID 면 끊기기 전처럼 보인다. 「끊기기 전 상태」 칸 · 주기 작업 없음 |
 | 모든 PC 끊김 뒤 첫 신호 | 같은 실행이면 끊기기 전 상태로, 다르면 OFF(ACP-10) | 다른 PC 가 없을 때 새 실행 ID 면 OFF, 같으면 그대로(로그인 · 재시작 규칙 하나) |
 | 결과 표시 | 「1분 넘게 끊겨 OFF」가 매장 화면 상태로 생긴다(ACP-07) | 매장 화면에는 저장값. 연결 신호 응답이 저장값을 준다(놓친 PC 도 다음 신호에 맞춰짐) |
-| 자동 OFF 이유 | 매장 응답 없음 · 미접수 2건 두 가지(S-ACAUTO 미정 질문) | 미접수 연속 2건만(끊김 OFF 가 없으므로). 응답에 이유를 포함할지는 S-SYACPT 미정 질문 |
+| 자동 OFF 이유 | 매장 응답 없음 · 미접수 2건 두 가지(S-ACAUTO 미정 질문) | 미접수 연속 2건만(끊김 OFF 가 없으므로). 응답에 이유를 포함한다(2026-12-24 사용자) |
 | 주문받기 상태 조회 | 로그인 직후 · 재연결 때 조회(S-ACTOGL 동작) | 별도 GET 없음, 연결 신호 응답으로 대신(결정 V-1) |
 
 POS 쪽에서 고칠 곳: PL-PSACPT ACP-06 · ACP-07 · ACP-10, S-ACAUTO(시작 조건 「매장 응답 없음」, 동작 · 예외의 끊김 OFF · 복귀), S-ACTOGL(상태 조회),
@@ -780,7 +790,7 @@ POS 모의 서버 `createMockOrderBackend`(끊기면 OFF · 이어지면 직전 
 | N | 1팀(재영) | 점포 공지(웨일ERP 기간 필수 · POS 노출 여부) | 1. 웨일ERP 공지 그대로 + POS 화면에 기간 2. 노출 여부 칸 추가 3. POS 는 기간 자동 채움 · 노출 끄기 = 삭제 | — |
 | O | 1팀(재영) | 편의시설 태그 출처 | 1. enum `store_amenity` 17개 2. 새 공통코드 그룹(12개 4묶음) | — |
 | P | 1팀(재영) | 편의시설 노출 여부 칸 | 1. `stores` 에 칸 추가 2. 만들지 않음 | — |
-| U | 백엔드(민식) | 자동으로 꺼진 이유 · 미접수 연속 횟수 칸 | 1. POS 마이그레이션에 칸, 백엔드 자동 취소가 쓴다 2. 백엔드가 자동 취소와 같이 | — |
+| U | 백엔드(민식) | 자동으로 꺼진 이유 · 미접수 연속 횟수 칸 | 1. POS 마이그레이션에 칸, 백엔드 자동 취소가 쓴다 2. 백엔드가 자동 취소와 같이 | 2(#400) |
 | W | 백엔드(민식) | 매장 화면 주문 모양 공용 변환(주문내역 상세 · SSE · 처리할 주문, `updatedAt` 같은 값) | 1. POS 작업이 `src/pickup` 에 먼저 2. 백엔드가 먼저 | — |
 | 구독 | 3팀 | 구독 서비스 — 종료일이 날짜인지 시각까지인지, `findEndDate` · `findEndDates`(여러 점포 한 번에) 모양, 일정 | — | 날짜 기준(결정 H-2) |
 | 키 | 배포 | `POS_JWT_SECRET` 환경 변수(dev · prod, 32바이트 이상) — 없으면 api 가 뜨지 않는다 | 머지 전에 넣는다 | — |

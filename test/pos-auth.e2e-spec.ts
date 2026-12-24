@@ -92,6 +92,7 @@ describe('매장 프로그램 로그인 (e2e, DB)', () => {
     };
     await prisma.posSession.deleteMany({ where: byStore });
     await prisma.posDevice.deleteMany({ where: byStore });
+    await prisma.pickupStoreSetting.deleteMany({ where: byStore });
     await prisma.adminLoginLog.deleteMany({ where: byAdmin });
     await prisma.adminSession.deleteMany({ where: byAdmin });
     await prisma.temporaryPassword.deleteMany({ where: byAdmin });
