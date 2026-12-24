@@ -29,6 +29,7 @@ import { LeadsModule } from './leads/leads.module';
 import { PayslipsModule } from './payslips/payslips.module';
 import { PostsModule } from './posts/posts.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { StaffAppVersionsModule } from './staff-app-versions/staff-app-versions.module';
 import { StaffMembersModule } from './staff-members/staff-members.module';
 import { StaffSignupModule } from './staff-signup/staff-signup.module';
 import { StoresModule } from './stores/stores.module';
@@ -98,6 +99,7 @@ import { PosModule } from './pos/pos.module';
     PricesModule,
     PickupModule,
     PosModule,
+    StaffAppVersionsModule,
   ],
   controllers: [AppController],
   providers: [

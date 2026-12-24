@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Creation**: [Staff app versions](/api/staff-app-versions.md) — 직원 앱 강제 업데이트용 버전 기준 `GET /public-staff-app-versions`(로그인 없음, `20261224133506_team3_staff_app_versions`). [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 77, enum `StaffAppPlatform` 추가. openapi 갱신.
 * **Update**: [Pickup carts](/api/pickup-carts.md) — 장바구니 서비스 `CartsService`(열기 · 비회원 확인 · 담기 · 수량 · 옵션 바꾸기 · 지우기 · 로그인 때 바꾸기). 열 때는 앱에 보이지 않는 점포 · 없어진 상품 · 운영을 멈춘 옵션만 정리(`StoreCatalogService.findOperatingOptions`), 담을 때의 메뉴명 · 옵션명 칸(`20261224111128_team3_pickup_cart_names`). 장바구니 최대 줄 수 · 한 줄 최대 수량을 `order-rules` 로 모으고 `checkLine` 이 보인 금액 없이도 돈다 — [Pickup order creation](/api/pickup-orders.md) 동작은 그대로.
 * **Creation**: [POS order settings](/api/pos-order-settings.md) — 매장 프로그램 주문 설정 조회 · 부분 저장(WHALEERP-834). openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 빈 본문 400 의 `message` 를 목록으로, 0시 경계의 알려진 한계. [POS authentication](/api/pos-auth.md) · [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」 서술을 갱신.

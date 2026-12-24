@@ -25057,6 +25057,28 @@
           "OrderSettings"
         ]
       }
+    },
+    "/public-staff-app-versions": {
+      "get": {
+        "operationId": "StaffAppVersionsController_find",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffAppVersionsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "직원 앱 버전 기준 — 안드로이드 · 아이폰 각각의 최소 · 최신 버전",
+        "tags": [
+          "StaffAppVersions"
+        ]
+      }
     }
   },
   "info": {
@@ -52535,6 +52557,54 @@
             ]
           }
         }
+      },
+      "StaffAppVersionDto": {
+        "type": "object",
+        "properties": {
+          "minVersion": {
+            "type": "string",
+            "description": "최소 버전. 이보다 낮은 앱은 업데이트할 때까지 막는다.",
+            "example": "1.0.0"
+          },
+          "latestVersion": {
+            "type": "string",
+            "description": "최신 버전. 이보다 낮은 앱에는 안내만 한다.",
+            "example": "1.1.0"
+          }
+        },
+        "required": [
+          "minVersion",
+          "latestVersion"
+        ]
+      },
+      "StaffAppVersionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "android": {
+            "nullable": true,
+            "description": "안드로이드. 값이 없으면 null 이고 앱은 막지 않는다.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StaffAppVersionDto"
+              }
+            ]
+          },
+          "ios": {
+            "nullable": true,
+            "description": "아이폰. 값이 없으면 null 이고 앱은 막지 않는다.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StaffAppVersionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "android",
+          "ios"
+        ]
       }
     }
   }

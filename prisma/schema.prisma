@@ -2904,6 +2904,26 @@ model PosLoginAttempt {
   @@map("pos_login_attempts")
 }
 
+// 직원 앱 버전 기준(20261224133506_team3_staff_app_versions). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다.
+// CHECK 3개(버전 모양 2 · 최소 ≤ 최신)는 마이그레이션 SQL 에만 있다.
+
+enum StaffAppPlatform {
+  ANDROID
+  IOS
+
+  @@map("staff_app_platform")
+}
+
+/// 앱이 켜질 때 읽는 플랫폼별 버전 기준 — 최소보다 낮으면 막고, 최신보다 낮으면 안내만 한다
+model StaffAppVersion {
+  platform      StaffAppPlatform @id
+  minVersion    String           @map("min_version")
+  latestVersion String           @map("latest_version")
+  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("staff_app_versions")
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 1팀 1차 물리 모델 — whale-erp-new-front 의 docs/erd/team1/schema.sql 을 Prisma 로 옮긴 것.
 // 원본은 그 저장소의 docs/erd/team1/_build_physical.py 생성기다. 손으로 고치지 말고
