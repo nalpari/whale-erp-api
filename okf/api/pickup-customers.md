@@ -104,7 +104,7 @@ sources:
 - 약관의 새 버전을 관리자 웹에서 등록하는 기능. 동의 이력을 어디에서 읽는지(`agreementSourceOf`)에 `PICKUP_` 종류가 없어 등록이 거절된다.
 - 주문 생성(`OrdersService.create`)과 결제 승인(`PaymentsService` 의 승인 요청 직전)이 잠금을 얻은 뒤 회원이 이용중인지 다시 보지 않는다. 고객
   주문 경로를 연결할 때 함께 넣어야 탈퇴와 동시에 온 주문 · 결제를 막는다.
-- 본인인증(CI), 소셜 로그인, 이름 · 휴대폰번호 변경, 관리자 웹의 고객 조회.
+- 본인인증(CI), 소셜 로그인, 이름 · 휴대폰번호 변경.
 - `pickup_orders` · `pickup_store_favorites` · `pickup_carts` 의 `customer_id` 외래키.
 
 [^customer-password-reset]: 비밀번호 찾기 인증번호
