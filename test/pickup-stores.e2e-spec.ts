@@ -1016,8 +1016,90 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       });
       // 4호점: 상품 리스트 없음
       const fourth = await secondStore('픽업 4호점');
+      // 5호점: 오늘 기간 리스트(분류를 쓰는 비표준 리스트)가 기본 리스트를 이긴다
+      const fifth = await secondStore('픽업 5호점');
+      const { productListId: period } = await prisma.productList.create({
+        data: {
+          bpCodeId,
+          name: '기간',
+          isActive: true,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListItem.createMany({
+        data: [tea, coffee].map((productId) => ({
+          productListId: period,
+          productId,
+          createdBy: adminId,
+        })),
+      });
+      const { categoryListId: periodCategories } =
+        await prisma.categoryList.create({
+          data: {
+            bpCodeId,
+            productListId: period,
+            categoryListCode: 'CT000002',
+            name: '기간 카테고리',
+            createdBy: adminId,
+          },
+        });
+      const { categoryId: periodCategory } = await prisma.category.create({
+        data: {
+          categoryListId: periodCategories,
+          depth: 1,
+          categoryCode: 'SC9001',
+          name: '기간 메뉴',
+          displayOrder: 1,
+          createdBy: adminId,
+        },
+      });
+      await prisma.categoryProduct.createMany({
+        data: [coffee, tea].map((productId, i) => ({
+          categoryId: periodCategory,
+          productId,
+          displayOrder: i + 1,
+          createdBy: adminId,
+        })),
+      });
+      await prisma.productListSchedule.createMany({
+        data: [
+          {
+            storeId: fifth,
+            productListId: await standardListId(),
+            listRole: 'DEFAULT',
+          },
+          {
+            storeId: fifth,
+            productListId: period,
+            listRole: 'PERIOD',
+            startDate: today,
+            endDate: today,
+            createdBy: adminId,
+          },
+        ],
+      });
+      await prisma.storeProductList.create({
+        data: { storeId: fifth, productListId: period, createdBy: adminId },
+      });
+      // 6호점: 2단계 분류의 부모(음료)를 쓰지 않는다
+      const sixth = await secondStore('픽업 6호점');
+      await prisma.productListSchedule.create({
+        data: {
+          storeId: sixth,
+          productListId: await standardListId(),
+          listRole: 'DEFAULT',
+        },
+      });
+      await unusedIn(sixth, drinks);
 
-      const batch = await expectSameMenus([storeId, second, third, fourth]);
+      const batch = await expectSameMenus([
+        storeId,
+        second,
+        third,
+        fourth,
+        fifth,
+        sixth,
+      ]);
       const names = (id: number) =>
         menusInOrder(batch.get(id)!).map((m) => [m.name, m.priceAmount]);
       expect(names(storeId)).toEqual([
@@ -1035,6 +1117,11 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         ['녹차', 3000],
       ]);
       expect(batch.get(fourth)).toEqual({ sections: [], uncategorized: [] });
+      expect(names(fifth)).toEqual([
+        ['아메리카노', 4000],
+        ['녹차', 3000],
+      ]);
+      expect(names(sixth)).toEqual([['판매 안 함', 1000]]);
     });
   });
 
@@ -1127,9 +1214,18 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       };
       expect(await search('   ')).toEqual(empty);
       expect(await get('/pickup/stores/search')).toEqual(empty);
-      await newCategory('커피', 1, [coffee]);
-      expect(await search('%')).toEqual(empty);
-      expect(await search('_')).toEqual(empty);
+      const juice = await newProduct('100% 주스', 5000);
+      await newCategory('커피', 1, [coffee, juice]);
+      const underscore = await secondStore('언더_바');
+      // 와일드카드로 읽히면 모든 메뉴 · 점포가 맞는다 — 글자 그대로만 맞아야 한다
+      const percent = await search('0%');
+      expect(percent.stores.total).toBe(0);
+      expect(
+        percent.menuStores.items.map((s) => [s.storeId, s.menu.name]),
+      ).toEqual([[storeId, '100% 주스']]);
+      const under = await search('_');
+      expect(under.stores.items.map((s) => s.storeId)).toEqual([underscore]);
+      expect(under.menuStores.total).toBe(0);
       await search('가'.repeat(51), 400);
     });
 
@@ -1247,6 +1343,8 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         data: { storeStatusCode: 'CLOSED' },
       });
       expect(await favoritesOf(1)).toEqual([]);
+      // 이미 찜한 점포는 숨겨져도 넣기가 그대로 성공이다
+      await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
       await asCustomer('delete', `/pickup/me/favorites/${storeId}`).expect(204);
       expect(
         await prisma.pickupStoreFavorite.count({ where: { storeId } }),
