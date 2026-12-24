@@ -12,6 +12,21 @@ import type {
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
 
+/** 점포의 기본 줄 상품 리스트 — 품절 · 판매 채널 설정은 상품 리스트별이다 */
+const appliedListOf = async (
+  prisma: {
+    productListSchedule: {
+      findFirstOrThrow: (a: object) => Promise<{ productListId: number }>;
+    };
+  },
+  storeId: number,
+) =>
+  (
+    await prisma.productListSchedule.findFirstOrThrow({
+      where: { storeId, listRole: 'DEFAULT' },
+    })
+  ).productListId;
+
 // 담기 · 합치기는 메뉴 값을 1팀 표에서 읽고, 같은 회원의 동시 담기는 잠금으로 차례를 지켜야 해 진짜 PostgreSQL 로 돌린다.
 describe('픽업 장바구니 (e2e, DB)', () => {
   let app: INestApplication<App>;
@@ -354,6 +369,7 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       });
       await prisma.storeProductSetting.create({
         data: {
+          productListId: await appliedListOf(prisma, otherStoreId),
           storeId: otherStoreId,
           productId: coffee,
           isSoldOut: true,
@@ -437,6 +453,7 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       const { storeProductSettingId } = await prisma.storeProductSetting.create(
         {
           data: {
+            productListId: await appliedListOf(prisma, storeId),
             storeId,
             productId: coffee,
             productOptionId: shot,
@@ -508,6 +525,7 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       });
       await prisma.storeProductSetting.create({
         data: {
+          productListId: await appliedListOf(prisma, storeId),
           storeId,
           productId: coffee,
           isSoldOut: true,

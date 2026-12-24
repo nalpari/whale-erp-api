@@ -44,16 +44,16 @@ import {
   PickupApiSwitchMiddleware,
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
+import { PickupStoresController } from './stores/stores.controller';
 import { StoreOrdersController } from './store-orders/store-orders.controller';
 import { StoreOrdersService } from './store-orders/store-orders.service';
-import { StoresController } from './stores/stores.controller';
 import { StoresService } from './stores/stores.service';
 
 // 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
 @Module({
   imports: [StorageModule, AuthModule, BatchModule, CustomerSessionModule],
   controllers: [
-    StoresController,
+    PickupStoresController,
     FavoritesController,
     AddressesController,
     CartsController,

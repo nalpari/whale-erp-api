@@ -399,7 +399,7 @@ async function insertList(
   await assertNameFree(tx, bpCodeId, name);
   if (productList.categoryList)
     throw new ConflictException(
-      '이미 카테고리 리스트가 있는 상품 리스트입니다. 다른 상품 리스트를 골라 주세요.',
+      '이미 카테고리 리스트가 있는 상품 리스트입니다. 다른 상품 리스트를 선택해 주세요.',
     );
   return tx.categoryList.create({
     data: {

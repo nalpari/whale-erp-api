@@ -3573,6 +3573,7 @@ model Store {
   storeMasterDataSetting StoreMasterDataSetting? @relation("StoreMasterDataSettingsStore")
   storeProductLists      StoreProductList[]      @relation("StoreProductListsStore")
   productListSchedules   ProductListSchedule[]   @relation("ProductListSchedulesStore")
+  productListScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesStore")
   storeProductSettings   StoreProductSetting[]   @relation("StoreProductSettingsStore")
   storeCategorySettings  StoreCategorySetting[]  @relation("StoreCategorySettingsStore")
 
@@ -4805,6 +4806,8 @@ model ProductList {
   priceLists           PriceList[]           @relation("PriceListsProductList")
   storeProductLists    StoreProductList[]    @relation("StoreProductListsProductList")
   productListSchedules ProductListSchedule[] @relation("ProductListSchedulesProductList")
+  productListScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesProductList")
+  storeProductSettings StoreProductSetting[] @relation("StoreProductSettingsProductList")
 
   @@index([bpCodeId], map: "product_lists_bp_code_id_idx")
   @@map("product_lists")
@@ -4967,6 +4970,8 @@ model PriceList {
   priceListHistories    PriceListHistory[]    @relation("PriceListHistoriesPriceList")
   generalSchedules      ProductListSchedule[] @relation("ProductListSchedulesGeneralPriceList")
   promotionSchedules    ProductListSchedule[] @relation("ProductListSchedulesPromotionPriceList")
+  generalScheduleHistories   ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesGeneralPriceList")
+  promotionScheduleHistories ProductListScheduleHistory[] @relation("ProductListScheduleHistoriesPromotionPriceList")
 
   @@index([bpCodeId], map: "price_lists_bp_code_id_idx")
   @@index([productListId], map: "price_lists_product_list_id_idx")
@@ -5176,8 +5181,9 @@ model StoreProductList {
   @@map("store_product_lists")
 }
 
-/// 점포 상품 리스트 노출 — 점포의 기본 상품 리스트 하나와 기간 상품 리스트들, 줄마다 일반 · 프로모션 가격 리스트(PL-17 · 36).
-/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 product_list_schedules_store_id_default_key, 외래키 created_by · updated_by.
+/// 점포 상품 리스트 노출 — 점포의 기본 상품 리스트(날마다 하나)와 기간 상품 리스트들, 줄마다 일반 · 프로모션 가격 리스트(PL-17 · 36).
+/// 판매는 이 표만 읽는다 — 날짜로 정한다. 익일부터 복사하면 기본 줄에도 날짜가 생긴다.
+/// SQL 에만 있는 것: CHECK 3, 고유 인덱스 product_list_schedules_store_id_default_key(종료일 없는 기본 하나), 외래키 created_by · updated_by.
 model ProductListSchedule {
   /// 노출 ID
   productListScheduleId Int             @id @default(autoincrement()) @map("product_list_schedule_id")
@@ -5185,17 +5191,17 @@ model ProductListSchedule {
   storeId               Int             @map("store_id")
   /// 상품 리스트 — product_lists FK. 표준이거나 그 점포에 매핑된 리스트(앱 검사)
   productListId         Int             @map("product_list_id")
-  /// 노출 역할 — 기본은 점포마다 하나, 기간은 여럿
+  /// 노출 역할 — 기본은 날마다 하나(종료일이 없는 기본은 점포마다 하나), 기간은 여럿
   listRole              ProductListRole @map("list_role")
-  /// 시작일 — 기간만 필수
+  /// 시작일 — 기간은 필수. 기본은 비면 처음부터(익일부터 복사로 생긴 기본은 익일)
   startDate             DateTime?       @map("start_date") @db.Date
-  /// 종료일 — 기간만 필수, 시작일 이후(같은 날 포함)
+  /// 종료일 — 기간은 필수, 시작일 이후(같은 날 포함). 기본은 비면 계속(익일부터 복사로 끝난 기본은 오늘)
   endDate               DateTime?       @map("end_date") @db.Date
   /// 일반 가격 리스트 — price_lists FK, 그 상품 리스트의 일반(앱 검사). 비면 표준가격
   generalPriceListId    Int?            @map("general_price_list_id")
   /// 프로모션 가격 리스트 — price_lists FK, 그 상품 리스트의 프로모션(앱 검사). 비면 일반 가격
   promotionPriceListId  Int?            @map("promotion_price_list_id")
-  /// 등록 일시
+  /// 등록 일시 — 실제 등록 시각. 언제 파는지는 시작일 · 종료일이 정한다. 줄을 고쳐도 변경되지 않는다(변경은 updatedAt · 이력)
   createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자 — admin_accounts FK. 자동으로 넣은 기본 줄은 NULL
   createdBy             Int?            @map("created_by")
@@ -5216,13 +5222,66 @@ model ProductListSchedule {
   @@map("product_list_schedules")
 }
 
-/// 점포 상품 설정 — 점포가 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.
-/// SQL 에만 있는 것: 고유 인덱스 store_product_settings_store_product_option_key, 외래키 updated_by.
+/// 상품 리스트 일정 변경 이력 — 점포 적용 기본 · 기간 줄을 등록 · 수정 · 삭제할 때마다 한 줄(PL-3 · PL-5). 등록 · 수정은 바뀐 뒤 값, 삭제는
+/// 삭제된 줄의 값. 일정 줄마다 createdAt <= T 인 가장 최근 줄이 시각 T 의 값이다(DELETE 면 없음). 판매는 읽지 않는다. 다른 점포에 복사하지 않는다.
+/// SQL 에만 있는 것: CHECK list_role_fields · price_lists_not_same · created_by_required, 외래키 created_by.
+model ProductListScheduleHistory {
+  /// 일정 변경 이력 ID
+  productListScheduleHistoryId Int                           @id @default(autoincrement()) @map("product_list_schedule_history_id")
+  /// 노출 ID — 삭제된 줄도 가리키므로 외래키가 없다
+  productListScheduleId        Int                           @map("product_list_schedule_id")
+  /// 구분 — 등록 · 수정 · 삭제
+  changeType                   ProductListScheduleChangeType @map("change_type")
+  /// 점포 — stores FK
+  storeId                      Int                           @map("store_id")
+  /// 노출 역할 — 기본 · 기간
+  listRole                     ProductListRole               @map("list_role")
+  /// 상품 리스트 — product_lists FK
+  productListId                Int                           @map("product_list_id")
+  /// 일반 가격 리스트 — price_lists FK. 비면 표준가격
+  generalPriceListId           Int?                          @map("general_price_list_id")
+  /// 프로모션 가격 리스트 — price_lists FK. 비면 일반 가격
+  promotionPriceListId         Int?                          @map("promotion_price_list_id")
+  /// 시작일 — 기간은 필수, 기본은 익일부터 복사로 생긴 줄만
+  startDate                    DateTime?                     @map("start_date") @db.Date
+  /// 종료일 — 기간은 필수, 기본은 익일부터 복사로 끝난 줄만
+  endDate                      DateTime?                     @map("end_date") @db.Date
+  /// 변경 일시 — 이 값이 적용되기 시작한 때(삭제면 없어진 때)
+  createdAt                    DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 변경자 — admin_accounts FK. 코드가 만든 표준 기본 줄의 등록은 비어 있다
+  createdBy                    Int?                          @map("created_by")
+
+  store              Store       @relation("ProductListScheduleHistoriesStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_store_id_fkey")
+  productList        ProductList @relation("ProductListScheduleHistoriesProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_product_list_id_fkey")
+  generalPriceList   PriceList?  @relation("ProductListScheduleHistoriesGeneralPriceList", fields: [generalPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_general_price_list_id_fkey")
+  promotionPriceList PriceList?  @relation("ProductListScheduleHistoriesPromotionPriceList", fields: [promotionPriceListId], references: [priceListId], onDelete: Restrict, onUpdate: NoAction, map: "product_list_schedule_histories_promotion_price_list_id_fkey")
+
+  @@index([storeId, createdAt], map: "product_list_schedule_histories_store_id_created_at_idx")
+  @@index([productListScheduleId, createdAt], map: "product_list_schedule_histories_schedule_id_created_at_idx")
+  @@index([productListId], map: "product_list_schedule_histories_product_list_id_idx")
+  @@index([generalPriceListId], map: "product_list_schedule_histories_general_price_list_id_idx")
+  @@index([promotionPriceListId], map: "product_list_schedule_histories_promotion_price_list_id_idx")
+  @@map("product_list_schedule_histories")
+}
+
+/// 일정 변경 이력 구분 — 등록 · 수정 · 삭제
+enum ProductListScheduleChangeType {
+  CREATE
+  UPDATE
+  DELETE
+
+  @@map("product_list_schedule_change_type")
+}
+
+/// 점포 상품 설정 — 점포가 상품 리스트 · 상품 · 옵션마다 정하는 품절(PL-41). 행이 없으면 판매 중 · 품절 아님이다.
+/// SQL 에만 있는 것: 고유 인덱스 store_product_settings_store_list_product_option_key(NULLS NOT DISTINCT), 외래키 updated_by.
 model StoreProductSetting {
   /// 점포 상품 설정 ID
   storeProductSettingId Int      @id @default(autoincrement()) @map("store_product_setting_id")
   /// 점포 — stores FK
   storeId               Int      @map("store_id")
+  /// 상품 리스트 — product_lists FK(표준 상품 리스트 포함). 같은 상품도 리스트마다 따로 정한다
+  productListId         Int      @map("product_list_id")
   /// 단위 상품 — products FK
   productId             Int      @map("product_id")
   /// 옵션 — product_options FK, 비면 상품 줄 · 채우면 그 상품의 옵션 줄(앱 검사). 옵션 상품 id(option_product_id)가 아니다
@@ -5235,11 +5294,13 @@ model StoreProductSetting {
   updatedBy             Int      @map("updated_by")
 
   store         Store          @relation("StoreProductSettingsStore", fields: [storeId], references: [storeId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_store_id_fkey")
+  productList   ProductList    @relation("StoreProductSettingsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_list_id_fkey")
   product       Product        @relation("StoreProductSettingsProduct", fields: [productId], references: [productId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_id_fkey")
   productOption ProductOption? @relation("StoreProductSettingsProductOption", fields: [productOptionId], references: [productOptionId], onDelete: Restrict, onUpdate: NoAction, map: "store_product_settings_product_option_id_fkey")
 
   storeProductServiceSettings StoreProductServiceSetting[] @relation("StoreProductServiceSettingsStoreProductSetting")
 
+  @@index([productListId], map: "store_product_settings_product_list_id_idx")
   @@index([productId], map: "store_product_settings_product_id_idx")
   @@index([productOptionId], map: "store_product_settings_product_option_id_idx")
   @@map("store_product_settings")

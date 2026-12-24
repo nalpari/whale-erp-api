@@ -144,11 +144,15 @@ deleted and remade.
   sold before it closed (PL-3), and the list and its price lists are only marked deleted, so the rows still satisfy the foreign
   keys. Their schedule lines keep pointing at the deleted price lists too — the one exception to clearing price list
   columns on delete; a closed store never reopens and readers skip deleted lists. Their 카테고리 settings
-  (`store_category_settings`) are still deleted, since the 카테고리 lists are. Deleted stores' rows are cleared as before. The same rule
+  (`store_category_settings`) are still deleted, since the 카테고리 lists are. Deleted stores' rows are cleared as before, and so are open stores' leftover rows — except **ended period
+  lines, which keep the deleted list in every store** (user decision 2026-12-24); the rows that do change are replaced with history
+  (`rewriteSchedules`). Taking a store out of 적용 점포 does the same: its base on this list goes back to standard and its running and
+  future periods of the list are removed, ended ones stay, and its sold-out settings of the list are kept. The same rule
   guards [카테고리 리스트](/api/categories.md) (through its 상품 리스트) and [가격 리스트](/api/prices.md) (`src/products/list-in-use.ts`).
 - **A store that sells from a list cannot be taken off it** (user decision 2026-12-24). `PUT /products/lists/:id/stores` answers
-  the same 409 `LIST_IN_USE_BY_STORES` when a store it would drop has a schedule line on this list — the `DEFAULT` line, or a
-  `PERIOD` line not yet ended (`end_date` ≥ KST today, future ones included; `scheduledStoresOfProductList`). `stores` holds only
+  the same 409 `LIST_IN_USE_BY_STORES` when a store it would drop has a schedule line on this list not yet ended — `DEFAULT` or
+  `PERIOD`, `end_date` empty or ≥ KST today, future ones included (`scheduledStoresOfProductList`); a base line ended by a 익일부터
+  copy does not count. `stores` holds only
   those, name order, and nothing is saved. The other applied stores — never put on a line, or only on ended period lines — and
   deleted stores still drop as before: their ended period lines are deleted, and a deleted store's lines are reset whatever their
   dates (period lines deleted, the `DEFAULT` line back to the standard list). This is narrower than 쓰는 점포 above on purpose: every applied open store is a 쓰는 점포, so blocking on that

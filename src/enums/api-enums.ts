@@ -21,6 +21,7 @@ import {
 } from '../stores/store-format';
 import { PRICE_KIND_LABELS, SALES_SERVICE_LABELS } from '../prices/price-rules';
 import { PROMOTION_STATUS_LABELS } from '../products/product-rules';
+import { HIDDEN_REASON_LABELS } from '../base-info/store-visibility';
 import { STORE_SCOPE_TYPE_LABELS } from '../stores/store-scope-type';
 import { TERMS_VERSION_STATE_LABELS } from '../terms-versions/terms-version-rules';
 
@@ -35,6 +36,8 @@ export const API_ENUMS: EnumSource = {
   PromotionStatus: Object.entries(PROMOTION_STATUS_LABELS),
   /** 부가서비스별 가격의 칸 — 공통코드 SERVICE 가운데 판매하는 것만 */
   SalesService: Object.entries(SALES_SERVICE_LABELS),
+  /** 점포 상품 관리 상품 줄이 점포에 보이지 않는 이유 — GET /store-products/{storeId}/products 의 hiddenReasons */
+  StoreProductHiddenReason: Object.entries(HIDDEN_REASON_LABELS),
   /** 가격 변경 이력의 가격 종류 */
   PriceKind: Object.entries(PRICE_KIND_LABELS),
   /** 이용약관 관리의 버전 상태 — 시행일과 사용 여부로 가른다(적용 중 · 시행 예정 · 지난 버전) */
