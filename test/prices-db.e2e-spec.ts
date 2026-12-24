@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
@@ -637,6 +637,185 @@ describe('가격 정보 관리 (e2e, DB)', () => {
     });
   });
 
+  describe('변경 이력 기록 (2026-12-24)', () => {
+    const listHistory = (priceListId: number) =>
+      prisma.priceListHistory.findMany({
+        where: { priceListId },
+        orderBy: { priceListHistoryId: 'asc' },
+        select: {
+          changeType: true,
+          fieldName: true,
+          beforeValue: true,
+          afterValue: true,
+          priceListName: true,
+          changeBatchId: true,
+          changedBy: true,
+        },
+      });
+    const triples = (rows: Awaited<ReturnType<typeof listHistory>>) =>
+      rows.map((r) => [r.changeType, r.fieldName, r.beforeValue, r.afterValue]);
+
+    it('등록은 칸마다 한 줄, 첫 가격은 같은 묶음의 등록 줄 — 이름은 그 시각 값', async () => {
+      const general = await add(form());
+      const id = await add(
+        promo({
+          referencePriceListId: general,
+          items: [{ productId: latte, basePriceAmount: 3500 }],
+        }),
+      );
+      const created = await listHistory(id);
+      expect(triples(created)).toEqual([
+        ['CREATE', 'name', null, '감사제'],
+        ['CREATE', 'price_list_type', null, 'PROMOTION'],
+        ['CREATE', 'product_list_id', null, String(listId)],
+        ['CREATE', 'start_date', null, ONGOING.startDate],
+        ['CREATE', 'end_date', null, ONGOING.endDate],
+        ['CREATE', 'reference_price_list_id', null, String(general)],
+      ]);
+      const [{ changeBatchId, changedBy }] = created;
+      expect(new Set(created.map((r) => r.changeBatchId)).size).toBe(1);
+      // bm 이 맨 먼저 로그인한 계정이다
+      expect(changedBy).toBe(accountIds[0]);
+      expect(
+        await prisma.priceChangeHistory.findMany({
+          where: { priceListId: id },
+          select: {
+            changeType: true,
+            changeBatchId: true,
+            productName: true,
+            priceListName: true,
+            beforeAmount: true,
+            afterAmount: true,
+          },
+        }),
+      ).toEqual([
+        {
+          changeType: 'CREATE',
+          changeBatchId,
+          productName: '카페라떼',
+          priceListName: '감사제',
+          beforeAmount: null,
+          afterAmount: 3500,
+        },
+      ]);
+      // 기존 「가격 변경 이력」 화면에는 가격 리스트 등록 가격은 나오고, 상품 등록의 첫 표준가격은 나오지 않는다
+      expect(changes(await histories())).toEqual([[latte, null, null, 3500]]);
+    });
+
+    it('이관 줄은 표준가격 · 가격 리스트 가격 · 부가서비스 가격 모두 화면에 나오지 않는다', async () => {
+      const id = await add(promo());
+      const batch = randomUUID();
+      const migrated = {
+        changeType: 'MIGRATION' as const,
+        changeBatchId: batch,
+        productName: '아메리카노',
+        productId: americano,
+      };
+      await prisma.priceChangeHistory.createMany({
+        data: [
+          { ...migrated, afterAmount: 3000 },
+          {
+            ...migrated,
+            priceListId: id,
+            priceListName: '감사제',
+            afterAmount: 2500,
+          },
+          {
+            ...migrated,
+            priceListId: id,
+            priceListName: '감사제',
+            serviceCode: 'POS',
+            afterAmount: 2400,
+          },
+        ],
+      });
+      expect((await histories()).total).toBe(0);
+      expect((await histories(`priceListId=${id}`)).total).toBe(0);
+    });
+
+    it('기간 · 기준가격 변경은 바뀐 칸만, 가격 저장 줄과 같은 묶음', async () => {
+      const general = await add(form());
+      const id = await add(promo());
+      const before = await detail(id);
+      await call('put', `/prices/${id}/period`, {
+        updatedAt: before.updatedAt,
+        startDate: ONGOING.startDate,
+        endDate: day(5),
+      }).expect(200);
+      await save(id, {
+        referencePriceListId: general,
+        items: [{ productId: americano, basePriceAmount: 2900 }],
+      });
+      const rows = (await listHistory(id)).filter(
+        (r) => r.changeType === 'UPDATE',
+      );
+      expect(triples(rows)).toEqual([
+        ['UPDATE', 'end_date', ONGOING.endDate, day(5)],
+        ['UPDATE', 'reference_price_list_id', null, String(general)],
+      ]);
+      const price = await prisma.priceChangeHistory.findFirstOrThrow({
+        where: { priceListId: id, changeType: 'UPDATE' },
+      });
+      expect(price.changeBatchId).toBe(rows[1].changeBatchId);
+      expect(price.changeBatchId).not.toBe(rows[0].changeBatchId);
+    });
+
+    it('삭제는 사건 한 줄, 기준가격으로 쓰던 프로모션은 기준가격을 비운 줄', async () => {
+      const general = await add(form());
+      const id = await add(promo({ referencePriceListId: general }));
+      await call('delete', `/prices/${general}`).expect(204);
+      expect(triples(await listHistory(general)).at(-1)).toEqual([
+        'DELETE',
+        null,
+        null,
+        null,
+      ]);
+      const cleared = (await listHistory(id)).at(-1)!;
+      expect(triples([cleared])).toEqual([
+        ['UPDATE', 'reference_price_list_id', String(general), null],
+      ]);
+      const deleted = (await listHistory(general)).at(-1)!;
+      expect(cleared.changeBatchId).toBe(deleted.changeBatchId);
+    });
+
+    it('지운 리스트를 기준가격으로 쓰지 않던 프로모션에는 줄이 생기지 않는다', async () => {
+      const general = await add(form());
+      const other = await add(form({ name: '다른 일반' }));
+      const untouched = await add(
+        promo({ name: '다른 감사제', referencePriceListId: other }),
+      );
+      const before = (await listHistory(untouched)).length;
+      await call('delete', `/prices/${general}`).expect(204);
+      expect(await listHistory(untouched)).toHaveLength(before);
+    });
+
+    it('상품 리스트를 지우면 살아 있는 가격 리스트마다 기준가격 비움 · 삭제 줄이 한 묶음', async () => {
+      const general = await add(form());
+      const promotion = await add(promo({ referencePriceListId: general }));
+      const gone = await add(form({ name: '먼저 지운 리스트' }));
+      await call('delete', `/prices/${gone}`).expect(204);
+      await call('delete', `/products/lists/${listId}`).expect(204);
+      const promoRows = await listHistory(promotion);
+      expect(triples(promoRows.slice(-2))).toEqual([
+        ['UPDATE', 'reference_price_list_id', String(general), null],
+        ['DELETE', null, null, null],
+      ]);
+      const generalDeleted = (await listHistory(general)).at(-1)!;
+      expect(triples([generalDeleted])).toEqual([['DELETE', null, null, null]]);
+      expect(
+        new Set(
+          [...promoRows.slice(-2), generalDeleted].map((r) => r.changeBatchId),
+        ).size,
+      ).toBe(1);
+      // 이미 지운 리스트는 삭제 줄이 하나뿐이다
+      const goneRows = await listHistory(gone);
+      expect(goneRows.filter((r) => r.changeType === 'DELETE')).toHaveLength(1);
+      expect(goneRows.at(-1)!.changeBatchId).not.toBe(
+        generalDeleted.changeBatchId,
+      );
+    });
+  });
+
   it('삭제 — 고른 점포의 선택과 기준가격이 풀리고 이력은 남는다', async () => {
     const general = await add(
       form({ items: [{ productId: americano, basePriceAmount: 3300 }] }),
@@ -907,7 +1086,10 @@ describe('가격 정보 관리 (e2e, DB)', () => {
       );
       await prisma.priceChangeHistory.create({
         data: {
+          changeType: 'UPDATE',
+          changeBatchId: randomUUID(),
           productId: latte,
+          productName: '라떼',
           beforeAmount: 3900,
           afterAmount: 4000,
           changedBy: accountIds[0],
