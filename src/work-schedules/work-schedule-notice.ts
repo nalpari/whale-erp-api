@@ -258,7 +258,7 @@ export async function noticeScheduleChange(
       channel: 'PUSH',
     },
   });
-  // TODO(#321): 앱 푸시 발송 자리 — 수행 임박 알림과 같이 발송 대기 행만 남긴다
+  // 커밋되면 PushSendService 가 이 줄을 보낸다(#261)
   return {
     notificationRecipientId: recipient.notificationRecipientId,
     to: account.email,

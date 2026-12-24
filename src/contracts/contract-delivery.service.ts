@@ -551,7 +551,7 @@ export class ContractDeliveryService {
    * 템플릿 문제로 만들지 못해도 저장은 그대로다(noticeStaff).
    *
    * 앱 푸시 발송 대기까지 만들었으면(수신 설정에서 근로계약서 묶음을 끄지 않음) 같은 변수의 근로계약서 발송 알림톡을 돌려준다
-   * (WHALEERP-619 — 1차에는 앱 푸시가 없어 알림톡이 바깥으로 나가는 유일한 길이다). 알림톡은 되돌릴 수 없어 커밋 뒤 dispatch 가
+   * (WHALEERP-619 — 앱 푸시와 겹쳐도 정할 때까지 함께 보낸다, NTF-18 2026-12-24 재영). 알림톡은 되돌릴 수 없어 커밋 뒤 dispatch 가
    * 보낸다. 묶음을 끈 직원은 알림함 줄만 남고 알림톡은 없다.
    */
   private async noticeSent(

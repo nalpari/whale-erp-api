@@ -29,6 +29,9 @@ for (const key of [
 ])
   process.env[key] = '';
 
+// 실제 앱 푸시를 보내지 않는다 — 비면 앱의 발송 크론이 쉰다. 앱 푸시 발송 스위트는 가짜 응답을 주는 클라이언트를 직접 만든다.
+process.env.FIREBASE_SERVICE_ACCOUNT = '';
+
 // 자동 취소 크론을 끈다. AppModule 을 띄우는 스위트가 모두 같은 DB 를 쓰므로, 어느 앱의 크론이든 다른 스위트가 만든 주문을 취소할 수
 // 있다. @Cron 은 메서드에 붙어 있어 메서드를 갈아 끼우면 등록되지 않는다. 자동 취소 스위트는 서비스를 직접 부른다.
 PickupScheduler.prototype.cancelExpired = () => Promise.resolve();

@@ -4,7 +4,7 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 86 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:30:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T08:03:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -699,6 +699,10 @@ table document:
   `auth_session_id`) finds the other sessions on one device.
   `_model.py` · `docs/raw` · the front logical catalog do not have them yet. The
   rules are in [Authentication](/api/auth.md).
+- **Finding pushes to send** (WHALEERP-261, 2026-12-24). `20261224161445_team3_push_pending_index` adds the partial
+  index `notification_deliveries_pending_idx` (`WHERE result IS NULL`), SQL-only — the
+  sender looks every 10 seconds. No column changed; how `sent_at` · `result` move is in
+  [Notifications API](/api/notifications-api.md).
 - **직원 자료 일괄 저장 tables came in by hand, then joined the generator** (WHALEERP-336,
   2026-10-29). `bulk_exports` (one row per request: BP, requester, role type `BM`/`FM` by CHECK,
   sorted non-empty `store_ids int[]`, `scope_key`, packed `staff_member_ids int[]`, enum `bulk_export_status`, file key/name/size,
