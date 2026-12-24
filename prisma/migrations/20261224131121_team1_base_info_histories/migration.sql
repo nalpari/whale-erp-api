@@ -204,7 +204,7 @@ SELECT b."batch_id", 'MIGRATION', p."product_id", p."name", l."price_list_id", l
 
 DROP TABLE "_base_info_migration_batch";
 
--- 6. 확인 — 이관이 빠진 상품 · 옵션 · 가격 리스트 · 가격 칸이 있으면 멈춘다
+-- 6. 확인 — 이관이 누락된 상품 · 옵션 · 가격 리스트 · 가격 칸이 있으면 멈춘다
 DO $$
 DECLARE
   missing INTEGER;
@@ -212,15 +212,15 @@ BEGIN
   SELECT count(*) INTO missing FROM "products" p
    WHERE NOT EXISTS (SELECT 1 FROM "product_change_histories" h WHERE h."product_id" = p."product_id" AND h."target_type" = 'PRODUCT' AND h."change_type" = 'MIGRATION' AND h."field_name" = 'is_active')
       OR NOT EXISTS (SELECT 1 FROM "price_change_histories" h WHERE h."product_id" = p."product_id" AND h."change_type" = 'MIGRATION' AND h."price_list_id" IS NULL);
-  IF missing > 0 THEN RAISE EXCEPTION '이관이 빠진 상품 %건', missing; END IF;
+  IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 상품 %건', missing; END IF;
 
   SELECT count(*) INTO missing FROM "product_options" o
    WHERE NOT EXISTS (SELECT 1 FROM "product_change_histories" h WHERE h."product_option_id" = o."product_option_id" AND h."field_name" = 'extra_price_amount');
-  IF missing > 0 THEN RAISE EXCEPTION '이관이 빠진 옵션 줄 %건', missing; END IF;
+  IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 옵션 줄 %건', missing; END IF;
 
   SELECT count(*) INTO missing FROM "price_lists" l
    WHERE NOT l."is_deleted" AND NOT EXISTS (SELECT 1 FROM "price_list_histories" h WHERE h."price_list_id" = l."price_list_id" AND h."field_name" = 'name');
-  IF missing > 0 THEN RAISE EXCEPTION '이관이 빠진 가격 리스트 %건', missing; END IF;
+  IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 가격 리스트 %건', missing; END IF;
 
   SELECT count(*) INTO missing FROM "price_list_item_service_prices" sp
     JOIN "price_list_items" i ON i."price_list_item_id" = sp."price_list_item_id"
@@ -228,7 +228,7 @@ BEGIN
    WHERE NOT l."is_deleted" AND NOT EXISTS (
          SELECT 1 FROM "price_change_histories" h
           WHERE h."change_type" = 'MIGRATION' AND h."price_list_id" = i."price_list_id" AND h."product_id" = i."product_id" AND h."service_code" = sp."service_code");
-  IF missing > 0 THEN RAISE EXCEPTION '이관이 빠진 부가서비스 가격 %건', missing; END IF;
+  IF missing > 0 THEN RAISE EXCEPTION '이관이 누락된 부가서비스 가격 %건', missing; END IF;
 
   SELECT count(*) INTO missing FROM "price_change_histories" WHERE "change_batch_id" IS NULL OR "product_name" IS NULL;
   IF missing > 0 THEN RAISE EXCEPTION '묶음 · 상품명이 빈 가격 이력 %건', missing; END IF;
