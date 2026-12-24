@@ -4,7 +4,7 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 77 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:08:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:20:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -694,8 +694,9 @@ table document:
 - **A session holds the app push token** (WHALEERP-321, 2026-12-24 재영).
   `auth_sessions.push_token` · `push_platform` (enum `staff_app_platform`), both
   nullable, added by hand in `20261224150253_team3_auth_session_push_token`.[^auth-session-push-token]
-  SQL-only: two CHECKs (both or neither; none on a revoked row) and two partial
-  indexes (`push_token` unique; `device_identifier` where a token exists).
+  SQL-only: two CHECKs (both or neither; none on a revoked row) and the partial
+  unique index on `push_token`. A plain index (`device_identifier`,
+  `auth_session_id`) finds the other sessions on one device.
   `_model.py` · `docs/raw` · the front logical catalog do not have them yet. The
   rules are in [Authentication](/api/auth.md).
 - **직원 자료 일괄 저장 tables came in by hand, then joined the generator** (WHALEERP-336,

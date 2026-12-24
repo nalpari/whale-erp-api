@@ -181,4 +181,54 @@ describe('앱 푸시 토큰 (e2e, DB)', () => {
       expect(await stored(a.authSessionId)).toEqual([null, null]);
     }
   });
+
+  it('같은 기기에 다른 사람이 로그인한 뒤에는 앞 접속의 늦은 등록을 409 로 거절하고, 새 사람의 토큰을 지킨다', async () => {
+    const device = randomUUID();
+    const a = await login(await createAccount(), device);
+    const b = await login(await createAccount(), device);
+    const token = randomUUID();
+    await put(a.token, { token, platform: 'IOS' }).expect(409);
+    await put(b.token, { token, platform: 'IOS' }).expect(204);
+    await put(a.token, { token, platform: 'IOS' }).expect(409);
+    expect(await stored(b.authSessionId)).toEqual([token, 'IOS']);
+    // 새 사람이 로그아웃해도 앞 접속으로 돌아가지 않는다
+    await sessions.revoke(b.authSessionId);
+    await put(a.token, { token, platform: 'IOS' }).expect(409);
+    expect(await stored(a.authSessionId)).toEqual([null, null]);
+  });
+
+  it('앞 사람의 등록과 새 사람의 로그인이 겹쳐도 앞 접속에 토큰이 남지 않는다', async () => {
+    const [first, second] = [await createAccount(), await createAccount()];
+    for (let i = 0; i < 20; i++) {
+      const device = randomUUID();
+      const a = await login(first, device);
+      const [res] = await Promise.all([
+        put(a.token, { token: randomUUID(), platform: 'IOS' }),
+        login(second, device),
+      ]);
+      expect([204, 409]).toContain(res.status);
+      expect(await stored(a.authSessionId)).toEqual([null, null]);
+    }
+  });
+
+  it('두 접속이 서로의 토큰을 동시에 등록해도 교착 없이 둘 다 204', async () => {
+    const [a, b] = [
+      await login(await createAccount()),
+      await login(await createAccount()),
+    ];
+    let [ta, tb] = [randomUUID(), randomUUID()];
+    await put(a.token, { token: ta, platform: 'IOS' }).expect(204);
+    await put(b.token, { token: tb, platform: 'IOS' }).expect(204);
+    for (let i = 0; i < 30; i++) {
+      const results = await Promise.all([
+        put(a.token, { token: tb, platform: 'IOS' }),
+        put(b.token, { token: ta, platform: 'IOS' }),
+      ]);
+      expect(results.map((r) => r.status)).toEqual([204, 204]);
+      // 나중에 끝난 쪽이 앞의 토큰을 비울 수 있어 다음 차례 전에 다시 맞춘다
+      [ta, tb] = [randomUUID(), randomUUID()];
+      await put(a.token, { token: ta, platform: 'IOS' }).expect(204);
+      await put(b.token, { token: tb, platform: 'IOS' }).expect(204);
+    }
+  });
 });

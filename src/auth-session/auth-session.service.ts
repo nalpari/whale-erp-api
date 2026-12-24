@@ -1,5 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import {
   AccountLoginFailureReason,
   Prisma,
@@ -27,13 +31,24 @@ function expiresAtFrom(now: Date, isRemembered: boolean): Date {
 /** 갱신·접속 확인 실패의 공통 메시지. 원인별로 다르게 답하지 않는다. */
 export const INVALID_SESSION_MESSAGE = '만료되었거나 종료된 접속입니다.';
 
+/** 같은 기기에 나중에 로그인한 접속이 있어 토큰을 등록하지 않을 때의 메시지. */
+export const DEVICE_TAKEN_MESSAGE =
+  '이 기기에 나중에 로그인한 접속이 있어 앱 푸시를 등록할 수 없습니다.';
+
 /**
  * 앱 푸시 토큰을 비우는 값. 접속을 끝내는 곳은 모두 revokedAt 과 함께 쓴다 — 빠뜨리면 CHECK
  * `auth_sessions_push_token_not_revoked` 가 거부한다.
  */
 const NO_PUSH = { pushToken: null, pushPlatform: null } as const;
 
-type SessionClient = Pick<Prisma.TransactionClient, 'authSession'>;
+type SessionClient = Pick<
+  Prisma.TransactionClient,
+  'authSession' | '$executeRaw'
+>;
+
+/** 같은 기기의 로그인과 앱 푸시 토큰 등록을 한 줄로 세운다. 트랜잭션이 끝날 때 풀린다. */
+const lockDevice = (client: SessionClient, deviceIdentifier: string) =>
+  client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auth_sessions:device:${deviceIdentifier}`}))`;
 
 export interface IssueAuthSessionInput {
   accountId: number;
@@ -94,6 +109,7 @@ export class AuthSessionService {
     // 로그아웃되어 여러 기기를 쓸 수 없다. 기기를 구분할 수 없으면 어느 것이
     // 같은 기기인지 알 수 없으므로 종료하지 않는다.
     if (deviceIdentifier !== null) {
+      await lockDevice(client, deviceIdentifier);
       await client.authSession.updateMany({
         where: {
           accountId: input.accountId,
@@ -201,6 +217,9 @@ export class AuthSessionService {
   /**
    * 이 접속에 앱 푸시 토큰을 잇는다(WHALEERP-321). 토큰 하나는 접속 하나에만 있다 — 다른 접속에 있던 같은 토큰은 비운다.
    * 기기 식별자가 달라져도(앱 재설치 등) 한 기기에 두 사람의 알림이 가지 않는다.
+   *
+   * 같은 기기에 더 나중 로그인이 있으면 409 다. 앞 사람의 접속은 살아 있어, 늦게 도착한 등록이 새 사람의 토큰을 가져가면
+   * 앞 사람의 급여 · 근무 알림이 새 사람의 휴대전화에 뜬다. 새 사람이 로그아웃했어도 앞 접속으로 돌려주지 않는다.
    */
   async setPushToken(
     authSessionId: number,
@@ -209,8 +228,23 @@ export class AuthSessionService {
     platform: StaffAppPlatform,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      // 잠그는 순서는 기기 → 토큰 → 행이다. 로그인은 기기 → 행이라 서로 엇갈리지 않는다.
+      const session = await tx.authSession.findUnique({
+        where: { authSessionId },
+        select: { deviceIdentifier: true },
+      });
+      const deviceIdentifier = session?.deviceIdentifier ?? null;
+      if (deviceIdentifier !== null) {
+        await lockDevice(tx, deviceIdentifier);
+        const later = await tx.authSession.count({
+          where: { deviceIdentifier, authSessionId: { gt: authSessionId } },
+        });
+        if (later > 0) throw new ConflictException(DEVICE_TAKEN_MESSAGE);
+      }
       // 같은 토큰을 동시에 등록하면 서로의 행을 못 보고 고유 인덱스에서 하나가 500 이 된다. 토큰마다 차례를 세운다.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auth_sessions:push:${token}`}))`;
+      // 두 접속이 서로의 토큰을 동시에 등록하면 상대 행과 내 행을 반대 순서로 잡아 교착한다. 접속 번호 순서로 먼저 잡는다.
+      await tx.$executeRaw`SELECT 1 FROM auth_sessions WHERE auth_session_id = ${authSessionId} OR push_token = ${token} ORDER BY auth_session_id FOR UPDATE`;
       await tx.authSession.updateMany({
         where: { pushToken: token, authSessionId: { not: authSessionId } },
         data: NO_PUSH,

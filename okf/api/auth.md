@@ -4,7 +4,7 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:08:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:20:00Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
@@ -144,7 +144,7 @@ sources:
     last_modified: 2026-12-24T06:08:00Z
   - id: auth-session-push-token
     resource: ../../prisma/migrations/20261224150253_team3_auth_session_push_token/migration.sql
-    title: 접속의 앱 푸시 토큰 칸 · CHECK 2 · 부분 인덱스 2
+    title: 접속의 앱 푸시 토큰 칸 · CHECK 2 · 인덱스 2
     last_modified: 2026-12-24T06:08:00Z
 ---
 
@@ -306,10 +306,15 @@ There is **no delete route**. The server clears the token itself:
   way of ending sessions cannot forget it.[^auth-session-push-token]
 - **Another person logs in on the same device** (`device_identifier`): the
   earlier person's token is cleared at login, before the new one is registered.
-  Their session itself is not ended.
+  Their session itself is not ended — so a **late registration from it is
+  refused with 409** whenever a later session exists on that device, even one
+  already logged out. Otherwise it would take the token back and the earlier
+  person's 급여 · 근무 알림 would show on someone else's phone. Login and
+  registration on one device take turns on an advisory lock.
 - **The same token is registered by another session**: it moves there. A token
   is on one session at most (partial unique index); registrations of one token
-  take turns on an advisory lock, so two at once do not fail.
+  take turns on an advisory lock, and the rows are locked in id order, so two
+  sessions swapping tokens at once do not deadlock.
 
 An **expired** session is not revoked, so its token stays in the row. Whatever
 sends pushes must also filter `expires_at > now()`. Sending, and clearing a token
@@ -925,7 +930,7 @@ counted under a row lock. Like this login it does not rotate refresh tokens.
 [^attempt-lock]: Failed-attempt lock rule (5 wrong, 5 minutes)
 [^auth-session-service]: Per-device sessions (issue · validate · isActive · setPushToken · revoke)
 [^my-push-token-controller]: PUT /me/push-token (WHALEERP-321)
-[^auth-session-push-token]: 접속의 앱 푸시 토큰 칸 · CHECK 2 · 부분 인덱스 2
+[^auth-session-push-token]: 접속의 앱 푸시 토큰 칸 · CHECK 2 · 인덱스 2
 [^password-reset-service]: PIN password reset (request · verify · reset)
 [^password-policy]: New-password rule (WHALEERP-192)
 [^email-find-service]: E-mail find with a per-phone attempt lock (WHALEERP-178)

@@ -13,5 +13,5 @@ COMMENT ON COLUMN "auth_sessions"."push_platform" IS '토큰을 준 앱 — 안�
 
 -- 토큰 하나는 접속 하나에만 있다. 둘이면 한 기기에 두 사람의 알림이 간다
 CREATE UNIQUE INDEX "auth_sessions_push_token_key" ON "auth_sessions"("push_token") WHERE "push_token" IS NOT NULL;
--- 같은 기기에 다른 사람이 로그인할 때 이전 토큰을 찾는다
-CREATE INDEX "auth_sessions_device_identifier_push_idx" ON "auth_sessions"("device_identifier") WHERE "push_token" IS NOT NULL;
+-- 같은 기기의 이전 토큰(로그인)과 더 나중 로그인(토큰 등록)을 찾는다
+CREATE INDEX "auth_sessions_device_identifier_idx" ON "auth_sessions"("device_identifier", "auth_session_id");

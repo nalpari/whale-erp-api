@@ -9,6 +9,7 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiUnauthorizedResponse,
@@ -35,6 +36,9 @@ export class MyPushTokenController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: '등록됨' })
   @ApiBadRequestResponse({ description: '토큰 · 플랫폼 형식 오류' })
+  @ApiConflictResponse({
+    description: '같은 기기에 나중에 로그인한 접속이 있음 — 다시 부르지 않는다',
+  })
   @ApiUnauthorizedResponse({ description: '만료되었거나 종료된 접속' })
   register(
     @CurrentUser() user: AuthUser,

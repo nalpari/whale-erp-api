@@ -545,7 +545,7 @@ model AuthSession {
   isRemembered     Boolean           @default(true) @map("is_remembered")
   /// 종료 시각 — 재설정 시 모두 종료
   revokedAt        DateTime?         @map("revoked_at") @db.Timestamptz(6)
-  /// 앱 푸시 토큰(Firebase) — 접속이 끝나면 비운다. 이 두 칸은 생성기 밖에서 손으로 썼다(20261224150253_team3_auth_session_push_token, CHECK 2 · 부분 인덱스 2 는 SQL 에만 있다)
+  /// 앱 푸시 토큰(Firebase) — 접속이 끝나면 비운다. 이 두 칸은 생성기 밖에서 손으로 썼다(20261224150253_team3_auth_session_push_token, CHECK 2 · push_token 부분 고유 인덱스는 SQL 에만 있다)
   pushToken        String?           @map("push_token")
   /// 토큰을 준 앱 — 안드로이드 · 아이폰
   pushPlatform     StaffAppPlatform? @map("push_platform")
@@ -553,6 +553,7 @@ model AuthSession {
 
   @@unique([refreshTokenHash], map: "auth_sessions_refresh_token_hash_key")
   @@index([accountId], map: "auth_sessions_account_id_idx")
+  @@index([deviceIdentifier, authSessionId], map: "auth_sessions_device_identifier_idx")
   @@map("auth_sessions")
 }
 

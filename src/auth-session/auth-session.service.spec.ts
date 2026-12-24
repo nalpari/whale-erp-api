@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken } from '../auth/password';
@@ -183,6 +183,7 @@ describe('AuthSessionService', () => {
             updateMany: jest.fn().mockResolvedValue({ count: 1 }),
             create: jest.fn().mockResolvedValue({ authSessionId: 9 }),
           },
+          $executeRaw: jest.fn(),
         };
 
         const result = await service.issue(
@@ -228,6 +229,21 @@ describe('AuthSessionService', () => {
         },
         data: { pushToken: 'token-1', pushPlatform: 'IOS' },
       });
+    });
+
+    it('같은 기기에 더 나중 로그인이 있으면 409 이고 아무 토큰도 바꾸지 않는다', async () => {
+      prisma.authSession.findUnique.mockResolvedValue({
+        deviceIdentifier: 'iphone-1',
+      });
+      prisma.authSession.count.mockResolvedValue(1);
+
+      await expect(
+        service.setPushToken(3, 7, 'token-1', 'IOS'),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.authSession.count).toHaveBeenCalledWith({
+        where: { deviceIdentifier: 'iphone-1', authSessionId: { gt: 3 } },
+      });
+      expect(prisma.authSession.updateMany).not.toHaveBeenCalled();
     });
 
     it('그사이 접속이 끝났으면 401', async () => {
