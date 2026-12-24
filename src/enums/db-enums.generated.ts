@@ -283,6 +283,18 @@ export const DB_ENUMS: EnumSource = {
     ['STORE_FAULT', '매장 과실'],
     ['CUSTOMER_MISTAKE', '고객 실수'],
   ],
+  PosAccountKind: [
+    ['STORE', '점포번호 계정'],
+    ['ERP', '웨일ERP 계정'],
+  ],
+  PosSessionRevokeReason: [
+    ['LOGOUT', '로그아웃'],
+    ['PASSWORD_CHANGED', '비밀번호 변경'],
+    ['SUBSCRIPTION_ENDED', '구독 종료'],
+    ['STORE_CLOSED', '점포 폐점'],
+    ['ACCOUNT_UNAVAILABLE', '계정 사용 불가'],
+    ['STORE_NOT_MANAGED', '관리 점포 제외'],
+  ],
   PostAudienceType: [
     ['GUEST', '비회원'],
     ['MEMBER', '회원'],
