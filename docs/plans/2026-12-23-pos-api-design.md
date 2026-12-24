@@ -734,7 +734,7 @@ class PosOrderDetailDto {
 | 주문 설정 | `pickupRange`(저장값) · `activePickupRange`(오늘) | `pickupNumberRange`(오늘) · `nextPickupNumberRange`(내일부터, 없으면 null) |
 | 주문 설정 | `save(전체)` → void | `PATCH` 부분 저장 → 저장 뒤 전체 값 |
 | 주문받기 | `setAcceptingOrders(bool)` → void | `PUT` 에 `runUid` 포함(PC 는 세션에서) → 저장값 · `serverTime` |
-| 주문받기 | `sendHeartbeat()` 본문 없음, `serverTime` ms | `runUid` 필수(PC 는 세션에서), 응답에 저장값 · `serverTime`(`+09:00`) |
+| 주문받기 | `sendHeartbeat()` 본문 없음, `serverTime` ms | `runUid` 필수(PC 는 세션에서), 응답에 저장값 · `autoOffReason` · `serverTime`(`+09:00`) |
 | 주문받기 | `getAcceptingOrders()` | 없음 — 신호 응답으로 대신(결정 V-1) |
 | 주문받기 | 끊기면 서버가 OFF, 이어지면 직전 상태 | 끊겨도 저장값 그대로(2026-12-23 재영) — 모의 서버 동작을 바꿔야 한다 |
 | 품절 | 대상은 코드 문자열(`M001` · `O001`) | `productId` · `optionProductId`(K-1 일 때, 협의 필요) |
