@@ -1,10 +1,10 @@
 ---
 type: Reference
 title: Team 3 physical schema
-description: The PostgreSQL schema for 3팀's 77 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
+description: The PostgreSQL schema for 3팀's 86 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T06:20:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:30:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -120,8 +120,8 @@ sources:
     last_modified: 2026-12-09T01:01:27Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 77개 + 1팀 60개)
-    last_modified: 2026-12-24T06:08:00Z
+    title: Prisma 스키마 (3팀 86개 + 1팀 60개)
+    last_modified: 2026-12-24T07:30:00Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -154,7 +154,7 @@ sources:
 
 # Status
 
-The 3팀 section holds 77 models. Of the generated ones, 51 were there by 2026-10-27 (with `invitation_code_attempts` — 초대 코드 입력 잠금, JOIN-7, added in
+The 3팀 section holds 86 models. Of the generated ones, 51 were there by 2026-10-27 (with `invitation_code_attempts` — 초대 코드 입력 잠금, JOIN-7, added in
 `20261021103042_team3_staff_signup`, `staff_tax_profile_histories` — 신고 정보 변경 이력, WHALEERP-334,
 added in `20261021110657_team3_staff_tax_profile_histories`, and `location_consent_histories` — 위치정보 동의 이력
 (동의 · 철회 · 잠시 멈춤 · 다시 켜기마다 한 줄, enum `location_consent_action`, 운영 정책 ATT-26 · 2026-10-23 재영), added in
@@ -879,7 +879,7 @@ table where it has them; the rest (`invitation_channel`,
 [^physical-erd]: 3팀 물리 ERD 테이블 정의서
 [^physical-sql]: 3팀 물리 스키마 DDL
 [^physical-model]: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-[^prisma-schema]: Prisma 스키마 (3팀 77개 + 1팀 60개)
+[^prisma-schema]: Prisma 스키마 (3팀 86개 + 1팀 60개)
 [^email-change-pins]: 이메일 변경 핀 테이블 (WHALEERP-191)
 [^auth-session-push-token]: 접속 상태의 앱 푸시 토큰 칸 (WHALEERP-321)
 [^auth-session-remember-me]: 접속 상태의 자동 로그인 칸 (끄면 7일)
