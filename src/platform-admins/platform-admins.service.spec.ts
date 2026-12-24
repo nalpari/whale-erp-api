@@ -50,6 +50,7 @@ describe('PlatformAdminsService', () => {
     };
     roleGroup: { findFirst: jest.Mock; findMany: jest.Mock };
     bpCode: { findFirst: jest.Mock };
+    posSession: { updateMany: jest.Mock };
     temporaryPassword: {
       create: jest.Mock;
       updateMany: jest.Mock;
@@ -137,6 +138,7 @@ describe('PlatformAdminsService', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       bpCode: { findFirst: jest.fn().mockResolvedValue({ bpCodeId: 1 }) },
+      posSession: { updateMany: jest.fn() },
       temporaryPassword: {
         create: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),
         findFirst: jest.fn().mockResolvedValue({ temporaryPasswordId: 77 }),
@@ -1207,6 +1209,16 @@ describe('PlatformAdminsService', () => {
       prisma.adminAccount.update.mockResolvedValue({ updatedAt: resetAt });
     });
 
+    it('ERP 접속 종료는 초기화와 같은 트랜잭션에서 한다', async () => {
+      const posSession = { updateMany: jest.fn() };
+      prisma.$transaction.mockImplementationOnce(
+        (fn: (tx: unknown) => unknown) => fn({ ...prisma, posSession }),
+      );
+      await service.resetPassword(pm.adminAccountId, 5);
+      expect(posSession.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.posSession.updateMany).not.toHaveBeenCalled();
+    });
+
     // 초기화가 updatedAt 을 올린다. 화면이 들고 있던 값으로 저장하면 거짓 409 가 나므로 새 값을 준다.
     it('앞서 낸 초기 비밀번호를 무효로 하고, 기존 비밀번호를 막고, 1시간짜리 초기화 비밀번호를 메일로 보낸 뒤 새 최종수정일시를 준다', async () => {
       await expect(
@@ -1227,6 +1239,10 @@ describe('PlatformAdminsService', () => {
       expect(
         firstArg<{ data: object }>(prisma.temporaryPassword.create).data,
       ).toMatchObject({ adminAccountId: 5, purpose: 'RESET', createdBy: 1 });
+      expect(prisma.posSession.updateMany).toHaveBeenCalledWith({
+        where: { adminAccountId: { in: [5] }, revokedAt: null },
+        data: { revokedAt: anyDate, revokeReason: 'PASSWORD_CHANGED' },
+      });
       // 읽은 뒤 이메일이 바뀌었으면 옛 주소로 보내지 않는다
       expect(prisma.adminAccount.updateMany).toHaveBeenCalledWith({
         where: {

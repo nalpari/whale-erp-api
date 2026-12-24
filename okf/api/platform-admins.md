@@ -4,12 +4,12 @@ title: Platform admins
 description: 관리자 웹 「플랫폼 관리자 관리」 — list, register, edit, delete and password reset of 플랫폼 마스터 · 플랫폼 관리자 accounts, judged by the menu's CRUD permission plus master and self protection; the first password only ever travels by mail.
 tags: [admin, account, permission, mail]
 status: draft
-generated: { by: claude-code/sonnet-5.5, at: 2026-11-13T07:05:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 sources:
   - id: platform-admins-service
     resource: ../../src/platform-admins/platform-admins.service.ts
     title: PlatformAdminsService (list · roleGroups · detail · histories · create · update · remove · resetPassword)
-    last_modified: 2026-10-29T08:38:01Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: admin-password
     resource: ../../src/platform-admins/admin-password.ts
     title: temporary password issue · mail · unsent-flag clear — moved out of the service, shared with BP admins
@@ -202,7 +202,8 @@ next request** (the change popup's message), and its next `refresh` revokes it f
 good (401) unless the new password has already been used to sign in somewhere —
 there is no password the old session could change against. Even then that refresh
 only extends a session that stays 403 until the change is made. The reset itself
-touches no session row.
+touches no 관리자 웹 session row; it revokes the account's 매장 프로그램 ERP sessions in the same
+transaction ([POS authentication](/api/pos-auth.md)).
 
 **Unsent until proven sent.** Registration and reset both write
 `is_initial_password_unsent = true` inside their transaction, and only a mail that

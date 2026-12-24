@@ -197,6 +197,7 @@ describe('AdminWithdrawalService.execute', () => {
     adminChangeHistory: { createMany: jest.Mock };
     bpChangeHistory: { create: jest.Mock };
     adminSession: { updateMany: jest.Mock };
+    posSession: { updateMany: jest.Mock };
   };
 
   beforeAll(async () => {
@@ -251,6 +252,7 @@ describe('AdminWithdrawalService.execute', () => {
       adminChangeHistory: { createMany: jest.fn() },
       bpChangeHistory: { create: jest.fn() },
       adminSession: { updateMany: jest.fn() },
+      posSession: { updateMany: jest.fn() },
     };
     mailService = { send: jest.fn().mockResolvedValue(undefined) };
     closings = {
@@ -451,6 +453,11 @@ describe('AdminWithdrawalService.execute', () => {
     expect(prisma.adminSession.updateMany).toHaveBeenCalledWith({
       where: { adminAccountId: { in: [1, 2, 3] }, revokedAt: null },
       data: { revokedAt: now },
+    });
+    // 매장 프로그램의 웨일ERP 계정 접속도 같은 계정만 끝낸다.
+    expect(prisma.posSession.updateMany).toHaveBeenCalledWith({
+      where: { adminAccountId: { in: [1, 2, 3] }, revokedAt: null },
+      data: { revokedAt: now, revokeReason: 'ACCOUNT_UNAVAILABLE' },
     });
     expect(prisma.bpCode.findUniqueOrThrow).toHaveBeenCalledWith({
       where: { bpCodeId: 7 },

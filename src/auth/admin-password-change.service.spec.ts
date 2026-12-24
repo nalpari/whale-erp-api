@@ -31,6 +31,7 @@ describe('AdminPasswordChangeService', () => {
     termsAgreementLog: { createMany: jest.Mock };
     adminChangeHistory: { create: jest.Mock };
     adminSession: { updateMany: jest.Mock };
+    posSession: { updateMany: jest.Mock };
   };
   const now = new Date('2026-10-13T05:00:00Z');
 
@@ -76,6 +77,7 @@ describe('AdminPasswordChangeService', () => {
       termsAgreementLog: { createMany: jest.fn() },
       adminChangeHistory: { create: jest.fn() },
       adminSession: { updateMany: jest.fn() },
+      posSession: { updateMany: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -120,6 +122,11 @@ describe('AdminPasswordChangeService', () => {
         changedBy: 7,
         changedAt: now,
       },
+    });
+    // 매장 프로그램의 웨일ERP 계정 접속은 바로 끝낸다.
+    expect(tx.posSession.updateMany).toHaveBeenCalledWith({
+      where: { adminAccountId: { in: [7] }, revokedAt: null },
+      data: { revokedAt: now, revokeReason: 'PASSWORD_CHANGED' },
     });
     // 임시 비밀번호 만료로 잘려 있던 세션도 이 시각부터 1시간으로 — 다른 기기도 끊지 않는다.
     expect(tx.adminSession.updateMany).toHaveBeenCalledWith({

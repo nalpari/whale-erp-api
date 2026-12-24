@@ -1,6 +1,6 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { ContractStatus } from '@prisma/client';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
@@ -10,7 +10,9 @@ import type { WithdrawEligibilityResponseDto } from '../src/auth/dto/admin-withd
 import type { AdminLoginResponseDto } from '../src/auth/dto/admin-login.response.dto';
 import { hashPassword } from '../src/auth/password';
 import { OPTIONAL_MAIL_SERVICE } from '../src/mail/mail.module';
+import type { PosSessionResponseDto } from '../src/pos/auth/dto/pos-session.response.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { countBlockedBy } from './blocked-by';
 import { createBp, deleteBps } from './hq-bp';
 
 const PASSWORD = 'Whale-admin-1';
@@ -63,6 +65,8 @@ describe('회원 탈퇴 (e2e, DB)', () => {
       const storeIds = stores.map((s) => s.storeId);
       const byStore = { storeId: { in: storeIds } };
       const byAdmin = { adminAccountId: { in: adminIds } };
+      await prisma.posSession.deleteMany({ where: byStore });
+      await prisma.posDevice.deleteMany({ where: byStore });
       await prisma.attendanceRecord.deleteMany({ where: byStore });
       await prisma.staffMemberRetirementLog.deleteMany({
         where: { staffMember: byStore },
@@ -189,6 +193,24 @@ describe('회원 탈퇴 (e2e, DB)', () => {
   const account = (adminAccountId: number) =>
     prisma.adminAccount.findUniqueOrThrow({ where: { adminAccountId } });
 
+  /** 매장 프로그램의 웨일ERP 계정 로그인. */
+  const posLogin = async (loginId: string, storeCode: string) =>
+    (
+      await request(app.getHttpServer())
+        .post('/pickup/pos/auth/erp-login')
+        .send({
+          loginId,
+          password: PASSWORD,
+          storeCode,
+          deviceUid: randomUUID(),
+        })
+        .expect(200)
+    ).body as PosSessionResponseDto;
+  const posRefresh = (refreshToken: string | null) =>
+    request(app.getHttpServer())
+      .post('/pickup/pos/auth/refresh')
+      .send({ refreshToken });
+
   it('폐점 안 한 점포를 모두 닫고 서명 완료 계약이 있어도 탈퇴한다 — 개인정보 · 접속 · 대기 계약까지', async () => {
     const s = await seed();
 
@@ -221,7 +243,37 @@ describe('회원 탈퇴 (e2e, DB)', () => {
       }),
     ]);
 
+    const pos = [
+      await posLogin(s.master.loginId, s.open.storeCode),
+      await posLogin(s.sub.loginId, s.open.storeCode),
+    ];
+    const other = await seed();
+    const untouched = await posLogin(
+      other.master.loginId,
+      other.open.storeCode,
+    );
+
     await post(s.token).expect(204);
+
+    // 탈퇴한 BP 계정의 매장 프로그램 접속은 접근 · 재발급 모두 401, 다른 계정의 접속은 그대로다.
+    for (const session of pos) {
+      await request(app.getHttpServer())
+        .post('/pickup/pos/auth/logout')
+        .set('Authorization', `Bearer ${session.accessToken}`)
+        .expect(401);
+      await posRefresh(session.refreshToken).expect(401);
+    }
+    await expect(
+      prisma.posSession.count({
+        where: {
+          adminAccountId: {
+            in: [s.master.adminAccountId, s.sub.adminAccountId],
+          },
+          revokeReason: 'ACCOUNT_UNAVAILABLE',
+        },
+      }),
+    ).resolves.toBe(2);
+    await posRefresh(untouched.refreshToken).expect(200);
 
     const open = await prisma.store.findUniqueOrThrow({
       where: { storeId: s.open.storeId },
@@ -401,6 +453,140 @@ describe('회원 탈퇴 (e2e, DB)', () => {
           where: { storeId: s.second.storeId },
         }),
       ).toBe(0);
+    },
+    30_000,
+  );
+
+  // 둘 다 관리자 행 → 점포 행 순서로 잠근다. 점포 행을 잡아 두 요청을 겹쳐 놓는다. 교착이 나면 진 쪽이 500 이거나
+  // (탈퇴는 한 번 재시도한다) PostgreSQL 로그에 「deadlock detected」 가 남는다.
+  onRealPostgres.each(['로그인', '탈퇴'])(
+    '%s 이 먼저 잠근 채 로그인과 탈퇴가 겹쳐도 교착 없이 끝나고 접속은 남지 않는다',
+    async (first) => {
+      const s = await seed();
+      const login = () =>
+        request(app.getHttpServer()).post('/pickup/pos/auth/erp-login').send({
+          loginId: s.master.loginId,
+          password: PASSWORD,
+          storeCode: s.open.storeCode,
+          deviceUid: randomUUID(),
+        });
+      // 탈퇴는 교착이면 한 번 재시도해 204 가 되므로, 재시도 경고로 잡는다.
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const sends = [login, () => post(s.token)];
+      if (first === '탈퇴') sends.reverse();
+
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let holding!: (pid: number) => void;
+      const held = new Promise<number>((resolve) => (holding = resolve));
+      const holder = prisma.$transaction(
+        async (tx) => {
+          const [{ pid }] = await tx.$queryRaw<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid FROM stores WHERE store_id = ${s.open.storeId} FOR NO KEY UPDATE`;
+          holding(pid);
+          await released;
+        },
+        { timeout: 20_000 },
+      );
+      const holderPid = await held;
+
+      const responses: Promise<request.Response>[] = [];
+      let warned = '';
+      try {
+        for (const send of sends) {
+          responses.push(send().then((res) => res));
+          let waiting = 0;
+          for (let i = 0; i < 200 && waiting < responses.length; i++) {
+            waiting = await countBlockedBy(prisma, holderPid);
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          expect(waiting).toBe(responses.length);
+        }
+      } finally {
+        // 검증이 실패해도 점포 잠금과 보낸 요청이 다음 테스트로 넘어가지 않는다.
+        release();
+        await Promise.allSettled([holder, ...responses]);
+        warned = warn.mock.calls.join();
+        warn.mockRestore();
+      }
+      await holder;
+
+      const results = await Promise.all(responses);
+      if (first === '탈퇴') results.reverse();
+      const [loggedIn, withdrawn] = results;
+      expect(warned).not.toContain('교착');
+      expect(withdrawn.status).toBe(204);
+      expect(loggedIn.status).toBe(first === '로그인' ? 200 : 401);
+      await expect(
+        prisma.posSession.count({
+          where: { adminAccountId: s.master.adminAccountId, revokedAt: null },
+        }),
+      ).resolves.toBe(0);
+    },
+    30_000,
+  );
+
+  // 탈퇴는 마스터 → 점포 → 하위 관리자, 하위 관리자의 로그인은 자기 행 → 점포라 교착이 난다. 로그인(또는 탈퇴)이 한 번
+  // 다시 해 500 없이 끝난다.
+  onRealPostgres(
+    '하위 관리자의 로그인이 탈퇴와 겹쳐도 500 없이 403 이고 접속은 남지 않는다',
+    async () => {
+      const s = await seed();
+      const { loginId, adminAccountId } = s.sub;
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let holding!: (pid: number) => void;
+      const held = new Promise<number>((resolve) => (holding = resolve));
+      const holder = prisma.$transaction(
+        async (tx) => {
+          const [{ pid }] = await tx.$queryRaw<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid FROM stores WHERE store_id = ${s.open.storeId} FOR NO KEY UPDATE`;
+          holding(pid);
+          await released;
+        },
+        { timeout: 20_000 },
+      );
+      const holderPid = await held;
+
+      const responses: Promise<request.Response>[] = [];
+      const sends = [
+        () => post(s.token),
+        () =>
+          request(app.getHttpServer()).post('/pickup/pos/auth/erp-login').send({
+            loginId,
+            password: PASSWORD,
+            storeCode: s.open.storeCode,
+            deviceUid: randomUUID(),
+          }),
+      ];
+      try {
+        for (const send of sends) {
+          responses.push(send().then((res) => res));
+          let waiting = 0;
+          for (let i = 0; i < 200 && waiting < responses.length; i++) {
+            waiting = await countBlockedBy(prisma, holderPid);
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          expect(waiting).toBe(responses.length);
+        }
+      } finally {
+        // 검증이 실패해도 점포 잠금과 보낸 요청이 다음 테스트로 넘어가지 않는다.
+        release();
+        await Promise.allSettled([holder, ...responses]);
+      }
+      await holder;
+
+      const [withdrawn, loggedIn] = await Promise.all(responses);
+      expect(withdrawn.status).toBe(204);
+      expect(loggedIn.status).toBe(403);
+      expect(loggedIn.body).toMatchObject({ code: 'ACCOUNT_UNAVAILABLE' });
+      await expect(
+        prisma.posSession.count({
+          where: { adminAccountId, revokedAt: null },
+        }),
+      ).resolves.toBe(0);
     },
     30_000,
   );

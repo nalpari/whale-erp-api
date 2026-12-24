@@ -16,6 +16,7 @@ describe('AdminMyPasswordService', () => {
     adminAccount: { findFirst: jest.Mock; update: jest.Mock };
     adminChangeHistory: { create: jest.Mock };
     temporaryPassword: { updateMany: jest.Mock };
+    posSession: { updateMany: jest.Mock };
   };
   const now = new Date('2026-10-26T05:00:00Z');
 
@@ -46,6 +47,7 @@ describe('AdminMyPasswordService', () => {
       },
       adminChangeHistory: { create: jest.fn() },
       temporaryPassword: { updateMany: jest.fn() },
+      posSession: { updateMany: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -93,6 +95,11 @@ describe('AdminMyPasswordService', () => {
         changedBy: 7,
         changedAt: now,
       },
+    });
+    // 매장 프로그램의 웨일ERP 계정 접속은 바로 끝낸다.
+    expect(tx.posSession.updateMany).toHaveBeenCalledWith({
+      where: { adminAccountId: { in: [7] }, revokedAt: null },
+      data: { revokedAt: now, revokeReason: 'PASSWORD_CHANGED' },
     });
     // 살아있는 찾기용 임시 비밀번호는 쓴 것까지 모두 무효화한다 — 강제 비밀번호 변경과 같은 규칙
     // (admin-password-change.service.ts, 코드 리뷰로 찾음, 2026-10-26).

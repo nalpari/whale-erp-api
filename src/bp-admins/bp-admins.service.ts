@@ -71,6 +71,7 @@ import type {
   CreateBpAdminDto,
   UpdateBpAdminDto,
 } from './dto/save-bp-admin.dto';
+import { revokeErpPosSessions } from '../pos/session/revoke-erp-pos-sessions';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -802,7 +803,7 @@ export class BpAdminsService {
 
   /**
    * 비밀번호 초기화. 기존 비밀번호 · 앞서 낸 임시 비밀번호를 막고, 새 1시간짜리 임시 비밀번호를 계정
-   * 이메일로만 보낸다. 미사용 계정도 된다(플랫폼 관리자 관리와 같다). 로그인 잠금도 푼다(BP 마스터 · 플랫폼 관리자 초기화와 같다). 계정 상태와 세션은 그대로다.
+   * 이메일로만 보낸다. 미사용 계정도 된다(플랫폼 관리자 관리와 같다). 로그인 잠금도 푼다(BP 마스터 · 플랫폼 관리자 초기화와 같다). 계정 상태와 관리자 웹 세션은 그대로이고, 매장 프로그램 ERP 접속만 끊는다.
    */
   async resetPassword(
     callerId: number,
@@ -854,6 +855,13 @@ export class BpAdminsService {
         },
       });
       if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+      // 매장 PC 에 남은 ERP 접속을 막는다. 관리자 웹 접속은 그대로다.
+      await revokeErpPosSessions(
+        tx,
+        [adminAccountId],
+        'PASSWORD_CHANGED',
+        new Date(),
+      );
       const issuedId = await issueTempPassword(
         tx,
         adminAccountId,

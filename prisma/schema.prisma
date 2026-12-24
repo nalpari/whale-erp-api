@@ -2778,6 +2778,73 @@ model PayslipWorkWeek {
   @@map("payslip_work_weeks")
 }
 
+// 매장 프로그램(POS) 접속 · PC · PC 잠금(20261223161555_team3_pos_sessions). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서
+// 손으로 썼다. store_id · admin_account_id 외래키와 CHECK 4개는 마이그레이션 SQL 에만 있다.
+
+enum PosAccountKind {
+  STORE
+  ERP
+
+  @@map("pos_account_kind")
+}
+
+enum PosSessionRevokeReason {
+  LOGOUT
+  PASSWORD_CHANGED
+  SUBSCRIPTION_ENDED
+  STORE_CLOSED
+  ACCOUNT_UNAVAILABLE
+  STORE_NOT_MANAGED
+
+  @@map("pos_session_revoke_reason")
+}
+
+model PosSession {
+  posSessionId     Int                     @id @default(autoincrement()) @map("pos_session_id")
+  storeId          Int                     @map("store_id")
+  deviceUid        String                  @map("device_uid") @db.Uuid
+  accountKind      PosAccountKind          @map("account_kind")
+  /// 웨일ERP 계정이면 그 관리자, 점포번호 계정이면 NULL
+  adminAccountId   Int?                    @map("admin_account_id")
+  /// 재발급 토큰 뒷부분의 sha256. 원문은 저장하지 않는다
+  refreshTokenHash String                  @map("refresh_token_hash")
+  issuedAt         DateTime                @default(now()) @map("issued_at") @db.Timestamptz(3)
+  lastUsedAt       DateTime                @map("last_used_at") @db.Timestamptz(3)
+  expiresAt        DateTime                @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime?               @map("revoked_at") @db.Timestamptz(3)
+  revokeReason     PosSessionRevokeReason? @map("revoke_reason")
+
+  @@unique([refreshTokenHash], map: "pos_sessions_refresh_token_hash_key")
+  @@index([storeId], map: "pos_sessions_store_id_idx")
+  @@index([adminAccountId], map: "pos_sessions_admin_account_id_idx")
+  @@map("pos_sessions")
+}
+
+model PosDevice {
+  storeId         Int       @map("store_id")
+  deviceUid       String    @map("device_uid") @db.Uuid
+  deviceName      String    @default("") @map("device_name")
+  lastRunUid      String?   @map("last_run_uid") @db.Uuid
+  endedRunUids    String[]  @default([]) @map("ended_run_uids") @db.Uuid
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3)
+  /// 그 점포에 이 PC 가 처음 로그인한 시각
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([storeId, deviceUid], map: "pos_devices_pkey")
+  @@map("pos_devices")
+}
+
+model PosLoginAttempt {
+  storeId       Int       @map("store_id")
+  deviceUid     String    @map("device_uid") @db.Uuid
+  failedCount   Int       @default(0) @map("failed_count")
+  lockExpiresAt DateTime? @map("lock_expires_at") @db.Timestamptz(3)
+
+  @@id([storeId, deviceUid], map: "pos_login_attempts_pkey")
+  @@map("pos_login_attempts")
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 1팀 1차 물리 모델 — whale-erp-new-front 의 docs/erd/team1/schema.sql 을 Prisma 로 옮긴 것.
 // 원본은 그 저장소의 docs/erd/team1/_build_physical.py 생성기다. 손으로 고치지 말고

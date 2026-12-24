@@ -67,7 +67,10 @@ export class PickupModule implements NestModule, OnModuleInit {
     if (warning) new Logger(PickupModule.name).warn(warning);
   }
 
-  /** /pickup 아래 모든 경로 — 어느 모듈에 컨트롤러가 생겨도 운영 스위치를 지난다 (pickup-api-switch.ts). */
+  /**
+   * /pickup 아래 모든 경로 — 어느 모듈에 컨트롤러가 생겨도 운영 스위치를 지난다 (pickup-api-switch.ts). 매장 프로그램
+   * (/pickup/pos)도 여기에 걸리므로, POS 를 열면 고객 앱 경로(/pickup/stores 등)도 함께 열린다.
+   */
   configure(consumer: MiddlewareConsumer): void {
     consumer
       .apply(PickupApiSwitchMiddleware)

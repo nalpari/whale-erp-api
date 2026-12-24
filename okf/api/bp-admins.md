@@ -4,7 +4,7 @@ title: BP admins
 description: 관리자 웹 「BP 관리자 관리」(MN000012) — BP 관리자 · 가맹 마스터 · 가맹 관리자 accounts of the tab's BP; who sees and edits whom by role and mapped stores, one franchise master per store, and the cascades a franchise master's save drags along.
 tags: [admin, account, permission, store, mail]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-17T07:56:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
 sources:
   - id: bp-admin-rules
     resource: ../../src/bp-admins/bp-admin-rules.ts
@@ -13,7 +13,7 @@ sources:
   - id: bp-admins-service
     resource: ../../src/bp-admins/bp-admins.service.ts
     title: BpAdminsService (list · roleGroups · storeOptions · isLoginIdAvailable · isEmailAvailable · detail · histories · updateImpact · create · update · resetPassword)
-    last_modified: 2026-11-17T07:56:00Z
+    last_modified: 2026-12-23T09:40:00Z
   - id: bp-admins-controller
     resource: ../../src/bp-admins/bp-admins.controller.ts
     title: /bp-admins routes — menu permission by path (`/bp-admins`, MN000012) and the target BP from X-Bp-Code-Id
@@ -217,6 +217,9 @@ confirm dialog can show 「moriyn 외 1명」 for either or both. It counts stor
 way the save does — mappings outside the caller's stores are not removed.
 
 # Passwords
+
+A reset also revokes the account's 매장 프로그램 ERP sessions in the same transaction
+([POS authentication](/api/pos-auth.md)).
 
 Registration and reset follow [platform admins](/api/platform-admins.md) through the
 shared `admin-password.ts`: `password_hash = '!'`, a 12-character

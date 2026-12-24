@@ -48,6 +48,7 @@ import {
   type PlatformAdminMail,
 } from './platform-admin-mail';
 import { generateTempPassword } from './temp-password';
+import { revokeErpPosSessions } from '../pos/session/revoke-erp-pos-sessions';
 
 type Tx = Prisma.TransactionClient;
 
@@ -556,7 +557,7 @@ export class PlatformAdminsService {
    * 비밀번호를 그 계정 이메일로만 보낸다 — 초기화한 사람도 값을 볼 수 없다. 로그인 잠금도 풀고, 계정 상태는 그대로다.
    * 강제 변경 표시(isPasswordChangeRequired)가 켜지므로 대상의 모든 세션은 다음 요청부터 가드가 403
    * (비밀번호 변경 안내)을 내고, 다음 갱신(refresh)에서 아주 종료된다(401). 그 전에 새 초기 비밀번호로
-   * 다른 곳에서 로그인했다면 갱신은 되지만 변경 전까지 403 은 그대로다. 세션 행을 여기서 끊지는 않는다. 초기화 · 감사 이력 · 「미발송」 표시를 한 트랜잭션으로 쓰고, 메일이
+   * 다른 곳에서 로그인했다면 갱신은 되지만 변경 전까지 403 은 그대로다. 관리자 웹 세션 행은 여기서 끊지 않고, 매장 프로그램 ERP 접속만 끊는다. 초기화 · 감사 이력 · 「미발송」 표시를 한 트랜잭션으로 쓰고, 메일이
    * 나간 뒤에야 미발송을 내린다. 메일이 실패하면 미발송으로 남아 다시 초기화하게 한다.
    */
   async resetPassword(
@@ -595,6 +596,13 @@ export class PlatformAdminsService {
         },
       });
       if (count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+      // 매장 PC 에 남은 ERP 접속을 막는다. 관리자 웹 접속은 그대로다.
+      await revokeErpPosSessions(
+        tx,
+        [adminAccountId],
+        'PASSWORD_CHANGED',
+        new Date(),
+      );
       const issuedId = await issueTempPassword(
         tx,
         adminAccountId,

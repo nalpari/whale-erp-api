@@ -34,9 +34,10 @@ const ACCESS_TTL = '1h';
 
 // 없는 아이디 · 비밀번호 불일치 · 임시 비밀번호 불일치 · 탈퇴 · 삭제를 같은 문구로 답한다(front auth.md, S-XJDKSI).
 const INVALID_LOGIN_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다.';
-const INACTIVE_MESSAGE = '사용이 제한된 계정입니다. 관리자에게 문의해 주세요.';
+export const INACTIVE_MESSAGE =
+  '사용이 제한된 계정입니다. 관리자에게 문의해 주세요.';
 // 풀리는 길은 5분 경과 · 임시 비밀번호 발급 · 운영자의 비밀번호 초기화 셋이다(front auth.md).
-const LOCKED_MESSAGE = `로그인이 잠겼습니다. ${ATTEMPT_LOCK_MS / 60_000}분 뒤에 다시 시도해 주세요.`;
+export const LOCKED_MESSAGE = `로그인이 잠겼습니다. ${ATTEMPT_LOCK_MS / 60_000}분 뒤에 다시 시도해 주세요.`;
 // signupToken 이 만료·위조됐거나(10분 지남) 그 사이 계정이 탈퇴·삭제됐다 — front 는 이 문구를 보이지 않고
 // 로그인 화면으로 보낸다(front 가입 완료 화면, 「웨일ERP 시작하기」).
 const INVALID_SIGNUP_TOKEN_MESSAGE = '만료되었거나 올바르지 않은 요청입니다.';
@@ -87,6 +88,30 @@ function publicBp(bp: FoundAccount['bpCode']) {
 type Verified =
   { kind: 'own' } | { kind: 'temporary'; temporaryPasswordId: number };
 
+/** 잠금 · 비밀번호 · 계정 상태 판정의 결과. 관리자 웹과 매장 프로그램 로그인이 각자의 오류로 바꾼다. */
+export type AdminCredential =
+  | { kind: 'ok'; account: FoundAccount; verified: Verified }
+  | { kind: 'locked'; lockExpiresAt: Date }
+  | { kind: 'invalid' }
+  | { kind: 'inactive' };
+
+/** 행을 잠그고 다시 읽은 결과. */
+export type ConfirmedAccount =
+  | {
+      kind: 'ok';
+      current: FoundAccount;
+      temporary: {
+        temporaryPasswordId: number;
+        usedAt: Date | null;
+        expiresAt: Date;
+      } | null;
+      now: Date;
+    }
+  | { kind: 'locked'; lockExpiresAt: Date }
+  | { kind: 'gone' }
+  | { kind: 'inactive' }
+  | { kind: 'stale' };
+
 type SuccessOutcome =
   | {
       kind: 'issued';
@@ -115,70 +140,19 @@ export class AdminAuthService {
     dto: AdminLoginDto,
     clientAddress: string | null,
   ): Promise<AdminLoginResponseDto> {
-    const now = new Date();
-    const found = await this.prisma.adminAccount.findUnique({
-      where: { loginId: dto.loginId },
-      select: ACCOUNT_SELECT,
-    });
-    // 탈퇴 · 삭제 계정은 없는 아이디와 같게 다룬다 — 같은 문구, 같은 검증 시간.
-    const account =
-      found && !found.isDeleted && found.accountStatusCode !== 'WITHDRAWN'
-        ? found
-        : null;
-    const log = (
-      failureReason?: LoginFailureReason,
-      adminAccountId = found?.adminAccountId ?? null,
-    ) => this.record(adminAccountId, clientAddress, failureReason);
-
-    // 잠겨 있으면 비밀번호를 보지 않고 세지도 않는다. 세면 남의 잠금을 끝없이 미룰 수 있다.
-    if (account && isLocked(this.stateOf(account), now)) {
-      await log('LOCKED');
-      throw this.locked();
-    }
-
-    // 계정 유무 · 임시 비밀번호 유무와 상관없이 scrypt 를 두 번 돈다. 횟수가 갈리면 시간만으로
-    // 아이디가 있는지, 임시 비밀번호를 받았는지가 드러난다.
-    const temporary = account
-      ? await this.liveTemporary(account.adminAccountId, now)
-      : null;
-    const dummy = await dummyPasswordHash();
-    const ownMatched = await verifyPassword(
+    const credential = await this.verifyCredentials(
+      dto.loginId,
       dto.password,
-      account?.passwordHash ?? dummy,
+      clientAddress,
     );
-    const temporaryMatched = await verifyPassword(
-      dto.password,
-      temporary?.passwordHash ?? dummy,
-    );
-
-    if (!account) {
-      await log(
-        found?.accountStatusCode === 'WITHDRAWN'
-          ? 'WITHDRAWN'
-          : 'PASSWORD_MISMATCH',
-      );
+    if (credential.kind === 'locked') throw this.locked();
+    if (credential.kind === 'invalid')
       throw new UnauthorizedException(INVALID_LOGIN_MESSAGE);
-    }
-    const verified: Verified | null = ownMatched
-      ? { kind: 'own' }
-      : temporaryMatched && temporary
-        ? {
-            kind: 'temporary',
-            temporaryPasswordId: temporary.temporaryPasswordId,
-          }
-        : null;
-    if (!verified) {
-      const state = await this.countFailure(account.adminAccountId);
-      await log('PASSWORD_MISMATCH');
-      throw isLocked(state, new Date())
-        ? this.locked()
-        : new UnauthorizedException(INVALID_LOGIN_MESSAGE);
-    }
-    // 미사용(상위 BP 탈퇴 포함)은 비밀번호까지 맞을 때만 알린다(front auth.md).
-    if (!canSignIn(account)) {
-      await log('INACTIVE');
+    if (credential.kind === 'inactive')
       throw new ForbiddenException(INACTIVE_MESSAGE);
-    }
+    const { account, verified } = credential;
+    const log = (failureReason: LoginFailureReason) =>
+      this.record(account.adminAccountId, clientAddress, failureReason);
 
     const outcome = await this.completeSuccess(
       account,
@@ -215,6 +189,119 @@ export class AdminAuthService {
         isPasswordChangeRequired: outcome.isPasswordChangeRequired,
       },
     };
+  }
+
+  /**
+   * 잠금 → 아이디 · 비밀번호(기존 · 임시) → 계정 상태. 실패는 세고 로그인 이력에 남긴다. 세션은 만들지 않는다 —
+   * 맞으면 부른 쪽이 `confirmUnderLock` 으로 행을 잠그고 다시 확인한 뒤 자기 세션을 만든다.
+   */
+  async verifyCredentials(
+    loginId: string,
+    password: string,
+    clientAddress: string | null,
+  ): Promise<AdminCredential> {
+    const now = new Date();
+    const found = await this.prisma.adminAccount.findUnique({
+      where: { loginId },
+      select: ACCOUNT_SELECT,
+    });
+    // 탈퇴 · 삭제 계정은 없는 아이디와 같게 다룬다 — 같은 문구, 같은 검증 시간.
+    const account =
+      found && !found.isDeleted && found.accountStatusCode !== 'WITHDRAWN'
+        ? found
+        : null;
+    const log = (
+      failureReason: LoginFailureReason,
+      adminAccountId = found?.adminAccountId ?? null,
+    ) => this.record(adminAccountId, clientAddress, failureReason);
+
+    // 잠겨 있으면 비밀번호를 보지 않고 세지도 않는다. 세면 남의 잠금을 끝없이 미룰 수 있다.
+    const state = account && this.stateOf(account);
+    if (state && isLocked(state, now)) {
+      await log('LOCKED');
+      return { kind: 'locked', lockExpiresAt: state.lockExpiresAt };
+    }
+
+    // 계정 유무 · 임시 비밀번호 유무와 상관없이 scrypt 를 두 번 돈다. 횟수가 갈리면 시간만으로
+    // 아이디가 있는지, 임시 비밀번호를 받았는지가 드러난다.
+    const temporary = account
+      ? await this.liveTemporary(account.adminAccountId, now)
+      : null;
+    const dummy = await dummyPasswordHash();
+    const ownMatched = await verifyPassword(
+      password,
+      account?.passwordHash ?? dummy,
+    );
+    const temporaryMatched = await verifyPassword(
+      password,
+      temporary?.passwordHash ?? dummy,
+    );
+
+    if (!account) {
+      await log(
+        found?.accountStatusCode === 'WITHDRAWN'
+          ? 'WITHDRAWN'
+          : 'PASSWORD_MISMATCH',
+      );
+      return { kind: 'invalid' };
+    }
+    const verified: Verified | null = ownMatched
+      ? { kind: 'own' }
+      : temporaryMatched && temporary
+        ? {
+            kind: 'temporary',
+            temporaryPasswordId: temporary.temporaryPasswordId,
+          }
+        : null;
+    if (!verified) {
+      const state = await this.countFailure(account.adminAccountId);
+      await log('PASSWORD_MISMATCH');
+      return isLocked(state, new Date())
+        ? { kind: 'locked', lockExpiresAt: state.lockExpiresAt }
+        : { kind: 'invalid' };
+    }
+    // 미사용(상위 BP 탈퇴 포함)은 비밀번호까지 맞을 때만 알린다(front auth.md).
+    if (!canSignIn(account)) {
+      await log('INACTIVE');
+      return { kind: 'inactive' };
+    }
+    return { kind: 'ok', account, verified };
+  }
+
+  /** 검증하던 사이에 잠금 · 상태 · 비밀번호 · 임시 비밀번호가 바뀌지 않았는지 행을 잠그고 본다. */
+  async confirmUnderLock(
+    tx: Prisma.TransactionClient,
+    account: FoundAccount,
+    verified: Verified,
+  ): Promise<ConfirmedAccount> {
+    const { adminAccountId } = account;
+    await tx.$queryRaw`SELECT 1 FROM admin_accounts WHERE admin_account_id = ${adminAccountId} FOR UPDATE`;
+    const now = new Date();
+    const current = await tx.adminAccount.findUniqueOrThrow({
+      where: { adminAccountId },
+      select: ACCOUNT_SELECT,
+    });
+    if (current.isDeleted || current.accountStatusCode === 'WITHDRAWN')
+      return { kind: 'gone' };
+    if (!canSignIn(current)) return { kind: 'inactive' };
+    const state = this.stateOf(current);
+    if (isLocked(state, now))
+      return { kind: 'locked', lockExpiresAt: state.lockExpiresAt };
+    if (verified.kind === 'own')
+      return current.passwordHash === account.passwordHash
+        ? { kind: 'ok', current, temporary: null, now }
+        : { kind: 'stale' };
+    const temporary = await tx.temporaryPassword.findUnique({
+      where: { temporaryPasswordId: verified.temporaryPasswordId },
+    });
+    if (
+      !temporary ||
+      temporary.invalidatedAt !== null ||
+      temporary.isDeleted ||
+      temporary.expiresAt <= now
+    )
+      return { kind: 'stale' };
+    return { kind: 'ok', current, temporary, now };
   }
 
   /**
@@ -320,7 +407,7 @@ export class AdminAuthService {
           sessionId,
         ),
     );
-    await this.record(account.adminAccountId, clientAddress, undefined);
+    await this.record(account.adminAccountId, clientAddress, null);
 
     return {
       accessToken: session.accessToken,
@@ -349,30 +436,13 @@ export class AdminAuthService {
   ): Promise<SuccessOutcome> {
     const { adminAccountId } = account;
     return this.prisma.$transaction(async (tx): Promise<SuccessOutcome> => {
-      await tx.$queryRaw`SELECT 1 FROM admin_accounts WHERE admin_account_id = ${adminAccountId} FOR UPDATE`;
-      const now = new Date();
-      const current = await tx.adminAccount.findUniqueOrThrow({
-        where: { adminAccountId },
-        select: ACCOUNT_SELECT,
-      });
-      if (current.isDeleted || current.accountStatusCode === 'WITHDRAWN')
-        return { kind: 'gone' };
-      if (!canSignIn(current)) return { kind: 'inactive' };
-      if (isLocked(this.stateOf(current), now)) return { kind: 'locked' };
+      const confirmed = await this.confirmUnderLock(tx, account, verified);
+      if (confirmed.kind !== 'ok') return { kind: confirmed.kind };
+      const { current, temporary, now } = confirmed;
 
       let expiresAtCap: Date | null = null;
       let isPasswordChangeRequired = current.isPasswordChangeRequired;
-      if (verified.kind === 'temporary') {
-        const temporary = await tx.temporaryPassword.findUnique({
-          where: { temporaryPasswordId: verified.temporaryPasswordId },
-        });
-        if (
-          !temporary ||
-          temporary.invalidatedAt !== null ||
-          temporary.isDeleted ||
-          temporary.expiresAt <= now
-        )
-          return { kind: 'stale' };
+      if (temporary) {
         // 만료 전까지는 다시 들어올 수 있다. 사용 시각은 처음 쓴 때만 남긴다.
         if (temporary.usedAt === null)
           await tx.temporaryPassword.update({
@@ -383,8 +453,6 @@ export class AdminAuthService {
         // 시스템이 만든 비밀번호로 들어왔으니 새 비밀번호를 정하게 한다(PL-QSBSYY).
         isPasswordChangeRequired = true;
       } else {
-        if (current.passwordHash !== account.passwordHash)
-          return { kind: 'stale' };
         // 기존 비밀번호로 먼저 들어오면 쓰지 않은 찾기용 임시 비밀번호는 무효가 된다(front auth.md 계정 찾기 절).
         // 다른 브라우저에서 임시 비밀번호로 들어와 켜진 강제 변경도 푼다 — 본인이 아는 비밀번호로 들어왔다.
         // 초기 · 초기화 비밀번호 계정은 비밀번호가 '!' 라 여기까지 오지 않는다.
@@ -427,7 +495,7 @@ export class AdminAuthService {
           this.signAccessToken(adminAccountId, current.loginId, sessionId),
         tx,
       );
-      await this.record(adminAccountId, clientAddress, undefined, tx);
+      await this.record(adminAccountId, clientAddress, null, tx);
       return { kind: 'issued', session, isPasswordChangeRequired };
     });
   }
@@ -491,18 +559,19 @@ export class AdminAuthService {
     return this.jwt.signAsync(claims, { expiresIn: ACCESS_TTL });
   }
 
-  private async record(
+  async record(
     adminAccountId: number | null,
     clientAddress: string | null,
-    failureReason?: LoginFailureReason,
+    /** 성공이면 null. 빠뜨려 성공으로 기록되지 않게 늘 넘긴다. */
+    failureReason: LoginFailureReason | null,
     client: Pick<Prisma.TransactionClient, 'adminLoginLog'> = this.prisma,
   ): Promise<void> {
     await client.adminLoginLog.create({
       data: {
         adminAccountId,
         clientAddress,
-        isSucceeded: failureReason === undefined,
-        ...(failureReason === undefined ? {} : { failureReason }),
+        isSucceeded: failureReason === null,
+        ...(failureReason === null ? {} : { failureReason }),
       },
     });
   }

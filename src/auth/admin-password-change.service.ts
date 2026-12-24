@@ -14,6 +14,7 @@ import {
 } from './admin-password-policy';
 import { AdminPasswordChangeDto } from './dto/admin-password-change.dto';
 import { hashPassword, verifyPassword } from './password';
+import { revokeErpPosSessions } from '../pos/session/revoke-erp-pos-sessions';
 
 export const TERMS_REQUIRED_MESSAGE = '필수 약관에 동의해 주세요.';
 /** 로그인에 쓴 임시 비밀번호가 더는 없다(만료 · 다시 발급 · 관리자 초기화). 새로 받은 비밀번호로 다시 들어온다. */
@@ -127,6 +128,8 @@ export class AdminPasswordChangeService {
           }),
         },
       });
+      // 매장 PC 에 남은 ERP 접속을 막는다. 관리자 웹 접속은 그대로다.
+      await revokeErpPosSessions(tx, [adminAccountId], 'PASSWORD_CHANGED', now);
       if (terms)
         await tx.termsAgreementLog.createMany({
           data: REQUIRED_TERMS.map((type) => ({
