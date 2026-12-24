@@ -79,6 +79,17 @@ export const DB_ENUMS: EnumSource = {
     ['EXPIRED', '계약 기간 만료'],
     ['ENDED', '계약 종료'],
   ],
+  CustomerStatus: [
+    ['ACTIVE', '이용중'],
+    ['WITHDRAWN', '탈퇴'],
+  ],
+  CustomerWithdrawalReason: [
+    ['STORE_SHORTAGE', '이용할 수 있는 점포 부족'],
+    ['APP_INCONVENIENT', '앱 사용이 불편하거나 어려움'],
+    ['OTHER_SERVICE', '유사한 타 서비스 이용'],
+    ['REJOIN', '개인정보 변경으로 인한 재가입'],
+    ['DIRECT_INPUT', '직접입력'],
+  ],
   DispatchResult: [
     ['SUCCEEDED', '성공'],
     ['FAILED', '실패'],
