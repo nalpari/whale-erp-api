@@ -51,13 +51,12 @@ type JusoResponse = {
   };
 };
 
-type JusoItem = {
-  zipNo?: string;
-  roadAddr?: string;
-  roadAddrPart1?: string;
-  jibunAddr?: string;
-  bdNm?: string;
-};
+type JusoItem = Record<
+  'zipNo' | 'roadAddr' | 'roadAddrPart1' | 'jibunAddr' | 'bdNm',
+  unknown
+>;
+/** 글자가 아닌 칸은 빈 글자로 준다 */
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 @Injectable()
 export class AddressSearchService {
@@ -107,9 +106,12 @@ export class AddressSearchService {
       this.logger.error('주소 검색 응답 모양이 다르다');
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    // 오류는 코드와 도로명주소 문구만 남긴다(검색어는 남기지 않는다)
+    // 로그에는 코드와 도로명주소 문구만 남긴다 — 문구에 검색어가 실려 와도 가리고, 줄바꿈 · 긴 글은 다듬는다
     const message = common?.errorMessage;
-    const detail = typeof message === 'string' ? `${code} ${message}` : code;
+    const detail =
+      typeof message === 'string'
+        ? `${code} ${message.replaceAll(keyword, '***').replace(/\s+/g, ' ').slice(0, 200)}`
+        : code;
     // 승인키 오류(E0001) · 기간이 지난 개발 승인키(E0014) — 고객이 고칠 수 없는 설정 오류다
     if (code === 'E0001' || code === 'E0014') {
       this.logger.error(`주소 검색 승인키 오류 ${detail}`);
@@ -120,28 +122,34 @@ export class AddressSearchService {
       this.logger.error(`주소 검색 시스템 오류 ${detail}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
-    // 그 밖의 E 코드는 검색어 문제다 — 우리 문구로 바꿔 준다
-    if (code !== '0') {
+    // E 코드는 검색어 문제다 — 우리 문구로 바꿔 준다
+    if (/^E\d{4}$/.test(code)) {
       this.logger.warn(`주소 검색 오류 ${detail}`);
       throw new BadRequestException(KEYWORD_ERRORS[code] ?? KEYWORD_REJECTED);
     }
     const found = body?.results?.juso ?? [];
+    const totalCount = common?.totalCount;
     if (
+      code !== '0' ||
+      typeof totalCount !== 'string' ||
+      !/^\d+$/.test(totalCount) ||
       !Array.isArray(found) ||
-      found.some((j: unknown) => !j || typeof j !== 'object')
+      found.some(
+        (j: unknown) => !j || typeof j !== 'object' || Array.isArray(j),
+      )
     ) {
-      this.logger.error('주소 검색 결과 목록 모양이 다르다');
+      this.logger.error(`주소 검색 응답 모양이 다르다 ${code}`);
       throw new BadGatewayException(SEARCH_FAILED);
     }
     return {
-      total: Number(common.totalCount) || 0,
+      total: Number(totalCount),
       items: (found as JusoItem[]).map((j) => ({
-        zipCode: j.zipNo ?? '',
-        roadAddress: j.roadAddr ?? '',
+        zipCode: text(j.zipNo),
+        roadAddress: text(j.roadAddr),
         // 참고항목이 붙은 roadAddr 로 대신하지 않는다(카카오가 못 찾는다) — 없으면 비우고 지번으로 묻는다
-        roadAddressBase: j.roadAddrPart1 ?? '',
-        jibunAddress: j.jibunAddr ?? '',
-        buildingName: j.bdNm ?? '',
+        roadAddressBase: text(j.roadAddrPart1),
+        jibunAddress: text(j.jibunAddr),
+        buildingName: text(j.bdNm),
       })),
     };
   }

@@ -77,6 +77,39 @@ describe('AddressSearchService', () => {
       expect(url.searchParams.get('countPerPage')).toBe('10');
     });
 
+    it('결과 목록이 null 이면 빈 결과이고, 글자가 아닌 칸은 빈 글자다', async () => {
+      fetchMock
+        .mockImplementationOnce(() =>
+          json({
+            results: {
+              common: { errorCode: '0', totalCount: '0' },
+              juso: null,
+            },
+          }),
+        )
+        .mockImplementationOnce(() =>
+          juso('0', [
+            { zipNo: 4524, roadAddr: '서울특별시 중구 세종대로 110' },
+          ]),
+        );
+      await expect(service.search('세종대로', 1)).resolves.toEqual({
+        total: 0,
+        items: [],
+      });
+      await expect(service.search('세종대로', 1)).resolves.toEqual({
+        total: 23,
+        items: [
+          {
+            zipCode: '',
+            roadAddress: '서울특별시 중구 세종대로 110',
+            roadAddressBase: '',
+            jibunAddress: '',
+            buildingName: '',
+          },
+        ],
+      });
+    });
+
     it('다듬은 검색어가 2글자 미만이면 부르지 않는다', async () => {
       await expect(service.search(' ;가 ', 1)).resolves.toEqual({
         items: [],
@@ -108,7 +141,9 @@ describe('AddressSearchService', () => {
         .mockImplementationOnce(() =>
           juso('E0006', [], '주소를 상세히 입력해 주시기 바랍니다.'),
         )
-        .mockImplementationOnce(() => juso('E0099', [], '새 오류'));
+        .mockImplementationOnce(() =>
+          juso('E0099', [], '새 오류\n서울특별시 검색 불가'),
+        );
       await expect(service.search('서울특별시', 1)).rejects.toEqual(
         new BadRequestException(KEYWORD_ERRORS.E0006),
       );
@@ -117,7 +152,8 @@ describe('AddressSearchService', () => {
       );
       expect(warnLog.mock.calls).toEqual([
         ['주소 검색 오류 E0006 주소를 상세히 입력해 주시기 바랍니다.'],
-        ['주소 검색 오류 E0099 새 오류'],
+        // 문구에 실려 온 검색어는 가린다
+        ['주소 검색 오류 E0099 새 오류 *** 검색 불가'],
       ]);
     });
 
@@ -136,8 +172,15 @@ describe('AddressSearchService', () => {
         .mockImplementationOnce(() =>
           json({ results: { common: { errorCode: '0' }, juso: {} } }),
         )
-        .mockImplementationOnce(() => juso('0', [null]));
-      for (let i = 0; i < 8; i += 1)
+        .mockImplementationOnce(() => juso('0', [null]))
+        .mockImplementationOnce(() => juso('0', [[]]))
+        .mockImplementationOnce(() => juso(''))
+        // E 코드도 시스템 오류도 아닌 코드 · 전체 수가 숫자가 아님
+        .mockImplementationOnce(() => juso('X1'))
+        .mockImplementationOnce(() =>
+          json({ results: { common: { errorCode: '0' }, juso: [] } }),
+        );
+      for (let i = 0; i < 12; i += 1)
         await expect(service.search('세종대로', 1)).rejects.toBeInstanceOf(
           BadGatewayException,
         );

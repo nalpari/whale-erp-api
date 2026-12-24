@@ -1,7 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
-* **Update**: [Pickup store screens](/api/pickup-stores.md) — 주소 검색 · 좌표를 `POST /pickup/addresses/search` · `/coordinates`(본문으로 받음, 200)로 바꿈 — 검색어와 고른 주소가 접속 기록에 남지 않게. 도로명주소 검색어 오류는 원문 대신 우리 문구(`KEYWORD_ERRORS`), 오류 코드가 글자가 아니거나 결과 목록 모양이 다르면 502. 하루 사용 상한은 미정. openapi 갱신.
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 주소 검색 · 좌표를 `POST /pickup/addresses/search` · `/coordinates`(본문으로 받음, 200)로 바꿈 — 검색어와 선택한 주소가 접속 기록에 남지 않게. 도로명주소 검색어 오류는 원문 대신 우리 문구(`KEYWORD_ERRORS`), 오류 코드가 글자가 아니거나 결과 목록 모양이 다르면 502. 하루 사용 상한은 미정. openapi 갱신.
 * **Update**: [POS authentication](/api/pos-auth.md) — 로그인이 두 번 교착하거나 시간을 넘기면 409 `LOGIN_BUSY`(로그인 문구). openapi 갱신.
 
 ## 2026-12-23
