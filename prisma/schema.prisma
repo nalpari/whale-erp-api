@@ -2434,35 +2434,70 @@ model PickupClaimItem {
   @@map("pickup_claim_items")
 }
 
+// 픽업오더 매장 주문 처리(20261224160404_team3_pickup_store_orders) — 매장 요청 표, 자동 꺼짐 이유 · 미접수 연속 횟수 칸.
+// SQL 에만 있는 것: CHECK 2(pickup_store_settings), 1팀 외래키 1(store_id), 부분 인덱스 1(pickup_orders.auto_cancel_at).
+
+/// 매장 요청의 처음 결과 — 같은 중복 방지 키로 다시 오면 그대로 돌려준다 (ORD-11)
+model PickupStoreRequest {
+  /// 요청 ID
+  pickupStoreRequestId Int      @id @default(autoincrement()) @map("pickup_store_request_id")
+  /// 점포
+  storeId              Int      @map("store_id")
+  /// 중복 방지 키 — 점포 안에서 유일
+  idempotencyKey       String   @map("idempotency_key") @db.Uuid
+  /// 요청 내용 해시 — 같은 키에 다른 내용이 왔는지 가린다
+  requestHash          String   @map("request_hash")
+  /// 응답 상태 코드
+  responseStatus       Int      @map("response_status")
+  /// 응답 본문
+  responseBody         Json     @map("response_body")
+  /// 처리한 시각
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([storeId, idempotencyKey], map: "pickup_store_requests_store_id_idempotency_key_key")
+  @@map("pickup_store_requests")
+}
+
+/// 주문받기가 저절로 꺼진 이유 — 미접수 연속. 다른 이유는 매장 프로그램 담당이 더한다
+enum PickupAutoOffReason {
+  UNACCEPTED_STREAK
+
+  @@map("pickup_auto_off_reason")
+}
+
 // 픽업오더 점포 주문 설정 · 번호 발급 기록(20261217100517_team3_pickup_order_settings).
 // SQL 에만 있는 것: CHECK 6, 1팀 외래키 2(store_id), 부분 고유 인덱스 1(pickup_orders — 회원마다 결제 대기 주문 하나).
 
 /// 점포 주문 설정. 행이 없는 점포는 주문받기 OFF 다
 model PickupStoreSetting {
   /// 점포
-  storeId               Int       @id @map("store_id")
+  storeId               Int                  @id @map("store_id")
   /// 주문받기 ON/OFF (ORD-07)
-  isAcceptingOrders     Boolean   @default(false) @map("is_accepting_orders")
+  isAcceptingOrders     Boolean              @default(false) @map("is_accepting_orders")
   /// 점포의 마지막 매장 프로그램 연결 신호. 30초를 넘으면 주문 · 결제를 막는다
-  lastHeartbeatAt       DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  lastHeartbeatAt       DateTime?            @map("last_heartbeat_at") @db.Timestamptz(3)
   /// 미접수 자동 취소 시간(분) — 5~30, 5분 단위 (ORD-06)
-  autoCancelMinutes     Int       @default(15) @map("auto_cancel_minutes")
+  autoCancelMinutes     Int                  @default(15) @map("auto_cancel_minutes")
   /// 도착 최소 시간(분) — 5~30, 5분 단위. 고객이 고를 수 있는 가장 짧은 픽업시간 (ORD-17)
-  minPickupMinutes      Int       @default(5) @map("min_pickup_minutes")
+  minPickupMinutes      Int                  @default(5) @map("min_pickup_minutes")
   /// 픽업번호 번호대 시작 (ORD-16)
-  pickupNumberStart     Int       @default(900) @map("pickup_number_start")
+  pickupNumberStart     Int                  @default(900) @map("pickup_number_start")
   /// 픽업번호 번호대 끝
-  pickupNumberEnd       Int       @default(999) @map("pickup_number_end")
+  pickupNumberEnd       Int                  @default(999) @map("pickup_number_end")
   /// 바꾼 번호대 시작 — next_pickup_number_date 영업일부터 쓴다
-  nextPickupNumberStart Int?      @map("next_pickup_number_start")
+  nextPickupNumberStart Int?                 @map("next_pickup_number_start")
   /// 바꾼 번호대 끝
-  nextPickupNumberEnd   Int?      @map("next_pickup_number_end")
+  nextPickupNumberEnd   Int?                 @map("next_pickup_number_end")
   /// 바꾼 번호대를 쓰기 시작하는 영업일
-  nextPickupNumberDate  DateTime? @map("next_pickup_number_date") @db.Date
+  nextPickupNumberDate  DateTime?            @map("next_pickup_number_date") @db.Date
+  /// 자동으로 꺼진 이유 — 미접수 연속 2건이면 UNACCEPTED_STREAK. 주문받기를 다시 켜면 비운다(CHECK)
+  autoOffReason         PickupAutoOffReason? @map("auto_off_reason")
+  /// 미접수 자동 취소가 이어진 횟수 — 2건이면 주문받기를 끄고, 점포가 접수하면 0
+  unacceptedStreak      Int                  @default(0) @map("unaccepted_streak")
   /// 등록 시각
-  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   /// 최근 수정 시각
-  updatedAt             DateTime  @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedAt             DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("pickup_store_settings")
 }
