@@ -387,6 +387,10 @@ export const DB_ENUMS: EnumSource = {
     ['RETIRE', '처리'],
     ['CANCEL', '취소'],
   ],
+  StaffAppPlatform: [
+    ['ANDROID', '안드로이드'],
+    ['IOS', '아이폰'],
+  ],
   StaffMemberJoinStatus: [
     ['DRAFT', '초안'],
     ['INVITED', '가입 대기'],

@@ -1,6 +1,8 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: [Staff app versions](/api/staff-app-versions.md) — PR 전 코드리뷰 반영: 막는 화면은 [업데이트] 버튼으로 스토어를 연다는 것, 이미 막힌 앱은 읽지 못해도 막힘이 유지되어 풀려면 행을 지우지 말고 `min_version` 을 내린다는 것을 적었다.
+* **Creation**: [Staff app versions](/api/staff-app-versions.md) — 직원 앱 강제 업데이트용 버전 기준 `GET /public-staff-app-versions`(로그인 없음, `20261224133506_team3_staff_app_versions`). [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 77, enum `StaffAppPlatform` 추가. openapi 갱신.
 * **Update**: [Pickup carts](/api/pickup-carts.md) — 장바구니 경로: `/pickup/me/cart` 열기 · 옮기기, `/items` 담기 · 수량 · 옵션 · 지우기(임시 고객 가드), 비회원 확인 `POST /pickup/cart/check`(로그인 없음). 요청 검사(수량 1~20 · 20줄 · 옵션 중복 · 옵션 수량 · 이름 길이). openapi 갱신, 마이그레이션 없음.
 * **Update**: [Team 1 physical schema](/domain/team1-physical-schema.md) · [Products and product lists](/api/products.md) · [Prices](/api/prices.md) — 기초정보 변경 이력(개발자 추적용, 화면 · 조회 API 없음, 보존 5년): `20261224131121_team1_base_info_histories` 가 `product_change_histories` · `price_list_histories` 와 enum 4개를 만들고 `price_change_histories` 에 `change_type` · `change_batch_id` · 그 시각 이름 칸을 더한다(`changed_by` 는 이관 줄만 비움, SQL 전용 CHECK 9개 → 146). 지금 값은 `MIGRATION` 줄로 이관. 상품 등록 · 수정 · 상태 · 적용 점포 저장, 옵션 상품 가격 반영, 가격 리스트 등록 · 기간 · 기준가격 · 삭제, 상품 리스트 삭제가 바뀐 칸마다 한 줄씩 기록하고 한 저장은 같은 묶음. `GET /prices/histories` 는 이관 줄과 상품 등록의 첫 표준가격 줄을 빼 응답이 그대로다. 1팀 모델 58 → 60(CLAUDE.md 도). openapi 변경 없음.
 * **Update**: 같은 작업의 코드 리뷰 반영 — 상품 등록의 사용 여부를 사건 줄이 아니라 `is_active` 칸 줄로(이관 줄과 같은 모양), 상태 · 적용 점포 저장은 상품 칸만 비교(옵션 상품 잠금 없이 그사이 반영된 옵션 가격을 그 관리자 변경으로 기록하지 않게), 이미 지운 가격 리스트에는 기준가격 비움 줄을 기록하지 않음, 옵션 상품 가격 반영 줄은 `optionProductPriceRow` 하나로. [Products and product lists](/api/products.md) · [Prices](/api/prices.md) 보강.
