@@ -508,8 +508,8 @@ describe('매장 프로그램 로그인 (e2e, DB)', () => {
     work: (tx: Prisma.TransactionClient) => Promise<unknown>,
     send: () => request.Test,
   ) => {
-    let response!: Promise<request.Response>;
-    await prisma.$transaction(
+    let response: Promise<request.Response> | undefined;
+    const locked = prisma.$transaction(
       async (tx) => {
         await work(tx);
         // then 을 불러야 요청이 나간다.
@@ -526,7 +526,13 @@ describe('매장 프로그램 로그인 (e2e, DB)', () => {
       },
       { timeout: 15_000 },
     );
-    return response;
+    try {
+      await locked;
+    } finally {
+      // 실패하면 잠금은 롤백으로 풀린다. 보낸 요청이 다음 테스트로 넘어가지 않게 기다린다.
+      await Promise.allSettled([response]);
+    }
+    return response!;
   };
 
   // PGlite 는 접속이 하나라 동시 요청을 재현하지 못한다.

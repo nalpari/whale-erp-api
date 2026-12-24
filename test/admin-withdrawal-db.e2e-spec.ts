@@ -489,25 +489,32 @@ describe('회원 탈퇴 (e2e, DB)', () => {
       await held;
 
       const responses: Promise<request.Response>[] = [];
-      for (const send of sends) {
-        responses.push(send().then((res) => res));
-        let waiting = 0;
-        for (let i = 0; i < 200 && waiting < responses.length; i++) {
-          [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      let warned = '';
+      try {
+        for (const send of sends) {
+          responses.push(send().then((res) => res));
+          let waiting = 0;
+          for (let i = 0; i < 200 && waiting < responses.length; i++) {
+            [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
             SELECT count(*)::int AS waiting FROM pg_locks l JOIN pg_stat_activity a USING (pid)
             WHERE NOT l.granted AND a.datname = current_database()`;
-          await new Promise((r) => setTimeout(r, 25));
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          expect(waiting).toBe(responses.length);
         }
-        expect(waiting).toBe(responses.length);
+      } finally {
+        // 검증이 실패해도 점포 잠금과 보낸 요청이 다음 테스트로 넘어가지 않는다.
+        release();
+        await Promise.allSettled([holder, ...responses]);
+        warned = warn.mock.calls.join();
+        warn.mockRestore();
       }
-      release();
       await holder;
 
       const results = await Promise.all(responses);
       if (first === '탈퇴') results.reverse();
       const [loggedIn, withdrawn] = results;
-      expect(warn.mock.calls.join()).not.toContain('교착');
-      warn.mockRestore();
+      expect(warned).not.toContain('교착');
       expect(withdrawn.status).toBe(204);
       expect(loggedIn.status).toBe(first === '로그인' ? 200 : 401);
       await expect(
@@ -551,18 +558,23 @@ describe('회원 탈퇴 (e2e, DB)', () => {
             deviceUid: randomUUID(),
           }),
       ];
-      for (const send of sends) {
-        responses.push(send().then((res) => res));
-        let waiting = 0;
-        for (let i = 0; i < 200 && waiting < responses.length; i++) {
-          [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      try {
+        for (const send of sends) {
+          responses.push(send().then((res) => res));
+          let waiting = 0;
+          for (let i = 0; i < 200 && waiting < responses.length; i++) {
+            [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
             SELECT count(*)::int AS waiting FROM pg_locks l JOIN pg_stat_activity a USING (pid)
              WHERE NOT l.granted AND a.datname = current_database()`;
-          await new Promise((r) => setTimeout(r, 25));
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          expect(waiting).toBe(responses.length);
         }
-        expect(waiting).toBe(responses.length);
+      } finally {
+        // 검증이 실패해도 점포 잠금과 보낸 요청이 다음 테스트로 넘어가지 않는다.
+        release();
+        await Promise.allSettled([holder, ...responses]);
       }
-      release();
       await holder;
 
       const [withdrawn, loggedIn] = await Promise.all(responses);
