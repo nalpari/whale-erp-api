@@ -10,7 +10,7 @@ import { parseRouteId } from '../../common/route-id';
 import { isProduction } from '../../config/profile';
 
 /**
- * 임시 고객 인증 — 고객 표 · 고객 인증이 생기기 전까지만 쓴다(계획서 「기대는 것」 3). 진짜 인증이 들어오면 이 파일만 바꾼다.
+ * 임시 고객 인증 — 고객 표 · 고객 인증이 생기기 전까지만 쓴다(계획서 「기대는 것」 3). 고객 인증이 들어오면 바로 뗀다 — 즐겨찾기는 @Public() 을 떼어 고객 인증으로, 점포 메인은 토큰이 있을 때만 읽는 장치로 바꾼다.
  * APP_ENV 가 local · dev · test 로 분명히 적혀 있을 때만 헤더의 번호를 고객 번호로 받는다. 비었거나 모르는 값, 운영이면 읽지 않는다.
  */
 export const DEV_CUSTOMER_HEADER = 'x-pickup-dev-customer';
