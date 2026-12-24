@@ -4,7 +4,7 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 재발급 · 로그아웃 (/pickup/pos/auth/*), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T01:05:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T02:15:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
@@ -40,8 +40,9 @@ sources:
     last_modified: 2026-12-24T00:30:00Z
 ---
 
-설계는 `docs/plans/2026-12-23-pos-api-design.md` 다. 지금 있는 것은 웨일ERP 계정 로그인뿐이다. 점포번호 로그인
-(`pos_login_attempts` 를 쓴다), 구독 판정, 연결 신호 · 주문받기는 아직 없다.
+설계는 `docs/plans/2026-12-23-pos-api-design.md` 다. 로그인은 웨일ERP 계정 것만 있다. 점포번호 로그인
+(`pos_login_attempts` 를 쓴다), 구독 판정, 연결 신호 · 주문받기는 아직 없다. 로그인 뒤에 쓰는 경로는
+[POS order settings](/api/pos-order-settings.md) 가 있다.
 
 # Routes
 
