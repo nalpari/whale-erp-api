@@ -11,6 +11,7 @@ import { StorageModule } from '../storage/storage.module';
 import { AddressSearchService } from './addresses/address-search';
 import { AddressesController } from './addresses/addresses.controller';
 import { CartPurgeScheduler } from './carts/cart-purge';
+import { CartsService } from './carts/carts.service';
 import { StoreCatalogService } from './catalog/store-catalog.service';
 import { FavoritesController } from './favorites/favorites.controller';
 import { FavoritesService } from './favorites/favorites.service';
@@ -38,6 +39,7 @@ import { StoresService } from './stores/stores.service';
     FavoritesService,
     AddressSearchService,
     OrdersService,
+    CartsService,
     {
       provide: InicisClient,
       inject: [ConfigService],
