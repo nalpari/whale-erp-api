@@ -74,7 +74,18 @@ describe('쓰는 점포', () => {
             },
             {
               productListScheduleHistories: {
-                some: { endDate: { gte: today }, OR: priceListIs },
+                some: {
+                  createdAt: { gte: new Date('2026-12-21T15:00:00.000Z') },
+                  AND: [
+                    {
+                      OR: [
+                        { listRole: 'DEFAULT' },
+                        { endDate: { gte: today } },
+                      ],
+                    },
+                    { OR: priceListIs },
+                  ],
+                },
               },
             },
           ],

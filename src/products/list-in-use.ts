@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { kstDayStart } from '../staff-members/kst-date';
 import type { InUseStoreDto } from './dto/list-in-use.response.dto';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -43,7 +44,7 @@ export async function inUseStoresOfProductList(
 
 /**
  * 가격 리스트를 쓰는 점포 — 일반이나 프로모션으로 고른 노출 줄 중 적용 기간이 끝나지 않은 줄의 점포. 기본 줄은 기간이 없어
- * 늘 든다. today 는 한국 날짜(kstToday)다.
+ * 늘 든다. 오늘 바뀐 이력 줄도 든다. today 는 한국 날짜(kstToday)다.
  */
 export async function inUseStoresOfPriceList(
   db: Db,
@@ -64,10 +65,16 @@ export async function inUseStoresOfPriceList(
             },
           },
         },
-        // 익일부터 복사한 날의 오늘 기본은 이력에 있다
+        // 오늘 바뀐 줄은 오늘 앞서 판 주문에 쓰였을 수 있다(익일부터 복사한 날의 오늘 줄도) — 오늘 이후로 끝나는 줄만
         {
           productListScheduleHistories: {
-            some: { endDate: { gte: today }, OR: priceListIs(priceListId) },
+            some: {
+              createdAt: { gte: kstDayStart(today) },
+              AND: [
+                { OR: [{ listRole: 'DEFAULT' }, { endDate: { gte: today } }] },
+                { OR: priceListIs(priceListId) },
+              ],
+            },
           },
         },
       ],

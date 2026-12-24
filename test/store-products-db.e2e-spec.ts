@@ -16,6 +16,10 @@ import type {
   StoreProductRowsResponseDto,
   StoreProductStoresResponseDto,
 } from '../src/store-products/dto/store-product.response.dto';
+import {
+  scheduleOnDate,
+  storeSchedules,
+} from '../src/store-products/schedule-history';
 import { createBp, deleteBaseInfo, deleteBps } from './hq-bp';
 
 const PASSWORD = 'Whale-admin-1';
@@ -476,6 +480,68 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       `${path}/products?productListId=${summer}&priceDate=2026-02-30`,
     ).expect(400);
   });
+  it('바뀐 줄만 교체한다 — 기간을 더하기만 하면 이력이 없고, 하루 두 번 바꾸면 시각마다 그때의 줄이다', async () => {
+    const histories = () =>
+      prisma.productListScheduleHistory.count({ where: { storeId: mapped } });
+    const before = await histories();
+    const save = async (endOffset: number | null) => {
+      const { base, periods, updatedAt } = await applyOf(mapped);
+      const input = (row: StoreApplyResponseDto['base']) => ({
+        productListId: row.productListId,
+        ...(row.startDate && {
+          startDate: row.startDate,
+          endDate: row.endDate,
+        }),
+        generalPriceListId: row.generalPriceListId,
+        promotionPriceListId: row.promotionPriceListId,
+      });
+      const kept = periods.filter((p) => p.startDate !== day(20)).map(input);
+      await call('put', `/store-products/${mapped}`, {
+        base: input(base),
+        periods:
+          endOffset === null
+            ? kept
+            : [
+                ...kept,
+                {
+                  productListId: summer,
+                  startDate: day(20),
+                  endDate: day(endOffset),
+                },
+              ],
+        updatedAt,
+      }).expect(200);
+      return new Date();
+    };
+    const ids = async () =>
+      (
+        await prisma.productListSchedule.findMany({
+          where: { storeId: mapped },
+          select: { productListScheduleId: true },
+        })
+      ).map((r) => r.productListScheduleId);
+    const kept = await ids();
+    const added = await save(25);
+    // 기간을 더하기만 했다 — 이력이 없고 있던 줄도 그대로다
+    expect(await histories()).toBe(before);
+    expect(await ids()).toEqual(expect.arrayContaining(kept));
+    const changed = await save(26);
+    await save(27);
+    expect(await histories()).toBe(before + 2);
+    const endOn = async (at: Date) =>
+      dateOnly(
+        scheduleOnDate(
+          await storeSchedules(prisma, mapped, {}, at),
+          addDays(kstToday(), 21),
+        )!.endDate,
+      );
+    expect(await endOn(added)).toBe(day(25));
+    expect(await endOn(changed)).toBe(day(26));
+    expect(await endOn(new Date())).toBe(day(27));
+    // 다음 시험을 위해 더한 기간을 뺀다
+    await save(null);
+  });
+
   it('기본을 바꾸면 바뀌기 전 기본이 이력에 저장되고, 익일부터 복사한 날의 오늘은 이력의 기본이다', async () => {
     const before = await applyOf(mapped);
     const standard = before.base.productListId;

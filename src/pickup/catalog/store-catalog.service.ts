@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma, StoreAmenityValue } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
-import { historyOnWhere } from '../../store-products/base-history';
+import {
+  scheduleOnDate,
+  storeSchedules,
+} from '../../store-products/schedule-history';
 import {
   type BusinessHourPlan,
   hhmmOf,
@@ -179,7 +182,7 @@ export class StoreCatalogService {
     now: Date,
   ): Promise<CatalogMenus> {
     const today = kstToday(now);
-    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, now);
     const list = schedule?.productList;
     if (!list) return { sections: [], uncategorized: [] };
     const usesCategories =
@@ -237,7 +240,7 @@ export class StoreCatalogService {
     now: Date,
   ): Promise<CatalogMenu | null> {
     const today = kstToday(now);
-    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, now);
     const menus = await this.menusOf(store, schedule, [productId], today);
     return menus.get(productId) ?? null;
   }
@@ -264,7 +267,7 @@ export class StoreCatalogService {
     now: Date,
   ): Promise<Map<number, CatalogProduct>> {
     const today = kstToday(now);
-    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, now);
     return this.productsOf(store, schedule, productIds, today);
   }
 
@@ -468,11 +471,7 @@ export class StoreCatalogService {
  * 오늘 노출되는 상품 리스트 — 기간 안인 기간 리스트, 없으면 기본 리스트 (SMN-01).
  * 기간이 겹칠 때의 규칙은 1팀 미정(문의 Q9)이라 늦게 시작한 것을 쓴다.
  */
-async function findSchedule(
-  prisma: PrismaService,
-  storeId: number,
-  today: Date,
-) {
+async function findSchedule(prisma: PrismaService, storeId: number, now: Date) {
   const include = {
     productList: {
       include: { storeProductLists: { where: { storeId } } },
@@ -480,27 +479,10 @@ async function findSchedule(
     generalPriceList: true,
     promotionPriceList: true,
   };
-  return (
-    (await prisma.productListSchedule.findFirst({
-      where: {
-        storeId,
-        listRole: 'PERIOD',
-        startDate: { lte: today },
-        endDate: { gte: today },
-      },
-      orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
-      include,
-    })) ??
-    // 지난 기본 — 익일부터 복사한 날의 오늘은 바뀌기 전 기본이다(PL-3)
-    (await prisma.productListScheduleHistory.findFirst({
-      where: historyOnWhere(storeId, today),
-      orderBy: { endDate: 'asc' },
-      include,
-    })) ??
-    (await prisma.productListSchedule.findFirst({
-      where: { storeId, listRole: 'DEFAULT' },
-      include,
-    }))
+  // 주문 시각(now)에 적용 중인 줄 — 익일부터 복사한 날의 오늘은 이력에 있는 바뀌기 전 줄이다(PL-3)
+  return scheduleOnDate(
+    await storeSchedules(prisma, storeId, include, now),
+    kstToday(now),
   );
 }
 type Schedule = Awaited<ReturnType<typeof findSchedule>>;

@@ -1,7 +1,7 @@
 import type { AdminScopeService } from '../admin-scope/admin-scope.service';
 import { dateOnly } from '../common/date-only';
 import type { PrismaService } from '../prisma/prisma.service';
-import { kstToday } from '../staff-members/kst-date';
+import { addDays, kstDayStart, kstToday } from '../staff-members/kst-date';
 import type {
   SaveStoreApplyDto,
   StoreProductSettingInputDto,
@@ -81,41 +81,60 @@ describe('StoreProductsService.saveApply', () => {
     tx.productListScheduleHistory.findMany.mockResolvedValue([]);
   });
 
-  const savedDefault = (productListId: number) => ({
+  const appliedFrom = new Date('2026-12-01T00:00:00.000Z');
+  const savedDefault = (productListId: number, id = 11) => ({
+    productListScheduleId: id,
     listRole: 'DEFAULT',
     productListId,
     startDate: null,
     endDate: null,
     generalPriceListId: null,
     promotionPriceListId: null,
+    createdAt: appliedFrom,
   });
+  const savedPeriod = {
+    ...savedDefault(6, 12),
+    listRole: 'PERIOD',
+    startDate: new Date('2099-12-20T00:00:00.000Z'),
+    endDate: new Date('2099-12-31T00:00:00.000Z'),
+  };
 
-  it('기본이 바뀌면 바뀌기 전 기본을 어제까지로 이력에 저장한다', async () => {
-    tx.productListSchedule.findMany.mockResolvedValue([savedDefault(6)]);
-    tx.productListScheduleHistory.findMany.mockResolvedValue([
-      {
-        productListScheduleHistoryId: 40,
-        storeId: 3,
-        startDate: null,
-        endDate: new Date('2026-01-31T00:00:00.000Z'),
-      },
+  it('바뀐 줄만 교체한다 — 바뀌기 전 기본은 적용 시작과 함께 이력에 등록한 뒤 지운다', async () => {
+    tx.productListSchedule.findMany.mockResolvedValue([
+      savedDefault(6),
+      savedPeriod,
     ]);
     await save();
-    const today = kstToday();
     expect(tx.productListScheduleHistory.createMany).toHaveBeenCalledWith({
       data: [
-        {
+        expect.objectContaining({
+          productListScheduleId: 11,
           storeId: 3,
+          listRole: 'DEFAULT',
           productListId: 6,
-          generalPriceListId: null,
-          promotionPriceListId: null,
-          startDate: new Date('2026-02-01T00:00:00.000Z'),
-          endDate: new Date(today.getTime() - 86400000),
+          appliedAt: appliedFrom,
           createdBy: 1,
-        },
+        }),
       ],
     });
-    // 이력은 줄을 지우기 전에 저장한다
+    expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
+      where: { productListScheduleId: { in: [11] } },
+    });
+    // 기간 줄은 그대로 — 새로 넣는 줄은 기본 하나, 이력의 적용 끝과 같은 시각
+    const [{ data: added }] = tx.productListSchedule.createMany.mock
+      .calls[0] as [{ data: { createdAt: Date }[] }];
+    expect(added).toEqual([
+      expect.objectContaining({
+        storeId: 3,
+        listRole: 'DEFAULT',
+        productListId: 5,
+        createdBy: 1,
+        updatedBy: 1,
+      }),
+    ]);
+    const [{ data: histories }] = tx.productListScheduleHistory.createMany.mock
+      .calls[0] as [{ data: { createdAt: Date }[] }];
+    expect(added[0].createdAt).toBe(histories[0].createdAt);
     expect(
       tx.productListScheduleHistory.createMany.mock.invocationCallOrder[0],
     ).toBeLessThan(
@@ -123,25 +142,38 @@ describe('StoreProductsService.saveApply', () => {
     );
   });
 
-  it('기본이 같으면 이력을 읽지도 저장하지도 않는다 — 기간만 바뀐 저장', async () => {
-    tx.productListSchedule.findMany.mockResolvedValue([savedDefault(5)]);
+  it('바뀐 줄이 없으면 이력 · 줄을 쓰지 않는다', async () => {
+    tx.productListSchedule.findMany.mockResolvedValue([
+      savedDefault(5),
+      savedPeriod,
+    ]);
     await save();
-    expect(tx.productListScheduleHistory.findMany).not.toHaveBeenCalled();
     expect(tx.productListScheduleHistory.createMany).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.createMany).not.toHaveBeenCalled();
   });
 
-  it('점포 적용 조회는 기본 이력을 종료일순으로 싣는다', async () => {
+  it('점포 적용 조회는 지난 기본을 날짜 구간으로 싣는다', async () => {
     prisma.productList.findFirst.mockResolvedValue({ productListId: 5 });
     prisma.productList.findMany.mockResolvedValue([
       { productListId: 5, name: '표준', isStandard: true, priceLists: [] },
     ]);
-    prisma.productListSchedule.findMany.mockResolvedValue([]);
     prisma.storeMasterDataSetting.findUnique.mockResolvedValue(null);
+    const changedAt = new Date('2026-12-22T01:00:00.000Z'); // 한국 12-22 10시
+    prisma.productListSchedule.findMany.mockResolvedValue([
+      {
+        ...savedDefault(5),
+        createdAt: changedAt,
+        productList: { name: '표준', isStandard: true },
+        generalPriceList: null,
+        promotionPriceList: null,
+      },
+    ]);
     prisma.productListScheduleHistory.findMany.mockResolvedValue([
       {
-        productListId: 6,
-        startDate: null,
-        endDate: new Date('2026-12-22T00:00:00.000Z'),
+        ...savedDefault(6),
+        appliedAt: appliedFrom,
+        createdAt: changedAt,
         productList: { name: '겨울' },
         generalPriceList: { name: '겨울가' },
         promotionPriceList: null,
@@ -153,17 +185,11 @@ describe('StoreProductsService.saveApply', () => {
         productListId: 6,
         productListName: '겨울',
         startDate: null,
-        endDate: '2026-12-22',
+        endDate: '2026-12-21',
         generalPriceListName: '겨울가',
         promotionPriceListName: null,
       },
     ]);
-    expect(prisma.productListScheduleHistory.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { storeId: 3 },
-        orderBy: { endDate: 'asc' },
-      }),
-    );
   });
 
   it.each(['FM', 'FA'])('가맹 역할 %s 는 403', async (role) => {
@@ -245,21 +271,25 @@ describe('StoreProductsService.saveApply', () => {
     );
   });
 
-  it('정상 저장 — 줄을 모두 지우고 다시 넣고 새 버전을 준다', async () => {
+  it('정상 저장 — 처음 저장하면 줄을 모두 넣고 새 버전을 준다', async () => {
     tx.storeMasterDataSetting.findUnique.mockResolvedValue(null);
     await expect(save(dto({ updatedAt: null }))).resolves.toEqual({
       updatedAt: '2026-12-18T02:00:00.000Z',
     });
-    expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-      where: { storeId: 3 },
-    });
-    const by = { createdBy: 1, updatedBy: 1 };
+    expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    const by = {
+      createdBy: 1,
+      updatedBy: 1,
+      createdAt: expect.any(Date) as Date,
+    };
     expect(tx.productListSchedule.createMany).toHaveBeenCalledWith({
       data: [
         {
           storeId: 3,
           productListId: 5,
           listRole: 'DEFAULT',
+          startDate: null,
+          endDate: null,
           generalPriceListId: null,
           promotionPriceListId: null,
           ...by,
@@ -301,7 +331,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
     adminAccount: { findFirst: jest.fn() },
     store: { findFirst: jest.fn() },
     productListSchedule: { findMany: jest.fn() },
-    productListScheduleHistory: { findFirst: jest.fn() },
+    productListScheduleHistory: { findMany: jest.fn() },
     productList: { findFirst: jest.fn() },
     product: { findMany: jest.fn() },
     $transaction: jest.fn((work: (t: typeof tx) => unknown) => work(tx)),
@@ -353,10 +383,11 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
     given('BM');
     prisma.productList.findFirst.mockResolvedValue(list());
     prisma.product.findMany.mockResolvedValue([]);
-    prisma.productListScheduleHistory.findFirst.mockResolvedValue(null);
+    prisma.productListScheduleHistory.findMany.mockResolvedValue([]);
   });
 
   describe('products', () => {
+    const OLD = new Date('2026-01-01T00:00:00Z');
     const rows = (productListId = 6, priceDate?: string) =>
       service.products(1, bp, 3, productListId, priceDate);
 
@@ -364,6 +395,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
           listRole: 'DEFAULT',
+          createdAt: OLD,
           productListId: 5,
           generalPriceList: null,
           promotionPriceList: null,
@@ -422,6 +454,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
           listRole: 'DEFAULT',
+          createdAt: OLD,
           productListId: 6,
           generalPriceList: priceList(11),
           promotionPriceList: priceList(12, {
@@ -431,6 +464,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
         },
         {
           listRole: 'PERIOD',
+          createdAt: OLD,
           productListId: 6,
           startDate: new Date('2027-01-01T00:00:00Z'),
           endDate: new Date('2027-01-31T00:00:00Z'),
@@ -439,6 +473,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
         },
         {
           listRole: 'PERIOD',
+          createdAt: OLD,
           productListId: 8,
           startDate: new Date('2027-02-01T00:00:00Z'),
           endDate: new Date('2027-02-28T00:00:00Z'),
@@ -519,21 +554,29 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       });
     });
 
-    it('기준일을 품은 기본 이력이 있으면 그 날의 기본은 이력이다 — 가격 리스트만 바뀐 기본', async () => {
+    it('지난 기준일은 그 날이 끝날 때 적용 중이던 줄이다 — 가격 리스트만 바뀐 기본', async () => {
+      const changedAt = new Date('2026-12-10T01:00:00Z');
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
+          productListScheduleId: 2,
           listRole: 'DEFAULT',
+          createdAt: changedAt,
           productListId: 6,
           generalPriceList: priceList(11),
           promotionPriceList: null,
         },
       ]);
-      prisma.productListScheduleHistory.findFirst.mockResolvedValue({
-        productListScheduleHistoryId: 40,
-        productListId: 6,
-        generalPriceList: priceList(31),
-        promotionPriceList: null,
-      });
+      prisma.productListScheduleHistory.findMany.mockResolvedValue([
+        {
+          productListScheduleId: 1,
+          listRole: 'DEFAULT',
+          appliedAt: OLD,
+          createdAt: changedAt,
+          productListId: 6,
+          generalPriceList: priceList(31),
+          promotionPriceList: null,
+        },
+      ]);
       const res = await rows(6, '2026-12-01');
       expect(res.priceSchedule).toEqual({
         listRole: 'DEFAULT',
@@ -545,34 +588,45 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       expect(productQuery().include.priceListItems.where).toEqual({
         priceListId: { in: [31] },
       });
-      const day = new Date('2026-12-01T00:00:00.000Z');
-      expect(prisma.productListScheduleHistory.findFirst).toHaveBeenCalledWith(
+      // 2026-12-01 한국 23:59:59.999 뒤에 바뀐 이력만 읽는다
+      expect(prisma.productListScheduleHistory.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
             storeId: 3,
-            endDate: { gte: day },
-            OR: [{ startDate: null }, { startDate: { lte: day } }],
+            createdAt: { gt: new Date('2026-12-01T14:59:59.999Z') },
           },
         }),
       );
+      // 바꾼 날은 새 기본이다
+      expect((await rows(6, '2026-12-10')).priceSchedule).toMatchObject({
+        generalPriceListName: '가격11',
+      });
     });
 
-    it('기준일을 빼도 오늘을 품은 이력을 본다 — 익일부터 복사한 날', async () => {
+    it('기준일을 빼도 오늘이 끝날 때의 줄을 본다 — 익일부터 복사한 날', async () => {
+      const tomorrow = kstDayStart(addDays(kstToday(), 1));
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
+          productListScheduleId: 2,
           listRole: 'DEFAULT',
+          createdAt: tomorrow,
           productListId: 6,
           generalPriceList: null,
           promotionPriceList: null,
         },
       ]);
-      // 오늘 기본은 아직 리스트 5 였다 — 리스트 6 은 오늘 걸려 있지 않다
-      prisma.productListScheduleHistory.findFirst.mockResolvedValue({
-        productListScheduleHistoryId: 40,
-        productListId: 5,
-        generalPriceList: null,
-        promotionPriceList: null,
-      });
+      // 오늘 기본은 아직 리스트 5 다 — 리스트 6 은 오늘 걸려 있지 않다
+      prisma.productListScheduleHistory.findMany.mockResolvedValue([
+        {
+          productListScheduleId: 1,
+          listRole: 'DEFAULT',
+          appliedAt: OLD,
+          createdAt: tomorrow,
+          productListId: 5,
+          generalPriceList: null,
+          promotionPriceList: null,
+        },
+      ]);
       const res = await rows(6);
       expect(res).toMatchObject({
         priceDate: dateOnly(kstToday()),
@@ -584,6 +638,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       prisma.productListSchedule.findMany.mockResolvedValue([
         {
           listRole: 'DEFAULT',
+          createdAt: OLD,
           productListId: 6,
           generalPriceList: priceList(11, { isDeleted: true }),
           promotionPriceList: null,
@@ -1346,23 +1401,9 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
           },
         ],
       });
-      // 대상의 지난 기간은 두고, 기본 줄 · 오늘부터의 기간만 지운 뒤 걸친 기간은 어제로 끝낸다
-      const today = kstToday();
-      expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
-        where: {
-          storeId: { in: [4, 5] },
-          OR: [{ listRole: 'DEFAULT' }, { startDate: { gte: today } }],
-        },
-      });
-      expect(tx.productListSchedule.updateMany).toHaveBeenCalledWith({
-        where: {
-          storeId: { in: [4, 5] },
-          listRole: 'PERIOD',
-          startDate: { lt: today },
-          endDate: { gte: today },
-        },
-        data: { endDate: new Date(today.getTime() - 86400000), updatedBy: 1 },
-      });
+      // 대상에 줄이 없었으니 지우지 않고 한 번에 넣는다
+      expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+      expect(tx.productListScheduleHistory.createMany).not.toHaveBeenCalled();
       expect(tx.productListSchedule.createMany).toHaveBeenCalledTimes(1);
       const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [
         [{ data: { storeId: number; productListId: number }[] }],
@@ -1389,47 +1430,95 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       expect(tx.storeProductSetting.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('기본이 바뀌는 대상만 바뀌기 전 기본을 적용 시작 전날까지로 이력에 저장한다 — 원본 이력은 복사하지 않는다', async () => {
+    it('익일부터 — 대상의 바뀐 줄만 익일 한국 0시로 이력에 기록하고 교체한다, 원본 이력은 읽지 않는다', async () => {
       const sourceRows = (await tx.productListSchedule.findMany()) as unknown[];
+      const OLD = new Date('2026-12-01T00:00:00Z');
+      const today = kstToday();
+      const at = kstDayStart(addDays(today, 1));
+      const row = (over: object) => ({
+        listRole: 'DEFAULT',
+        startDate: null,
+        endDate: null,
+        generalPriceListId: null,
+        promotionPriceListId: null,
+        createdAt: OLD,
+        ...over,
+      });
       tx.productListSchedule.findMany.mockImplementation(
-        (args: { where: { listRole?: string } }) =>
+        (args: { where: { storeId: number | { in: number[] } } }) =>
           Promise.resolve(
-            args.where.listRole === 'DEFAULT'
-              ? [
-                  // 점포 4 는 리스트 6 이 기본이었고, 점포 5 는 원본과 같은 표준이다
-                  {
+            typeof args.where.storeId === 'number'
+              ? sourceRows
+              : [
+                  // 점포 4 는 리스트 6 이 기본이었고 진행 중 기간이 있다, 점포 5 는 원본과 같은 표준 기본이다
+                  row({
+                    productListScheduleId: 41,
                     storeId: 4,
                     productListId: 6,
                     generalPriceListId: 11,
-                    promotionPriceListId: null,
-                  },
-                  {
+                  }),
+                  row({
+                    productListScheduleId: 42,
+                    storeId: 4,
+                    productListId: 6,
+                    listRole: 'PERIOD',
+                    startDate: new Date('2026-12-01T00:00:00Z'),
+                    endDate: new Date('2099-12-10T00:00:00Z'),
+                  }),
+                  row({
+                    productListScheduleId: 51,
                     storeId: 5,
                     productListId: 1,
-                    generalPriceListId: null,
-                    promotionPriceListId: null,
-                  },
-                ]
-              : sourceRows,
+                  }),
+                ],
           ),
       );
       await copy({ applyFrom: 'TOMORROW' });
-      expect(tx.productListScheduleHistory.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { storeId: { in: [4] } } }),
-      );
+      expect(tx.productListScheduleHistory.findMany).not.toHaveBeenCalled();
+      const history = (id: number, over: object): unknown =>
+        expect.objectContaining({
+          productListScheduleId: id,
+          storeId: 4,
+          appliedAt: OLD,
+          createdAt: at,
+          createdBy: 1,
+          ...over,
+        });
       expect(tx.productListScheduleHistory.createMany).toHaveBeenCalledWith({
         data: [
-          {
-            storeId: 4,
-            productListId: 6,
-            generalPriceListId: 11,
-            promotionPriceListId: null,
-            startDate: null,
-            endDate: kstToday(),
-            createdBy: 1,
-          },
+          history(41, { listRole: 'DEFAULT', productListId: 6 }),
+          history(42, {
+            listRole: 'PERIOD',
+            endDate: new Date('2099-12-10T00:00:00Z'),
+          }),
         ],
       });
+      expect(tx.productListSchedule.deleteMany).toHaveBeenCalledWith({
+        where: { productListScheduleId: { in: [41, 42] } },
+      });
+      const [[{ data }]] = tx.productListSchedule.createMany.mock.calls as [
+        [{ data: Record<string, unknown>[] }],
+      ];
+      // 걸친 기간은 오늘로 끝낸 새 줄, 원본의 기본 · 기간 — 모두 익일 0시부터다. 점포 5 는 그대로
+      expect(data).toEqual([
+        expect.objectContaining({
+          storeId: 4,
+          listRole: 'PERIOD',
+          productListId: 6,
+          endDate: today,
+          createdAt: at,
+        }),
+        expect.objectContaining({
+          storeId: 4,
+          listRole: 'DEFAULT',
+          productListId: 1,
+        }),
+        expect.objectContaining({
+          storeId: 4,
+          listRole: 'PERIOD',
+          productListId: 6,
+        }),
+      ]);
     });
 
     it('카테고리 — 대상에 남은 리스트의 isCategoryUsed 와 그 분류 · 표준 분류의 설정을 원본으로 덮는다', async () => {
