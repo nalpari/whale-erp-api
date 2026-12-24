@@ -26619,6 +26619,115 @@
         ]
       }
     },
+    "/pickup/pos/order-events/stream": {
+      "get": {
+        "description": "그 점포에 연결된 모든 PC 가 같은 이벤트를 받는다. 메시지는 `id:` 이벤트 ID, `event: order`, `data:` StoreOrderEventDto JSON 한 줄이다.\n\n인증은 `Authorization: Bearer` 헤더로 연결할 때 한 번 본다 — 브라우저 기본 EventSource 는 헤더를 못 붙여 쓸 수 없다.\n\n15초마다 `: ping` 을 보낸다. 접속 토큰이 만료되는 시각에 끊고, 로그아웃 · 접속 종료는 다음 ping 때(15초 안) 끊는다.\n\n놓친 이벤트는 다시 보내지 않는다(`Last-Event-ID` 를 읽지 않는다) — 다시 연결하면 처리할 주문(`GET /pickup/pos/active-orders`)으로 채운다.",
+        "operationId": "StoreOrderEventsController_stream",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "이벤트 스트림(text/event-stream)",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderEventDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — 스트림을 열지 않는다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "주문 이벤트 실시간 수신(SSE)",
+        "tags": [
+          "StoreOrderEvents"
+        ]
+      }
+    },
+    "/pickup/pos/order-events/{eventId}/acknowledgements": {
+      "post": {
+        "description": "처음 확인한 시각만 남기고, 이미 확인된 이벤트도 204 다. 기록용이라 확인하지 않았다고 다시 보내지 않는다.",
+        "operationId": "StoreOrderEventsController_acknowledge",
+        "parameters": [
+          {
+            "name": "eventId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "확인함"
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — 스트림을 열지 않는다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "EVENT_NOT_FOUND — 없는 이벤트이거나 다른 점포의 이벤트",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "이벤트 수신 확인",
+        "tags": [
+          "StoreOrderEvents"
+        ]
+      }
+    },
     "/customers": {
       "get": {
         "operationId": "CustomersController_list",
@@ -55772,6 +55881,50 @@
           "reason",
           "faultType",
           "items"
+        ]
+      },
+      "StoreOrderEventDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "겹치지 않는 이벤트 ID — 매장 프로그램이 중복을 거른다",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "보낼 때의 주문 상태 — 환불이 끝났으면 REFUNDED",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderStatus"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "ORDER_CREATED 새 주문(결제 승인) · ORDER_UPDATED 주문 변경(상태 변경 · 취소 · 환불 완료 · 재제조)",
+            "enum": [
+              "ORDER_CREATED",
+              "ORDER_UPDATED"
+            ]
+          },
+          "orderId": {
+            "type": "number"
+          },
+          "occurredAt": {
+            "type": "string",
+            "description": "이벤트를 만든 시각"
+          },
+          "order": {
+            "$ref": "#/components/schemas/StoreOrderDto"
+          }
+        },
+        "required": [
+          "eventId",
+          "status",
+          "kind",
+          "orderId",
+          "occurredAt",
+          "order"
         ]
       },
       "CustomerStatus": {

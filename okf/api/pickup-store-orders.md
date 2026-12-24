@@ -1,10 +1,10 @@
 ---
 type: Service
 title: Pickup store orders and auto-cancel
-description: 픽업오더 매장 쪽 주문 처리 — 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조, 미접수 자동 취소와 연속 2건 주문받기 OFF, 매장 프로그램 경로(/pickup/pos/active-orders · /pickup/pos/orders/{id}/…). SSE · 수신 확인은 아직 없다.
+description: 픽업오더 매장 쪽 주문 처리 — 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조, 미접수 자동 취소와 연속 2건 주문받기 OFF, 주문 이벤트 SSE · 수신 확인, 30일 지난 이벤트 · 요청 결과 삭제. 매장 프로그램 경로는 /pickup/pos 아래.
 tags: [pickup, orders, idempotency, batch]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T09:01:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:30:00Z }
 sources:
   - id: store-orders-service
     resource: ../../src/pickup/store-orders/store-orders.service.ts
@@ -18,6 +18,18 @@ sources:
     resource: ../../src/pickup/store-orders/dto/store-order.request.dto.ts
     title: 사유 · 재제조 요청 검사
     last_modified: 2026-12-24T09:00:00Z
+  - id: store-order-events
+    resource: ../../src/pickup/store-orders/store-order-events.service.ts
+    title: StoreOrderEventsService — 주문 이벤트 전달 · 수신 확인
+    last_modified: 2026-12-24T09:30:00Z
+  - id: store-order-stream
+    resource: ../../src/pickup/store-orders/store-order-events.controller.ts
+    title: StoreOrderEventsController — SSE 연결
+    last_modified: 2026-12-24T09:30:00Z
+  - id: store-order-purge
+    resource: ../../src/pickup/store-orders/store-order-purge.ts
+    title: 30일 지난 이벤트 · 요청 결과 지우기
+    last_modified: 2026-12-24T09:30:00Z
   - id: store-order-rules
     resource: ../../src/pickup/store-orders/store-order-rules.ts
     title: 받는 상태 · 기한 · 거절 코드
@@ -55,6 +67,8 @@ sources:
 | `POST /pickup/pos/orders/{orderId}/accept` · `ready` · `pickup` · `undo-pickup` | 접수 · 제조완료 · 픽업완료 · 완료 취소 — 본문 없음, 200 |
 | `POST /pickup/pos/orders/{orderId}/reject` · `cancel` | 점포 거부 · 점포 취소 `{ reason }` — 200 |
 | `POST /pickup/pos/orders/{orderId}/remakes` | 재제조 `{ reason, faultType, items: [{ orderItemId, quantity }] }` — 201 |
+| `GET /pickup/pos/order-events/stream` | 주문 이벤트 SSE |
+| `POST /pickup/pos/order-events/{eventId}/acknowledgements` | 수신 확인 — 204 |
 
 - 매장 프로그램 토큰(`@UserTypes('store')`)만 받고, 점포는 토큰의 점포다. 다른 점포의 주문은 404 `ORDER_NOT_FOUND`.[^store-orders-controller]
   [POS order settings](/api/pos-order-settings.md) 와 같이 `PosExceptionFilter` 를 걸고, 응답 시각은 모두 한국 시각 `+09:00` · 밀리초다(`toKstIso`)
@@ -67,6 +81,27 @@ sources:
 - 요청 검사(400): 사유는 앞뒤 공백을 떼고 코드 포인트로 1~50자(DB CHECK `char_length` 와 같게 — `MaxLength` 는 「❤️」를 한 글자로 센다),
   제어 문자 · 줄 구분 문자 없음. 재제조 메뉴 줄은 1~20개, 같은 줄 두 번 금지, 수량 1~20. 그 줄의
   수량을 넘는지 · 그 주문의 줄인지는 서비스가 본다.[^store-order-request-dto]
+
+# 주문 이벤트 SSE
+
+- 메시지는 `id:` 이벤트 ID(`event_uid`), `event: order`, `data:` `StoreOrderEventDto` 한 줄(`eventId` · `kind` · `orderId` · `status` ·
+  `occurredAt` · `order`)이다. `status` 는 이벤트 행이 아니라 지금 주문의 상태(`toStoreOrder`)다 — 행에는 DB 상태만 기록돼, 환불이 끝난
+  이벤트도 `STORE_CANCELED` 로 적혀 있다(ORD-01).[^store-order-events]
+- **서버가 여러 대라 이벤트를 만든 서버가 바로 보내지 않는다.** 연결이 하나라도 있는 서버는 1초마다 그 서버에 연결된 점포의 「최근 10초 안에
+  만든 이벤트」를 읽어, 아직 보내지 않은 것을 보낸다. 이벤트 번호는 커밋 순서가 아니라 INSERT 순서라 번호로만 따라가면 늦게 커밋된 이벤트를
+  놓친다. 10초보다 늦게 커밋된 것은 매장 프로그램이 30초마다 하는 처리할 주문 조회가 채운다. 놓친 이벤트를 다시 보내지 않고
+  `Last-Event-ID` 도 읽지 않는다(ORD-13).
+- **인증은 연결할 때 한 번이다**(`Authorization: Bearer`, 쿼리 · 쿠키 아님). 접속 토큰의 `exp` 시각에 서버가 끊고, 로그아웃 · 접속 종료는
+  15초마다 보내는 `: ping` 때 접속을 다시 확인해 끊는다 — 명세의 「바로」를 15초 안으로 읽었다.[^store-order-stream]
+- 수신 확인은 처음 확인한 시각만 남기고 이미 확인된 이벤트도 204 다. 다른 점포 · 없는 이벤트 · UUID 가 아닌 번호는 404 `EVENT_NOT_FOUND`.
+- 프록시가 모아 두지 않게 `X-Accel-Buffering: no` · `Cache-Control: no-transform` 을 보낸다. 앞단 프록시의 읽기 제한 시간은 15초보다 길어야 한다.
+- 이 서버에 그 점포의 첫 연결이면 연결 전 최대 10초 안의 이벤트도 받는다(이미 연결이 있었으면 받지 않는다). 매장 프로그램은 이벤트 ID 로
+  거르므로 해는 없다. 「10초」는 이벤트를 쓴 서버와 읽는 서버의 시계로 재므로 서버 시계가 NTP 로 맞아 있어야 한다.
+- 서버를 끌 때 열린 연결을 모두 닫는다(`onModuleDestroy`) — `server.close()` 는 쉬는 연결만 닫아, 그대로 두면 열린 스트림이 토큰 만료까지
+  종료를 붙잡는다. 매장이 끊으면 응답의 `close` 로 정리하고, 보내지 못한 글이 1MB 넘게 쌓이면 끊는다.
+- 30일이 지난 `pickup_order_events` · `pickup_store_requests` 는 크론 `pickup-store-order-purge` 가 매일 04:40(KST) 지운다(S-SYEVNT).
+  주문 상태 이력은 지우지 않는다.[^store-order-purge] 두 일 모두 `pickup_order_events.created_at` 색인을 쓴다
+  (`20261224174348_team3_pickup_order_events_created_at`).
 
 # 지금 있는 것
 
@@ -101,13 +136,14 @@ sources:
 
 # 아직 없는 것
 
-- SSE 전송 · 수신 확인, 고객 알림. SSE 를 만들 때 이벤트의 `status` 는 이벤트 행이 아니라 함께 보내는 `order.status`(`toStoreOrder`)를 쓴다 —
-  행에는 DB 상태만 기록돼, 환불이 끝난 이벤트도 `STORE_CANCELED` 로 적혀 있다.
-- 30일이 지난 `pickup_store_requests` · `pickup_order_events` 삭제.
+- 고객 알림(접수 · 제조완료 · 취소 푸시, ORD-18).
 
 [^store-orders-service]: StoreOrdersService — 처리할 주문 조회와 매장 요청 처리
 [^store-orders-controller]: StoreOrdersController — 매장 프로그램 경로
 [^store-order-request-dto]: 사유 · 재제조 요청 검사
+[^store-order-events]: StoreOrderEventsService — 주문 이벤트 전달 · 수신 확인
+[^store-order-stream]: StoreOrderEventsController — SSE 연결
+[^store-order-purge]: 30일 지난 이벤트 · 요청 결과 지우기
 [^store-order-rules]: 받는 상태 · 기한 · 거절 코드
 [^auto-cancel-service]: AutoCancelService — 미접수 자동 취소
 [^unaccepted-streak]: 미접수 연속 횟수와 자동 OFF

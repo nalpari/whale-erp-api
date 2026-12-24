@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 주문 이벤트 SSE `GET /pickup/pos/order-events/stream`(서버마다 1초마다 최근 10초 이벤트를 읽어 보냄, 15초 `: ping` 때 접속 재확인, 토큰 `exp` 에 끊음)과 수신 확인 `POST /pickup/pos/order-events/{eventId}/acknowledgements`. 30일 지난 이벤트 · 매장 요청 결과를 지우는 크론 `pickup-store-order-purge`, 색인 `20261224174348_team3_pickup_order_events_created_at`. openapi 갱신.
 * **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) · [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 켜기 · 끄기가 자동으로 꺼진 이유를 비우고 켜기는 미접수 횟수를 0 으로 한다. 연결 신호 응답에 `autoOffReason` 추가.
 * **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — PR #401 리뷰: 재로그인해 첫 신호 전인 PC(`last_run_uid` 없음)는 켜져 있는 PC 로 세지 않고, 종료 때 점포의 마지막 신호에서도 뺀다.
 * **Creation**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — 연결 신호 · 주문받기 · 종료 알림(WHALEERP-833). 끝난 실행의 신호 · 켜기/끄기는 409 `RUN_ENDED` 다. [POS authentication](/api/pos-auth.md) 의 로그인 · 로그아웃이 PC 의 실행을 끝내고, [POS order settings](/api/pos-order-settings.md) 의 `updated_at` 서술과 [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」를 갱신. openapi 갱신, 마이그레이션 없음.

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { PosSessionModule } from '../pos/session/pos-session.module';
 import { StorageModule } from '../storage/storage.module';
 import { AddressSearchService } from './addresses/address-search';
 import { AddressesController } from './addresses/addresses.controller';
@@ -44,6 +45,9 @@ import {
   PickupApiSwitchMiddleware,
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
+import { StoreOrderEventsController } from './store-orders/store-order-events.controller';
+import { StoreOrderEventsService } from './store-orders/store-order-events.service';
+import { StoreOrderPurgeScheduler } from './store-orders/store-order-purge';
 import { StoreOrdersController } from './store-orders/store-orders.controller';
 import { StoreOrdersService } from './store-orders/store-orders.service';
 import { StoresController } from './stores/stores.controller';
@@ -51,7 +55,13 @@ import { StoresService } from './stores/stores.service';
 
 // 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
 @Module({
-  imports: [StorageModule, AuthModule, BatchModule, CustomerSessionModule],
+  imports: [
+    StorageModule,
+    AuthModule,
+    BatchModule,
+    CustomerSessionModule,
+    PosSessionModule,
+  ],
   controllers: [
     StoresController,
     FavoritesController,
@@ -62,6 +72,7 @@ import { StoresService } from './stores/stores.service';
     CustomerProfileController,
     PickupTermsController,
     StoreOrdersController,
+    StoreOrderEventsController,
   ],
   providers: [
     StoreCatalogService,
@@ -71,6 +82,8 @@ import { StoresService } from './stores/stores.service';
     OrdersService,
     AutoCancelService,
     StoreOrdersService,
+    StoreOrderEventsService,
+    StoreOrderPurgeScheduler,
     PickupScheduler,
     CartsService,
     {
