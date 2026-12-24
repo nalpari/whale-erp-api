@@ -122,6 +122,10 @@ export class AcceptanceService {
         data: {
           isAcceptingOrders:
             isAcceptingOrders ?? (isRestarted ? false : undefined),
+          // 사람이 켜거나 끄면 자동으로 꺼진 이유를 비운다(S-SYACPT). 켜기는 미접수 횟수도 0 부터다(S-AUSTRK) —
+          // 이유를 남긴 채 켜면 DB CHECK 에 걸린다.
+          autoOffReason: isAcceptingOrders === undefined ? undefined : null,
+          unacceptedStreak: isAcceptingOrders ? 0 : undefined,
           lastHeartbeatAt: now,
           // 설정을 바꾼 것이 아니다 — 주문 설정 응답의 수정 시각을 그대로 둔다.
           updatedAt: setting.updatedAt,
@@ -129,6 +133,7 @@ export class AcceptanceService {
       });
       return {
         isAcceptingOrders: saved.isAcceptingOrders,
+        autoOffReason: saved.autoOffReason,
         serverTime: toKstIso(now),
       };
     });

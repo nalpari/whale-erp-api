@@ -35,6 +35,8 @@ describe('AcceptanceService — 판정 (ORD-07)', () => {
     isAcceptingOrders: true,
     lastHeartbeatAt: ago(1_000),
     updatedAt: SAVED_AT,
+    autoOffReason: null as 'UNACCEPTED_STREAK' | null,
+    unacceptedStreak: 0,
   };
   const tx = {
     pickupStoreSetting: {
@@ -97,6 +99,7 @@ describe('AcceptanceService — 판정 (ORD-07)', () => {
 
       await expect(service.heartbeat(STORE, RUN)).resolves.toEqual({
         isAcceptingOrders: false,
+        autoOffReason: null,
         serverTime: '2026-12-24T12:00:00.000+09:00',
       });
       expect(savedSetting()).toEqual({
@@ -255,10 +258,45 @@ describe('AcceptanceService — 판정 (ORD-07)', () => {
       ).resolves.toMatchObject({ isAcceptingOrders: true });
       expect(savedSetting()).toEqual({
         isAcceptingOrders: true,
+        autoOffReason: null,
+        unacceptedStreak: 0,
         lastHeartbeatAt: NOW,
         updatedAt: SAVED_AT,
       });
       expect(savedDevice().lastRunUid).toBe(RUN);
+    });
+
+    it('끄기는 이유를 비우고 미접수 횟수는 바꾸지 않는다', async () => {
+      devices(device(MINE));
+
+      await service.setAccepting(STORE, RUN, false);
+
+      expect(savedSetting()).toEqual({
+        isAcceptingOrders: false,
+        autoOffReason: null,
+        lastHeartbeatAt: NOW,
+        updatedAt: SAVED_AT,
+      });
+    });
+
+    it('연결 신호는 저장된 이유를 답하고 바꾸지 않는다', async () => {
+      tx.pickupStoreSetting.findUniqueOrThrow.mockResolvedValue({
+        ...setting,
+        isAcceptingOrders: false,
+        autoOffReason: 'UNACCEPTED_STREAK',
+      });
+      tx.pickupStoreSetting.update.mockImplementation(() => ({
+        isAcceptingOrders: false,
+        autoOffReason: 'UNACCEPTED_STREAK',
+      }));
+      devices(device(MINE, { lastRunUid: OLD }));
+
+      await expect(service.heartbeat(STORE, RUN)).resolves.toMatchObject({
+        autoOffReason: 'UNACCEPTED_STREAK',
+      });
+      // undefined 는 Prisma 가 그 칸을 쓰지 않는다.
+      expect(savedSetting().autoOffReason).toBeUndefined();
+      expect(savedSetting().unacceptedStreak).toBeUndefined();
     });
 
     it('같은 실행에서 끄면 false 를 저장하고 답한다', async () => {

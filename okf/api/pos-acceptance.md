@@ -4,12 +4,12 @@ title: POS acceptance and heartbeats (매장 프로그램 연결 신호 · 주�
 description: POST /pickup/pos/heartbeats · PUT /pickup/pos/accepting-orders · POST /pickup/pos/devices/current/close — 실행 ID 로 새로 켜짐 · 종료를 가려 점포의 주문받기를 저장한다.
 tags: [pos, pickup, orders]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T07:55:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T08:05:00Z }
 sources:
   - id: acceptance-service
     resource: ../../src/pos/devices/acceptance.service.ts
     title: 연결 신호 · 켜기/끄기 · 종료 알림
-    last_modified: 2026-12-24T07:40:00Z
+    last_modified: 2026-12-24T08:05:00Z
   - id: device-runs
     resource: ../../src/pos/devices/device-runs.ts
     title: 실행 · 종료 규칙과 PC 행 잠금
@@ -18,6 +18,14 @@ sources:
     resource: ../../src/pos/lock-store-setting.ts
     title: 설정 행 잠금
     last_modified: 2026-12-24T07:40:00Z
+  - id: acceptance-response-dto
+    resource: ../../src/pos/devices/dto/acceptance.response.dto.ts
+    title: 응답 모양
+    last_modified: 2026-12-24T08:05:00Z
+  - id: unaccepted-streak
+    resource: ../../src/pickup/orders/unaccepted-streak.ts
+    title: 미접수 연속 횟수와 자동 OFF
+    last_modified: 2026-12-24T08:05:00Z
   - id: acceptance-controller
     resource: ../../src/pos/devices/acceptance.controller.ts
     title: 경로 · 토큰
@@ -32,12 +40,13 @@ sources:
 
 | Route | 요청 | 응답 |
 |---|---|---|
-| `POST /pickup/pos/heartbeats` (15~20초마다) | `{ runUid }` | 200 `{ isAcceptingOrders, serverTime }` |
+| `POST /pickup/pos/heartbeats` (15~20초마다) | `{ runUid }` | 200 `{ isAcceptingOrders, autoOffReason, serverTime }` |
 | `PUT /pickup/pos/accepting-orders` | `{ runUid, isAcceptingOrders }` | 200 같은 모양 |
 | `POST /pickup/pos/devices/current/close` (프로그램 종료) | `{ runUid }` | 204 |
 
 `isAcceptingOrders` 는 규칙을 처리한 뒤 **저장된** 값이다(영업중 계산값이 아니다). 400 은 `code` 없이 `message` 목록이다. 409 는 `code: RUN_ENDED` 다(아래).
-자동으로 꺼진 이유(`autoOffReason`)는 아직 없다 — 채울 자동 취소가 없다(2026-12-24 사용자). 요청 한도는 걸지 않는다.
+200 응답은 `{ isAcceptingOrders, autoOffReason, serverTime }` 이다. `autoOffReason` 은 저장된 「자동으로 꺼진 이유」
+(`UNACCEPTED_STREAK` | `null`)다. 요청 한도는 걸지 않는다.
 
 # 규칙 (ORD-07 · S-SYACPT)
 
@@ -46,6 +55,10 @@ sources:
 - 신호의 실행 ID 가 그 PC 의 `last_run_uid` 와 다르면(첫 신호 포함) 새로 켠 것이다. 켜져 있는 다른 PC 가 없으면 OFF 저장.
 - 모든 PC 가 끊겨도 바꾸지 않는다. 주기 작업이 없다.
 - 켜기 · 끄기는 연결 신호로 먼저 처리한 뒤 보낸 값을 저장한다. 품절 · 밀린 주문은 확인하지 않는다.
+- **켜기 · 끄기는 `auto_off_reason` 을 비운다**(S-SYACPT). 켜기는 같은 UPDATE 로 `unaccepted_streak` 도 0 이다(S-AUSTRK) — 이유를
+  남긴 채 켜면 CHECK 에 걸리고, 횟수를 남기면 다음 미접수 한 건에 꺼진다. 끄기는 횟수를 바꾸지 않는다.
+- 연결 신호 · 새 실행의 OFF · 종료 · 로그아웃은 이유와 횟수를 바꾸지 않는다 — 재시작해도 매장이 까닭을 본다. 자동 OFF 는
+  [미접수 자동 취소](/api/pickup-store-orders.md)가 한다.
 - 신호마다 PC 와 점포(`pickup_store_settings`)의 `last_heartbeat_at` 을 고친다. 새 실행이면 앞 실행을 `ended_run_uids`(최근
   20개)에 넣고 `closed_at` 을 비운다.
 - 종료: `closed_at` 을 기록하고 점포의 `last_heartbeat_at` 을 닫히지 않았고 `last_run_uid` 가 있는 다른 PC 의 가장 늦은 신호로 다시 정한다(없으면

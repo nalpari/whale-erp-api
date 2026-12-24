@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) · [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 켜기 · 끄기가 자동으로 꺼진 이유를 비우고 켜기는 미접수 횟수를 0 으로 한다. 연결 신호 응답에 `autoOffReason` 추가.
 * **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — PR #401 리뷰: 재로그인해 첫 신호 전인 PC(`last_run_uid` 없음)는 켜져 있는 PC 로 세지 않고, 종료 때 점포의 마지막 신호에서도 뺀다.
 * **Creation**: [POS acceptance and heartbeats](/api/pos-acceptance.md) — 연결 신호 · 주문받기 · 종료 알림(WHALEERP-833). 끝난 실행의 신호 · 켜기/끄기는 409 `RUN_ENDED` 다. [POS authentication](/api/pos-auth.md) 의 로그인 · 로그아웃이 PC 의 실행을 끝내고, [POS order settings](/api/pos-order-settings.md) 의 `updated_at` 서술과 [Pickup order creation](/api/pickup-orders.md) 의 「아직 없다」를 갱신. openapi 갱신, 마이그레이션 없음.
 * **Creation**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 2026-12-23 담당 정정(주문 처리 다섯 가지는 주문 담당)으로 #381 에서 걷어 낸 매장 주문 처리 · 미접수 자동 취소를 되살림. `20261224160404_team3_pickup_store_orders`: 매장 요청 표, 자동 취소 색인, `pickup_store_settings.auto_off_reason`(값은 `UNACCEPTED_STREAK` 하나) · `unaccepted_streak` — 두 칸은 SQL 로 고쳐 설정의 `updated_at` 을 바꾸지 않음. 매장 PC 표 · 연결 끊김 처리는 되살리지 않음(매장 프로그램 담당). [Pickup order creation](/api/pickup-orders.md) · [Pickup cancellation and refunds](/api/pickup-refunds.md) 의 「매장 쪽은 범위가 아니다」 서술 고침. 3팀 모델 수 86(main 에 들어온 고객 표 8개 포함 — 그쪽 PR 은 수를 고치지 않았다).

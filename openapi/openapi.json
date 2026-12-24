@@ -55016,9 +55016,25 @@
           "runUid"
         ]
       },
+      "PickupAutoOffReason": {
+        "type": "string",
+        "enum": [
+          "UNACCEPTED_STREAK"
+        ],
+        "description": "주문받기가 자동으로 꺼진 이유(저장값). `UNACCEPTED_STREAK` 는 미접수 자동 취소가 2건 이어진 것. 사람이 끈 것이거나 사람이\n켜기 · 끄기를 누른 뒤면 null 이다."
+      },
       "AcceptanceResponseDto": {
         "type": "object",
         "properties": {
+          "autoOffReason": {
+            "nullable": true,
+            "description": "주문받기가 자동으로 꺼진 이유(저장값). `UNACCEPTED_STREAK` 는 미접수 자동 취소가 2건 이어진 것. 사람이 끈 것이거나 사람이\n켜기 · 끄기를 누른 뒤면 null 이다.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupAutoOffReason"
+              }
+            ]
+          },
           "isAcceptingOrders": {
             "type": "boolean",
             "description": "규칙을 처리한 뒤 저장된 값. 화면의 영업중 여부가 아니다."
@@ -55029,6 +55045,7 @@
           }
         },
         "required": [
+          "autoOffReason",
           "isAcceptingOrders",
           "serverTime"
         ]

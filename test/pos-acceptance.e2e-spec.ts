@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -10,6 +11,7 @@ import { hashPassword } from '../src/auth/password';
 import { isTakingOrders } from '../src/pickup/orders/order-rules';
 import type { PosSessionResponseDto } from '../src/pos/auth/dto/pos-session.response.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { countUnaccepted } from '../src/pickup/orders/unaccepted-streak';
 import { countBlockedBy } from './blocked-by';
 import { createBp, deleteBps } from './hq-bp';
 
@@ -159,6 +161,7 @@ describe('매장 프로그램 연결 신호 · 주문받기 (e2e, DB)', () => {
     const first = await a.beat().expect(200);
     expect(first.body).toEqual({
       isAcceptingOrders: false,
+      autoOffReason: null,
       serverTime: expect.stringMatching(KST) as string,
     });
     await a.accept(true).expect(200);
@@ -399,7 +402,7 @@ describe('매장 프로그램 연결 신호 · 주문받기 (e2e, DB)', () => {
   /** 설정 행을 잠근 채 요청을 보내고, 요청이 그 잠금을 기다리는 동안 `meanwhile` 을 실행한 뒤 커밋한다. */
   async function whileSettingLocked(
     send: () => request.Test,
-    meanwhile: () => Promise<unknown>,
+    meanwhile: (tx: Prisma.TransactionClient) => Promise<unknown>,
   ) {
     let response!: Promise<request.Response>;
     const locked = prisma.$transaction(async (tx) => {
@@ -411,7 +414,7 @@ describe('매장 프로그램 연결 신호 · 주문받기 (e2e, DB)', () => {
       response = send().then((res) => res);
       // 3초 — 트랜잭션 제한(5초)보다 먼저 까닭을 알린다.
       for (let i = 0; i < 60; i++) {
-        if ((await countBlockedBy(prisma, pid)) > 0) return meanwhile();
+        if ((await countBlockedBy(prisma, pid)) > 0) return meanwhile(tx);
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error('요청이 잠금에서 기다리지 않았다');
@@ -464,6 +467,80 @@ describe('매장 프로그램 연결 신호 · 주문받기 (e2e, DB)', () => {
       body: { code: 'SESSION_EXPIRED' },
     });
     await expect(deviceOf(a.deviceUid)).resolves.toEqual(before);
+  });
+
+  /** 미접수 자동 취소 `times` 건 — 자동 취소가 쓰는 함수 그대로다. */
+  const autoCancel = async (
+    times: number,
+    client?: Prisma.TransactionClient,
+  ) => {
+    for (let i = 0; i < times; i++)
+      await (client
+        ? countUnaccepted(client, store.storeId)
+        : prisma.$transaction((tx) => countUnaccepted(tx, store.storeId)));
+  };
+
+  it('미접수로 자동 OFF 된 이유는 재시작해도 남아 답하고, 켜면 이유와 횟수를 비운다', async () => {
+    const a = await pc();
+    await a.accept(true).expect(200);
+    await autoCancel(2);
+
+    const off = {
+      status: 200,
+      body: { isAcceptingOrders: false, autoOffReason: 'UNACCEPTED_STREAK' },
+    };
+    await expect(a.beat()).resolves.toMatchObject(off);
+    await expect(a.beat(randomUUID())).resolves.toMatchObject(off);
+    const savedAt = (await settingOf())!.updatedAt;
+
+    const run = randomUUID();
+    await expect(a.accept(true, run)).resolves.toMatchObject({
+      status: 200,
+      body: { isAcceptingOrders: true, autoOffReason: null },
+    });
+    await expect(settingOf()).resolves.toMatchObject({
+      unacceptedStreak: 0,
+      autoOffReason: null,
+      updatedAt: savedAt,
+    });
+
+    await autoCancel(1);
+    await expect(a.beat(run)).resolves.toMatchObject({
+      body: { isAcceptingOrders: true, autoOffReason: null },
+    });
+  });
+
+  it('자동 OFF 뒤 끄면 이유만 비우고 횟수는 그대로다', async () => {
+    const a = await pc();
+    await a.accept(true).expect(200);
+    await autoCancel(2);
+    const savedAt = (await settingOf())!.updatedAt;
+
+    await expect(a.accept(false)).resolves.toMatchObject({
+      status: 200,
+      body: { isAcceptingOrders: false, autoOffReason: null },
+    });
+    await expect(settingOf()).resolves.toMatchObject({
+      unacceptedStreak: 2,
+      autoOffReason: null,
+      updatedAt: savedAt,
+    });
+  });
+
+  realDbIt('자동 취소의 OFF 를 기다린 켜기도 200 이고 ON 이다', async () => {
+    const a = await pc();
+    await a.accept(true).expect(200);
+
+    const res = await whileSettingLocked(
+      () => a.accept(true),
+      (tx) => autoCancel(2, tx),
+    );
+
+    expect(res).toMatchObject({
+      status: 200,
+      body: { isAcceptingOrders: true, autoOffReason: null },
+    });
+    await expect(settingOf()).resolves.toMatchObject({ unacceptedStreak: 0 });
   });
 
   it('로그인을 거듭해도 끝난 실행은 최근 20개다', async () => {

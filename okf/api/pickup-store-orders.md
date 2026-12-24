@@ -4,7 +4,7 @@ title: Pickup store orders and auto-cancel
 description: 픽업오더 매장 쪽 주문 처리 — 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조, 미접수 자동 취소와 연속 2건 주문받기 OFF. 경로 · SSE · 수신 확인은 아직 없다.
 tags: [pickup, orders, idempotency, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:30:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T08:05:00Z }
 sources:
   - id: store-orders-service
     resource: ../../src/pickup/store-orders/store-orders.service.ts
@@ -63,7 +63,7 @@ sources:
 - **두 칸은 SQL 로 바로 고친다.** Prisma 의 update 는 `@updatedAt` 인 `pickup_store_settings.updated_at` 을 바꾸는데, 매장 프로그램이 그 칸을
   「주문 설정을 마지막으로 고친 시각」으로 쓴다(2026-12-24 매장 프로그램 담당 요청). **주문받기를 다시 켤 때는 같은 UPDATE 로 `auto_off_reason = NULL` · `unaccepted_streak = 0` 을 함께 써야 한다** — 이유만 비우면 횟수가 2 그대로라
   다시 켠 뒤 미접수 한 건에 바로 꺼지고, 이유를 남긴 채 켜면 CHECK 에 걸린다. 이 일과,
-  연결 신호 응답에 이유를 넣는 것은 매장 프로그램 쪽이 한다. CHECK 가 켜진 채 이유가 남는 것을 막는다.
+  연결 신호 응답에 이유를 넣는 것은 매장 프로그램 쪽이 한다([POS acceptance](/api/pos-acceptance.md)). CHECK 가 켜진 채 이유가 남는 것을 막는다.
 - **잠금 차례는 주문 → 설정이다.** 자동 취소와 접수는 주문 행을 잠근 뒤 설정 행을 고친다.
 - 자동 취소는 한 건이 실패해도 나머지는 취소하고, 남은 것은 다음 차례에 다시 한다. 크론은 `test/e2e-env.ts` 가 e2e 전체에서 끈다 — 같은
   DB 를 쓰는 다른 스위트의 주문을 취소할 수 있어서다.[^pickup-scheduler]
