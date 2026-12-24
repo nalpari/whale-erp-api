@@ -46,7 +46,7 @@ export class PatchOrderSettingsDto {
   @IsIn(MINUTES, { message: MINUTES_MESSAGE })
   minPickupMinutes?: number;
 
-  /** 픽업번호 번호대 — 내일(한국 날짜) 0시부터 쓴다. */
+  /** 픽업번호 번호대 — 오늘(한국 날짜) 픽업번호가 나가기 전이면 바로, 나간 뒤면 내일 0시부터 쓴다. */
   @ValidateIf((_, v) => v !== undefined)
   // 검사를 안쪽 칸이 아니라 여기에 두는 까닭: 안쪽에 두면 문구 앞에 `pickupNumberRange.` 가 붙는다.
   @ValidateBy({
