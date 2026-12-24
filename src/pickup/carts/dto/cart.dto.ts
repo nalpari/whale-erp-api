@@ -1,4 +1,4 @@
-// 고객 앱의 장바구니 값 (F-CRTEDT · S-MDCART · S-CEQTYD · S-CEOPTC). 경로는 고객 인증이 붙으면 연다.
+// 고객 앱의 장바구니 값 (F-CRTEDT · S-MDCART · S-CEQTYD · S-CEOPTC). 경로는 carts.controller.ts, 요청 검사는 cart.request.dto.ts.
 
 /** 옵션 하나 — 같은 옵션이란 옵션과 옵션 수량이 모두 같은 것이다 (S-MDCART). */
 export type CartOptionInput = { productOptionId: number; quantity: number };
@@ -16,7 +16,8 @@ export type DeviceCartLine = Omit<CartLineInput, 'options'> & {
   options: (CartOptionInput & { optionName: string })[];
 };
 
-export type DeviceCart = { storeId: number; lines: DeviceCartLine[] };
+/** 줄이 없으면 점포가 없을 수 있다(빈 장바구니의 storeId 는 null) */
+export type DeviceCart = { storeId: number | null; lines: DeviceCartLine[] };
 
 /**
  * 장바구니 줄에 걸린 것 — 장바구니를 볼 때는 옵션만 본다. 품절 · 판매 중지 · 가격은 [결제하기] 확인(S-PYCHCK)에서 본다.
