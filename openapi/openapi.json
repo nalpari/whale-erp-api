@@ -22159,7 +22159,7 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "빼려는 점포가 이 리스트로 판매하고 있음 — 노출 줄이 이 리스트를 건다(`code: LIST_IN_USE_BY_STORES` 와 그 점포들의 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "description": "빼려는 점포가 이 리스트로 판매하고 있음 — 기본 줄이나 끝나지 않은 기간 줄이 이 리스트다(`code: LIST_IN_USE_BY_STORES` 와 그 점포들의 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
             "content": {
               "application/json": {
                 "schema": {
@@ -49127,7 +49127,7 @@
             "example": "LIST_IN_USE_BY_STORES"
           },
           "stores": {
-            "description": "쓰는 점포 — 이름순",
+            "description": "막은 까닭이 된 점포 — 이름순. 상품 리스트 적용 점포 저장에서는 빼려는 점포 중 판매하는 점포만",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InUseStoreDto"

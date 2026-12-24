@@ -10,7 +10,7 @@ export class InUseStoreDto {
   storeStatusCode: string;
 }
 
-/** 쓰는 점포가 있어 막은 409(`code: LIST_IN_USE_BY_STORES`). `code` · `stores` 가 없는 다른 409(동시 수정 · 이름 중복)는 Nest 기본 모양이다 */
+/** 쓰는 점포가 있어 막은 409(`code: LIST_IN_USE_BY_STORES`) — 상품 리스트 적용 점포 저장은 빼려는 점포 중 판매하는 점포가 있을 때. `code` · `stores` 가 없는 다른 409(동시 수정 · 이름 중복)는 Nest 기본 모양이다 */
 export class ListInUseConflictResponseDto {
   statusCode: number;
   error: string;
@@ -18,6 +18,6 @@ export class ListInUseConflictResponseDto {
   message: string;
   /** 쓰는 점포가 있을 때만 @example LIST_IN_USE_BY_STORES */
   code?: string;
-  /** 쓰는 점포 — 이름순 */
+  /** 막은 까닭이 된 점포 — 이름순. 상품 리스트 적용 점포 저장에서는 빼려는 점포 중 판매하는 점포만 */
   stores?: InUseStoreDto[];
 }

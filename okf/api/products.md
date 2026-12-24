@@ -49,7 +49,7 @@ sources:
   - id: product-lists-controller
     resource: ../../src/products/product-lists.controller.ts
     title: /products/lists 경로와 메뉴 권한
-    last_modified: 2026-12-22T06:30:00Z
+    last_modified: 2026-12-24T07:00:00Z
   - id: products-module
     resource: ../../src/products/products.module.ts
     title: 컨트롤러 등록 순서
@@ -150,11 +150,13 @@ deleted and remade.
   the same 409 `LIST_IN_USE_BY_STORES` when a store it would drop has a schedule line on this list — the `DEFAULT` line, or a
   `PERIOD` line not yet ended (`end_date` ≥ KST today, future ones included; `scheduledStoresOfProductList`). `stores` holds only
   those, name order, and nothing is saved. The other applied stores — never put on a line, or only on ended period lines — and
-  deleted stores still drop as before: their ended period lines are deleted and a deleted store's `DEFAULT` line goes back to the
-  standard list. This is narrower than 쓰는 점포 above on purpose: every applied open store is a 쓰는 점포, so blocking on that
+  deleted stores still drop as before: their ended period lines are deleted, and a deleted store's lines are reset whatever their
+  dates (period lines deleted, the `DEFAULT` line back to the standard list). This is narrower than 쓰는 점포 above on purpose: every applied open store is a 쓰는 점포, so blocking on that
   would make an open store impossible to drop, and 비활성 · 삭제 tell the admin to drop the stores first. The way out is changing
   the store's list choice, which no API writes yet (점포 적용 설정 is not built) — until then a line moves only by migration or
-  by hand, so the block is reached only where someone set one.
+  by hand, so the block is reached only where someone set one. The 비활성 · 삭제 messages still say 「적용 점포를 먼저 빼 주세요」:
+  that is right while no store sells from a non-standard list, and a store that does gets this 409 with its own instruction —
+  revisit the three messages (product list 비활성 · 삭제, 카테고리 리스트) when 점포 적용 설정 is built.
 - **The list detail still carries every product** (`products`), next to `productCount` and `unassignedCount`. `products` is
   deprecated: once 관리자 웹 reads `GET /products/lists/:id/products`, it goes, and the detail keeps only the counts — a list of
   thousands made the detail heavy (front request, 2026-12-22). Ship the api first, then front, then drop the field.

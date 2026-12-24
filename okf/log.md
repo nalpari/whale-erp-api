@@ -1,6 +1,7 @@
 # Directory Update Log
 
 ## 2026-12-24
+* **Update**: 같은 작업의 PR 리뷰 반영 — [Products and product lists](/api/products.md): 지운 점포는 날짜와 관계없이 노출 줄이 정리된다는 것, 비활성 · 삭제 409 의 「적용 점포를 먼저 빼 주세요」는 점포 적용 설정을 만들 때 다시 본다는 것을 적었다. 409 응답 `stores` 설명 · 잠금 주석 정정, openapi 갱신.
 * **Update**: [Products and product lists](/api/products.md) — 상품 리스트 적용 점포 저장(`PUT /products/lists/:id/stores`)에서 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄)를 빼면 삭제처럼 409 `LIST_IN_USE_BY_STORES` 와 그 점포 목록(2026-12-24 사용자 결정). 노출 줄에 걸지 않았거나 끝난 기간 줄뿐인 점포 · 지운 점포는 그대로 제외된다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Authentication](/api/auth.md) — 직원 앱 푸시 토큰 등록 `PUT /me/push-token`(WHALEERP-321). 토큰은 로그인 접속 하나에 잇고, 접속이 끝나거나 같은 기기에 다른 사람이 로그인하면 서버가 삭제한다(`20261224150253_team3_auth_session_push_token`, `auth_sessions` 두 칸 · CHECK 2 · 인덱스 2). 같은 기기에 더 나중 로그인이 있으면 앞 접속의 등록은 409. [Team 3 physical schema](/domain/team3-physical-schema.md) · [Notifications API](/api/notifications-api.md) 갱신. openapi 갱신.
 * **Update**: [POS order settings](/api/pos-order-settings.md) — 오늘(한국 날짜) 픽업번호가 나가기 전에 저장한 번호대는 바로 적용(WHALEERP-839, 2026-12-24 사용자). openapi 갱신, 마이그레이션 없음.

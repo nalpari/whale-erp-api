@@ -411,8 +411,8 @@ export class ProductListsService {
   }
 
   /**
-   * 적용 점포. 이 리스트로 판매하는 점포(노출 줄이 이 리스트를 건다)는 뺄 수 없어 409 `LIST_IN_USE_BY_STORES` 다. 뺀 점포에서는 이
-   * 리스트를 건 노출 줄도 걷는다(resetSchedules) — 남은 것은 끝난 기간 줄과 지운 점포의 줄이다.
+   * 적용 점포. 이 리스트로 판매하는 점포(기본 줄 · 끝나지 않은 기간 줄이 이 리스트)는 뺄 수 없어 409 `LIST_IN_USE_BY_STORES` 다.
+   * 그래서 뺀 점포에서 resetSchedules 가 걷는 줄은 끝난 기간 줄과 지운 점포의 줄뿐이다(지운 점포의 기본 줄은 표준으로 되돌린다).
    */
   updateStores(
     callerId: number,

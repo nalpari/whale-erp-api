@@ -224,7 +224,7 @@ export class ProductListsController {
   @ApiConflictResponse({
     type: ListInUseConflictResponseDto,
     description:
-      '빼려는 점포가 이 리스트로 판매하고 있음 — 노출 줄이 이 리스트를 건다(`code: LIST_IN_USE_BY_STORES` 와 그 점포들의 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
+      '빼려는 점포가 이 리스트로 판매하고 있음 — 기본 줄이나 끝나지 않은 기간 줄이 이 리스트다(`code: LIST_IN_USE_BY_STORES` 와 그 점포들의 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   updateStores(
     @CurrentUser() user: AuthUser,
