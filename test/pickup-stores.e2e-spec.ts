@@ -68,6 +68,9 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     request(app.getHttpServer())
       [method](path)
       .set('X-Pickup-Dev-Customer', String(customer));
+  const post = async <T>(path: string, body: object, status = 200) =>
+    (await request(app.getHttpServer()).post(path).send(body).expect(status))
+      .body as T;
   /** 홈 목록 · 카드의 items — total 은 items 수인지 함께 본다 */
   const itemsOf = async <T extends { items: unknown[]; total: number }>(
     path: string,
@@ -1348,7 +1351,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       fetchMock.mockRestore();
     });
 
-    it('토큰 없이 바깥 API 를 대신 불러 결과만 주고, 검색어 오류는 원문 안내로 400 이다', async () => {
+    it('토큰 없이 본문으로 받아 바깥 API 를 대신 불러 결과만 200 으로 주고, 검색어 오류는 우리 문구로 400 이다', async () => {
       fetchMock
         .mockResolvedValueOnce(
           Response.json({
@@ -1374,9 +1377,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
           }),
         );
       expect(
-        await get(
-          `/pickup/addresses?keyword=${encodeURIComponent('세종대로 110')}`,
-        ),
+        await post('/pickup/addresses/search', { keyword: '세종대로 110' }),
       ).toEqual({
         total: 1,
         items: [
@@ -1390,36 +1391,52 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         ],
       });
       expect(
-        await get<{ message: string }>(
-          `/pickup/addresses?keyword=${encodeURIComponent('세 종')}&page=2`,
+        await post<{ message: string }>(
+          '/pickup/addresses/search',
+          { keyword: '세 종', page: 2 },
           400,
         ),
-      ).toMatchObject({ message: '한 글자 오류' });
-      await get('/pickup/addresses', 400);
-      await get('/pickup/addresses?keyword=ab&page=0', 400);
+      ).toMatchObject({ message: '검색어가 한 글자입니다.' });
+      await post('/pickup/addresses/search', {}, 400);
+      await post('/pickup/addresses/search', { keyword: 'ab', page: 0 }, 400);
+      // 예전 GET 주소는 없다 — 검색어가 URL 에 실리지 않는다
+      await get(`/pickup/addresses?keyword=ab`, 404);
     });
 
     it('키가 없으면 503 이다', async () => {
       delete process.env.JUSO_API_KEY;
-      await get('/pickup/addresses?keyword=ab', 503);
+      await post('/pickup/addresses/search', { keyword: 'ab' }, 503);
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('같은 IP 는 분당 30건까지고 31번째는 429 다', async () => {
       // 좌표 경로의 칸은 이 시험만 쓴다 — 주소가 없는 400 도 한 건으로 센다
-      const first = await get<{ message: string }>(
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ documents: [{ x: '126.978', y: '37.5665' }] }),
+      );
+      expect(
+        await post('/pickup/addresses/coordinates', {
+          roadAddress: '서울특별시 중구 세종대로 110',
+        }),
+      ).toEqual({ latitude: 37.5665, longitude: 126.978 });
+      const second = await post<{ message: string }>(
         '/pickup/addresses/coordinates',
+        {},
         400,
       );
-      expect(first.message).toBe('도로명주소나 지번주소가 없습니다.');
-      for (let i = 1; i < 30; i += 1)
-        await get('/pickup/addresses/coordinates', 400);
+      expect(second.message).toBe('도로명주소나 지번주소가 없습니다.');
+      for (let i = 2; i < 30; i += 1)
+        await post('/pickup/addresses/coordinates', {}, 400);
       expect(
-        await get<{ message: string }>('/pickup/addresses/coordinates', 429),
+        await post<{ message: string }>(
+          '/pickup/addresses/coordinates',
+          {},
+          429,
+        ),
       ).toMatchObject({
         message: '요청이 많아 잠시 뒤에 다시 검색할 수 있습니다.',
       });
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 

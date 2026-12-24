@@ -1,9 +1,10 @@
 import {
   BadRequestException,
+  Body,
   Controller,
-  Get,
+  HttpCode,
   Injectable,
-  Query,
+  Post,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTooManyRequestsResponse } from '@nestjs/swagger';
@@ -11,9 +12,9 @@ import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Public } from '../../auth/auth.decorators';
 import { AddressSearchService } from './address-search';
 import {
-  AddressCoordinateQueryDto,
+  AddressCoordinateRequestDto,
   AddressCoordinateResponseDto,
-  AddressSearchQueryDto,
+  AddressSearchRequestDto,
   AddressSearchResponseDto,
 } from './dto/address.dto';
 
@@ -29,6 +30,7 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
  * 위치 설정의 주소 검색 (F-LOCSET) — 승인키를 숨기고 도로명주소 API · 카카오 주소 검색을 대신 부른다.
  * 로그인 없이 바깥의 한도 있는 키를 쓰고, 그 키를 관리자 웹과 나눠 쓰므로 같은 IP 는 분당 30건까지다.
  * 계정 축은 로그인용이라 뺀다. IP 는 TRUST_PROXY 가 믿을 때만 앞단이 넘긴 실제 IP 다.
+ * 검색어와 고른 주소는 주소(URL)가 아니라 요청 본문으로 받는다 — 앞단 접속 기록에 남지 않게. 조회라 200 이다.
  */
 @Public()
 @UseGuards(AddressThrottlerGuard)
@@ -40,17 +42,19 @@ export class AddressesController {
   constructor(private readonly addresses: AddressSearchService) {}
 
   @ApiOperation({ summary: '주소 검색 (픽업 API 11)' })
-  @Get()
+  @Post('search')
+  @HttpCode(200)
   search(
-    @Query() { keyword, page }: AddressSearchQueryDto,
+    @Body() { keyword, page }: AddressSearchRequestDto,
   ): Promise<AddressSearchResponseDto> {
     return this.addresses.search(keyword, page ?? 1);
   }
 
   @ApiOperation({ summary: '주소의 좌표 (픽업 API 11)' })
-  @Get('coordinates')
+  @Post('coordinates')
+  @HttpCode(200)
   coordinates(
-    @Query() { roadAddress, jibunAddress }: AddressCoordinateQueryDto,
+    @Body() { roadAddress, jibunAddress }: AddressCoordinateRequestDto,
   ): Promise<AddressCoordinateResponseDto> {
     const queries = [roadAddress, jibunAddress]
       .map((q) => q?.trim())
