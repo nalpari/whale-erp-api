@@ -4,7 +4,7 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T08:00:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
@@ -37,7 +37,7 @@ sources:
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
-    last_modified: 2026-12-24T07:00:00Z
+    last_modified: 2026-12-24T08:00:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
@@ -154,9 +154,10 @@ deleted and remade.
   dates (period lines deleted, the `DEFAULT` line back to the standard list). This is narrower than 쓰는 점포 above on purpose: every applied open store is a 쓰는 점포, so blocking on that
   would make an open store impossible to drop, and 비활성 · 삭제 tell the admin to drop the stores first. The way out is changing
   the store's list choice, which no API writes yet (점포 적용 설정 is not built) — until then a line moves only by migration or
-  by hand, so the block is reached only where someone set one. The 비활성 · 삭제 messages still say 「적용 점포를 먼저 빼 주세요」:
-  that is right while no store sells from a non-standard list, and a store that does gets this 409 with its own instruction —
-  revisit the three messages (product list 비활성 · 삭제, 카테고리 리스트) when 점포 적용 설정 is built.
+  by hand, so the block is reached only where someone set one. So the 비활성 · 삭제 409 of a product list and the 미사용 · 삭제
+  409 of a 카테고리 리스트 end in two steps (user decision 2026-12-24): 「적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품
+  리스트 선택부터 바꿔 주세요.」 (카테고리 리스트: 「연결된 상품 리스트의 적용 점포를 …」). 관리자 웹's tests compare these words
+  exactly, so a change here is a change there. The 가격 리스트 delete message is unchanged.
 - **The list detail still carries every product** (`products`), next to `productCount` and `unassignedCount`. `products` is
   deprecated: once 관리자 웹 reads `GET /products/lists/:id/products`, it goes, and the detail keeps only the counts — a list of
   thousands made the detail heavy (front request, 2026-12-22). Ship the api first, then front, then drop the field.

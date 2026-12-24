@@ -310,7 +310,7 @@ export class ProductListsService {
           const stores = await inUseStoresOfProductList(tx, productListId);
           assertNotInUse(
             stores,
-            `점포 ${stores.length}곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
+            `점포 ${stores.length}곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
           );
         }
         return touch(tx, productListId, callerId, { isActive });
@@ -489,7 +489,7 @@ export class ProductListsService {
         const stores = await inUseStoresOfProductList(tx, productListId);
         assertNotInUse(
           stores,
-          `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.`,
+          `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
         );
         // 지운 점포의 매핑 · 노출 줄은 걷는다. 폐점 점포의 것은 기록으로 그대로(PL-3)
         const notClosed = {

@@ -4,12 +4,12 @@ title: Prices
 description: 관리자 웹 기초정보관리 「가격 정보 관리」(MN000018, /prices) — 상품 리스트에 붙는 일반 · 프로모션 가격 리스트와 가격 변경 이력. 가격 저장은 바꾼 상품만 받고 칸마다 이력을 남긴다. 부가서비스별 가격과 기준가격은 프로모션만, 기간이 끝난 프로모션은 고칠 수 없다. 삭제는 쓰는 점포가 없을 때만 되고, 지움 표시와 함께 점포에 저장된 선택을 해제한다.
 tags: [admin, base-info, prices, promotions, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T05:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-24T07:30:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
     title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
-    last_modified: 2026-12-22T06:30:00Z
+    last_modified: 2026-12-24T07:30:00Z
   - id: prices-service
     resource: ../../src/prices/prices.service.ts
     title: PricesService — 목록 · 선택칸 · 가격 표 · 상세 · 등록 · 가격 저장 · 기간 · 삭제

@@ -1628,7 +1628,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(d.isDeletable).toBe(false);
       const path = `/products/lists/${id}`;
       expect(messageOf(await call('delete', path).expect(409))).toContain(
-        '점포 2곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.',
+        '점포 2곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
       );
 
       // x 는 기본 줄 · 끝나지 않은 기간 줄이 이 리스트라 뺄 수 없다. 노출 줄에 걸지 않은 y 는 뺄 수 있다
@@ -1861,12 +1861,12 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         }).expect(409);
         expect(conflict(off)).toMatchObject(inUse([x]));
         expect(conflict(off).message).toBe(
-          '점포 1곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요.',
+          '점포 1곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
         );
         const del = await call('delete', path).expect(409);
         expect(conflict(del)).toMatchObject(inUse([x]));
         expect(conflict(del).message).toBe(
-          '점포 1곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요.',
+          '점포 1곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
         );
         expect((await listDetail(id)).isActive).toBe(true);
         // 켜기는 묻지 않는다
@@ -1912,7 +1912,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         }).expect(409);
         expect(conflict(off)).toMatchObject(inUse([x]));
         expect(conflict(off).message).toBe(
-          '점포 1곳이 쓰는 카테고리 리스트라 미사용으로 바꿀 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요.',
+          '점포 1곳이 쓰는 카테고리 리스트라 미사용으로 바꿀 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
         );
         // 사용 상태 그대로 이름만 바꾸는 것은 된다
         await call('put', path, {
@@ -1927,7 +1927,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         ).expect(409);
         expect(conflict(del)).toMatchObject(inUse([x]));
         expect(conflict(del).message).toBe(
-          '점포 1곳이 쓰는 카테고리 리스트라 삭제할 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요.',
+          '점포 1곳이 쓰는 카테고리 리스트라 삭제할 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
         );
         await putStores(productListId, 200, []);
         t = await tree();

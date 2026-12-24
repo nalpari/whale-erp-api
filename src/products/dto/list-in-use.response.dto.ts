@@ -14,7 +14,7 @@ export class InUseStoreDto {
 export class ListInUseConflictResponseDto {
   statusCode: number;
   error: string;
-  /** @example 점포 2곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. */
+  /** @example 점포 2곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요. */
   message: string;
   /** 쓰는 점포가 있을 때만 @example LIST_IN_USE_BY_STORES */
   code?: string;
