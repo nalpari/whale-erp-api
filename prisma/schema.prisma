@@ -2388,6 +2388,7 @@ model PickupOrderEvent {
 
   @@unique([eventUid], map: "pickup_order_events_event_uid_key")
   @@index([pickupOrderId], map: "pickup_order_events_pickup_order_id_idx")
+  @@index([createdAt], map: "pickup_order_events_created_at_idx")
   @@map("pickup_order_events")
 }
 
@@ -2455,6 +2456,7 @@ model PickupStoreRequest {
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@unique([storeId, idempotencyKey], map: "pickup_store_requests_store_id_idempotency_key_key")
+  @@index([createdAt], map: "pickup_store_requests_created_at_idx")
   @@map("pickup_store_requests")
 }
 
