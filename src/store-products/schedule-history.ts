@@ -291,7 +291,7 @@ export function versionsOf<
 }
 
 /**
- * 점포(들)의 일정 줄 버전(이력으로 만든 것) — 이력이 없는 줄(이력 표가 생기기 전 자료)은 지금 줄을 처음부터의 값으로 쓴다. at 을
+ * 점포(들)의 일정 줄 버전(이력으로 만든 것) — 이력이 없는 줄(정상이면 없다 — 마이그레이션이 등록 이력을 채웠고 쓰기는 모두 replaceSchedules 를 거친다. 그 밖의 쓰기에 대비한 방어)은 지금 줄을 처음부터의 값으로 쓴다. at 을
  * 주면 at 의 값만(appliedAt 함수, 점포마다). include 는 두 표에 같은 이름으로 있는 관계(productList · generalPriceList ·
  * promotionPriceList)만 쓴다.
  */

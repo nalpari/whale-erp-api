@@ -47,7 +47,7 @@ COMMENT ON COLUMN "product_list_schedule_histories"."general_price_list_id" IS '
 COMMENT ON COLUMN "product_list_schedule_histories"."promotion_price_list_id" IS '프로모션 가격 리스트 — price_lists FK. 비면 일반 가격';
 COMMENT ON COLUMN "product_list_schedule_histories"."start_date" IS '시작일 — 기간은 필수, 기본은 익일부터 복사로 생긴 줄만';
 COMMENT ON COLUMN "product_list_schedule_histories"."end_date" IS '종료일 — 기간은 필수, 기본은 익일부터 복사로 끝난 줄만';
-COMMENT ON COLUMN "product_list_schedule_histories"."created_at" IS '변경 일시 — 이 값이 적용되기 시작한 때(삭제면 없어진 때)';
+COMMENT ON COLUMN "product_list_schedule_histories"."created_at" IS '변경 일시 — 이 값으로 저장된 때(삭제면 삭제된 때). 언제 파는지는 시작일 · 종료일이 정한다';
 COMMENT ON COLUMN "product_list_schedule_histories"."created_by" IS '변경자 — admin_accounts FK. 코드가 만든 표준 기본 줄의 등록은 비어 있다';
 
 -- 지금 있는 일정 줄의 등록

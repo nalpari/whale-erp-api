@@ -29,8 +29,9 @@ export class ScheduleRowDto {
   /** 상품 리스트가 삭제됐는가 — 끝난 기간 줄에서만 true 다. 화면은 이름 뒤에 「(삭제)」 */
   isProductListDeleted: boolean;
   isStandard: boolean;
-  /** YYYY-MM-DD — 기본 줄은 null */
+  /** YYYY-MM-DD — 기간 줄은 늘 있다. 기본 줄은 비면 처음부터(익일부터 복사로 생긴 기본은 익일) */
   startDate: string | null;
+  /** YYYY-MM-DD — 기본 줄은 비면 계속(익일부터 복사로 끝난 기본은 오늘) */
   endDate: string | null;
   generalPriceListId: number | null;
   generalPriceListName: string | null;
@@ -169,8 +170,9 @@ export class StoreProductRowDto {
 export class StoreProductPriceScheduleDto {
   @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
   listRole: ProductListRole;
-  /** YYYY-MM-DD — 기본 줄은 null */
+  /** YYYY-MM-DD — 기간 줄은 늘 있다. 기본 줄은 비면 처음부터(익일부터 복사로 생긴 기본은 익일) */
   startDate: string | null;
+  /** YYYY-MM-DD — 기본 줄은 비면 계속(익일부터 복사로 끝난 기본은 오늘) */
   endDate: string | null;
   /** null 이면 표준가격 */
   generalPriceListName: string | null;
@@ -229,8 +231,9 @@ export class CopySkippedDto {
   productListName: string;
   @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
   listRole: ProductListRole;
-  /** YYYY-MM-DD, 기본 줄은 null */
+  /** YYYY-MM-DD — 기본 줄은 비면 처음부터 */
   startDate: string | null;
+  /** YYYY-MM-DD — 기본 줄은 비면 계속 */
   endDate: string | null;
 }
 
@@ -252,7 +255,7 @@ export class CopyStoreApplyResponseDto {
 /** 일정 변경 이력 한 줄 — 점포 적용 줄 하나의 등록 · 수정 · 삭제(PL-3 · PL-5). 등록 · 수정은 바뀐 뒤 값, 삭제는 삭제된 줄의 값 */
 export class ScheduleHistoryDto {
   productListScheduleHistoryId: number;
-  /** 변경 일시(ISO) — 이 값이 적용되기 시작한 때(삭제면 없어진 때) */
+  /** 변경 일시(ISO) — 이 값으로 저장된 때(삭제면 삭제된 때). 언제 파는지는 시작일 · 종료일이 정한다 */
   changedAt: string;
   @ApiProperty({
     enum: ProductListScheduleChangeType,

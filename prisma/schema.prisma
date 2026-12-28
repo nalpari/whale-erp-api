@@ -5246,7 +5246,7 @@ model ProductListScheduleHistory {
   startDate                    DateTime?                     @map("start_date") @db.Date
   /// 종료일 — 기간은 필수, 기본은 익일부터 복사로 끝난 줄만
   endDate                      DateTime?                     @map("end_date") @db.Date
-  /// 변경 일시 — 이 값이 적용되기 시작한 때(삭제면 없어진 때)
+  /// 변경 일시 — 이 값으로 저장된 때(삭제면 삭제된 때). 언제 파는지는 시작일 · 종료일이 정한다
   createdAt                    DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 변경자 — admin_accounts FK. 코드가 만든 표준 기본 줄의 등록은 비어 있다
   createdBy                    Int?                          @map("created_by")

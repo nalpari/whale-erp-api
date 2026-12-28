@@ -26897,7 +26897,7 @@
             "name": "priceDate",
             "required": false,
             "in": "query",
-            "description": "가격 기준일 YYYY-MM-DD(한국 날짜) — 빼면 기본 상품 리스트는 오늘, 기간 상품 리스트는 첫 기간의 시작일",
+            "description": "가격 기준일 YYYY-MM-DD(한국 날짜) — 빼면 오늘 기본으로 파는 리스트는 오늘, 아니면 이 리스트의 첫 줄(기간 · 예정된 기본)의 시작일",
             "schema": {
               "type": "string"
             }
@@ -56451,11 +56451,12 @@
           "startDate": {
             "type": "string",
             "nullable": true,
-            "description": "YYYY-MM-DD — 기본 줄은 null"
+            "description": "YYYY-MM-DD — 기간 줄은 늘 있다. 기본 줄은 비면 처음부터(익일부터 복사로 생긴 기본은 익일)"
           },
           "endDate": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "YYYY-MM-DD — 기본 줄은 비면 계속(익일부터 복사로 끝난 기본은 오늘)"
           },
           "generalPriceListId": {
             "type": "number",
@@ -56727,7 +56728,7 @@
           },
           "changedAt": {
             "type": "string",
-            "description": "변경 일시(ISO) — 이 값이 적용되기 시작한 때(삭제면 없어진 때)"
+            "description": "변경 일시(ISO) — 이 값으로 저장된 때(삭제면 삭제된 때). 언제 파는지는 시작일 · 종료일이 정한다"
           },
           "changedByName": {
             "type": "string",
@@ -56910,11 +56911,12 @@
           "startDate": {
             "type": "string",
             "nullable": true,
-            "description": "YYYY-MM-DD — 기본 줄은 null"
+            "description": "YYYY-MM-DD — 기간 줄은 늘 있다. 기본 줄은 비면 처음부터(익일부터 복사로 생긴 기본은 익일)"
           },
           "endDate": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "YYYY-MM-DD — 기본 줄은 비면 계속(익일부터 복사로 끝난 기본은 오늘)"
           },
           "generalPriceListName": {
             "type": "string",
@@ -57426,11 +57428,12 @@
           "startDate": {
             "type": "string",
             "nullable": true,
-            "description": "YYYY-MM-DD, 기본 줄은 null"
+            "description": "YYYY-MM-DD — 기본 줄은 비면 처음부터"
           },
           "endDate": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "YYYY-MM-DD — 기본 줄은 비면 계속"
           }
         },
         "required": [
