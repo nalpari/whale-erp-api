@@ -1231,12 +1231,12 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
       );
     });
 
-    it('본사에서 미사용으로 둔 분류를 사용으로 하면 400', async () => {
+    it('본사에서 미사용으로 설정한 분류를 사용으로 하면 400', async () => {
       await expect(
         save({ categories: [{ categoryId: 32, isUsed: true }] }),
       ).rejects.toMatchObject({
         status: 400,
-        message: '본사에서 미사용으로 둔 분류입니다.',
+        message: '본사에서 미사용으로 설정한 분류입니다.',
       });
       expect(tx.storeCategorySetting.createMany).not.toHaveBeenCalled();
     });
@@ -1248,7 +1248,7 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
           save({ categories: [{ categoryId, isUsed: true }] }),
         ).rejects.toMatchObject({
           status: 400,
-          message: '본사에서 미사용으로 둔 분류입니다.',
+          message: '본사에서 미사용으로 설정한 분류입니다.',
         });
         await expect(
           save({ categories: [{ categoryId, isUsed: false }] }),

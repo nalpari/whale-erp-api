@@ -83,7 +83,7 @@ const DUPLICATE_ROW = '같은 상품 · 옵션 줄을 두 번 보냈습니다.';
 const COPY_TARGET_INVALID = '복사할 수 없는 점포가 있습니다.';
 const NOTHING_TO_SAVE = '변경할 내용이 없습니다.';
 const CATEGORY_NOT_FOUND = '이 카테고리 리스트의 분류가 아닙니다.';
-const CATEGORY_HQ_OFF = '본사에서 미사용으로 둔 분류입니다.';
+const CATEGORY_HQ_OFF = '본사에서 미사용으로 설정한 분류입니다.';
 const STANDARD_NO_CATEGORY_SWITCH =
   '표준 상품 리스트에는 카테고리 사용 설정이 없습니다.';
 const LIST_NOT_MAPPED =
