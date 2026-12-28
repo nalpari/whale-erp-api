@@ -4,12 +4,12 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T08:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
     title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포, 적용 점포에서 빼려는 판매 점포와 409 LIST_IN_USE_BY_STORES
-    last_modified: 2026-12-24T07:00:00Z
+    last_modified: 2026-12-28T02:30:00Z
   - id: products-service
     resource: ../../src/products/products.service.ts
     title: ProductsService — 목록(상품 리스트 포함 여부) · 선택지 · 상세 · 등록 · 수정 · 상태 · 대상 점포 · 삭제
@@ -37,7 +37,7 @@ sources:
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
-    last_modified: 2026-12-24T08:00:00Z
+    last_modified: 2026-12-28T02:30:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번

@@ -4,16 +4,16 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:10:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T02:30:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T02:30:00Z
   - id: copy-rules
     resource: ../../src/store-products/copy-rules.ts
     title: 복사할 점포 적용 줄 선택(매핑 안 된 기간 줄 빼기 · 기본 줄 표준으로)
@@ -133,7 +133,9 @@ the general list's period never matters.
 promotion — **or when it is a period that ended before today (KST)**. Promotions end on their own and lists get turned off,
 so without this a store whose saved rows had gone stale could not save anything at all, not even a new period
 (2026-12-18 front review). A row whose values changed is checked as usual, so swapping in another ended promotion is still 400.
-The base row only matches a saved DEFAULT row, never a period with the same values.
+The base row only matches the saved DEFAULT row that covers today, never a period with the same values — not an ended base (a
+  「익일부터」 copy keeps it, pointing at a list that may since be deleted or unmapped) and not a planned one, the same test as
+  `keepsBase` (2026-12-28, PR #404 review: sending an ended base's values made a deleted list today's base unchecked).
 
 **Past dates do not change** (`pastError`, user decision 2026-12-23, PL-4), so the record of days already sold stays true. It runs
 after the four checks above:
@@ -171,7 +173,7 @@ Writes:
 **Categories:**
 - a category is live at the 본사 only if it, its category list and its parent are all active (`isHqLiveCategory`, shared with
   product visibility);
-- turning a category on that is not live there is 400 「본사에서 미사용으로 둔 분류입니다.」; turning one off is always allowed;
+- turning a category on that is not live there is 400 「본사에서 미사용으로 설정한 분류입니다.」; turning one off is always allowed;
 - the list-level 「카테고리 사용」 does not exist on the standard list (400);
 - it needs the store–list mapping, otherwise 409. That includes a mapping removed while the request ran, because the write
   is an `updateMany` checked by count.
