@@ -24,16 +24,20 @@ export type SavedSchedule = {
   promotionPriceListId: number | null;
 };
 
-// 기본은 날짜를 보내지 않는다 — 저장된 기본 줄과 리스트 · 가격이 같으면 같은 줄이다
+// 기본은 날짜를 보내지 않는다 — 오늘을 덮는 기본 줄과 리스트 · 가격이 같으면 같은 줄이다. 끝난 · 예정된 기본 줄은 삭제 ·
+// 매핑 해제된 리스트를 가리킬 수 있어 견주지 않는다(저장의 keepsBase 와 같은 기준)
 const sameAsSaved = (
   row: ScheduleInput,
   isBase: boolean,
   saved: SavedSchedule,
+  today: string,
 ) =>
   saved.listRole === (isBase ? 'DEFAULT' : 'PERIOD') &&
   saved.productListId === row.productListId &&
-  (isBase || saved.startDate === (row.startDate ?? null)) &&
-  (isBase || saved.endDate === (row.endDate ?? null)) &&
+  (isBase
+    ? (saved.startDate ?? today) <= today && (saved.endDate ?? today) >= today
+    : saved.startDate === (row.startDate ?? null) &&
+      saved.endDate === (row.endDate ?? null)) &&
   saved.generalPriceListId === (row.generalPriceListId ?? null) &&
   saved.promotionPriceListId === (row.promotionPriceListId ?? null);
 
@@ -57,7 +61,7 @@ export function scheduleError(
       return '종료일은 시작일 이후로 선택해 주세요.';
     if (
       (i > 0 && row.endDate! < today) ||
-      saved.some((s) => sameAsSaved(row, i === 0, s))
+      saved.some((s) => sameAsSaved(row, i === 0, s, today))
     )
       continue;
     const choice = choices.find((c) => c.productListId === row.productListId);

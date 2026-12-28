@@ -220,6 +220,51 @@ describe('scheduleError', () => {
       );
     });
 
+    it('기본 줄은 오늘을 덮는 기본 줄과 같을 때만 건너뛴다 — 끝난 · 예정된 기본 줄과 같으면 검사', () => {
+      // 익일부터 복사로 12-17 에 끝난 기본 9(그 뒤 삭제 · 매핑 해제), 지금 기본 1, 12-20 부터 기본 9
+      const bases: SavedSchedule[] = [
+        {
+          listRole: 'DEFAULT',
+          productListId: 9,
+          startDate: null,
+          endDate: '2026-12-17',
+          generalPriceListId: 99,
+          promotionPriceListId: null,
+        },
+        {
+          listRole: 'DEFAULT',
+          productListId: 1,
+          startDate: '2026-12-18',
+          endDate: '2026-12-19',
+          generalPriceListId: null,
+          promotionPriceListId: null,
+        },
+        {
+          listRole: 'DEFAULT',
+          productListId: 9,
+          startDate: '2026-12-20',
+          endDate: null,
+          generalPriceListId: 99,
+          promotionPriceListId: null,
+        },
+      ];
+      const send = (b: ScheduleInput) =>
+        scheduleError(b, [], choices, today, bases);
+      expect(send({ productListId: 9, generalPriceListId: 99 })).toBe(
+        '이 점포에서 선택할 수 없는 상품 리스트입니다.',
+      );
+      expect(send(base)).toBeNull();
+      expect(
+        scheduleError(
+          base,
+          [],
+          choices.filter((c) => c.productListId !== 1),
+          today,
+          bases,
+        ),
+      ).toBeNull();
+    });
+
     it('건너뛴 줄도 날짜 앞뒤 · 기간 겹침은 검사한다', () => {
       expect(
         keep(base, [
