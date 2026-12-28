@@ -4,16 +4,16 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T04:20:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-28T02:30:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
-    last_modified: 2026-12-28T02:30:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: copy-rules
     resource: ../../src/store-products/copy-rules.ts
     title: 복사할 점포 적용 줄 선택(매핑 안 된 기간 줄 빼기 · 기본 줄 표준으로)
@@ -21,11 +21,11 @@ sources:
   - id: schedule-history
     resource: ../../src/store-products/schedule-history.ts
     title: 상품 리스트 일정 변경 이력 — 줄마다 등록 · 수정 · 삭제의 바뀐 뒤 값(replaceSchedules), 시각 T 의 값(storeSchedules · versionsOf · appliedAt · scheduleOnDate), 지난 기본(baseSpans)
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: schedule-history-migration
     resource: ../../prisma/migrations/20261224173521_team1_product_list_schedule_histories/migration.sql
     title: product_list_schedule_histories 표
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: base-dates-migration
     resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
@@ -45,7 +45,7 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 여덟과 메뉴 권한
@@ -57,7 +57,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T04:20:00Z
 ---
 
 # Routes
@@ -71,7 +71,7 @@ menu. Rules marked "가맹 역할도 된다" below apply once that is done.
 | `GET /store-products/stores` | read | scope | stores in the caller's scope, 본사 excluded, 폐점 included, 직영 first then name, then id. Declared before `:storeId` |
 | `GET /store-products/:storeId` | read | scope | 점포 적용 — `base` (the DEFAULT row selling today), `plannedBases` (DEFAULT rows starting after today, from a copy 「익일부터」, by start date), period rows by start date, `baseHistories` (earlier bases by end date, below), and `choices` (standard first, then mapped active lists by name), `updatedAt` |
 | `GET /store-products/:storeId/schedule-histories?productListId=&page=&pageSize=` | read | scope, 폐점 점포도 | 일정 변경 이력(PL-5) — every history row, newest `changedAt` first then id; `productListId` filters; `{ items, total, productLists }`, `productLists` being every list in that store's history by name, whatever the filter. Items: `changedAt`, `changeType` (`CREATE` · `UPDATE` · `DELETE`, 등록 · 수정 · 삭제 — the value after the change, or the deleted row's value), `changedByName` (null for the standard base the code made, or after a withdrawal erased the name), role, list and price-list names with deleted flags, dates |
-| `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store or a stale `updatedAt` |
+| `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store (checked again under a `FOR SHARE` lock inside the write transaction, so a store closed meanwhile is 409 too — likewise for settings, categories and copy) or a stale `updatedAt` |
 | `GET /store-products/:storeId/products?productListId=&priceDate=` | read | scope | that list's products with price on 가격 기준일 (below), visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
 | `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | `{ productListId, items }` — sold-out and per-channel on-sale of one 상품 리스트, up to 1,000 lines; 409 for 폐점 |
 | `GET /store-products/:storeId/categories?productListId=` | read | scope | the list's category tree (standard → 표준 카테고리) and this store's use |
@@ -98,9 +98,9 @@ One list can be scheduled in several periods with different price lists, so the 
   2026-12-24 (below). If old data has overlapping periods, the later start wins, then the larger id. This repeats `pickOnDate`
   (`src/base-info/store-schedule.ts`), which 픽업 uses — **change both together**.
 - Without `priceDate`, the list selling today as base is priced today; any other list on its first row's start date — a planned
-  base (copy 「익일부터」) on tomorrow.
-- Without `priceDate` the server uses today (KST) when the list is the store's base, otherwise the start of the list's first
-  period, even a past one. The response's `priceDate` is the day actually used. A malformed or impossible date is 400.
+  base (copy 「익일부터」) on tomorrow, a past period on its past start. When that first row is a base with no start that a copy
+  「익일부터」 ended (the base from the beginning), the day is today and the list shows as not in use — it is not sold today
+  (user decision 2026-12-28). The response's `priceDate` is the day actually used. A malformed or impossible date is 400.
 - `priceSchedule` is that row (role, dates, price list names). It is **null when the list is not in use that day** — another
   period covers it, or it falls between its own periods. The products are still returned, at the standard price
   (`priceSource: STANDARD`) with no promotion (user decision 2026-12-18), so a standard price alone does not mean the list applies.
@@ -209,7 +209,8 @@ Writes:
   - The standard category is always overwritten, even on a target whose base is not standard. Those settings are only
     read once the standard list is applied, so this shows nowhere today.
 - `includeSales` copies per list (user decision 2026-12-24):
-  - for each target, the lists are the standard list and the lists mapped to that target;
+  - for each target, the lists are the standard list and the lists mapped to that target that are active and not deleted — the same
+    condition as the schedule and category copy, so an inactive list reported as skipped keeps its own settings (PR #404 review);
   - the target's settings of those lists are deleted, then the source's settings of the same lists are recreated with their channels;
   - a source list not mapped to the target is not copied, and the target's settings of lists not mapped to it (kept after an
     unmapping) are left alone.

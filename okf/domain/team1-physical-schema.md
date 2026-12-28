@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T04:20:00Z }
 sources:
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
@@ -49,7 +49,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 86개 + 1팀 61개)
-    last_modified: 2026-12-28T02:30:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: base-dates-migration
     resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
@@ -57,11 +57,11 @@ sources:
   - id: store-product-settings-per-list-migration
     resource: ../../prisma/migrations/20261224173522_team1_store_product_settings_per_list/migration.sql
     title: 점포 상품 설정에 상품 리스트 칸 · 고유 키 교체 · 리스트별 복제
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: base-list-history-migration
     resource: ../../prisma/migrations/20261224173521_team1_product_list_schedule_histories/migration.sql
     title: 상품 리스트 일정 변경 이력 표 · CHECK 3 · 외래키 5
-    last_modified: 2026-12-24T09:10:00Z
+    last_modified: 2026-12-28T04:20:00Z
   - id: team1-raw-schema
     resource: ../../docs/raw/2026-10-12-1팀-schema.sql
     title: 1팀 DDL (front 생성기가 쓴 원본, 3팀 raw 와 같은 자리)
@@ -343,8 +343,11 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   included) and the unique `store_product_settings_store_list_product_option_key (store_id, product_list_id, product_id,
   product_option_id) NULLS NOT DISTINCT` replace the old `(store_id, product_id, product_option_id)` one — same count of SQL-only
   constraints. The data move keeps today's behaviour: each old row became the standard list's row, and a copy (channels too) was made
-  for every list mapped to that store that holds the product. `schema.prisma` edited by hand. Checked on PGlite with old-shape rows
-  (two mapped lists, one unmapped, a store without mappings) and the store products e2e.[^store-product-settings-per-list-migration]
+  for every live (not deleted) list mapped to that store that holds the product; the `DO` block counts the planned copies first and
+  refuses to finish if the settings or channel rows differ (a lost copy would lift a sold-out on the day that list sells).
+  `schema.prisma` edited by hand. Checked on PGlite with old-shape rows (a mapped live list, a mapped deleted list, a store without
+  mappings — 2026-12-28: one row became the standard and the live list's with channels, none for the deleted list) and the store
+  products e2e.[^store-product-settings-per-list-migration]
 - **점포 SNS URL · 점포 공지** — `20261218102353_team1_store_sns_url_notice` (2026-12-16, S-STRINF). Adds
   `stores.sns_url`, `notice_content`, `notice_start_date` and `notice_end_date`, all nullable, with four SQL-only CHECKs named as in
   front's ERD generator: `stores_sns_url_format`, `stores_notice_content_length` (1–200),
