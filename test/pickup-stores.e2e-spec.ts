@@ -1228,6 +1228,71 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       await expectSameMenus([storeId, second]);
     });
 
+    it('오늘 파는 리스트의 판매 설정만 본다 — 표준 리스트에서 판매를 꺼도 오늘 기간 리스트로 팔면 찾고, 그 리스트에서 끄면 찾지 않는다', async () => {
+      const third = await secondStore('검색 3호점');
+      const { productListId: period } = await prisma.productList.create({
+        data: {
+          bpCodeId,
+          name: '오늘 기간',
+          isActive: true,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListItem.create({
+        data: { productListId: period, productId: tea, createdBy: adminId },
+      });
+      await prisma.storeProductList.create({
+        data: {
+          storeId: third,
+          productListId: period,
+          isCategoryUsed: false,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListSchedule.createMany({
+        data: [
+          {
+            storeId: third,
+            productListId: await standardListId(),
+            listRole: 'DEFAULT',
+          },
+          {
+            storeId: third,
+            productListId: period,
+            listRole: 'PERIOD',
+            startDate: today,
+            endDate: today,
+            createdBy: adminId,
+          },
+        ],
+      });
+      const stopSale = async (productListId: number) => {
+        const { storeProductSettingId } =
+          await prisma.storeProductSetting.create({
+            data: {
+              productListId,
+              storeId: third,
+              productId: tea,
+              updatedBy: adminId,
+            },
+          });
+        await prisma.storeProductServiceSetting.create({
+          data: {
+            storeProductSettingId,
+            serviceCode: 'PICK_UP_ORDER',
+            isOnSale: false,
+            updatedBy: adminId,
+          },
+        });
+      };
+      const found = async () =>
+        (await search('녹차')).menuStores.items.map((i) => i.storeId);
+      await stopSale(await standardListId());
+      expect(await found()).toEqual([third]);
+      await stopSale(period);
+      expect(await found()).toEqual([]);
+    });
+
     it('점포명으로 찾고, 노출 조건에 빠진 메뉴 · 본사 점포는 찾지 않는다', async () => {
       await newCategory('디저트', 1, [hidden]);
       await setStoreProduct(hidden, { isOnSale: false });

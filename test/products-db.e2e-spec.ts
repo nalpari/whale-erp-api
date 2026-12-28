@@ -1551,8 +1551,10 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           s.listRole,
           s.productList.isStandard ? '표준' : s.productListId,
         ]);
+      // 끝난 기간 줄은 지난 기록이라 유지된다(2026-12-24 사용자 결정)
       expect(await schedules(x)).toEqual([
         ['DEFAULT', '표준'],
+        ['PERIOD', id],
         ['PERIOD', other],
       ]);
       expect(await schedules(y)).toEqual([
@@ -1652,7 +1654,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(messageOf(await putStores(id, 409, [y]))).toContain(
         '점포 1곳이 이 상품 리스트로 판매하고 있어 뺄 수 없습니다. 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
       );
-      // x 의 선택을 표준으로 바꾸고 기간 줄이 끝나면 뺄 수 있다 — 끝난 기간 줄은 지운다
+      // x 의 선택을 표준으로 바꾸고 기간 줄이 끝나면 뺄 수 있다 — 끝난 기간 줄은 지난 기록이라 유지된다(2026-12-24 사용자 결정)
       const standard = await prisma.productList.findFirstOrThrow({
         where: { bpCodeId, isStandard: true },
       });
@@ -1674,6 +1676,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(
         await prisma.productListSchedule.findMany({
           where: { storeId: x },
+          orderBy: { productListScheduleId: 'asc' },
           select: {
             listRole: true,
             generalPriceListId: true,
@@ -1685,6 +1688,11 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           listRole: 'DEFAULT',
           generalPriceListId: null,
           productList: { isStandard: true },
+        },
+        {
+          listRole: 'PERIOD',
+          generalPriceListId: null,
+          productList: { isStandard: false },
         },
       ]);
       // 폐점한 점포는 쓰는 점포가 아니다 — 폐점 점포만 남으면 지울 수 있고, 폐점 점포의 행은 그대로 유지된다(PL-3)
@@ -1815,7 +1823,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         expect(
           await prisma.productListSchedule.findMany({
             where: { storeId: { in: [c, e] } },
-            orderBy: { storeId: 'asc' },
+            orderBy: [{ storeId: 'asc' }, { productListScheduleId: 'asc' }],
             select: {
               storeId: true,
               listRole: true,
@@ -1827,6 +1835,12 @@ describe('상품 정보 관리 (e2e, DB)', () => {
             storeId: c,
             listRole: 'DEFAULT',
             productList: { isStandard: true },
+          },
+          // c 의 끝난 기간 줄은 지난 기록이라 유지된다(2026-12-24 사용자 결정)
+          {
+            storeId: c,
+            listRole: 'PERIOD',
+            productList: { isStandard: false },
           },
           {
             storeId: e,

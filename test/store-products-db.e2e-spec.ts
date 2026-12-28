@@ -880,4 +880,77 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       200,
     );
   });
+
+  it('익일부터 복사로 내일 기본이 된 리스트는 그 점포를 적용 점포에서 뺄 수 없다(409) — 예정된 기본은 그대로', async () => {
+    const target = await addStore('내일기본점');
+    await prisma.storeProductList.create({
+      data: { storeId: target, productListId: summer, createdBy: by },
+    });
+    await call('post', `/store-products/${source}/copy`, {
+      targetStoreIds: [target],
+      includeCategory: false,
+      includeSales: false,
+      applyFrom: 'TOMORROW',
+      updatedAt: (await applyOf(source)).updatedAt,
+    }).expect(200);
+    expect((await applyOf(target)).plannedBases).toEqual([
+      expect.objectContaining({ productListId: summer, startDate: day(1) }),
+    ]);
+    const mappings = await prisma.storeProductList.findMany({
+      where: { productListId: summer },
+      select: { storeId: true },
+    });
+    const { updatedAt } = await prisma.productList.findUniqueOrThrow({
+      where: { productListId: summer },
+    });
+    const res = await call('put', `/products/lists/${summer}/stores`, {
+      storeIds: mappings.map((m) => m.storeId).filter((id) => id !== target),
+      updatedAt: updatedAt.toISOString(),
+    }).expect(409);
+    expect(res.body).toMatchObject({
+      code: 'LIST_IN_USE_BY_STORES',
+      stores: [expect.objectContaining({ storeId: target })],
+    });
+    expect((await applyOf(target)).plannedBases).toEqual([
+      expect.objectContaining({ productListId: summer, startDate: day(1) }),
+    ]);
+  });
+
+  it('오늘 기본 줄의 일반 가격 리스트를 바꾼 직후에도 바꾸기 전 가격 리스트는 삭제할 수 없다(409) — 오늘 앞서 판 주문에 쓰였을 수 있다', async () => {
+    const target = await addStore('가격점');
+    await prisma.storeProductList.create({
+      data: { storeId: target, productListId: summer, createdBy: by },
+    });
+    const general = (name: string) =>
+      prisma.priceList.create({
+        data: {
+          bpCodeId,
+          productListId: summer,
+          priceListType: 'GENERAL',
+          name,
+          createdBy: by,
+        },
+      });
+    const before = await general('바꾸기 전 가격');
+    const after = await general('바꾼 뒤 가격');
+    const saveBase = async (generalPriceListId: number) =>
+      call('put', `/store-products/${target}`, {
+        base: { productListId: summer, generalPriceListId },
+        periods: [],
+        updatedAt: (await applyOf(target)).updatedAt,
+      }).expect(200);
+    await saveBase(before.priceListId);
+    await saveBase(after.priceListId);
+    expect((await applyOf(target)).base).toMatchObject({
+      generalPriceListId: after.priceListId,
+    });
+    const res = await call(
+      'delete',
+      `/prices/${before.priceListId}?updatedAt=${encodeURIComponent(before.updatedAt.toISOString())}`,
+    ).expect(409);
+    expect(res.body).toMatchObject({
+      code: 'LIST_IN_USE_BY_STORES',
+      stores: [expect.objectContaining({ storeId: target })],
+    });
+  });
 });
