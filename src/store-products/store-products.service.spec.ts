@@ -1,6 +1,7 @@
 import type { AdminScopeService } from '../admin-scope/admin-scope.service';
 import { dateOnly } from '../common/date-only';
 import type { PrismaService } from '../prisma/prisma.service';
+import * as kstDate from '../staff-members/kst-date';
 import { addDays, kstToday } from '../staff-members/kst-date';
 import type {
   SaveStoreApplyDto,
@@ -1761,6 +1762,71 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
         [901, 'CREATE', 4],
       ]);
       expect(new Set(histories.map((h) => h.createdAt)).size).toBe(1);
+    });
+
+    it('잠금을 기다리는 사이 자정이 지나도 적용 시작일과 오늘은 같은 날 기준이다 — 지난 날의 줄을 바꾸지 않는다', async () => {
+      const sourceRows = (await tx.productListSchedule.findMany()) as unknown[];
+      const before = kstToday();
+      const after = addDays(before, 1);
+      // 트랜잭션(BP 잠금)에 들어간 뒤에는 다음 날이다
+      let inside = false;
+      const realTransaction = prisma.$transaction.getMockImplementation()!;
+      prisma.$transaction.mockImplementation((work) => {
+        inside = true;
+        return realTransaction(work);
+      });
+      const spy = jest
+        .spyOn(kstDate, 'kstToday')
+        .mockImplementation(() => (inside ? after : before));
+      const row = (over: object) => ({
+        listRole: 'DEFAULT',
+        startDate: null,
+        endDate: null,
+        generalPriceListId: null,
+        promotionPriceListId: null,
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+        ...over,
+      });
+      tx.productListSchedule.findMany.mockImplementation(
+        (args: { where: { storeId: number | { in: number[] } } }) =>
+          Promise.resolve(
+            typeof args.where.storeId === 'number'
+              ? sourceRows
+              : [
+                  row({
+                    productListScheduleId: 41,
+                    storeId: 4,
+                    productListId: 6,
+                    generalPriceListId: 11,
+                  }),
+                  row({
+                    productListScheduleId: 51,
+                    storeId: 5,
+                    productListId: 1,
+                  }),
+                ],
+          ),
+      );
+      try {
+        await copy({ applyFrom: 'TOMORROW' });
+      } finally {
+        spy.mockRestore();
+        prisma.$transaction.mockImplementation(realTransaction);
+      }
+      // 처리된 날(after)로 끝내고 그다음 날부터 — 시작일을 잠금 전 날짜로 셈하면 오늘(after)부터 새 기본이 된다
+      const updates = tx.productListSchedule.update.mock.calls as [
+        { where: { productListScheduleId: number }; data: { endDate: Date } },
+      ][];
+      expect(
+        updates.map(([u]) => [u.where.productListScheduleId, u.data.endDate]),
+      ).toEqual([[41, after]]);
+      const [[{ data }]] = tx.productListSchedule.createManyAndReturn.mock
+        .calls as [[{ data: Record<string, unknown>[] }]];
+      expect(data[0]).toMatchObject({
+        storeId: 4,
+        listRole: 'DEFAULT',
+        startDate: addDays(after, 1),
+      });
     });
 
     it('카테고리 — 대상에 남은 리스트의 isCategoryUsed 와 그 분류 · 표준 분류의 설정을 원본으로 덮는다', async () => {

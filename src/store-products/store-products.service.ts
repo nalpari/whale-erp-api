@@ -849,10 +849,12 @@ export class StoreProductsService {
       throw new BadRequestException(COPY_TARGET_INVALID);
     const nameOf = new Map(targets.map((t) => [t.storeId, t.name]));
     const updatedBy = callerId;
-    const from = applyFromDate(dto.applyFrom, kstToday());
 
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       await assertOpenStores(tx, [storeId, ...targetIds]);
+      // 적용 시작일과 오늘은 같은 날로 — 잠금을 기다리는 사이 자정이 지나면 따로 구한 두 날짜가 어긋나 지난 날의 줄이 바뀌었다
+      const today = kstToday();
+      const from = applyFromDate(dto.applyFrom, today);
       const setting = await tx.storeMasterDataSetting.findUnique({
         where: { storeId },
         select: { updatedAt: true },
@@ -909,7 +911,6 @@ export class StoreProductsService {
       // 점포 적용 — 대상의 from 전 날은 그대로, 걸친 줄은 전날로 끝내고(keptTargetRows), from 부터는 원본 것으로. 익일부터면
       // 오늘은 지금 줄로 팔고 익일부터 새 줄로 판다 — 날짜로 정한다. 바뀐 줄만 교체하고 대상의 이력에 바뀐 뒤 값(삭제는 삭제된 줄의 값)을 기록한다
       // (원본의 이력은 복사하지 않는다, PL-3)
-      const today = kstToday();
       const targetRows = await tx.productListSchedule.findMany({
         where: { storeId: { in: targetIds } },
         select: { ...SAVED_SCHEDULE_SELECT, storeId: true },

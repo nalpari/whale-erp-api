@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T06:40:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-28T06:00:00Z
+    last_modified: 2026-12-28T06:40:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -194,7 +194,9 @@ Writes:
   - **`applyFrom`** is `TODAY` or `TOMORROW` (user decision 2026-12-23). The target's rows that end before that day stay, a period
     spanning it ends the day before, and everything from that day on is replaced. Only the source's rows from that day on are copied
     (`fromDate` · `applyFromDate` · `keptTargetRows`) — the source's planned bases too (user decision 2026-12-24). A target period that
-    started today is replaced too when copying from today.
+    started today is replaced too when copying from today. 「That day」 and 「today」 are taken once, inside the write transaction
+    (after the BP lock): when the lock wait crossed midnight, a start date taken before it made the copy rewrite the day that had just
+    ended (PR #404 review).
   - **Base rows are dated by the copy** (2026-12-24): from tomorrow, the target's base selling today ends today and the source's base
     starts tomorrow, so today still sells the old base; a planned base the target already had is replaced, so two copies 「익일부터」
     on one day still leave one planned base. From today, today's base is replaced and the source's base takes over its start date.

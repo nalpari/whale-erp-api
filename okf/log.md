@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* **Update**: [Store products](/api/store-products.md) — 복사의 적용 시작일과 오늘을 쓰기 트랜잭션 안에서 한 번만 구한다(PR #404 리뷰 블로커 2): 잠금을 기다리는 사이 자정이 지나면 두 날짜가 어긋나 막 끝난 날의 줄이 바뀌었다.
+
 * **Update**: [Store products](/api/store-products.md) — 점포 적용 저장의 기간 줄에 줄 번호(`productListScheduleId`, 선택)를 받는다(사용자 결정, PR #404 리뷰): 보내면 그 줄의 변경으로 이력에 기록하고, 이 점포의 저장된 기간 줄이 아니거나 두 번이면 400. 없으면 지금처럼 값으로 짝을 짓는다. openapi 갱신.
 
 * **Update**: [Store products](/api/store-products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — main 에 `20261224174348_team3_pickup_order_events_created_at` 이 들어와, 이 PR 의 마이그레이션 넷을 순서 그대로 `20261228134011` ~ `20261228134014` 로 이름을 바꿨다(공용 DB 미적용). 점포 상품 관리 쓰기는 트랜잭션 안에서 점포 삭제도 다시 본다(404).
