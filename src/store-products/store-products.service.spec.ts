@@ -11,6 +11,7 @@ import { StoreProductsService } from './store-products.service';
 describe('StoreProductsService.saveApply', () => {
   const tx = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     productList: { findFirst: jest.fn(), findMany: jest.fn() },
     storeMasterDataSetting: { findUnique: jest.fn(), upsert: jest.fn() },
     productListSchedule: {
@@ -260,6 +261,16 @@ describe('StoreProductsService.saveApply', () => {
     });
   });
 
+  it('확인 뒤 저장 전에 폐점됐으면 409 — 트랜잭션 안에서 점포 행을 잠그고 다시 본다', async () => {
+    given('BA');
+    tx.$queryRaw.mockResolvedValueOnce([{ storeStatusCode: 'CLOSED' }]);
+    await expect(save()).rejects.toMatchObject({
+      status: 409,
+      message: '폐점 점포는 조회만 할 수 있습니다.',
+    });
+    expect(tx.productListSchedule.findMany).not.toHaveBeenCalled();
+  });
+
   it('관리 범위 밖은 404', async () => {
     scope.getManageableStores.mockResolvedValue({
       roleTypeCode: 'BM',
@@ -382,6 +393,7 @@ describe('StoreProductsService.saveApply', () => {
 describe('StoreProductsService 상품 줄 · 판매 설정', () => {
   const tx = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     product: { findMany: jest.fn() },
     productList: { findFirst: jest.fn() },
     productOption: { findMany: jest.fn() },
@@ -972,6 +984,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
 describe('StoreProductsService 카테고리 분류 사용', () => {
   const tx = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     category: { findMany: jest.fn() },
     storeProductList: { updateMany: jest.fn() },
     storeCategorySetting: { createMany: jest.fn(), updateMany: jest.fn() },
@@ -1321,6 +1334,7 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
 describe('StoreProductsService 점포 목록 · 복사', () => {
   const tx = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     productList: { findFirst: jest.fn() },
     storeMasterDataSetting: {
       findUnique: jest.fn(),
@@ -1768,6 +1782,14 @@ describe('StoreProductsService 점포 목록 · 복사', () => {
       });
       expect(tx.storeProductServiceSetting.deleteMany).toHaveBeenCalledWith({
         where: { storeProductSetting: lists },
+      });
+      // 대상의 리스트는 점포 적용 · 카테고리 복사와 같은 조건 — 미사용 리스트의 설정은 덮지 않는다
+      expect(tx.storeProductList.findMany).toHaveBeenCalledWith({
+        where: {
+          storeId: { in: [4, 5] },
+          productList: { isActive: true, isDeleted: false },
+        },
+        select: { storeId: true, productListId: true },
       });
     });
 

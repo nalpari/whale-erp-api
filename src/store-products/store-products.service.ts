@@ -264,7 +264,7 @@ export class StoreProductsService {
   }
 
   /**
-   * 점포 적용 저장 — 그 점포의 노출 줄을 통째로 바꾼다. 기본은 오늘 파는 기본이다 — 끝난 기본 줄은 그대로 두고, 값이 그대로면
+   * 점포 적용 저장 — 요청은 그 점포의 노출 줄 전체지만 바뀐 줄만 쓴다(replaceSchedules). 기본은 오늘 파는 기본이다 — 끝난 기본 줄은 그대로 두고, 값이 그대로면
    * 예정된 기본도 그대로, 바뀌면 오늘부터 새 기본을 쓰고 예정된 기본은 없앤다(2026-12-24 사용자 결정 A안). 새 기본은 오늘 기본의
    * 시작일을 잇는다.
    */
@@ -285,6 +285,7 @@ export class StoreProductsService {
       throw new ConflictException(CLOSED_READ_ONLY);
     const today = dateOnly(kstToday());
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      await assertOpenStores(tx, [storeId]);
       const standardId = await ensureStandardLists(tx, bpCodeId);
       const [choices, saved] = await Promise.all([
         choicesOf(tx, bpCodeId, storeId, standardId),
@@ -350,7 +351,7 @@ export class StoreProductsService {
       ];
       if (!isBaseChain(next))
         throw new Error(`기본 줄이 이어지지 않는다 storeId=${storeId}`);
-      // 바뀐 줄만 교체 — 바뀌기 전 줄은 이력에 저장한다(PL-3)
+      // 바뀐 줄만 교체 — 줄마다 이력에 등록 · 수정 · 삭제를 한 줄씩 기록한다(바뀐 뒤 값, 삭제는 삭제된 줄의 값, PL-3)
       await replaceSchedules(
         tx,
         [{ storeId, saved, next }],
@@ -385,7 +386,7 @@ export class StoreProductsService {
       productListId,
     );
     const today = dateOnly(kstToday());
-    // 기준일이 정해진 뒤, 그 날이 끝날 때 적용 중이던 줄(이력 포함)로 가격을 셈한다(PL-3). 기준일을 빼면 오늘 · 첫 기간 시작일이다
+    // 기준일이 정해진 뒤, 그 날이 끝날 때 적용 중이던 줄(이력 포함)로 가격을 셈한다(PL-3). 기준일을 빼면 오늘의 기본 리스트는 오늘, 아니면 이 리스트의 첫 줄(기간 · 예정된 기본)의 시작일이다
     const { priceDate } = priceScheduleOn(
       schedules.map((s) => ({
         ...s,
@@ -412,7 +413,7 @@ export class StoreProductsService {
     // 줄이 없는 옛 데이터는 표준이 기본이다
     const isApplied = on ? on.productListId === productListId : list.isStandard;
     const schedule = isApplied ? on : null;
-    // 그 날 쓴 가격 리스트 — 그 뒤 삭제됐어도 그 날의 가격이다(지난 기간 줄만 삭제된 리스트를 가리킬 수 있다)
+    // 그 날 쓴 가격 리스트 — 그 뒤 삭제됐어도 그 날의 가격이다(끝난 줄 — 기간 · 익일부터 복사로 끝난 기본 — 과 이력의 지난 값만 삭제된 리스트를 가리킬 수 있다)
     const general = schedule?.generalPriceList ?? null;
     const promotion = schedule?.promotionPriceList ?? null;
     const generalPriceListId = general?.priceListId ?? null;
@@ -486,6 +487,7 @@ export class StoreProductsService {
     const updatedBy = callerId;
     const { productListId } = dto;
     await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      await assertOpenStores(tx, [storeId]);
       // 표준이거나 이 점포에 매핑된, 삭제되지 않은 리스트만 — 매핑이 빠진 리스트의 설정은 그대로 유지된다
       const list = await tx.productList.findFirst({
         where: {
@@ -715,6 +717,7 @@ export class StoreProductsService {
     );
     const updatedBy = callerId;
     await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      await assertOpenStores(tx, [storeId]);
       if (categories.length) {
         const found = await tx.category.findMany({
           where: {
@@ -832,6 +835,7 @@ export class StoreProductsService {
     const from = applyFromDate(dto.applyFrom, kstToday());
 
     return baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
+      await assertOpenStores(tx, [storeId, ...targetIds]);
       const setting = await tx.storeMasterDataSetting.findUnique({
         where: { storeId },
         select: { updatedAt: true },
@@ -886,7 +890,7 @@ export class StoreProductsService {
       }));
 
       // 점포 적용 — 대상의 from 전 날은 그대로, 걸친 줄은 전날로 끝내고(keptTargetRows), from 부터는 원본 것으로. 익일부터면
-      // 오늘은 지금 줄로 팔고 익일부터 새 줄로 판다 — 날짜로 정한다. 바뀐 줄만 교체하고 바뀌기 전 줄은 대상의 이력에 저장한다
+      // 오늘은 지금 줄로 팔고 익일부터 새 줄로 판다 — 날짜로 정한다. 바뀐 줄만 교체하고 대상의 이력에 바뀐 뒤 값(삭제는 삭제된 줄의 값)을 기록한다
       // (원본의 이력은 복사하지 않는다, PL-3)
       const today = kstToday();
       const targetRows = await tx.productListSchedule.findMany({
@@ -991,7 +995,7 @@ export class StoreProductsService {
     const isScheduled = schedules.some(
       (s) => s.productListId === productListId,
     );
-    // 삭제된 리스트는 지난 기간 줄에만 남는다 — 상품 탭에서는 고를 수 없다
+    // 삭제된 리스트는 끝난 줄(기간 · 익일부터 복사로 끝난 기본)에만 있다 — 상품 탭에서는 고를 수 없다
     if (!list || list.isDeleted || (!isScheduled && !isFallback))
       throw new BadRequestException(NOT_APPLIED);
     return { list, schedules };
@@ -1163,6 +1167,21 @@ async function copyCategories(
  * 그 리스트들의 대상 설정을 지우고(= 판매 · 품절 아님) 원본의 같은 리스트 설정 · 채널을 다시 만든다. 대상에 매핑되지 않은
  * 리스트의 설정은 복사하지 않고, 대상에 남아 있는 그런 리스트의 설정(매핑을 뺀 리스트)도 건드리지 않는다(2026-12-24 사용자 결정).
  */
+/**
+ * 쓰기 트랜잭션 안에서 점포 행을 잠그고(FOR SHARE) 폐점을 다시 본다 — 밖에서 본 뒤 저장 전에 다른 관리자가 폐점하면 폐점 점포의
+ * 설정이 바뀌었다(PR #404 리뷰). 폐점은 점포 행을 FOR UPDATE 로 잡으므로 둘 중 늦은 쪽이 기다린다.
+ */
+async function assertOpenStores(
+  tx: Prisma.TransactionClient,
+  storeIds: number[],
+): Promise<void> {
+  const rows = await tx.$queryRaw<{ storeStatusCode: string }[]>`
+    SELECT "store_status_code" AS "storeStatusCode" FROM "stores"
+    WHERE "store_id" = ANY(${storeIds}::int[]) FOR SHARE`;
+  if (rows.some((r) => r.storeStatusCode === CLOSED))
+    throw new ConflictException(CLOSED_READ_ONLY);
+}
+
 async function copySales(
   tx: Prisma.TransactionClient,
   input: {
@@ -1187,7 +1206,11 @@ async function copySales(
       },
     }),
     tx.storeProductList.findMany({
-      where: { storeId: { in: targetIds }, productList: { isDeleted: false } },
+      // 점포 적용 · 카테고리 복사와 같은 조건 — 미사용 리스트는 건너뛴 줄로 알리므로 그 설정도 덮지 않는다
+      where: {
+        storeId: { in: targetIds },
+        productList: { isActive: true, isDeleted: false },
+      },
       select: { storeId: true, productListId: true },
     }),
   ]);
