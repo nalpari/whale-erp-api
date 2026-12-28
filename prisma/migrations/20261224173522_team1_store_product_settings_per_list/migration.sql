@@ -5,7 +5,7 @@
 --
 -- 지금 동작(모든 리스트에 같은 값)을 유지하도록 옮긴다: 기존 행 하나를 그 점포에서 그 상품이 든 리스트마다 한 줄씩
 -- 복제한다 — 표준 상품 리스트(원래 행) + 그 점포에 매핑된(store_product_lists) 리스트 중 상품이 든 것(복제 행, 채널 행도
--- 새 설정 ID 로 복제). 매핑이 지워진 리스트의 설정은 만들지 않는다. 적용 점포에서 리스트를 빼도 그 점포 · 리스트의 설정은
+-- 새 설정 ID 로 복제). 매핑이 지워진 리스트 · 삭제된 리스트의 설정은 만들지 않는다. 적용 점포에서 리스트를 빼도 그 점포 · 리스트의 설정은
 -- 삭제하지 않는다(앱) — 다시 매핑하면 그 값이 살아난다.
 
 ALTER TABLE "store_product_settings" ADD COLUMN "product_list_id" INTEGER;
@@ -15,14 +15,23 @@ DO $$
 DECLARE
   r RECORD;
   new_id INTEGER;
+  expected_settings INTEGER;
+  expected_services INTEGER;
 BEGIN
-  FOR r IN
+  -- 복제할 (설정, 리스트) 쌍 — 삭제된 리스트는 아무도 읽지 않고 다시 선택할 수도 없어 만들지 않는다
+  CREATE TEMP TABLE "settings_per_list_plan" ON COMMIT DROP AS
     SELECT s."store_product_setting_id", m."product_list_id"
     FROM "store_product_settings" s
     JOIN "store_product_lists" m ON m."store_id" = s."store_id"
-    JOIN "product_lists" l ON l."product_list_id" = m."product_list_id" AND NOT l."is_standard"
-    JOIN "product_list_items" i ON i."product_list_id" = m."product_list_id" AND i."product_id" = s."product_id"
-    ORDER BY s."store_product_setting_id", m."product_list_id"
+    JOIN "product_lists" l ON l."product_list_id" = m."product_list_id" AND NOT l."is_standard" AND NOT l."is_deleted"
+    JOIN "product_list_items" i ON i."product_list_id" = m."product_list_id" AND i."product_id" = s."product_id";
+  SELECT count(*) INTO expected_settings FROM "settings_per_list_plan";
+  SELECT count(*) INTO expected_services
+  FROM "settings_per_list_plan" p
+  JOIN "store_product_service_settings" c ON c."store_product_setting_id" = p."store_product_setting_id";
+
+  FOR r IN
+    SELECT * FROM "settings_per_list_plan" ORDER BY "store_product_setting_id", "product_list_id"
   LOOP
     INSERT INTO "store_product_settings"
       ("store_id", "product_list_id", "product_id", "product_option_id", "is_sold_out", "updated_at", "updated_by")
@@ -34,6 +43,16 @@ BEGIN
     SELECT new_id, "service_code", "is_on_sale", "updated_at", "updated_by"
     FROM "store_product_service_settings" WHERE "store_product_setting_id" = r."store_product_setting_id";
   END LOOP;
+
+  -- 복제가 누락되면 배포 직후 그 리스트로 파는 날 품절 · 판매 중지가 풀린다 — 건수가 다르면 배포를 실패시킨다
+  IF (SELECT count(*) FROM "store_product_settings" WHERE "product_list_id" IS NOT NULL) <> expected_settings THEN
+    RAISE EXCEPTION '리스트별 점포 상품 설정 복제 건수가 맞지 않습니다';
+  END IF;
+  IF (SELECT count(*) FROM "store_product_service_settings" c
+      JOIN "store_product_settings" s ON s."store_product_setting_id" = c."store_product_setting_id"
+      WHERE s."product_list_id" IS NOT NULL) <> expected_services THEN
+    RAISE EXCEPTION '리스트별 판매 채널 설정 복제 건수가 맞지 않습니다';
+  END IF;
 END $$;
 
 -- 원래 행은 그 점포 BP 의 표준 상품 리스트 줄로
