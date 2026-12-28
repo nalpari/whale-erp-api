@@ -1163,25 +1163,30 @@ async function copyCategories(
 }
 
 /**
- * 판매 상태 · 품절 복사 — 상품 리스트별로. 대상마다 표준 상품 리스트와 그 대상에 매핑된 리스트의 설정만 원본 것으로 바꾼다:
- * 그 리스트들의 대상 설정을 지우고(= 판매 · 품절 아님) 원본의 같은 리스트 설정 · 채널을 다시 만든다. 대상에 매핑되지 않은
- * 리스트의 설정은 복사하지 않고, 대상에 남아 있는 그런 리스트의 설정(매핑을 뺀 리스트)도 건드리지 않는다(2026-12-24 사용자 결정).
- */
-/**
- * 쓰기 트랜잭션 안에서 점포 행을 잠그고(FOR SHARE) 폐점을 다시 본다 — 밖에서 본 뒤 저장 전에 다른 관리자가 폐점하면 폐점 점포의
- * 설정이 바뀌었다(PR #404 리뷰). 폐점은 점포 행을 FOR UPDATE 로 잡으므로 둘 중 늦은 쪽이 기다린다.
+ * 쓰기 트랜잭션 안에서 점포 행을 잠그고(FOR SHARE) 삭제 · 폐점을 다시 본다 — 밖에서 본 뒤 저장 전에 다른 관리자가 삭제 · 폐점하면
+ * 그 점포의 설정이 바뀌었다(PR #404 리뷰). 폐점(FOR NO KEY UPDATE) · 삭제(FOR UPDATE) 모두 점포 행 잠금이 FOR SHARE 와 충돌하므로 늦은 쪽이 기다린다.
  */
 async function assertOpenStores(
   tx: Prisma.TransactionClient,
   storeIds: number[],
 ): Promise<void> {
-  const rows = await tx.$queryRaw<{ storeStatusCode: string }[]>`
-    SELECT "store_status_code" AS "storeStatusCode" FROM "stores"
+  const rows = await tx.$queryRaw<
+    { storeStatusCode: string; isDeleted: boolean }[]
+  >`
+    SELECT "store_status_code" AS "storeStatusCode", "is_deleted" AS "isDeleted" FROM "stores"
     WHERE "store_id" = ANY(${storeIds}::int[]) FOR SHARE`;
+  if (rows.some((r) => r.isDeleted))
+    throw new NotFoundException(STORE_NOT_FOUND);
   if (rows.some((r) => r.storeStatusCode === CLOSED))
     throw new ConflictException(CLOSED_READ_ONLY);
 }
 
+/**
+ * 판매 상태 · 품절 복사 — 상품 리스트별로. 대상마다 표준 상품 리스트와 그 대상에 매핑된 리스트의 설정만 원본 것으로 바꾼다:
+ * 그 리스트들의 대상 설정을 지우고(= 판매 · 품절 아님) 원본의 같은 리스트 설정 · 채널을 다시 만든다. 대상에 매핑되지 않은
+ * 리스트의 설정은 복사하지 않고, 대상에 남아 있는 그런 리스트의 설정(매핑을 뺀 리스트)도 건드리지 않는다(2026-12-24 사용자 결정).
+ * 매핑된 리스트는 사용 중(활성 · 미삭제)인 것만이다 — 점포 적용 · 카테고리 복사와 같은 조건.
+ */
 async function copySales(
   tx: Prisma.TransactionClient,
   input: {

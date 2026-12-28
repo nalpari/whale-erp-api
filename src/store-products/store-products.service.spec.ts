@@ -271,6 +271,18 @@ describe('StoreProductsService.saveApply', () => {
     expect(tx.productListSchedule.findMany).not.toHaveBeenCalled();
   });
 
+  it('확인 뒤 저장 전에 삭제됐으면 404', async () => {
+    given('BA');
+    tx.$queryRaw.mockResolvedValueOnce([
+      { storeStatusCode: 'OPERATING', isDeleted: true },
+    ]);
+    await expect(save()).rejects.toMatchObject({
+      status: 404,
+      message: '점포를 찾을 수 없습니다.',
+    });
+    expect(tx.productListSchedule.findMany).not.toHaveBeenCalled();
+  });
+
   it('관리 범위 밖은 404', async () => {
     scope.getManageableStores.mockResolvedValue({
       roleTypeCode: 'BM',
