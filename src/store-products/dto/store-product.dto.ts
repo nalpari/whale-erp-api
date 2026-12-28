@@ -34,6 +34,15 @@ export const COPY_TARGET_MAX = 50;
 
 /** 점포 적용 한 줄. 기본 줄은 날짜를 보내지 않는다 — 보내도 쓰지 않는다 */
 export class ScheduleInputDto {
+  /**
+   * 기간 줄의 줄 번호 — 조회(GET :storeId)의 productListScheduleId 그대로. 고친 줄은 보내고 새 줄은 비운다. 보내면 그 줄의 변경으로
+   * 이력에 기록되고, 비우면 값으로 짝을 짓는다(같은 리스트의 기간이 둘 이상이면 엇갈릴 수 있다). 기본 줄은 쓰지 않는다
+   */
+  @IsOptional()
+  @IsId()
+  @ApiProperty({ type: Number, nullable: true, required: false })
+  productListScheduleId?: number | null;
+
   @IsId()
   productListId: number;
 

@@ -12,6 +12,8 @@ export type ScheduleValue = {
   endDate: Date | null;
 };
 /** 지금 저장된 줄 — created_at 은 그 줄을 처음 등록한 실제 시각이다(고쳐도 그대로, 고친 때는 이력). 언제 파는지는 날짜가 정한다 */
+/** 새로 쓸 줄 — pairWith 는 이 값으로 고칠 저장된 줄의 번호(화면이 보낸 줄 번호). 없으면 값으로 짝을 추측한다 */
+export type NextSchedule = ScheduleValue & { pairWith?: number | null };
 export type SavedScheduleRow = ScheduleValue & {
   productListScheduleId: number;
   createdAt: Date;
@@ -99,7 +101,7 @@ export async function replaceSchedules(
   changes: {
     storeId: number;
     saved: SavedScheduleRow[];
-    next: ScheduleValue[];
+    next: NextSchedule[];
   }[],
   at: Date,
   by: number | null,
@@ -121,8 +123,10 @@ export async function replaceSchedules(
       createdBy: by,
     });
   const plans = changes.map(({ storeId, saved, next }) => {
-    const plan = schedulePlan(saved, next);
-    return { storeId, ...pairChanges(plan.remove, plan.add) };
+    const byId = pairById(saved, next);
+    const plan = schedulePlan(byId.saved, byId.next);
+    const paired = pairChanges(plan.remove, plan.add);
+    return { storeId, ...paired, update: [...byId.update, ...paired.update] };
   });
   const removed = plans.flatMap((p) => p.remove.map((row) => ({ ...p, row })));
   if (removed.length)
@@ -164,6 +168,31 @@ export async function replaceSchedules(
   }
   if (histories.length)
     await tx.productListScheduleHistory.createMany({ data: histories });
+}
+
+/**
+ * 줄 번호(pairWith)가 있는 새 줄은 그 저장된 줄과 짝 — 값이 같으면 그대로, 다르면 수정. 남은 줄은 값으로 짝을 추측한다. 번호가 그
+ * 점포의 줄이 아니거나 겹치면 오류다(부르는 쪽이 먼저 400 으로 거른다).
+ */
+function pairById<T extends SavedScheduleRow>(
+  saved: T[],
+  next: NextSchedule[],
+): {
+  saved: T[];
+  next: NextSchedule[];
+  update: { row: T; next: ScheduleValue }[];
+} {
+  const left = [...saved];
+  const update: { row: T; next: ScheduleValue }[] = [];
+  const rest = next.filter((n) => {
+    if (n.pairWith == null) return true;
+    const at = left.findIndex((r) => r.productListScheduleId === n.pairWith);
+    if (at === -1) throw new Error(`저장된 줄이 아니다 pairWith=${n.pairWith}`);
+    const [row] = left.splice(at, 1);
+    if (!sameSchedule(row, n)) update.push({ row, next: n });
+    return false;
+  });
+  return { saved: left, next: rest, update };
 }
 
 export const scheduleValueOf = (r: ScheduleValue): ScheduleValue => ({

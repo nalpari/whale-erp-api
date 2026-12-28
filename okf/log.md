@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* **Update**: [Store products](/api/store-products.md) — 점포 적용 저장의 기간 줄에 줄 번호(`productListScheduleId`, 선택)를 받는다(사용자 결정, PR #404 리뷰): 보내면 그 줄의 변경으로 이력에 기록하고, 이 점포의 저장된 기간 줄이 아니거나 두 번이면 400. 없으면 지금처럼 값으로 짝을 짓는다. openapi 갱신.
+
 * **Update**: [Store products](/api/store-products.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — main 에 `20261224174348_team3_pickup_order_events_created_at` 이 들어와, 이 PR 의 마이그레이션 넷을 순서 그대로 `20261228134011` ~ `20261228134014` 로 이름을 바꿨다(공용 DB 미적용). 점포 상품 관리 쓰기는 트랜잭션 안에서 점포 삭제도 다시 본다(404).
 
 * **Update**: [Store products](/api/store-products.md) — PR #404 리뷰 반영 둘째. 저장 · 품절 설정 · 카테고리 · 복사가 쓰기 트랜잭션 안에서 점포 행을 잠그고(FOR SHARE) 폐점을 다시 본다(확인 뒤 폐점되면 409). 판매 설정 복사는 사용 중(활성 · 미삭제)인 리스트만 — 점포 적용 · 카테고리 복사와 같은 조건. 가격 기준일을 빼고 첫 줄이 시작일 없는 끝난 기본이면 오늘(적용 안 됨)로 정한다는 것을 기록했다(사용자 결정). 기본 줄 날짜 · 이력 변경 일시를 설명하던 주석 · DTO 설명을 지금 규칙으로. [Team 1 physical schema](/domain/team1-physical-schema.md) — `20261224173522` 이 삭제된 리스트로는 복제하지 않고 복제 건수를 확인한다(PGlite 에서 옛 모양 자료로 확인), `20261224173521` 의 `created_at` 설명. [Products](/api/products.md) — main 에서 온 e2e 세 건을 끝난 기간 줄을 유지하는 규칙에 맞췄다. openapi 갱신.

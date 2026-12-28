@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T04:20:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T06:00:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-28T04:20:00Z
+    last_modified: 2026-12-28T06:00:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -21,7 +21,7 @@ sources:
   - id: schedule-history
     resource: ../../src/store-products/schedule-history.ts
     title: 상품 리스트 일정 변경 이력 — 줄마다 등록 · 수정 · 삭제의 바뀐 뒤 값(replaceSchedules), 시각 T 의 값(storeSchedules · versionsOf · appliedAt · scheduleOnDate), 지난 기본(baseSpans)
-    last_modified: 2026-12-28T04:20:00Z
+    last_modified: 2026-12-28T06:00:00Z
   - id: schedule-history-migration
     resource: ../../prisma/migrations/20261228134012_team1_product_list_schedule_histories/migration.sql
     title: product_list_schedule_histories 표
@@ -45,7 +45,7 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-28T04:20:00Z
+    last_modified: 2026-12-28T06:00:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 여덟과 메뉴 권한
@@ -57,7 +57,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-28T04:20:00Z
+    last_modified: 2026-12-28T06:00:00Z
 ---
 
 # Routes
@@ -229,7 +229,11 @@ code makes with a store or a BP).
   「익일부터」 set them (null = open on that side); only one base row per store has no end date (unique index), and the app keeps them
   joined day after day (`isBaseChain`). The history is a record: emptying it does not change what is sold.
 - **`replaceSchedules` (save, copy, list and price-list deletes, store creation)** keeps a row equal in all six values — role, list,
-  general, promotion, start, end — and writes nothing for it. The rest are paired (`pairChanges`): bases with the same start date first
+  general, promotion, start, end — and writes nothing for it. A new row that names a saved row (`pairWith` — the save sends each period's
+  `productListScheduleId` from `GET :storeId`) is paired with that row: unchanged → nothing, changed → `UPDATE` of that row (2026-12-28 user
+  decision, PR #404 review — guessing paired two periods of one list the wrong way round when both changed in one save). The save
+  answers 400 「저장된 기간 줄을 찾을 수 없습니다. 화면을 다시 불러와 주세요.」 for a number that is not one of the store's saved period
+  rows or is sent twice; a period without one (a new row, or an older screen) is guessed as before. The rest are paired (`pairChanges`): bases with the same start date first
   (a base changed from today keeps today's start; the trim of a copy 「익일부터」 keeps its start), then rows of the same role and list.
   A pair is **updated in place** (same `product_list_schedule_id`, `UPDATE`); an unpaired old row is deleted (`DELETE`), an unpaired new
   row inserted (`CREATE`). Order is delete → updates that set an end date → updates that open one → insert, because of the one-open-base

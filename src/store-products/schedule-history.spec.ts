@@ -204,6 +204,57 @@ describe('replaceSchedules', () => {
     ]);
   });
 
+  it('줄 번호(pairWith)가 있으면 그 줄과 짝짓는다 — 같은 리스트의 기간 줄 둘을 한 번에 고쳐도 엇갈리지 않는다', async () => {
+    const db = tx([9]);
+    const later = period(3, 20, '2027-03-01', '2027-03-10', '2026-12-01 09:00');
+    const running = period(2, 20, '2026-12-01', '2027-01-31', '2026-12-01');
+    await replaceSchedules(
+      db as never,
+      [
+        {
+          storeId: 7,
+          // DB 가 예정 줄을 먼저 돌려줘도
+          saved: [later, running],
+          next: [
+            // 새 줄이 먼저 와도 — 번호가 없는 줄만 추측한다
+            period(0, 20, '2027-04-01', '2027-04-10', '2026-12-24 10:00'),
+            { ...running, endDate: d('2027-02-05'), pairWith: 2 },
+            { ...later, endDate: d('2027-03-20'), pairWith: 3 },
+          ],
+        },
+      ],
+      at,
+      5,
+    );
+    expect(db.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    expect(
+      historiesOf(db).map((h) => [
+        h.productListScheduleId,
+        h.changeType,
+        h.startDate,
+        h.endDate,
+      ]),
+    ).toEqual([
+      [2, 'UPDATE', d('2026-12-01'), d('2027-02-05')],
+      [3, 'UPDATE', d('2027-03-01'), d('2027-03-20')],
+      [9, 'CREATE', d('2027-04-01'), d('2027-04-10')],
+    ]);
+  });
+
+  it('줄 번호가 그 점포의 줄이 아니면 쓰지 않고 오류다', async () => {
+    const db = tx();
+    const row = period(2, 20, '2026-12-01', '2027-01-31', '2026-12-01');
+    await expect(
+      replaceSchedules(
+        db as never,
+        [{ storeId: 7, saved: [row], next: [{ ...row, pairWith: 99 }] }],
+        at,
+        5,
+      ),
+    ).rejects.toThrow('pairWith=99');
+    expect(db.productListSchedule.update).not.toHaveBeenCalled();
+  });
+
   it('바뀐 줄이 없으면 아무것도 쓰지 않는다', async () => {
     const db = tx();
     const row = base(1, 10, '2026-12-01 09:00');

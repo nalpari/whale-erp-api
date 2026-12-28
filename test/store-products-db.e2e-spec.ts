@@ -953,4 +953,70 @@ describe('점포 상품 관리 (e2e, DB)', () => {
       stores: [expect.objectContaining({ storeId: target })],
     });
   });
+
+  it('기간 줄 번호를 보내면 그 줄의 변경으로 기록된다 — 같은 리스트의 기간 둘을 한 번에 고쳐도 엇갈리지 않는다', async () => {
+    const store = await addStore('줄번호점');
+    await prisma.storeProductList.create({
+      data: { storeId: store, productListId: summer, createdBy: by },
+    });
+    const save = async (periods: object[]) =>
+      call('put', `/store-products/${store}`, {
+        base: { productListId: standardId },
+        periods,
+        updatedAt: (await applyOf(store)).updatedAt,
+      }).expect(200);
+    await save([
+      { productListId: summer, startDate: day(10), endDate: day(12) },
+      { productListId: summer, startDate: day(20), endDate: day(22) },
+    ]);
+    const ids = (await applyOf(store)).periods.map((p) => [
+      p.productListScheduleId,
+      p.startDate,
+    ]);
+    const idOn = (date: string) => ids.find(([, start]) => start === date)![0];
+    // 늦은 줄을 앞에 보내도 번호로 짝짓는다
+    await save([
+      {
+        productListScheduleId: idOn(day(20)),
+        productListId: summer,
+        startDate: day(20),
+        endDate: day(25),
+      },
+      {
+        productListScheduleId: idOn(day(10)),
+        productListId: summer,
+        startDate: day(10),
+        endDate: day(15),
+      },
+    ]);
+    const updates = await prisma.productListScheduleHistory.findMany({
+      where: { storeId: store, changeType: 'UPDATE' },
+      orderBy: { productListScheduleId: 'asc' },
+    });
+    expect(
+      updates.map((h) => [
+        h.productListScheduleId,
+        dateOnly(h.startDate),
+        dateOnly(h.endDate),
+      ]),
+    ).toEqual(
+      [
+        [idOn(day(10)), day(10), day(15)],
+        [idOn(day(20)), day(20), day(25)],
+      ].sort((a, b) => Number(a[0]) - Number(b[0])),
+    );
+    // 다른 점포의 줄 번호는 400
+    await call('put', `/store-products/${store}`, {
+      base: { productListId: standardId },
+      periods: [
+        {
+          productListScheduleId: 2147483647,
+          productListId: summer,
+          startDate: day(10),
+          endDate: day(15),
+        },
+      ],
+      updatedAt: (await applyOf(store)).updatedAt,
+    }).expect(400);
+  });
 });

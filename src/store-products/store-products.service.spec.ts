@@ -183,6 +183,80 @@ describe('StoreProductsService.saveApply', () => {
     });
   });
 
+  it('기간 줄의 줄 번호로 짝짓는다 — 같은 리스트의 기간 둘을 한 번에 고쳐도 그 줄이 고쳐진다', async () => {
+    const later = {
+      ...savedPeriod,
+      productListScheduleId: 13,
+      startDate: new Date('2099-12-25T00:00:00.000Z'),
+      endDate: new Date('2099-12-31T00:00:00.000Z'),
+    };
+    const first = {
+      ...savedPeriod,
+      productListScheduleId: 12,
+      startDate: new Date('2099-12-20T00:00:00.000Z'),
+      endDate: new Date('2099-12-22T00:00:00.000Z'),
+    };
+    tx.productListSchedule.findMany.mockResolvedValue([
+      savedDefault(5),
+      later,
+      first,
+    ]);
+    await save(
+      dto({
+        periods: [
+          {
+            productListScheduleId: 12,
+            productListId: 6,
+            startDate: '2099-12-20',
+            endDate: '2099-12-23',
+          },
+          {
+            productListScheduleId: 13,
+            productListId: 6,
+            startDate: '2099-12-25',
+            endDate: '2100-01-05',
+          },
+        ],
+      }),
+    );
+    const updates = (
+      tx.productListSchedule.update.mock.calls as [
+        { where: { productListScheduleId: number }; data: { endDate: Date } },
+      ][]
+    ).map(([u]) => [u.where.productListScheduleId, u.data.endDate]);
+    expect(updates).toEqual([
+      [12, new Date('2099-12-23T00:00:00.000Z')],
+      [13, new Date('2100-01-05T00:00:00.000Z')],
+    ]);
+  });
+
+  it.each([
+    ['저장된 줄이 아닌 번호', [99]],
+    ['기본 줄의 번호', [11]],
+    ['같은 번호 두 번', [12, 12]],
+  ])('기간 줄 번호가 %s 이면 400', async (_, ids) => {
+    tx.productListSchedule.findMany.mockResolvedValue([
+      savedDefault(5),
+      savedPeriod,
+    ]);
+    await expect(
+      save(
+        dto({
+          periods: ids.map((id, i) => ({
+            productListScheduleId: id,
+            productListId: 6,
+            startDate: `2099-12-2${i}`,
+            endDate: `2099-12-2${i}`,
+          })),
+        }),
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: '저장된 기간 줄을 찾을 수 없습니다. 화면을 다시 불러와 주세요.',
+    });
+    expect(tx.productListSchedule.update).not.toHaveBeenCalled();
+  });
+
   it('바뀐 줄이 없으면 이력 · 줄을 쓰지 않는다', async () => {
     tx.productListSchedule.findMany.mockResolvedValue([
       savedDefault(5),

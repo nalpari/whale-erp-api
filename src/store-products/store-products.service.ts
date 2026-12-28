@@ -55,7 +55,7 @@ import {
   scheduleOnDate,
   scheduleValueOf,
   storeSchedules,
-  type ScheduleValue,
+  type NextSchedule,
 } from './schedule-history';
 import {
   buildStoreProductRow,
@@ -69,6 +69,8 @@ type Db = Prisma.TransactionClient | PrismaService;
 export const STORE_NOT_FOUND = '점포를 찾을 수 없습니다.';
 const APPLY_BP_ONLY = '점포 적용은 BP 마스터 · BP 관리자만 바꿀 수 있습니다.';
 const CLOSED_READ_ONLY = '폐점 점포는 조회만 할 수 있습니다.';
+const PERIOD_ROW_NOT_FOUND =
+  '저장된 기간 줄을 찾을 수 없습니다. 화면을 다시 불러와 주세요.';
 const CHANGED_MEANWHILE =
   '다른 사람이 먼저 바꿨습니다. 새로 고친 뒤 다시 저장해 주세요.';
 /** 점포 적용(상품 리스트 · 가격 리스트 고르기)과 복사는 BP 역할만 — 가맹 역할(FM · FA)은 품절 · 판매 채널 · 분류 사용만 */
@@ -306,6 +308,20 @@ export class StoreProductsService {
         })),
       );
       if (error) throw new BadRequestException(error);
+      // 기간 줄 번호는 이 점포의 저장된 기간 줄이고 한 번씩만
+      const periodIds = new Set(
+        saved
+          .filter((r) => r.listRole === 'PERIOD')
+          .map((r) => r.productListScheduleId),
+      );
+      const sentIds = dto.periods.flatMap((row) =>
+        row.productListScheduleId == null ? [] : [row.productListScheduleId],
+      );
+      if (
+        sentIds.some((id) => !periodIds.has(id)) ||
+        new Set(sentIds).size !== sentIds.length
+      )
+        throw new BadRequestException(PERIOD_ROW_NOT_FOUND);
       const setting = await tx.storeMasterDataSetting.findUnique({
         where: { storeId },
         select: { updatedAt: true },
@@ -326,7 +342,7 @@ export class StoreProductsService {
         current.productListId === base.productListId &&
         current.generalPriceListId === base.generalPriceListId &&
         current.promotionPriceListId === base.promotionPriceListId;
-      const next: ScheduleValue[] = [
+      const next: NextSchedule[] = [
         ...(keepsBase
           ? bases
               .filter((r) => !r.endDate || r.endDate >= todayDate)
@@ -344,6 +360,7 @@ export class StoreProductsService {
           .map(scheduleValueOf),
         ...dto.periods.map((row) => ({
           ...valueOf(row),
+          pairWith: row.productListScheduleId ?? null,
           listRole: 'PERIOD' as const,
           startDate: parseDateOnly(row.startDate!),
           endDate: parseDateOnly(row.endDate!),
