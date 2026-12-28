@@ -258,9 +258,11 @@ describe('mailHtml', () => {
     expect(html).toContain('처음 로그인할 때 비밀번호를 변경해 주세요.</p>');
     // 버튼: 관리자 웹 호버 모양(흰 바탕 · 회청 테두리 · 먹색 글자), 폭을 채우고 글자는 가운데
     expect(html).toContain(
-      '<td align="center" bgcolor="#ffffff" style="text-align:center;padding:15px 24px;border:1px solid #6b7988;',
+      '<td align="center" bgcolor="#ffffff" style="text-align:center;padding:0;mso-padding-alt:15px 24px;border:1px solid #6b7988;',
     );
-    expect(html).toContain('style="display:inline-block;color:#3c4046;');
+    expect(html).toContain(
+      'style="display:block;padding:15px 24px;color:#3c4046;',
+    );
     // 맨 위 6px 메뉴색 선(머리 시안 B)
     expect(html).toContain('<tr><td bgcolor="#282f37" height="6"');
     // 머리 영역 아래 옅은 구분선

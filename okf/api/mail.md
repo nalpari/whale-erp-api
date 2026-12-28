@@ -4,12 +4,12 @@ title: Mail (Gmail SMTP)
 description: Shared MailService that fills an EMAIL template's plain-text body, wraps it in the common mail layout with button links, sends it through Gmail, and records every attempt in mail_send_logs; what each failure means.
 tags: [notification, mail, smtp, gmail]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-11-24T01:25:54Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-28T01:22:28Z }
 sources:
   - id: mail-service
     resource: ../../src/mail/mail.service.ts
     title: MailService (validate, look up, render, layout, send, record)
-    last_modified: 2026-11-24T01:25:54Z
+    last_modified: 2026-12-28T01:22:28Z
   - id: mail-render
     resource: ../../src/notification-templates/render-template.ts
     title: renderTemplate (shared with alimtalk; masks button links)
@@ -63,7 +63,8 @@ breaks collapsed; that was corrected on 2026-10-08 after the team review of PR #
 
 `send` fills the body as text, then HTML-escapes **all of it** — the template's
 own words and the values — and lays it out in the shared frame. Each button-link value becomes a
-「바로가기」 button. Escaping the whole body means an operator typing `<b>` in a
+「바로가기」 button; the padding sits on the link, not the cell, so the whole box is tappable (2026-12-28 — only the
+words were). Outlook desktop ignores link padding and gets it on the cell through `mso-padding-alt`. Escaping the whole body means an operator typing `<b>` in a
 template shows `<b>`, not bold: the body is text by policy, so markup in it is
 text too. A text part goes alongside — the body, then each link on its own
 paragraph — for clients that do not render HTML; only the HTML part gets the layout below.

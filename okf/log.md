@@ -1,5 +1,8 @@
 # Directory Update Log
 
+## 2026-12-28
+* **Update**: [Mail (Gmail SMTP)](/api/mail.md) — 메일 「바로가기」 버튼을 글자뿐 아니라 상자 전체가 눌리게 고쳤다(여백을 칸에서 링크로 옮김, Outlook 데스크톱은 `mso-padding-alt`).
+
 ## 2026-12-24
 * **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 주문 이벤트 SSE `GET /pickup/pos/order-events/stream`(서버마다 1초마다 최근 10초 이벤트를 읽어 보냄, 15초 `: ping` 때 접속 재확인, 토큰 `exp` 에 끊음)과 수신 확인 `POST /pickup/pos/order-events/{eventId}/acknowledgements`. 30일 지난 이벤트 · 매장 요청 결과를 지우는 크론 `pickup-store-order-purge`, 색인 `20261224174348_team3_pickup_order_events_created_at`. openapi 갱신.
 * **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) · [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 켜기 · 끄기가 자동으로 꺼진 이유를 비우고 켜기는 미접수 횟수를 0 으로 한다. 연결 신호 응답에 `autoOffReason` 추가.
