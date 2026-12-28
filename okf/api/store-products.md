@@ -23,11 +23,11 @@ sources:
     title: 상품 리스트 일정 변경 이력 — 줄마다 등록 · 수정 · 삭제의 바뀐 뒤 값(replaceSchedules), 시각 T 의 값(storeSchedules · versionsOf · appliedAt · scheduleOnDate), 지난 기본(baseSpans)
     last_modified: 2026-12-28T04:20:00Z
   - id: schedule-history-migration
-    resource: ../../prisma/migrations/20261224173521_team1_product_list_schedule_histories/migration.sql
+    resource: ../../prisma/migrations/20261228134012_team1_product_list_schedule_histories/migration.sql
     title: product_list_schedule_histories 표
     last_modified: 2026-12-28T04:20:00Z
   - id: base-dates-migration
-    resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
+    resource: ../../prisma/migrations/20261228134011_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
     last_modified: 2026-12-24T08:30:00Z
   - id: store-schedule
@@ -51,7 +51,7 @@ sources:
     title: /store-products 경로 여덟과 메뉴 권한
     last_modified: 2026-12-24T09:30:00Z
   - id: migration
-    resource: ../../prisma/migrations/20261224182149_team1_store_products_menu/migration.sql
+    resource: ../../prisma/migrations/20261228134014_team1_store_products_menu/migration.sql
     title: 메뉴 「점포 상품 관리」와 PM000001 · BM000001 권한
     last_modified: 2026-12-18T02:35:25Z
   - id: e2e

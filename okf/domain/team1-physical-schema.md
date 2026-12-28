@@ -51,15 +51,15 @@ sources:
     title: Prisma 스키마 (3팀 86개 + 1팀 61개)
     last_modified: 2026-12-28T04:20:00Z
   - id: base-dates-migration
-    resource: ../../prisma/migrations/20261224163801_team1_product_list_schedule_base_dates/migration.sql
+    resource: ../../prisma/migrations/20261228134011_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
     last_modified: 2026-12-24T08:30:00Z
   - id: store-product-settings-per-list-migration
-    resource: ../../prisma/migrations/20261224173522_team1_store_product_settings_per_list/migration.sql
+    resource: ../../prisma/migrations/20261228134013_team1_store_product_settings_per_list/migration.sql
     title: 점포 상품 설정에 상품 리스트 칸 · 고유 키 교체 · 리스트별 복제
     last_modified: 2026-12-28T04:20:00Z
   - id: base-list-history-migration
-    resource: ../../prisma/migrations/20261224173521_team1_product_list_schedule_histories/migration.sql
+    resource: ../../prisma/migrations/20261228134012_team1_product_list_schedule_histories/migration.sql
     title: 상품 리스트 일정 변경 이력 표 · CHECK 3 · 외래키 5
     last_modified: 2026-12-28T04:20:00Z
   - id: team1-raw-schema
@@ -137,7 +137,7 @@ sources:
 27 models are in `prisma/schema.prisma` from the start — 28 since the excel download log
 (`20261028140448`, below), 30 since the facilities (`20261111153316`, below), 32 since the store
 operation info (`20261202001826`, below), 35 since the option products and badges
-(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261217091151`, below), 60 since the change histories (`20261224131121`, below), 61 since the schedule history (`20261224173521`, below) — and three
+(`20261216095746`, below), 57 since the rest of 기초정보관리 (`20261216140127`, below), 58 since the code counters (`20261217091151`, below), 60 since the change histories (`20261224131121`, below), 61 since the schedule history (`20261228134012`, below) — and three
 migrations carry the first 27 —
 `20261006000000_team1_initial` for the DDL, `20261006000100_team1_initial_data`
 for the 245 constant rows, and `20261006000200_team1_public_holidays` for the 1346
@@ -317,7 +317,7 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   rule across rows — the previous day's next-day close not past today's open — is the app's
   (`planBusinessHours`). Checked on PGlite: every migration applies, the stores e2e passes, and inserts of each bad
   combination hit the named CHECK.[^store-business-hours-overnight-migration]
-- **상품 리스트 일정 변경 이력** — `20261224173521_team1_product_list_schedule_histories` (1팀 decisions 2026-12-23 · 24, PL-3 · PL-5,
+- **상품 리스트 일정 변경 이력** — `20261228134012_team1_product_list_schedule_histories` (1팀 decisions 2026-12-23 · 24, PL-3 · PL-5,
   [store products](/api/store-products.md)). `product_list_schedules` gets no column; the new `product_list_schedule_histories` gets one
   row per 등록 · 수정 · 삭제 of a schedule row — `change_type` (enum `product_list_schedule_change_type` `CREATE` · `UPDATE` · `DELETE`,
   `COMMENT ON TYPE` 등록 · 수정 · 삭제), `product_list_schedule_id` (no foreign key — a deleted row is still named), `list_role`, list, both
@@ -329,16 +329,16 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   `product_list_schedules`), `_price_lists_not_same` and `_created_by_required` (empty only on a base `CREATE`) — and the foreign key
   `created_by` → `admin_accounts`; the store, product list and both price lists are Prisma relations, all `RESTRICT`. Indexes
   `(store_id, created_at)` and `(product_list_schedule_id, created_at)`. Never applied to a shared database, so it was rewritten in place
-  each time (no conversion of old history rows) and renamed to sort after main's last migration (`20261224161445`). Checked on PGlite:
+  each time (no conversion of old history rows) and renamed to sort after main's last migration (`20261224174348`, 2026-12-28). Checked on PGlite:
   every migration applies and the store products · products e2e pass.[^base-list-history-migration]
-- **기본 줄에 시작일 · 종료일** — `20261224163801_team1_product_list_schedule_base_dates` (user decision 2026-12-24, [store products](/api/store-products.md)). Sales read the
+- **기본 줄에 시작일 · 종료일** — `20261228134011_team1_product_list_schedule_base_dates` (user decision 2026-12-24, [store products](/api/store-products.md)). Sales read the
   schedule table by date only, so a copy 「익일부터」 ends today's base row today and starts the new one tomorrow instead of writing a
   future `created_at`. `product_list_schedules_list_role_fields` is widened in place (a DEFAULT row may have dates, end not before start)
   and `product_list_schedules_store_id_default_key` is rebuilt with `AND end_date IS NULL` (one open base per store) — same counts. That
   base rows join without gap or overlap is the app's (`isBaseChain`). The history table's `_list_role_fields` was widened the same way in
-  `20261224173521` itself, which was not applied anywhere yet. Every existing row already fits. Checked on PGlite: every migration applies
+  `20261228134012` itself, which was not applied anywhere yet. Every existing row already fits. Checked on PGlite: every migration applies
   and the store products e2e passes.[^base-dates-migration]
-- **점포 상품 설정을 상품 리스트별로** — `20261224173522_team1_store_product_settings_per_list` (user decision 2026-12-24, [store products](/api/store-products.md)).
+- **점포 상품 설정을 상품 리스트별로** — `20261228134013_team1_store_product_settings_per_list` (user decision 2026-12-24, [store products](/api/store-products.md)).
   `store_product_settings.product_list_id` (NOT NULL, foreign key to `product_lists`, a Prisma relation, `RESTRICT`, standard list
   included) and the unique `store_product_settings_store_list_product_option_key (store_id, product_list_id, product_id,
   product_option_id) NULLS NOT DISTINCT` replace the old `(store_id, product_id, product_option_id)` one — same count of SQL-only
