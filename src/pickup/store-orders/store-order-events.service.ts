@@ -178,7 +178,7 @@ export class StoreOrderEventsService implements OnModuleDestroy {
 
   /**
    * 로그아웃 · 접속 종료 · 만료된 접속의 연결을 닫는다 (S-SYEVNT 「바로 끊는다」). 접속 종료는 DB 에 적히므로 어느 서버가 로그아웃을
-   * 받았든 1초 안에 끊긴다. 확인에 실패하면 부르는 쪽이 기록만 하고 다음 차례에 다시 본다 — 컨트롤러의 ping 확인이 그대로 있다.
+   * 받았든 다음 조회 차례(1초마다)에 끊긴다. 확인에 실패하면 부르는 쪽이 기록만 하고 다음 차례에 다시 본다 — 컨트롤러의 ping 확인이 그대로 있다.
    */
   private async closeEndedSessions(): Promise<void> {
     const connected = [...this.listeners].flatMap(([storeId, set]) =>
