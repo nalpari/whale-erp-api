@@ -38,12 +38,14 @@ const optionIdOf = (o: unknown) =>
     : o;
 
 export class OrderOptionInputDto {
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(1)
   @Max(MAX_ID)
   productOptionId: number;
 
   /** 옵션 수량 — 수량을 정하지 않는 옵션은 1. 옵션마다의 최대 수량은 서비스가 메뉴 값으로 본다 */
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(1)
   @Max(MAX_ID)
@@ -51,12 +53,14 @@ export class OrderOptionInputDto {
 }
 
 export class OrderLineInputDto {
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(1)
   @Max(MAX_ID)
   productId: number;
 
   /** 1~20 */
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(1, { message: QUANTITY })
   @Max(MAX_LINE_QUANTITY, { message: QUANTITY })
@@ -80,6 +84,7 @@ export class OrderLineInputDto {
    * 앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED. 비교에만 쓰므로 정수 칸 상한이 아니라 안전한 정수까지 받는다 —
    * 결제 상한을 넘는 줄도 400 이 아니라 ABOVE_MAXIMUM_AMOUNT 로 알린다
    */
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(0)
   @Max(Number.MAX_SAFE_INTEGER)
@@ -88,12 +93,14 @@ export class OrderLineInputDto {
 
 /** 결제 전 확인 · [동의하고 결제] (S-PYCHCK) */
 export class OrderRequestDto {
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(1)
   @Max(MAX_ID)
   storeId: number;
 
   /** 선택한 예상 픽업시간(분) — 점포의 지금 도착 최소 시간 이상 60분 이하 5분 단위가 아니면 PICKUP_MINUTES_UNAVAILABLE */
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(0)
   @Max(MAX_ID)
@@ -103,8 +110,8 @@ export class OrderRequestDto {
     type: String,
     nullable: true,
     required: false,
-    maxLength: 80,
-    description: '요청사항 1~80자. 앞뒤 공백을 떼고 비면 없는 것',
+    description:
+      '요청사항 — 앞뒤 공백을 뗀 뒤 1~80자(코드 포인트). 떼고 비면 없는 것(null). 길이는 공백을 뗀 뒤에 센다',
   })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || null : value,

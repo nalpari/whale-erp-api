@@ -25134,6 +25134,9 @@
               }
             }
           },
+          "400": {
+            "description": "요청 검사 — 줄 1~100개 · 수량 1~20 · 옵션 50개 · 같은 옵션 두 번 · 요청사항 1~80자 · 정수가 아닌 값 · 모르는 칸. 본문은 ValidationPipe 꼴(message 목록, code 없음)"
+          },
           "401": {
             "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           }
@@ -25174,6 +25177,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "요청 검사 — 줄 1~100개 · 수량 1~20 · 옵션 50개 · 같은 옵션 두 번 · 요청사항 1~80자 · 정수가 아닌 값 · 모르는 칸. 본문은 ValidationPipe 꼴(message 목록, code 없음)"
           },
           "401": {
             "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
@@ -55714,12 +55720,12 @@
         "type": "object",
         "properties": {
           "productOptionId": {
-            "type": "number",
+            "type": "integer",
             "minimum": 1,
             "maximum": 2147483647
           },
           "quantity": {
-            "type": "number",
+            "type": "integer",
             "description": "옵션 수량 — 수량을 정하지 않는 옵션은 1. 옵션마다의 최대 수량은 서비스가 메뉴 값으로 본다",
             "minimum": 1,
             "maximum": 2147483647
@@ -55733,6 +55739,17 @@
       "OrderLineInputDto": {
         "type": "object",
         "properties": {
+          "productId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "1~20",
+            "minimum": 1,
+            "maximum": 20
+          },
           "options": {
             "uniqueItems": true,
             "maxItems": 50,
@@ -55742,39 +55759,38 @@
               "$ref": "#/components/schemas/OrderOptionInputDto"
             }
           },
-          "productId": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "quantity": {
-            "type": "number",
-            "description": "1~20",
-            "minimum": 1,
-            "maximum": 20
-          },
           "shownLineAmount": {
-            "type": "number",
+            "type": "integer",
             "description": "앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED. 비교에만 쓰므로 정수 칸 상한이 아니라 안전한 정수까지 받는다 —\n결제 상한을 넘는 줄도 400 이 아니라 ABOVE_MAXIMUM_AMOUNT 로 알린다",
             "minimum": 0,
             "maximum": 9007199254740991
           }
         },
         "required": [
-          "options",
           "productId",
           "quantity",
+          "options",
           "shownLineAmount"
         ]
       },
       "OrderRequestDto": {
         "type": "object",
         "properties": {
+          "storeId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "pickupMinutes": {
+            "type": "integer",
+            "description": "선택한 예상 픽업시간(분) — 점포의 지금 도착 최소 시간 이상 60분 이하 5분 단위가 아니면 PICKUP_MINUTES_UNAVAILABLE",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
           "requestNote": {
             "type": "string",
             "nullable": true,
-            "maxLength": 80,
-            "description": "요청사항 1~80자. 앞뒤 공백을 떼고 비면 없는 것"
+            "description": "요청사항 — 앞뒤 공백을 뗀 뒤 1~80자(코드 포인트). 떼고 비면 없는 것(null). 길이는 공백을 뗀 뒤에 센다"
           },
           "lines": {
             "minItems": 1,
@@ -55784,23 +55800,12 @@
             "items": {
               "$ref": "#/components/schemas/OrderLineInputDto"
             }
-          },
-          "storeId": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "pickupMinutes": {
-            "type": "number",
-            "description": "선택한 예상 픽업시간(분) — 점포의 지금 도착 최소 시간 이상 60분 이하 5분 단위가 아니면 PICKUP_MINUTES_UNAVAILABLE",
-            "minimum": 0,
-            "maximum": 2147483647
           }
         },
         "required": [
-          "lines",
           "storeId",
-          "pickupMinutes"
+          "pickupMinutes",
+          "lines"
         ]
       },
       "OrderCheckLineDto": {

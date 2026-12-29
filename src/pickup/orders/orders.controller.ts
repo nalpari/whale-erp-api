@@ -7,6 +7,7 @@ import {
   Post,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -31,6 +32,8 @@ import {
 } from './dto/order.response.dto';
 import { OrdersService, type OrderRequest } from './orders.service';
 
+const BAD_REQUEST =
+  '요청 검사 — 줄 1~100개 · 수량 1~20 · 옵션 50개 · 같은 옵션 두 번 · 요청사항 1~80자 · 정수가 아닌 값 · 모르는 칸. 본문은 ValidationPipe 꼴(message 목록, code 없음)';
 const ORDER_ID = {
   name: 'orderId',
   schema: { type: 'integer', minimum: 1 },
@@ -55,6 +58,7 @@ export class OrdersController {
       '[결제하기] — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다. 아무것도 저장하지 않는다. isOrderable 이 true 면 취소 제한 안내를 띄운다.',
   })
   @ApiOkResponse({ type: OrderCheckDto })
+  @ApiBadRequestResponse({ description: BAD_REQUEST })
   @Post('check')
   @HttpCode(200)
   check(@Body() body: OrderRequestDto): Promise<OrderCheckDto> {
@@ -67,6 +71,7 @@ export class OrdersController {
       '다시 확인하고 결제 대기 주문을 만든다. 이 요청을 받은 시각이 취소 제한 안내 동의 시각이다. 그 회원의 앞 결제 대기 주문은 버린다(결제 실패).',
   })
   @ApiCreatedResponse({ type: CreatedOrderDto })
+  @ApiBadRequestResponse({ description: BAD_REQUEST })
   @ApiConflictResponse({
     description:
       'ORDER_CHECK_FAILED — 결제 전 확인에 걸렸다. 본문의 check 가 결제 전 확인과 같은 모양이다',
