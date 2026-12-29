@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { PickupStoreSetting, Prisma } from '@prisma/client';
 import { INVALID_SESSION_MESSAGE } from '../../auth-session/auth-session.service';
+import { rememberRequestNote } from '../request-notes/recent-request-notes';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
 import {
@@ -311,6 +312,9 @@ export class OrdersService {
     // 승인과 같은 트랜잭션에서 회원 장바구니를 통째로 비운다 — 앱이 결과를 못 받거나 대사가 승인을 확정해도 남지 않고,
     // 결제하는 사이 다른 기기에서 담은 메뉴도 함께 지운다 (F-CRTEDT). 줄 · 옵션은 외래키로 함께 지워진다.
     await tx.pickupCart.deleteMany({ where: { customerId } });
+    // 요청사항은 승인될 때 최근 요청사항에 넣는다 — 그 주문이 나중에 취소되어도 빼지 않는다 (S-PRNOTE)
+    if (order.requestNote)
+      await rememberRequestNote(tx, customerId, order.requestNote, now);
     const after = (from: Date, minutes: number) =>
       new Date(from.getTime() + minutes * 60_000);
     return toPaidOrder(

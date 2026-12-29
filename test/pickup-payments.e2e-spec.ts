@@ -10,6 +10,7 @@ import { CustomerSessionService } from '../src/pickup/customers/customer-session
 import { OrdersService } from '../src/pickup/orders/orders.service';
 import { InicisClient } from '../src/pickup/payments/inicis.client';
 import type { PaymentWindowDto } from '../src/pickup/payments/dto/payment.dto';
+import type { RecentRequestNoteListDto } from '../src/pickup/request-notes/dto/recent-request-note.dto';
 import { PaymentsService } from '../src/pickup/payments/payments.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp, deleteBps, freeStoreCode } from './hq-bp';
@@ -142,6 +143,9 @@ describe('픽업 결제 (e2e, DB)', () => {
     await prisma.pickupOrderItem.deleteMany({ where: { order } });
     await prisma.pickupOrder.deleteMany({ where: order });
     await prisma.pickupNumberCounter.deleteMany({ where: { storeId } });
+    await prisma.pickupRecentRequestNote.deleteMany({
+      where: { customerId: { in: members } },
+    });
   });
 
   afterAll(async () => {
@@ -157,7 +161,7 @@ describe('픽업 결제 (e2e, DB)', () => {
     await app?.close();
   });
 
-  const newOrder = async (owner = customerId) => {
+  const newOrder = async (owner = customerId, requestNote?: string) => {
     const line = {
       productId: 1,
       unitPriceAmount: 5000,
@@ -170,6 +174,7 @@ describe('픽업 결제 (e2e, DB)', () => {
         storeId,
         customerId: owner,
         pickupMinutes: 10,
+        requestNote,
         customerName: '박민준',
         customerPhone: '01012345678',
         storeName: '픽업 1호점',
@@ -981,6 +986,112 @@ describe('픽업 결제 (e2e, DB)', () => {
       expect((await outcome(orderId).expect(200)).body).toMatchObject({
         status: 'FAILED',
         code: 'AMOUNT_MISMATCH',
+      });
+    });
+
+    describe('최근 요청사항', () => {
+      const list = async () =>
+        (
+          (
+            await http()
+              .get('/pickup/me/request-notes')
+              .set('Authorization', `Bearer ${token}`)
+              .expect(200)
+          ).body as RecentRequestNoteListDto
+        ).items.map(({ note }) => note);
+      const payWith = async (note: string) =>
+        pay(await newOrder(customerId, note));
+      /** 다른 회원의 주문을 결제한다 */
+      const payAs = async (owner: number, note: string) => {
+        const orderId = await newOrder(owner, note);
+        const { P_OID } = await service.start(
+          owner,
+          orderId,
+          'CARD',
+          'https://example.test/next',
+        );
+        return service.handleAuthResult(authOf(P_OID));
+      };
+
+      it('결제가 승인된 주문의 요청사항을 최근 것이 위로 5개까지 준다', async () => {
+        expect(await list()).toEqual([]);
+        for (const note of ['얼음 적게', '덜 달게', '샷 연하게'])
+          await payWith(note);
+        expect(await list()).toEqual(['샷 연하게', '덜 달게', '얼음 적게']);
+        // 같은 글은 한 줄이고 맨 위로 올라간다
+        await payWith('얼음 적게');
+        expect(await list()).toEqual(['얼음 적게', '샷 연하게', '덜 달게']);
+        for (const note of ['빨대 빼고', '컵홀더', '뜨겁게'])
+          await payWith(note);
+        expect(await list()).toEqual([
+          '뜨겁게',
+          '컵홀더',
+          '빨대 빼고',
+          '얼음 적게',
+          '샷 연하게',
+        ]);
+        expect(
+          await prisma.pickupRecentRequestNote.count({ where: { customerId } }),
+        ).toBe(5);
+      });
+
+      it('승인되지 않은 결제 · 요청사항 없는 주문은 넣지 않는다', async () => {
+        const failed = await newOrder(customerId, '실패한 주문');
+        await pay(failed, { P_STATUS: '01' });
+        // 회원마다 결제 대기는 하나다
+        await orders.abandon(customerId, failed);
+        await pay(await newOrder());
+        expect(await list()).toEqual([]);
+      });
+
+      it('[삭제]는 내 것만 지우고, 이미 지웠어도 204 다', async () => {
+        await payWith('얼음 적게');
+        const other = await newMember(9);
+        await payAs(other, '남의 요청');
+        const [mine] = await prisma.pickupRecentRequestNote.findMany({
+          where: { customerId },
+        });
+        const [theirs] = await prisma.pickupRecentRequestNote.findMany({
+          where: { customerId: other },
+        });
+        const remove = (id: number | string) =>
+          http()
+            .delete(`/pickup/me/request-notes/${id}`)
+            .set('Authorization', `Bearer ${token}`);
+        await remove(theirs.pickupRecentRequestNoteId).expect(204);
+        await remove(mine.pickupRecentRequestNoteId).expect(204);
+        await remove(mine.pickupRecentRequestNoteId).expect(204);
+        await remove('abc').expect(404);
+        expect(await list()).toEqual([]);
+        expect(
+          await prisma.pickupRecentRequestNote.count({
+            where: { customerId: other },
+          }),
+        ).toBe(1);
+        await http().get('/pickup/me/request-notes').expect(401);
+      });
+
+      it('탈퇴하면 지운다', async () => {
+        const leaving = await newMember(8);
+        expect((await payAs(leaving, '얼음 적게')).status).toBe('PAID');
+        // 접수대기 주문이 있으면 탈퇴할 수 없다 — 픽업완료로 둔다
+        await prisma.pickupOrder.updateMany({
+          where: { customerId: leaving },
+          data: { status: 'PICKED_UP', pickedUpAt: new Date() },
+        });
+        const { customerSessionId } = await app
+          .get(CustomerSessionService, { strict: false })
+          .issue(prisma, { customerId: leaving, isRemembered: false });
+        await app
+          .get(CustomerProfileService, { strict: false })
+          .withdraw(leaving, customerSessionId, {
+            reasons: ['APP_INCONVENIENT'],
+          });
+        expect(
+          await prisma.pickupRecentRequestNote.count({
+            where: { customerId: leaving },
+          }),
+        ).toBe(0);
       });
     });
 
