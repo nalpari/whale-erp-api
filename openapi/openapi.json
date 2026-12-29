@@ -55755,9 +55755,9 @@
           },
           "shownLineAmount": {
             "type": "number",
-            "description": "앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED",
+            "description": "앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED. 비교에만 쓰므로 정수 칸 상한이 아니라 안전한 정수까지 받는다 —\n결제 상한을 넘는 줄도 400 이 아니라 ABOVE_MAXIMUM_AMOUNT 로 알린다",
             "minimum": 0,
-            "maximum": 2147483647
+            "maximum": 9007199254740991
           }
         },
         "required": [

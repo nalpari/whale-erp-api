@@ -1,5 +1,5 @@
 // 고객 앱이 보내는 결제 전 확인 · 주문 요청 (S-PYCHCK). 범위를 넘는 값은 서비스까지 오지 않게 400 으로 막는다 —
-// 서비스는 범위를 다시 보지 않아, 넘친 수량 · 겹친 옵션 · 긴 요청사항은 DB 제약에 걸려 500 이 된다.
+// 서비스는 줄 수량 · 요청사항을 다시 보지 않아 DB 제약에 걸려 500 이 된다. 겹친 옵션 · 옵션 수량은 서비스도 OPTION_INVALID 로 본다.
 // 줄 수 · 픽업시간 · 금액은 고객에게 알릴 것이라 400 이 아니라 확인 결과(issues)로 준다.
 import { Transform, Type } from 'class-transformer';
 import {
@@ -76,10 +76,13 @@ export class OrderLineInputDto {
   @Type(() => OrderOptionInputDto)
   options: OrderOptionInputDto[];
 
-  /** 앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED */
+  /**
+   * 앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED. 비교에만 쓰므로 정수 칸 상한이 아니라 안전한 정수까지 받는다 —
+   * 결제 상한을 넘는 줄도 400 이 아니라 ABOVE_MAXIMUM_AMOUNT 로 알린다
+   */
   @IsInt()
   @Min(0)
-  @Max(MAX_ID)
+  @Max(Number.MAX_SAFE_INTEGER)
   shownLineAmount: number;
 }
 

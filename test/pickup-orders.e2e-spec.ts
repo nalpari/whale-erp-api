@@ -10,6 +10,7 @@ import {
   type OrderRequest,
 } from '../src/pickup/orders/orders.service';
 import { purgeExpiredCarts } from '../src/pickup/carts/cart-purge';
+import { CustomerProfileService } from '../src/pickup/customers/customer-profile.service';
 import { CustomerSessionService } from '../src/pickup/customers/customer-session.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
@@ -473,6 +474,28 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       expect(await service.check(request({ lines }))).toMatchObject({
         isOrderable: false,
         issues: [issue],
+      });
+    });
+
+    it('결제 금액 999,999,999원은 만들고, 한 줄이 정수 칸을 넘어도 500 이 아니라 409 다', async () => {
+      await prisma.product.update({
+        where: { productId: coffee },
+        data: { standardPriceAmount: 999_999_999 },
+      });
+      const created = await service.create(
+        me,
+        request({ lines: [coffeeLine(999_999_999)] }),
+      );
+      expect(created.paymentAmount).toBe(999_999_999);
+      const over = { ...coffeeLine(2_999_999_997), quantity: 3 };
+      expect(
+        await failure(service.create(me, request({ lines: [over] }))),
+      ).toMatchObject({
+        status: 409,
+        body: {
+          code: 'ORDER_CHECK_FAILED',
+          check: { issues: ['ABOVE_MAXIMUM_AMOUNT'] },
+        },
       });
     });
 
@@ -1436,6 +1459,40 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       const again = await post(`/${orderId}/cancel`).expect(200);
       expect(again.body).toEqual(first.body);
       expect(await statusOf(orderId)).toBe('CUSTOMER_CANCELED');
+    });
+
+    it('탈퇴와 주문이 동시에 와도 탈퇴한 회원의 결제 대기 주문은 생기지 않는다', async () => {
+      const profile = app.get(CustomerProfileService, { strict: false });
+      for (let round = 0; round < 5; round += 1) {
+        const { customerId: leaving } = await prisma.customer.create({
+          data: {
+            email: `leave${n}-${round}@whale.test`,
+            passwordHash: '!',
+            name: '박민준',
+            phone: '01012345678',
+          },
+        });
+        // afterAll 이 함께 지운다
+        members.push(leaving);
+        const { customerSessionId } = await app
+          .get(CustomerSessionService, { strict: false })
+          .issue(prisma, { customerId: leaving, isRemembered: false });
+        const [withdrawn, created] = await Promise.allSettled([
+          profile.withdraw(leaving, customerSessionId, {
+            reasons: ['APP_INCONVENIENT'],
+          }),
+          service.create(leaving, request()),
+        ]);
+        expect(withdrawn.status).toBe('fulfilled');
+        // 주문이 먼저면 탈퇴가 버리고(결제 실패), 탈퇴가 먼저면 주문이 401 이다
+        if (created.status === 'rejected')
+          expect((created.reason as HttpException).getStatus()).toBe(401);
+        expect(
+          await prisma.pickupOrder.count({
+            where: { customerId: leaving, status: 'PAYMENT_PENDING' },
+          }),
+        ).toBe(0);
+      }
     });
 
     it('가드를 지난 뒤 탈퇴한 회원의 주문은 만들지 않는다(401)', async () => {
