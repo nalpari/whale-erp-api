@@ -55792,7 +55792,7 @@
           },
           "pickupMinutes": {
             "type": "number",
-            "description": "고른 예상 픽업시간(분) — 점포의 지금 도착 최소 시간 이상 60분 이하 5분 단위가 아니면 PICKUP_MINUTES_UNAVAILABLE",
+            "description": "선택한 예상 픽업시간(분) — 점포의 지금 도착 최소 시간 이상 60분 이하 5분 단위가 아니면 PICKUP_MINUTES_UNAVAILABLE",
             "minimum": 0,
             "maximum": 2147483647
           }
