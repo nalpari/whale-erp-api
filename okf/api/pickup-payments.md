@@ -1,15 +1,23 @@
 ---
 type: Service
 title: Pickup payments (KG Inicis)
-description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 경로는 아직 없다.
+description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 고객 경로는 결제창 열기 · 결제 결과, 이니시스 인증 결과는 로그인 없이 받는다.
 tags: [pickup, payments, inicis]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-17T07:04:59Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T06:48:46Z }
 sources:
   - id: payments-service
     resource: ../../src/pickup/payments/payments.service.ts
     title: PaymentsService — 결제 시도 · 인증 결과 처리 · 대사
-    last_modified: 2026-12-17T02:05:00Z
+    last_modified: 2026-12-29T06:48:46Z
+  - id: orders-controller
+    resource: ../../src/pickup/orders/orders.controller.ts
+    title: OrdersController — 결제창 열기 · 결제 결과
+    last_modified: 2026-12-29T06:48:46Z
+  - id: inicis-return-controller
+    resource: ../../src/pickup/payments/inicis-return.controller.ts
+    title: InicisReturnController — P_NEXT_URL 인증 결과
+    last_modified: 2026-12-29T06:48:46Z
   - id: inicis-client
     resource: ../../src/pickup/payments/inicis.client.ts
     title: InicisClient — INIpay PRO · INIAPI V1
@@ -30,6 +38,24 @@ sources:
 
 `start` 가 결제 시도(READY)를 만들고 결제창 값을 준다 → 고객이 결제창을 마치면 `handleAuthResult` 가 우리 기록과 맞춰 본다 →
 `APPROVING` 을 커밋하고 승인을 요청한다 → 주문 접수대기와 `APPROVED` 를 한 트랜잭션에 남긴다.[^payments-service]
+
+# 경로
+
+| 경로 | 하는 일 |
+| --- | --- |
+| `POST /pickup/me/orders/{orderId}/payments` | 결제창 열기(`start`) — 본문 `{ method }`(CARD · KAKAO_PAY · NAVER_PAY · TOSS_PAY), 201 `{ fields }`. [다시 결제하기] · [다른 수단으로 결제]도 새 시도다 |
+| `GET /pickup/me/orders/{orderId}/payment` | 결제 결과(`findOutcome`) — `PAID`(픽업번호 · 도착 예정 시각) · `FAILED`(code · message) · `CONFIRMING`(잠시 뒤 다시 묻는다) |
+| `POST /pickup/payments/inicis/return` | 이니시스 인증 결과(P_NEXT_URL) — 로그인 없음, form 으로 받아 승인하고 웹뷰에 짧은 화면(200 HTML)을 준다. openapi 에서 뺐다 |
+
+- 고객 경로는 고객 토큰만 받고, 다른 회원의 주문은 404 다.[^orders-controller]
+- 앱의 웹뷰는 `fields` 를 POST · UTF-8 form 으로 이니시스 결제 JS(`INIPayPro_v2.js`)에 넘긴다. form 의 주소는 매뉴얼에 없고 JS 가 정한다.
+- `P_NEXT_URL` 은 `API_PUBLIC_URL`(이 api 의 바깥 주소) 뒤에 경로를 붙여 만든다. 요청의 Host 를 쓰지 않는다 — 프록시 뒤에서 http 로
+  바뀌면 안드로이드 웹뷰가 결과를 보내지 못할 수 있다. 비어 있으면 결제창 열기만 503 이다.
+- 인증 결과는 고객 브라우저를 거쳐 오므로 DTO 를 두지 않고 쓰는 칸만 글자로 읽는다 — 이니시스가 칸을 더해도 막지 않고, 같은 칸을 두 번
+  보내 배열이 되면 없는 값으로 본다. 앱은 웹뷰가 이 주소를 연 것을 보고 웹뷰를 닫은 뒤 결제 결과를 묻는다.[^inicis-return-controller]
+- **승인 요청 직전에 회원 잠금을 잡고 이용중인지 다시 본다.** 탈퇴와 같은 잠금(회원 잠금 → 주문 행)이라, 탈퇴가 먼저면 `CUSTOMER_INACTIVE`
+  로 실패하고 승인을 요청하지 않는다. 승인 요청 뒤 탈퇴하면 탈퇴가 주문을 버려 저장이 `PAID_ORDER_ABANDONED` 로 막히고 망취소한다.
+  같은 잠금 안에서 주문이 아직 결제 대기인지도 본다(`ORDER_ABANDONED` · `ORDER_ALREADY_PAID`).
 
 # 결과를 모를 때
 
@@ -62,7 +88,8 @@ sources:
 
 # 아직 없는 것
 
-- controller. `P_NEXT_URL` 은 이니시스가 고객 브라우저로 부르므로 인증 없이 열고, 모르는 칸이 와도 막지 않아야 한다.
+- **`P_NEXT_URL` 로 오는 HTTP 메서드 · 인코딩이 매뉴얼에 없다.** POST form 으로 받게 했다. 스테이징에서 먼저 확인한다.
+- 결제 시도 횟수 제한(명세 최대 3회) — 서버는 세지도 막지도 않는다.
 - 결제 대기 유효 시간, 대사 3회 실패 · 망취소 때의 알림.
 - 결제창 값 가운데 iOS 앱으로 돌아올 `app_scheme` 과 창 닫기 주소 `P_CLOSE_URL` — 앱을 만들 때 더한다.
 - 간편결제 화면을 바로 여는 코드(`d_easypay`) — 공개 문서에 없어 계약 뒤 받는다. 그 전에는 결제창에서 고객이 고른다.
@@ -71,6 +98,8 @@ sources:
   취소(1) · 거래없음(9) · 오류 중 무엇이 오는지(오류면 대사가 끝내지 못한다), 다른 주문번호로 보낸 망취소를 거절하는지.
 
 [^payments-service]: PaymentsService
+[^orders-controller]: OrdersController — 결제창 열기 · 결제 결과
+[^inicis-return-controller]: InicisReturnController — P_NEXT_URL 인증 결과
 [^inicis-client]: InicisClient
 [^payments-migration]: 픽업오더 결제 표
 [^inicis-manual]: KG이니시스 INIpay PRO 매뉴얼

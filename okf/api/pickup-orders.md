@@ -4,12 +4,12 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:48:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T06:49:01Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-29T04:48:00Z
+    last_modified: 2026-12-29T06:49:01Z
   - id: orders-controller
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 고객 주문 경로
@@ -66,6 +66,9 @@ sources:
 - **주문자 이름 · 휴대전화번호는 회원 정보에서 복사한다.** `create` 가 회원별 잠금 뒤에 `customers` 를 읽고, 이용중이 아니면 401 —
   탈퇴도 같은 잠금을 먼저 잡으므로, 탈퇴와 동시에 오면 주문이 먼저면 탈퇴가 그 주문을 버리고(결제 실패) 탈퇴가 먼저면 주문이 401 이다 —
   탈퇴한 회원의 결제 대기 주문은 남지 않는다.
+- **승인 요청 직전에도 같은 잠금으로 회원을 다시 본다**(`refusalBeforeApproval`). 결제 기록을 승인 요청 중으로 남기는 트랜잭션에서 부르고,
+  이용중이 아니면 `CUSTOMER_INACTIVE`, 결제 대기가 아니면 `ORDER_ABANDONED` · `ORDER_ALREADY_PAID` 를 결제 실패 까닭으로 준다 —
+  [Pickup payments](/api/pickup-payments.md).
 
 # 알아 둘 것
 
