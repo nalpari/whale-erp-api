@@ -445,10 +445,12 @@ export function mailHtml(
       .join('');
     return `<table ${TABLE} width="100%" style="margin:6px 0 22px"><tr><td bgcolor="#f6f7f9" style="padding:6px 22px;background:#f6f7f9;border-radius:10px"><table ${TABLE} width="100%" style="border-collapse:collapse">${rows}</table></td></tr></table>`;
   };
+  // 여백은 칸이 아니라 링크에 준다 — 칸에 주면 글자만 눌리고 상자의 나머지는 눌리지 않는다. Outlook 데스크톱은 링크의 여백을
+  // 무시해 그 전용 값(mso-padding-alt)으로 칸에 준다.
   const buttons = links
     .map(
       (link) =>
-        `<table ${TABLE} width="100%" style="margin:8px 0 6px"><tr><td align="center" bgcolor="#ffffff" style="text-align:center;padding:15px 24px;border:1px solid #6b7988;border-radius:8px;background:#ffffff"><a href="${escapeHtml(link)}" style="display:inline-block;color:#3c4046;font-size:14px;font-weight:bold;text-decoration:none">바로가기</a></td></tr></table>`,
+        `<table ${TABLE} width="100%" style="margin:8px 0 6px"><tr><td align="center" bgcolor="#ffffff" style="text-align:center;padding:0;mso-padding-alt:15px 24px;border:1px solid #6b7988;border-radius:8px;background:#ffffff"><a href="${escapeHtml(link)}" style="display:block;padding:15px 24px;color:#3c4046;font-size:14px;font-weight:bold;text-align:center;text-decoration:none">바로가기</a></td></tr></table>`,
     )
     .join('');
   return [

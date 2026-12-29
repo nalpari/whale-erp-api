@@ -6,6 +6,8 @@
 
 ## 2026-12-28
 
+* **Update**: [Mail (Gmail SMTP)](/api/mail.md) — 메일 「바로가기」 버튼을 글자뿐 아니라 상자 전체가 눌리게 고쳤다(여백을 칸에서 링크로 옮김, Outlook 데스크톱은 `mso-padding-alt`).
+
 * **Update**: [Store products](/api/store-products.md) — 복사의 적용 시작일과 오늘을 쓰기 트랜잭션 안에서 한 번만 구한다(PR #404 리뷰 블로커 2): 잠금을 기다리는 사이 자정이 지나면 두 날짜가 어긋나 막 끝난 날의 줄이 바뀌었다.
 
 * **Update**: [Store products](/api/store-products.md) — 점포 적용 저장의 기간 줄에 줄 번호(`productListScheduleId`, 선택)를 받는다(사용자 결정, PR #404 리뷰): 보내면 그 줄의 변경으로 이력에 기록하고, 이 점포의 저장된 기간 줄이 아니거나 두 번이면 400. 없으면 지금처럼 값으로 짝을 짓는다. openapi 갱신.
