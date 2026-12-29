@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
 import { ProductListRole, ProductListScheduleChangeType } from '@prisma/client';
 import {
   HIDDEN_REASONS,
@@ -194,6 +194,64 @@ export class StoreProductRowsResponseDto {
   serviceCodes: string[];
   /** 상품 코드순 */
   items: StoreProductRowDto[];
+}
+
+/** 일정 줄에 선택한 프로모션 — 일정과 기간이 겹치지 않아도 나간다 */
+export class ScheduleProductPromotionDto {
+  name: string;
+  /** YYYY-MM-DD */
+  startDate: string;
+  endDate: string;
+  /** 그 뒤 삭제된 가격 리스트인가 — 끝난 줄에서만 true 일 수 있다 */
+  isDeleted: boolean;
+}
+
+export class ScheduleProductServicePriceDto {
+  /** GET /enums/SalesService 값 */
+  serviceCode: string;
+  /** 0 은 무료 */
+  priceAmount: number;
+}
+
+/** 노출 여부(visibility)는 일정 기간이 아니라 지금 기준이다 */
+export class ScheduleProductRowDto extends PickType(StoreProductRowDto, [
+  'productId',
+  'productCode',
+  'name',
+  'categoryPaths',
+  'visibility',
+] as const) {
+  /** 일정 줄의 일반 가격 리스트 기본 가격, 비면 표준가격 — 가격 리스트의 현재 금액 */
+  priceAmount: number;
+  @ApiProperty({ enum: ['GENERAL', 'STANDARD'] })
+  priceSource: 'GENERAL' | 'STANDARD';
+  /** 프로모션 가격 리스트의 기본 가격, 0 은 무료. null 이어도 채널별 가격(promotionServicePrices)은 있을 수 있다 */
+  promotionAmount: number | null;
+  /** 프로모션의 채널별 가격이 있는 것만, serviceCodes 순서 */
+  promotionServicePrices: ScheduleProductServicePriceDto[];
+}
+
+/** 상품 리스트 일정의 줄 하나에 적용되는 상품 */
+export class StoreScheduleProductsResponseDto {
+  /** 옛 데이터라 기본 줄이 없어 표준 상품 리스트로 보일 때는 null */
+  productListScheduleId: number | null;
+  @ApiProperty({ enum: ProductListRole, enumName: 'ProductListRole' })
+  listRole: ProductListRole;
+  /** YYYY-MM-DD — 기간 줄은 늘 있다. 기본 줄은 비면 처음부터 */
+  startDate: string | null;
+  /** YYYY-MM-DD — 기본 줄은 비면 계속 */
+  endDate: string | null;
+  productListId: number;
+  productListName: string;
+  isStandard: boolean;
+  /** null 이면 표준가격 */
+  generalPriceListName: string | null;
+  isGeneralPriceListDeleted: boolean;
+  promotion: ScheduleProductPromotionDto | null;
+  /** 판매 채널 — GET /enums/SalesService 값 전부 */
+  serviceCodes: string[];
+  /** 지금 그 상품 리스트에 있는 상품, 상품 코드순 — 끝난 일정도 같다. 당시 판매한 상품의 기록이 아니다 */
+  items: ScheduleProductRowDto[];
 }
 
 export class StoreCategoryDto {

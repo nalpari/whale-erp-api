@@ -2,6 +2,10 @@
 
 ## 2026-12-29
 
+* **Update**: [Store products](/api/store-products.md) — PR #408 리뷰 반영. 「상품 보기」는 응답에 없는 옵션을 읽지 않는다. 상품은 지금 그 상품 리스트에 있는 것이라는 점, 프로모션 가격이 `null` 이어도 채널별 가격은 있을 수 있다는 점, 이 경로의 400 · 404 사유를 API 문서에 넣었다. 응답 모양은 그대로.
+
+* **Update**: [Store products](/api/store-products.md) — 일정 줄 하나에 적용되는 상품과 가격을 주는 `GET /store-products/:storeId/schedule-products` 추가(「상품 보기」 팝업, 1팀 사용자 결정). 프로모션은 기간과 관계없이 채널별 가격까지 내려 준다. 기존 `products` 응답은 그대로. openapi 갱신.
+
 * **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 로그아웃 · 접속 종료된 매장 PC 의 SSE 연결을 1초마다 하는 이벤트 조회 차례에 끊는다(S-SYEVNT 「바로 끊는다」, 사용자 결정). 접속 종료는 DB 에 기록되므로 서버가 여러 대여도 다음 조회 차례에 끊긴다. 15초 ping 확인은 그대로. openapi 설명 갱신, 마이그레이션 없음.
 
 * **Update**: [Store products](/api/store-products.md) — PR #404 자동 리뷰 반영. 점포 적용 저장은 끝난 기간 줄을 보내지 않아도 저장된 값으로 채우고, 200줄 제한은 진행 중 · 예정 기간 줄에만 적용한다(사용자 결정 — 끝난 줄이 쌓여 저장이 막히던 문제). 요청 상한은 5,000줄. 품절 · 판매 채널 · 카테고리 사용 · 분류 칸에 `null` 을 보내면 400(전에는 500).

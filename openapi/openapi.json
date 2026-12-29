@@ -27065,6 +27065,72 @@
         ]
       }
     },
+    "/store-products/{storeId}/schedule-products": {
+      "get": {
+        "operationId": "StoreProductsController_scheduleProducts",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productListScheduleId",
+            "required": false,
+            "in": "query",
+            "description": "점포 적용 조회(GET :storeId)의 productListScheduleId — 빼면 오늘의 기본 줄",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreScheduleProductsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 상품 리스트가 삭제된 일정 줄 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
+          },
+          "404": {
+            "description": "없거나 삭제된 점포 · 관리 범위 밖 · 본사 점포 · 다른 BP 의 점포 · 없는 일정 줄 · 다른 점포의 일정 줄"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "일정 줄 하나에 적용되는 상품과 가격(「상품 보기」) — 프로모션은 기간과 관계없이 가격 리스트의 현재 금액. 다른 점포의 줄 · 없는 줄 404, 상품 리스트가 삭제된 줄 400",
+        "tags": [
+          "StoreProducts"
+        ]
+      }
+    },
     "/store-products/{storeId}/settings": {
       "put": {
         "operationId": "StoreProductsController_saveSettings",
@@ -57350,6 +57416,192 @@
           "isStandard",
           "priceDate",
           "priceSchedule",
+          "serviceCodes",
+          "items"
+        ]
+      },
+      "ScheduleProductPromotionDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "isDeleted": {
+            "type": "boolean",
+            "description": "그 뒤 삭제된 가격 리스트인가 — 끝난 줄에서만 true 일 수 있다"
+          }
+        },
+        "required": [
+          "name",
+          "startDate",
+          "endDate",
+          "isDeleted"
+        ]
+      },
+      "ScheduleProductServicePriceDto": {
+        "type": "object",
+        "properties": {
+          "serviceCode": {
+            "type": "string",
+            "description": "GET /enums/SalesService 값"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "0 은 무료"
+          }
+        },
+        "required": [
+          "serviceCode",
+          "priceAmount"
+        ]
+      },
+      "ScheduleProductRowDto": {
+        "type": "object",
+        "properties": {
+          "visibility": {
+            "enum": [
+              "VISIBLE",
+              "PARTIAL",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "number"
+          },
+          "productCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "categoryPaths": {
+            "description": "「1단계 › 2단계」",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "priceSource": {
+            "enum": [
+              "GENERAL",
+              "STANDARD"
+            ],
+            "type": "string"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "일정 줄의 일반 가격 리스트 기본 가격, 비면 표준가격 — 가격 리스트의 현재 금액"
+          },
+          "promotionAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "프로모션 가격 리스트의 기본 가격, 0 은 무료. null 이어도 채널별 가격(promotionServicePrices)은 있을 수 있다"
+          },
+          "promotionServicePrices": {
+            "description": "프로모션의 채널별 가격이 있는 것만, serviceCodes 순서",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleProductServicePriceDto"
+            }
+          }
+        },
+        "required": [
+          "visibility",
+          "productId",
+          "productCode",
+          "name",
+          "categoryPaths",
+          "priceSource",
+          "priceAmount",
+          "promotionAmount",
+          "promotionServicePrices"
+        ]
+      },
+      "StoreScheduleProductsResponseDto": {
+        "type": "object",
+        "properties": {
+          "listRole": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductListRole"
+              }
+            ]
+          },
+          "productListScheduleId": {
+            "type": "number",
+            "nullable": true,
+            "description": "옛 데이터라 기본 줄이 없어 표준 상품 리스트로 보일 때는 null"
+          },
+          "startDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD — 기간 줄은 늘 있다. 기본 줄은 비면 처음부터"
+          },
+          "endDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD — 기본 줄은 비면 계속"
+          },
+          "productListId": {
+            "type": "number"
+          },
+          "productListName": {
+            "type": "string"
+          },
+          "isStandard": {
+            "type": "boolean"
+          },
+          "generalPriceListName": {
+            "type": "string",
+            "nullable": true,
+            "description": "null 이면 표준가격"
+          },
+          "isGeneralPriceListDeleted": {
+            "type": "boolean"
+          },
+          "promotion": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleProductPromotionDto"
+              }
+            ]
+          },
+          "serviceCodes": {
+            "description": "판매 채널 — GET /enums/SalesService 값 전부",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "items": {
+            "description": "지금 그 상품 리스트에 있는 상품, 상품 코드순 — 끝난 일정도 같다. 당시 판매한 상품의 기록이 아니다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleProductRowDto"
+            }
+          }
+        },
+        "required": [
+          "listRole",
+          "productListScheduleId",
+          "startDate",
+          "endDate",
+          "productListId",
+          "productListName",
+          "isStandard",
+          "generalPriceListName",
+          "isGeneralPriceListDeleted",
+          "promotion",
           "serviceCodes",
           "items"
         ]

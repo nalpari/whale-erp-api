@@ -35,6 +35,7 @@ import {
   StoreCategoriesQueryDto,
   StoreProductRowsQueryDto,
   StoreScheduleHistoriesQueryDto,
+  StoreScheduleProductsQueryDto,
 } from './dto/store-product.dto';
 import {
   CopyStoreApplyResponseDto,
@@ -44,6 +45,7 @@ import {
   StoreProductRowsResponseDto,
   StoreProductStoresResponseDto,
   StoreScheduleHistoriesResponseDto,
+  StoreScheduleProductsResponseDto,
 } from './dto/store-product.response.dto';
 import {
   STORE_NOT_FOUND,
@@ -142,6 +144,31 @@ export class StoreProductsController {
       storeIdOf(rawId),
       productListId,
       priceDate,
+    );
+  }
+
+  /** 일정 줄 하나에 적용되는 상품과 가격(「상품 보기」) — 프로모션은 기간과 관계없이 가격 리스트의 현재 금액. 다른 점포의 줄 · 없는 줄 404, 상품 리스트가 삭제된 줄 400 */
+  @Get(':storeId/schedule-products')
+  @MenuPermission('read')
+  @ApiBadRequestResponse({
+    description:
+      '입력 형식 · 상품 리스트가 삭제된 일정 줄 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)',
+  })
+  @ApiNotFoundResponse({
+    description:
+      '없거나 삭제된 점포 · 관리 범위 밖 · 본사 점포 · 다른 BP 의 점포 · 없는 일정 줄 · 다른 점포의 일정 줄',
+  })
+  scheduleProducts(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('storeId') rawId: string,
+    @Query() { productListScheduleId }: StoreScheduleProductsQueryDto,
+  ): Promise<StoreScheduleProductsResponseDto> {
+    return this.storeProducts.scheduleProducts(
+      user.id,
+      bp,
+      storeIdOf(rawId),
+      productListScheduleId,
     );
   }
 
