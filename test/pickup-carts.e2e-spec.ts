@@ -843,6 +843,56 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       }
     });
 
+    it('탈퇴가 회원 행을 잡고 있으면 기다렸다가, 탈퇴가 끝나면 장바구니를 만들지 않는다(401)', async () => {
+      const gone = await newCustomer(5);
+      try {
+        let settled = false;
+        // 탈퇴 트랜잭션처럼 회원 행을 FOR UPDATE 로 잡은 채 담기를 시작한다
+        const { adding } = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${gone} FOR UPDATE`;
+          const started = service
+            .add(gone, {
+              storeId,
+              line: line(coffee),
+              replaceOtherStore: false,
+            })
+            .catch((e: unknown) => e)
+            .finally(() => (settled = true));
+          // 담기가 잠금을 기다리기 시작할 때까지 본다 — 그 전에 탈퇴하면 기다리는 경로를 증명하지 못한다
+          const end = Date.now() + 10_000;
+          while (Date.now() < end) {
+            const [{ waiting }] = await prisma.$queryRaw<
+              { waiting: number }[]
+            >`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+            if (waiting > 0) break;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          expect(settled).toBe(false);
+          await tx.customer.update({
+            where: { customerId: gone },
+            data: {
+              status: 'WITHDRAWN',
+              withdrawnAt: new Date(),
+              email: null,
+              passwordHash: null,
+              name: null,
+              phone: null,
+            },
+          });
+          // 트랜잭션 안에서 기다리면 서로 기다린다 — 커밋한 뒤에 본다
+          return { adding: started };
+        });
+        const error = await adding;
+        expect(error).toBeInstanceOf(HttpException);
+        expect((error as HttpException).getStatus()).toBe(401);
+        expect(
+          await prisma.pickupCart.findUnique({ where: { customerId: gone } }),
+        ).toBeNull();
+      } finally {
+        await prisma.customer.delete({ where: { customerId: gone } });
+      }
+    });
+
     it('회원 행이 지워지면 장바구니도 지워진다(외래키 CASCADE)', async () => {
       const gone = await newCustomer(4);
       await service.add(gone, {
