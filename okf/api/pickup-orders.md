@@ -1,15 +1,23 @@
 ---
 type: Service
 title: Pickup order creation
-description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
+description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:48:00Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-24T02:10:00Z
+    last_modified: 2026-12-29T04:48:00Z
+  - id: orders-controller
+    resource: ../../src/pickup/orders/orders.controller.ts
+    title: OrdersController — 고객 주문 경로
+    last_modified: 2026-12-29T04:48:00Z
+  - id: order-request-dto
+    resource: ../../src/pickup/orders/dto/order.request.dto.ts
+    title: 결제 전 확인 · 주문 요청 검사
+    last_modified: 2026-12-29T04:48:00Z
   - id: pickup-orders-migration
     resource: ../../prisma/migrations/20261216172800_team3_pickup_orders/migration.sql
     title: 픽업오더 주문 표
@@ -39,6 +47,26 @@ sources:
 [주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 고객 취소(`cancel`)는
 [Pickup cancellation and refunds](/api/pickup-refunds.md) 에 있다.[^orders-service]
 
+# 경로
+
+| 경로 | 하는 일 |
+|---|---|
+| `POST /pickup/me/orders/check` | 결제 전 확인(`check`) — 저장하지 않음, 200 `OrderCheckDto` |
+| `POST /pickup/me/orders` | [동의하고 결제](`create`) — 201 `{ orderId, paymentAmount }`, 걸리면 409 `ORDER_CHECK_FAILED` + `check` |
+| `POST /pickup/me/orders/{orderId}/abandon` | 결제 실패 화면의 [주문 취소](`abandon`) — 204, 이미 버렸어도 204, 결제됐으면 409 `ORDER_ALREADY_PAID` |
+| `POST /pickup/me/orders/{orderId}/cancel` | 고객 취소(`cancel`) — 200 `{ orderId, canceledAt }`, 다시 보내면 처음 결과 |
+
+- 고객 토큰(`@UserTypes('customer')` · `@CurrentCustomer()`)만 받는다. 명세 권한이 회원이라 결제 전 확인도 로그인해야 한다(S-PYCHCK).
+  다른 회원의 주문 · 숫자가 아닌 번호는 404 `ORDER_NOT_FOUND`.[^orders-controller]
+- 요청 검사(400): 줄 1~100개(20줄을 넘으면 400 이 아니라 `CART_FULL` 로 알린다), 수량 1~20, 한 줄 옵션 50개 · 같은 옵션 두 번 금지,
+  앱이 보인 줄 금액 0 이상, 요청사항은 앞뒤 공백을 떼고 1~80자(DB CHECK 처럼 코드 포인트로 센다, NUL 없음 — 비면 없는 것), 모르는 칸.
+  픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 허용 값(도착 최소 시간 이상 60분 이하 5분 단위)이 아니면
+  `PICKUP_MINUTES_UNAVAILABLE` 로 알린다.[^order-request-dto]
+- 결제 금액이 999,999,999원(이니시스 `P_AMT` 9자리)을 넘으면 `ABOVE_MAXIMUM_AMOUNT` 다 — DB 의 정수 칸을 넘기 전에 막는다.
+- **주문자 이름 · 휴대전화번호는 회원 정보에서 복사한다.** `create` 가 회원별 잠금 뒤에 `customers` 를 읽고, 이용중이 아니면 401 —
+  탈퇴도 같은 잠금을 먼저 잡으므로, 탈퇴와 동시에 오면 주문이 먼저면 탈퇴가 그 주문을 버리고(결제 실패) 탈퇴가 먼저면 주문이 401 이다 —
+  탈퇴한 회원의 결제 대기 주문은 남지 않는다.
+
 # 알아 둘 것
 
 - **`completePayment` 는 승인을 확인하지 않는다.** [Pickup payments](/api/pickup-payments.md) 가 승인된 결제 기록과 같은 트랜잭션에서만 부른다.
@@ -60,10 +88,8 @@ sources:
 
 # 아직 없는 것
 
-- controller · 고객 인증, 요청 검사(메뉴 수량 1~20, 요청사항 80자). 서비스는 검사하지 않아 DB 오류(500)가 된다. 결제 금액이
-  999,999,999원(이니시스 `P_AMT` 9자리)을 넘는 주문도 여기서 막는다.
+- 서비스는 요청 범위를 다시 검사하지 않는다 — 다른 곳에서 부를 때도 같은 검사를 거쳐야 한다(넘치면 DB 오류 500).
 - 결제 대기 유효 시간, 최근 요청사항.
-- 고객 표 — 주문자 이름 · 휴대전화번호를 부르는 쪽이 준다.
 - 픽업오더 구독 확인(SMN-11) — 구독 표가 없어 `StoreCatalogService.isSubscribed` 가 늘 참이다.
 
 # 매장 쪽 주문 처리
@@ -79,6 +105,8 @@ sources:
 - 주문 표의 `customer_id` 에는 외래키가 없다. 고객 표가 생기는 마이그레이션에서 건다.[^pickup-orders-migration]
 
 [^orders-service]: OrdersService
+[^orders-controller]: OrdersController
+[^order-request-dto]: 결제 전 확인 · 주문 요청 검사
 [^order-rules]: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
 [^store-catalog]: StoreCatalogService
 [^settings-migration]: 점포 주문 설정 · 번호 발급 기록
