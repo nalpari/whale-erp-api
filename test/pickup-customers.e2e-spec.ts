@@ -427,6 +427,8 @@ describe('픽업 고객 회원 API (e2e, DB)', () => {
         marketingPush: true,
         marketingSms: false,
         location: false,
+        locationChangedAt: null,
+        locationTermsVersion: null,
       });
       const location = { consent: 'LOCATION', agreed: true };
       expect(codeOf(await patch(location).expect(409))).toBe('TERMS_CHANGED');
@@ -438,6 +440,17 @@ describe('픽업 고객 회원 API (e2e, DB)', () => {
         marketingPush: false,
         marketingSms: false,
         location: true,
+        locationChangedAt: expect.any(String) as string,
+        locationTermsVersion: 'v0.1',
+      });
+      // 철회하면 일시로 「동의한 적 없음」과 구분한다.
+      const { changedAt } = (
+        await patch({ consent: 'LOCATION', agreed: false }).expect(200)
+      ).body as { changedAt: string };
+      expect(await consents()).toMatchObject({
+        location: false,
+        locationChangedAt: changedAt,
+        locationTermsVersion: null,
       });
     });
 

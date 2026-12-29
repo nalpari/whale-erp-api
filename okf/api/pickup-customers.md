@@ -58,7 +58,7 @@ sources:
 | `POST /pickup/auth/email-find` | 없음 | 이름 · 휴대폰번호로 가린 이메일 |
 | `POST /pickup/auth/password-reset-codes` · `/verify` · `POST /pickup/auth/password-reset` | 없음 | 인증번호 발송 · 확인 · 비밀번호 바꾸기 |
 | `POST /pickup/me/password-verification` · `PUT /pickup/me/password` | 고객 | 현재 비밀번호 확인, 비밀번호 변경 |
-| `GET` · `PATCH /pickup/me/consents` | 고객 | 마케팅 푸시 · 문자, 위치 동의 |
+| `GET` · `PATCH /pickup/me/consents` | 고객 | 마케팅 푸시 · 문자, 위치 동의. 조회는 위치 동의를 바꾼 일시(동의도 철회도 한 적이 없으면 null)와 동의한 약관 버전도 준다 |
 | `POST /pickup/me/withdrawal` | 고객 | 탈퇴 |
 | `GET /pickup/terms/{type}` | 없음 | 지금 시행 중인 약관(Markdown) |
 

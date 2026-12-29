@@ -4,9 +4,13 @@
 
 * **Update**: [Store products](/api/store-products.md) — 일정 줄 하나에 적용되는 상품과 가격을 주는 `GET /store-products/:storeId/schedule-products` 추가(「상품 보기」 팝업, 1팀 사용자 결정). 프로모션은 기간과 관계없이 채널별 가격까지 내려 준다. 기존 `products` 응답은 그대로. openapi 갱신.
 
+* **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 로그아웃 · 접속 종료된 매장 PC 의 SSE 연결을 1초마다 하는 이벤트 조회 차례에 끊는다(S-SYEVNT 「바로 끊는다」, 사용자 결정). 접속 종료는 DB 에 기록되므로 서버가 여러 대여도 다음 조회 차례에 끊긴다. 15초 ping 확인은 그대로. openapi 설명 갱신, 마이그레이션 없음.
+
 * **Update**: [Store products](/api/store-products.md) — PR #404 자동 리뷰 반영. 점포 적용 저장은 끝난 기간 줄을 보내지 않아도 저장된 값으로 채우고, 200줄 제한은 진행 중 · 예정 기간 줄에만 적용한다(사용자 결정 — 끝난 줄이 쌓여 저장이 막히던 문제). 요청 상한은 5,000줄. 품절 · 판매 채널 · 카테고리 사용 · 분류 칸에 `null` 을 보내면 400(전에는 500).
 
 ## 2026-12-28
+
+* **Update**: [Mail (Gmail SMTP)](/api/mail.md) — 메일 「바로가기」 버튼을 글자뿐 아니라 상자 전체가 눌리게 고쳤다(여백을 칸에서 링크로 옮김, Outlook 데스크톱은 `mso-padding-alt`).
 
 * **Update**: [Store products](/api/store-products.md) — 복사의 적용 시작일과 오늘을 쓰기 트랜잭션 안에서 한 번만 구한다(PR #404 리뷰 블로커 2): 잠금을 기다리는 사이 자정이 지나면 두 날짜가 어긋나 막 끝난 날의 줄이 바뀌었다.
 
@@ -19,6 +23,7 @@
 * **Update**: [Store products](/api/store-products.md) — PR #404 리뷰 반영. 점포 적용 저장의 기본 줄은 오늘을 덮는 기본 줄과 같을 때만 선택지 검사를 건너뛴다 — 끝난 기본 줄(삭제 · 매핑 해제된 리스트일 수 있다)과 같은 값을 보내면 검사 없이 오늘부터 기본이 되던 것을 막았다. 분류 오류 문구를 「본사에서 미사용으로 설정한 분류입니다.」로. [Admin authentication](/api/admin-auth.md) — 메뉴 권한 주소 시험에 점포 상품 관리 컨트롤러(`/store-products`)를 넣었다. [Products](/api/products.md) · [Stores](/api/stores.md) · [Categories](/api/categories.md) · [Pickup carts](/api/pickup-carts.md) · [Pickup orders](/api/pickup-orders.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) — 이 PR 이 고친 출처의 시각을 맞췄다.
 
 ## 2026-12-24
+* **Update**: [Pickup customers](/api/pickup-customers.md) — `GET /pickup/me/consents` 응답에 `locationChangedAt` · `locationTermsVersion` 추가.
 * **Update**: [Store products](/api/store-products.md) — origin/main 을 합치면서 점포 상품 관리 메뉴 마이그레이션 `20261218023525_team1_store_products_menu` 를 `20261224182149_team1_store_products_menu` 로 바꿨다(main 마지막 `20261224161445` 뒤, 공용 DB 미적용). 상품 리스트 적용 점포에서 빼는 검사(`scheduledStoresOfProductList`)는 끝나지 않은 줄만 센다 — 익일부터 복사로 끝난 기본 줄은 들지 않는다.
 * **Update**: [Store products](/api/store-products.md) — 일정 변경 이력을 「바뀐 뒤 값 · 처음 등록부터」로(사용자 결정 2026-12-24): 일정 줄의 등록 · 수정 · 삭제마다 한 줄(`change_type`), 고친 줄은 제자리에서 고친다, 시각 T 의 값은 그 줄의 T 전 마지막 이력. 점포 등록의 표준 기본도 기록한다. `GET :storeId/schedule-histories` 에 `changeType`, `appliedAt` 삭제, 모든 이력 줄. 오류 문구 다섯을 사용자가 정한 문구로. [Prices](/api/prices.md) — 오늘 바뀐 줄은 오늘 가졌던 값 모두로 센다. [Team 1 physical schema](/domain/team1-physical-schema.md) — 이력 마이그레이션을 다시 쓰고 `20261224173521` · 점포 상품 설정 마이그레이션을 `20261224173522` 로 이름을 바꿨다(main 마지막 `20261224161445` 뒤). openapi 갱신.
 * **Update**: [Store products](/api/store-products.md) — `GET /store-products/:storeId/schedule-histories`(일정 변경 이력 팝업, PL-5): 이력 줄만, 바뀐 시각 최근순, `productListId` 거르기, 목록 규칙 `{ items, total }` 과 그 점포 이력의 상품 리스트 `productLists`. [Pickup stores](/api/pickup-stores.md) — 컨트롤러를 `PickupStoresController` 로 바꿨다: 관리자 웹 `StoresController` 와 이름이 같아 openapi 의 operationId `StoresController_list` 가 겹쳤다(main 에서 온 것). openapi 갱신.
