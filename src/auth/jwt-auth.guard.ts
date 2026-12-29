@@ -13,6 +13,7 @@ import { PosJwtService } from '../pos/session/pos-jwt.service';
 import { PosSessionService } from '../pos/session/pos-session.service';
 import {
   ALLOW_PASSWORD_CHANGE_PENDING,
+  ALLOW_TOSS_SESSION,
   IS_PUBLIC,
   USER_TYPES,
 } from './auth.decorators';
@@ -115,6 +116,13 @@ export class JwtAuthGuard implements CanActivate {
       ? !allowed.includes(payload.type)
       : payload.type === 'store' || payload.type === 'customer';
     if (denied) throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
+    // 토스 POS 플러그인 접속(30일)은 허용한 경로만 — 픽업 주문 처리 · 주문 설정 같은 매장 프로그램 경로를 열지 않는다.
+    if (
+      user.type === 'store' &&
+      user.tossMerchantId !== null &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_TOSS_SESSION, targets)
+    )
+      throw new ForbiddenException(ACCESS_DENIED_MESSAGE);
 
     request.user = user;
     return true;

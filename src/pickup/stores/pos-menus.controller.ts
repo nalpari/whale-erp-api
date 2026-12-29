@@ -6,7 +6,11 @@ import {
   ApiOperation,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { CurrentStore, UserTypes } from '../../auth/auth.decorators';
+import {
+  AllowTossSession,
+  CurrentStore,
+  UserTypes,
+} from '../../auth/auth.decorators';
 import type { StoreUser } from '../../auth/auth.types';
 import { parseRouteId } from '../../common/route-id';
 import { PosErrorResponseDto } from '../../pos/auth/dto/pos-error.response.dto';
@@ -21,6 +25,7 @@ import { MENU_NOT_FOUND, StoresService } from './stores.service';
  */
 @ApiBearerAuth()
 @UserTypes('store')
+@AllowTossSession()
 @ApiUnauthorizedResponse({
   description: '접근 토큰이 없거나 끝난 접속 — `code` 가 없다',
   type: PosErrorResponseDto,

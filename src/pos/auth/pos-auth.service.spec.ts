@@ -410,6 +410,7 @@ describe('PosAuthService', () => {
       sid: 9,
       accountKind: 'ERP' as const,
       adminAccountId: 7,
+      tossMerchantId: null,
     };
     const pc = {
       storeId: 5,

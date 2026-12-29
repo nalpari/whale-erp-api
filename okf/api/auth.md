@@ -4,7 +4,7 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:25:00Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
@@ -17,7 +17,7 @@ sources:
   - id: jwt-auth-guard
     resource: ../../src/auth/jwt-auth.guard.ts
     title: Global guard (bearer parsing, token type, session check, user type)
-    last_modified: 2026-12-23T09:40:00Z
+    last_modified: 2026-12-29T04:25:00Z
   - id: jwt-secret
     resource: ../../src/auth/jwt-secret.ts
     title: Signing key validation at startup
@@ -239,7 +239,7 @@ Three details that matter:
   answers a customer 403 — anyone can sign up as a customer. See
   [Pickup customers](/api/pickup-customers.md).
 
-A `store` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`).
+A `store` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`). A Toss POS plugin session (`toss_merchant_id` set) also needs `@AllowTossSession()` on the route, or it is 403 ([POS authentication](/api/pos-auth.md)).
 
 The price is one indexed lookup per request. It was accepted over the
 alternatives (signature only, or a short cache) because both leave a window in

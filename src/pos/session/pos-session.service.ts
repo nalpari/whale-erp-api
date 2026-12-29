@@ -112,7 +112,7 @@ export class PosSessionService {
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
-      select: { accountKind: true, adminAccountId: true },
+      select: { accountKind: true, adminAccountId: true, tossMerchantId: true },
     });
   }
 

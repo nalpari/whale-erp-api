@@ -16,6 +16,7 @@ const STORE = {
   sid: 9,
   accountKind: 'STORE' as const,
   adminAccountId: null,
+  tossMerchantId: null,
 };
 
 type Data = Record<string, unknown>;

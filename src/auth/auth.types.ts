@@ -27,6 +27,8 @@ export interface StoreUser {
   accountKind: 'STORE' | 'ERP';
   /** 웨일ERP 계정이면 그 관리자, 점포번호 계정이면 null */
   adminAccountId: number | null;
+  /** 토스 POS 플러그인 접속이면 그 가맹점 — `@AllowTossSession()` 경로만 열린다 */
+  tossMerchantId: string | null;
 }
 
 export interface AccountUser {

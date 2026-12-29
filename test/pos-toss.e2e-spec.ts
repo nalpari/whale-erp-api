@@ -239,6 +239,32 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
     ).toEqual([{ storeId: stores[0].storeId, revokedAt: null }]);
   });
 
+  it('토스 접속은 메뉴만 열고 매장 프로그램의 주문 · 설정 · 주문받기 경로는 403', async () => {
+    const res = await tossLogin({
+      tossMerchantId: merchantId(),
+      tossBusinessNumber: stores[1].biz,
+    }).expect(200);
+    const auth = `Bearer ${(res.body as PosSessionResponseDto).accessToken}`;
+    const server = app.getHttpServer();
+    await request(server)
+      .get('/pickup/pos/menus')
+      .set('Authorization', auth)
+      .expect(200);
+    await request(server)
+      .get('/pickup/pos/active-orders')
+      .set('Authorization', auth)
+      .expect(403);
+    await request(server)
+      .get('/pickup/pos/order-settings')
+      .set('Authorization', auth)
+      .expect(403);
+    await request(server)
+      .put('/pickup/pos/accepting-orders')
+      .set('Authorization', auth)
+      .send({ isAcceptingOrders: true })
+      .expect(403);
+  });
+
   it('매장 PC 로 등록하지 않아 로그아웃이 점포의 주문받기를 끄지 않는다', async () => {
     // 매장 프로그램 PC 신호가 끊긴 상태(켜진 PC 없음)에서 주문받기 ON
     await prisma.pickupStoreSetting.upsert({

@@ -7,7 +7,11 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { AdminSessionService } from '../admin-session/admin-session.service';
 import { AuthSessionService } from '../auth-session/auth-session.service';
-import { ALLOW_PASSWORD_CHANGE_PENDING, USER_TYPES } from './auth.decorators';
+import {
+  ALLOW_PASSWORD_CHANGE_PENDING,
+  ALLOW_TOSS_SESSION,
+  USER_TYPES,
+} from './auth.decorators';
 import {
   ACCESS_DENIED_MESSAGE,
   PASSWORD_CHANGE_REQUIRED_MESSAGE,
@@ -58,9 +62,11 @@ describe('JwtAuthGuard', () => {
       verifyAsync: jest.fn().mockRejectedValue(new Error('invalid signature')),
     };
     posSessions = {
-      findActive: jest
-        .fn()
-        .mockResolvedValue({ accountKind: 'ERP', adminAccountId: 3 }),
+      findActive: jest.fn().mockResolvedValue({
+        accountKind: 'ERP',
+        adminAccountId: 3,
+        tossMerchantId: null,
+      }),
     };
     reflector = {
       getAllAndOverride: jest.fn((key: string) => metadata[key]),
@@ -340,7 +346,36 @@ describe('JwtAuthGuard', () => {
         sid: 31,
         accountKind: 'ERP',
         adminAccountId: 3,
+        tossMerchantId: null,
       });
+    });
+
+    describe('토스 POS 플러그인 접속', () => {
+      beforeEach(() => {
+        posSessions.findActive.mockResolvedValue({
+          accountKind: 'ERP',
+          adminAccountId: 3,
+          tossMerchantId: '12345',
+        });
+      });
+
+      it('@AllowTossSession 이 없는 store 경로는 403 — 30일 접속이 주문 처리 · 설정을 열지 못하게', async () => {
+        await expect(guard.canActivate(context())).rejects.toThrow(
+          new ForbiddenException(ACCESS_DENIED_MESSAGE),
+        );
+        expect(request.user).toBeUndefined();
+      });
+
+      it('@AllowTossSession 경로는 통과한다', async () => {
+        metadata[ALLOW_TOSS_SESSION] = true;
+        await expect(guard.canActivate(context())).resolves.toBe(true);
+        expect(request.user).toMatchObject({ tossMerchantId: '12345' });
+      });
+    });
+
+    it('@AllowTossSession 경로도 매장 프로그램 접속은 그대로 통과한다', async () => {
+      metadata[ALLOW_TOSS_SESSION] = true;
+      await expect(guard.canActivate(context())).resolves.toBe(true);
     });
 
     it('@UserTypes 가 없는 기존 경로는 403', async () => {

@@ -23,6 +23,15 @@ export const UserTypes = (...types: UserType[]) =>
 export const AllowPasswordChangePending = () =>
   SetMetadata(ALLOW_PASSWORD_CHANGE_PENDING, true);
 
+export const ALLOW_TOSS_SESSION = 'allowTossSession';
+
+/**
+ * 토스 POS 플러그인 접속(store 토큰, `toss_merchant_id` 있음)에도 연다. 없으면 그 접속은 403 이다 — 마지막 사용 + 30일인
+ * 플러그인 접속이 픽업 주문 처리 · 주문 설정 같은 매장 프로그램 경로를 열지 못하게 한다(PR #409 리뷰). 메뉴 · 매출 보고 ·
+ * 로그아웃에만 붙인다.
+ */
+export const AllowTossSession = () => SetMetadata(ALLOW_TOSS_SESSION, true);
+
 /** 매장 프로그램 토큰의 점포. store 가 아니면 500 — `@UserTypes('store')` 를 빠뜨린 경로를 개발 중에 드러낸다. */
 export const CurrentStore = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): StoreUser => {
