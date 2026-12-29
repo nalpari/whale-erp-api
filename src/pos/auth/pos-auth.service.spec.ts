@@ -44,6 +44,7 @@ describe('PosAuthService', () => {
     name: '강남점',
     isDeleted: false,
     storeStatusCode: 'OPEN',
+    bpCodeId: 3,
   };
   let prisma: {
     store: { findFirst: jest.Mock; findUnique: jest.Mock };
@@ -109,6 +110,7 @@ describe('PosAuthService', () => {
         storeId: 5,
         accountKind: 'ERP',
         adminAccountId: 7,
+        tossMerchantId: null,
       }),
       extend: jest.fn().mockResolvedValue(new Date('2026-12-23T08:00:00.000Z')),
       revoke: jest.fn(),
@@ -509,12 +511,62 @@ describe('PosAuthService', () => {
 
     it('만료를 밀고 새 접근 토큰을 준다 — 재발급 토큰은 null', async () => {
       const result = await service.refresh('9.secret');
-      expect(sessions.extend).toHaveBeenCalledWith(9, 'ERP');
+      expect(sessions.extend).toHaveBeenCalledWith(9, {
+        accountKind: 'ERP',
+        tossMerchantId: null,
+      });
       expect(result).toMatchObject({
         accessToken: 'access',
         refreshToken: null,
         refreshTokenExpiresAt: '2026-12-23T17:00:00.000+09:00',
         store: { storeId: 5 },
+        tossMerchant: null,
+      });
+    });
+
+    it('토스 플러그인 접속인데 가맹점이 다른 점포로 옮겨졌으면 접속을 끝내고 401', async () => {
+      sessions.find.mockResolvedValue({
+        posSessionId: 9,
+        storeId: 5,
+        accountKind: 'ERP',
+        adminAccountId: 7,
+        tossMerchantId: '12345',
+      });
+      Object.assign(prisma, {
+        posTossMerchant: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ storeId: 8, firstSaleAt: null }),
+        },
+      });
+      await expect(body(service.refresh('9.secret'))).resolves.toMatchObject({
+        statusCode: 401,
+        code: 'SESSION_EXPIRED',
+      });
+      expect(sessions.revoke).toHaveBeenCalledWith(9, 'TOSS_MERCHANT_RELINKED');
+      expect(sessions.extend).not.toHaveBeenCalled();
+    });
+
+    it('토스 플러그인 접속이면 그 가맹점의 매출 여부를 싣는다', async () => {
+      sessions.find.mockResolvedValue({
+        posSessionId: 9,
+        storeId: 5,
+        accountKind: 'ERP',
+        adminAccountId: 7,
+        tossMerchantId: '12345',
+      });
+      Object.assign(prisma, {
+        posTossMerchant: {
+          findUnique: jest.fn().mockResolvedValue({
+            storeId: 5,
+            firstSaleAt: new Date('2026-12-29T01:00:00Z'),
+          }),
+        },
+      });
+      const result = await service.refresh('9.secret');
+      expect(result.tossMerchant).toEqual({
+        tossMerchantId: '12345',
+        hasSales: true,
       });
     });
 
@@ -556,6 +608,306 @@ describe('PosAuthService', () => {
         code: 'SESSION_EXPIRED',
       });
       expect(sessions.revoke).toHaveBeenCalledWith(9, reason);
+    });
+  });
+
+  describe('tossLogin', () => {
+    const TOSS = {
+      loginId: 'bpmaster1',
+      password: 'pw',
+      deviceUid: '0f8fad5b-d9cb-469f-a165-70867728950e',
+      tossMerchantId: '12345',
+      tossBusinessNumber: '123-45-67890',
+      tossMerchantName: '힘이나커피 강남점',
+    };
+    let toss: {
+      findUnique: jest.Mock;
+      createMany: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
+      updateMany: jest.Mock;
+    };
+    let full: typeof prisma & {
+      posTossMerchant: typeof toss;
+      posSession: { updateMany: jest.Mock };
+      store: typeof prisma.store & { findMany: jest.Mock };
+      storeBusinessProfile: { findUnique: jest.Mock };
+    };
+    let manageable: jest.Mock;
+    /** 접속을 만드는 트랜잭션에서 FOR UPDATE 로 다시 읽는 연결 행 */
+    let locked: { storeId: number; firstSaleAt: Date | null };
+
+    beforeEach(() => {
+      locked = { storeId: 5, firstSaleAt: null };
+      prisma.$queryRaw.mockImplementation((sql: TemplateStringsArray) =>
+        Promise.resolve(
+          sql.join('?').includes('pos_toss_merchants')
+            ? [locked]
+            : [{ storeStatusCode: 'OPEN', isDeleted: false }],
+        ),
+      );
+      toss = {
+        findUnique: jest.fn().mockResolvedValue(null),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ storeId: 5, firstSaleAt: null }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      };
+      full = Object.assign(prisma, {
+        posTossMerchant: toss,
+        posSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        store: {
+          ...prisma.store,
+          findMany: jest.fn().mockResolvedValue([store]),
+        },
+        storeBusinessProfile: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ bizRegistrationNumber: '1234567890' }),
+        },
+      });
+      manageable = jest.fn().mockResolvedValue({
+        roleTypeCode: 'BM',
+        stores: [
+          { storeId: 5, storeStatusCode: 'OPEN' },
+          { storeId: 6, storeStatusCode: 'CLOSED' },
+        ],
+      });
+      Object.assign(scope, { getManageableStores: manageable });
+    });
+
+    it('사업자등록번호가 같은 관리 점포가 하나면 그 점포로 로그인하고 연결을 기록한다', async () => {
+      const result = await service.tossLogin(TOSS, '1.1.1.1');
+
+      // 폐점 점포는 후보에서 뺀다
+      expect(full.store.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            storeId: { in: [5] },
+            isDeleted: false,
+            businessProfile: { bizRegistrationNumber: '1234567890' },
+          },
+        }),
+      );
+      expect(toss.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            tossMerchantId: '12345',
+            storeId: 5,
+            businessNumber: '1234567890',
+            merchantName: '힘이나커피 강남점',
+            linkedBy: 7,
+          },
+        ],
+        skipDuplicates: true,
+      });
+      // 토스 플러그인 접속은 가맹점을 기록한다 — 마지막 사용 + 30일, 매출 보고의 대상
+      expect(sessions.issue).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          accountKind: 'ERP',
+          tossMerchantId: '12345',
+        }),
+      );
+      expect(result.store).toEqual({
+        storeId: 5,
+        storeCode: 'ST000123',
+        storeName: '강남점',
+      });
+      // 화면이 점포 변경을 보일지 정하는 값
+      expect(result.tossMerchant).toEqual({
+        tossMerchantId: '12345',
+        hasSales: false,
+      });
+    });
+
+    it('매출이 기록된 가맹점이면 응답의 hasSales 가 true 다', async () => {
+      toss.findUnique
+        .mockResolvedValueOnce({
+          storeId: 5,
+          firstSaleAt: new Date('2026-12-29T01:00:00Z'),
+        })
+        .mockResolvedValueOnce({
+          firstSaleAt: new Date('2026-12-29T01:00:00Z'),
+        });
+      const result = await service.tossLogin(TOSS, null);
+      expect(result.tossMerchant).toEqual({
+        tossMerchantId: '12345',
+        hasSales: true,
+      });
+    });
+
+    it('같은 번호 점포가 여럿이면 409 STORE_SELECTION_REQUIRED 와 후보를 준다', async () => {
+      full.store.findMany.mockResolvedValue([
+        store,
+        { ...store, storeId: 8, storeCode: 'ST000124', name: '역삼점' },
+      ]);
+      expect(await body(service.tossLogin(TOSS, null))).toMatchObject({
+        statusCode: 409,
+        code: 'STORE_SELECTION_REQUIRED',
+        stores: [
+          { storeCode: 'ST000123', storeName: '강남점' },
+          { storeCode: 'ST000124', storeName: '역삼점' },
+        ],
+      });
+      expect(sessions.issue).not.toHaveBeenCalled();
+    });
+
+    it('같은 번호 관리 점포가 없으면 403 BUSINESS_NUMBER_MISMATCH', async () => {
+      full.store.findMany.mockResolvedValue([]);
+      expect(await body(service.tossLogin(TOSS, null))).toMatchObject({
+        statusCode: 403,
+        code: 'BUSINESS_NUMBER_MISMATCH',
+      });
+    });
+
+    it('점포코드를 주면 그 점포의 사업자등록번호가 같아야 한다', async () => {
+      full.storeBusinessProfile.findUnique.mockResolvedValue({
+        bizRegistrationNumber: '9999999999',
+      });
+      expect(
+        await body(service.tossLogin({ ...TOSS, storeCode: 'st000123' }, null)),
+      ).toMatchObject({ statusCode: 403, code: 'BUSINESS_NUMBER_MISMATCH' });
+      expect(sessions.issue).not.toHaveBeenCalled();
+    });
+
+    it('이미 연결된 가맹점은 그 점포로 로그인하고 사업자등록번호를 다시 보지 않는다', async () => {
+      toss.findUnique.mockResolvedValue({ storeId: 5, firstSaleAt: null });
+      full.storeBusinessProfile.findUnique.mockResolvedValue({
+        bizRegistrationNumber: '9999999999',
+      });
+      const result = await service.tossLogin(TOSS, null);
+      expect(prisma.store.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { storeId: 5, isDeleted: false } }),
+      );
+      expect(full.store.findMany).not.toHaveBeenCalled();
+      expect(result.store.storeId).toBe(5);
+    });
+
+    describe('연결된 점포와 다른 점포코드', () => {
+      const other = {
+        ...store,
+        storeId: 8,
+        storeCode: 'ST000124',
+        name: '역삼점',
+      };
+      const LINK = {
+        storeId: 5,
+        firstSaleAt: null,
+        businessNumber: '1234567890',
+      };
+
+      beforeEach(() => {
+        toss.findUnique.mockResolvedValue(LINK);
+        prisma.store.findFirst
+          .mockResolvedValueOnce(store)
+          .mockResolvedValueOnce(other);
+      });
+
+      it('매출이 없으면 새 점포로 옮기고 그 가맹점의 다른 접속을 끝낸다', async () => {
+        const result = await service.tossLogin(
+          { ...TOSS, storeCode: 'ST000124' },
+          null,
+        );
+        expect(full.storeBusinessProfile.findUnique).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { storeId: 8 } }),
+        );
+        expect(toss.updateMany).toHaveBeenCalledWith({
+          where: { tossMerchantId: '12345', storeId: 5, firstSaleAt: null },
+          data: expect.objectContaining({
+            storeId: 8,
+            businessNumber: '1234567890',
+            merchantName: '힘이나커피 강남점',
+            linkedBy: 7,
+          }) as unknown,
+        });
+        expect(full.posSession.updateMany).toHaveBeenCalledWith({
+          where: { tossMerchantId: '12345', revokedAt: null },
+          data: {
+            revokedAt: expect.any(Date) as unknown,
+            revokeReason: 'TOSS_MERCHANT_RELINKED',
+          },
+        });
+        expect(result.store.storeId).toBe(8);
+      });
+
+      it('연결 때와 다른 사업자등록번호로는 옮기지 않는다 — 403 BUSINESS_NUMBER_MISMATCH', async () => {
+        // 다른 BP 가 자기 점포 번호를 보내 남의 가맹점을 가져가지 못하게 한다
+        full.storeBusinessProfile.findUnique.mockResolvedValue({
+          bizRegistrationNumber: '9999999999',
+        });
+        expect(
+          await body(
+            service.tossLogin(
+              {
+                ...TOSS,
+                tossBusinessNumber: '999-99-99999',
+                storeCode: 'ST000124',
+              },
+              null,
+            ),
+          ),
+        ).toMatchObject({ statusCode: 403, code: 'BUSINESS_NUMBER_MISMATCH' });
+        expect(toss.updateMany).not.toHaveBeenCalled();
+        expect(sessions.issue).not.toHaveBeenCalled();
+      });
+
+      it('다른 BP 의 점포로는 옮기지 않는다 — 409 TOSS_MERCHANT_LINKED', async () => {
+        prisma.store.findFirst
+          .mockReset()
+          .mockResolvedValueOnce(store)
+          .mockResolvedValueOnce({ ...other, bpCodeId: 4 });
+        expect(
+          await body(
+            service.tossLogin({ ...TOSS, storeCode: 'ST000124' }, null),
+          ),
+        ).toMatchObject({ statusCode: 409, code: 'TOSS_MERCHANT_LINKED' });
+        expect(toss.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('매출이 있으면 409 TOSS_MERCHANT_HAS_SALES', async () => {
+        toss.findUnique.mockResolvedValue({
+          ...LINK,
+          firstSaleAt: new Date('2026-12-29T01:00:00Z'),
+        });
+        expect(
+          await body(
+            service.tossLogin({ ...TOSS, storeCode: 'ST000124' }, null),
+          ),
+        ).toMatchObject({ statusCode: 409, code: 'TOSS_MERCHANT_HAS_SALES' });
+        expect(toss.updateMany).not.toHaveBeenCalled();
+        expect(sessions.issue).not.toHaveBeenCalled();
+      });
+
+      it('잠그고 다시 읽은 연결에 매출이 있으면 옮기지 않고 409 TOSS_MERCHANT_HAS_SALES', async () => {
+        locked = { storeId: 5, firstSaleAt: new Date('2026-12-29T01:00:00Z') };
+        expect(
+          await body(
+            service.tossLogin({ ...TOSS, storeCode: 'ST000124' }, null),
+          ),
+        ).toMatchObject({ statusCode: 409, code: 'TOSS_MERCHANT_HAS_SALES' });
+        expect(toss.updateMany).not.toHaveBeenCalled();
+        expect(full.posSession.updateMany).not.toHaveBeenCalled();
+        expect(sessions.issue).not.toHaveBeenCalled();
+      });
+    });
+
+    it('확인하는 사이 다른 점포에 먼저 연결됐으면 접속을 만들지 않고 409', async () => {
+      locked = { storeId: 99, firstSaleAt: null };
+      expect(await body(service.tossLogin(TOSS, null))).toMatchObject({
+        statusCode: 409,
+        code: 'TOSS_MERCHANT_LINKED',
+      });
+      expect(sessions.issue).not.toHaveBeenCalled();
+    });
+
+    it('비밀번호가 틀리면 점포 · 연결을 보기 전에 401', async () => {
+      adminAuth.verifyCredentials.mockResolvedValue({ kind: 'invalid' });
+      expect(await body(service.tossLogin(TOSS, null))).toMatchObject({
+        statusCode: 401,
+        code: 'INVALID_CREDENTIALS',
+      });
+      expect(toss.findUnique).not.toHaveBeenCalled();
     });
   });
 });

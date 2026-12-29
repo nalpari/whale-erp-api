@@ -7,11 +7,22 @@ import { sessionExpired } from '../pos-error';
 
 const HOUR = 60 * 60 * 1000;
 
-/** 재발급 토큰 수명 — 마지막 사용부터. 점포번호 계정 30일, 웨일ERP 계정 1시간. */
-const LIFETIME_MS: Record<PosAccountKind, number> = {
-  STORE: 30 * 24 * HOUR,
-  ERP: HOUR,
+/** 재발급 토큰 수명을 정하는 접속의 값 */
+type Lifetime = {
+  accountKind: PosAccountKind;
+  /** 토스 POS 플러그인 접속이면 그 가맹점 */
+  tossMerchantId: string | null;
 };
+
+/**
+ * 재발급 토큰 수명 — 마지막 사용부터. 점포번호 계정 30일, 웨일ERP 계정 1시간. 토스 POS 플러그인의 웨일ERP 접속은
+ * 가맹점이 점포에 연결돼 있어 30일이다(2026-12-29 사용자). 계정이 바뀌면 바로 끊기는 것은 같다.
+ */
+function lifetimeMs({ accountKind, tossMerchantId }: Lifetime): number {
+  return accountKind === 'STORE' || tossMerchantId !== null
+    ? 30 * 24 * HOUR
+    : HOUR;
+}
 
 /**
  * 매장 프로그램 접속(pos_sessions). 갱신 토큰은 관리자 웹과 같이 `<세션 id>.<무작위>` 이고, DB 에는 무작위 부분의
@@ -28,11 +39,12 @@ export class PosSessionService {
       deviceUid: string;
       accountKind: PosAccountKind;
       adminAccountId: number | null;
+      tossMerchantId: string | null;
     },
   ): Promise<{ sessionId: number; refreshToken: string; expiresAt: Date }> {
     const now = new Date();
     const secret = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(now.getTime() + LIFETIME_MS[input.accountKind]);
+    const expiresAt = new Date(now.getTime() + lifetimeMs(input));
     const { posSessionId } = await client.posSession.create({
       data: {
         ...input,
@@ -74,12 +86,9 @@ export class PosSessionService {
   }
 
   /** 만료를 지금부터 다시 센다. 읽은 뒤 종료 · 만료됐을 수 있어 살아 있는 조건을 다시 건다. */
-  async extend(
-    posSessionId: number,
-    accountKind: PosAccountKind,
-  ): Promise<Date> {
+  async extend(posSessionId: number, lifetime: Lifetime): Promise<Date> {
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + LIFETIME_MS[accountKind]);
+    const expiresAt = new Date(now.getTime() + lifetimeMs(lifetime));
     const { count } = await this.prisma.posSession.updateMany({
       where: { posSessionId, revokedAt: null, expiresAt: { gt: now } },
       data: { lastUsedAt: now, expiresAt },

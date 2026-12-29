@@ -1,3 +1,4 @@
+import { OmitType } from '@nestjs/swagger';
 import {
   IsNotEmpty,
   IsOptional,
@@ -40,4 +41,36 @@ export class PosErpLoginDto {
   @Matches(/^.{0,64}$/su)
   @Matches(NO_NUL)
   deviceName?: string | null;
+}
+
+/**
+ * 토스 POS 플러그인 로그인 — 웨일ERP 아이디 · 비밀번호와, 플러그인이 토스 SDK(`merchant.getMerchant()`)에서 읽은 가맹점 값.
+ * 점포코드는 처음 연결할 때 같은 번호 관리 점포가 여럿이면 선택한 점포, 연결된 가맹점이면 바꿀 점포(첫 매출 전 · 같은 BP ·
+ * 같은 사업자등록번호)다.
+ */
+export class PosTossLoginDto extends OmitType(PosErpLoginDto, [
+  'storeCode',
+] as const) {
+  /** 점포코드(ST000001) — 비면 연결된 점포, 처음이면 토스 사업자등록번호로 점포를 찾는다 */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  @Matches(NO_NUL)
+  storeCode?: string;
+
+  /** 토스 가맹점 ID — SDK `merchant.getMerchant().id`(숫자)를 글자로 */
+  @Matches(/^[0-9]{1,20}$/)
+  tossMerchantId: string;
+
+  /** 토스 가맹점의 사업자등록번호 — 숫자 10자리, 하이픈은 있어도 된다 */
+  @Matches(/^[0-9]{3}-?[0-9]{2}-?[0-9]{5}$/)
+  tossBusinessNumber: string;
+
+  /** 토스 가맹점 상호명 */
+  @IsOptional()
+  @IsString()
+  @Matches(/^.{0,100}$/su)
+  @Matches(NO_NUL)
+  tossMerchantName?: string;
 }

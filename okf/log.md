@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-29
+* **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 접속은 마지막 사용 + 30일(`pos_sessions.toss_merchant_id`). 첫 매출 전에는 다른 점포코드로 로그인해 점포를 변경할 수 있고(옛 접속은 `TOSS_MERCHANT_RELINKED` 로 종료), 매출 보고 `POST /pickup/pos/toss-sales` 가 `first_sale_at` 을 기록하면 409 `TOSS_MERCHANT_HAS_SALES`. 로그인 · 재발급 응답 `tossMerchant.hasSales` 로 플러그인 화면도 점포 변경을 표시하지 않는다. 점포 변경은 연결 때 저장한 사업자등록번호 · 같은 BP 점포로만 되고(PR 전 리뷰 — 남의 가맹점을 가져가는 경로), 로그인은 연결 행을 `FOR UPDATE` 로 읽으며 재발급은 연결 점포와 다른 접속을 끝낸다. 같은 마이그레이션에 넣음(아직 공용 DB 에 적용 전). openapi 갱신.
+* **Update**: [POS authentication](/api/pos-auth.md) — 토스 POS 플러그인: `POST /pickup/pos/auth/toss-login`(웨일ERP 계정 + 토스 가맹점 값, 가맹점을 점포와 연결 — 이미 연결된 점포 → 점포코드 → 같은 사업자등록번호 관리 점포, 새 연결은 번호가 같아야 한다), `GET /pickup/pos/menus` · `/{productId}`(토큰 점포의 POS 판매 채널 메뉴). 새 코드 `STORE_NOT_FOUND` · `MENU_NOT_FOUND` · `TOSS_MERCHANT_LINKED` · `BUSINESS_NUMBER_MISMATCH` · `STORE_SELECTION_REQUIRED`. 픽업 카탈로그가 판매 채널을 인자로 받는다(기본 픽업오더). `20261229002915_team3_pos_toss_merchants`, [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 87. openapi 갱신.
+
 ## 2026-12-24
 * **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 주문 이벤트 SSE `GET /pickup/pos/order-events/stream`(서버마다 1초마다 최근 10초 이벤트를 읽어 보냄, 15초 `: ping` 때 접속 재확인, 토큰 `exp` 에 끊음)과 수신 확인 `POST /pickup/pos/order-events/{eventId}/acknowledgements`. 30일 지난 이벤트 · 매장 요청 결과를 지우는 크론 `pickup-store-order-purge`, 색인 `20261224174348_team3_pickup_order_events_created_at`. openapi 갱신.
 * **Update**: [POS acceptance and heartbeats](/api/pos-acceptance.md) · [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 켜기 · 끄기가 자동으로 꺼진 이유를 비우고 켜기는 미접수 횟수를 0 으로 한다. 연결 신호 응답에 `autoOffReason` 추가.

@@ -17,6 +17,12 @@ import {
 /** 공통코드 SERVICE — 부가서비스별 가격 · 판매 상태에서 픽업오더의 값을 고른다. */
 const SERVICE_CODE = 'PICK_UP_ORDER';
 
+/**
+ * 메뉴를 읽는 판매 채널(공통코드 SERVICE) — 채널마다 가격(price_list_item_service_prices)과 판매 여부
+ * (store_product_service_settings) 줄이 따로다. 픽업오더 앱은 PICK_UP_ORDER, 토스 POS 플러그인은 POS 를 읽는다.
+ */
+export type CatalogChannel = 'PICK_UP_ORDER' | 'POS';
+
 export type CatalogOption = {
   productOptionId: number;
   name: string;
@@ -139,6 +145,19 @@ export class StoreCatalogService {
     return store && (await this.isSubscribed(storeId))
       ? toCatalogStore(store)
       : null;
+  }
+
+  /**
+   * 토스 POS 플러그인이 메뉴를 받을 점포 — 지워지지 않았고 폐점이 아니다. 픽업 앱 노출(운영 중 · 구독)은 보지 않는다:
+   * 미운영 점포도 매장에서 POS 를 쓴다. 관리 권한은 로그인 · 재발급이 본다.
+   */
+  async findPosStore(
+    storeId: number,
+  ): Promise<Pick<CatalogStore, 'storeId' | 'bpCodeId'> | null> {
+    return this.prisma.store.findFirst({
+      where: { storeId, isDeleted: false, storeStatusCode: { not: 'CLOSED' } },
+      select: { storeId: true, bpCodeId: true },
+    });
   }
 
   /**
@@ -486,6 +505,7 @@ export class StoreCatalogService {
   async findMenus(
     store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
     now: Date,
+    channel: CatalogChannel = SERVICE_CODE,
   ): Promise<CatalogMenus> {
     const today = kstToday(now);
     const schedule = await findSchedule(this.prisma, store.storeId, today);
@@ -523,6 +543,7 @@ export class StoreCatalogService {
         ...uncategorizedIds,
       ],
       today,
+      channel,
     );
     return {
       sections: buildMenuSections(
@@ -544,10 +565,17 @@ export class StoreCatalogService {
     store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
     productId: number,
     now: Date,
+    channel: CatalogChannel = SERVICE_CODE,
   ): Promise<CatalogMenu | null> {
     const today = kstToday(now);
     const schedule = await findSchedule(this.prisma, store.storeId, today);
-    const menus = await this.menusOf(store, schedule, [productId], today);
+    const menus = await this.menusOf(
+      store,
+      schedule,
+      [productId],
+      today,
+      channel,
+    );
     return menus.get(productId) ?? null;
   }
 
@@ -608,8 +636,15 @@ export class StoreCatalogService {
     schedule: Schedule,
     productIds: number[],
     today: Date,
+    channel: CatalogChannel,
   ): Promise<Map<number, CatalogMenu>> {
-    const products = await this.productsOf(store, schedule, productIds, today);
+    const products = await this.productsOf(
+      store,
+      schedule,
+      productIds,
+      today,
+      channel,
+    );
     const visible = [...products.values()].filter((p) => p.isVisible);
     const extraOf = await this.menuExtrasOf(visible.map((p) => p.productId));
     return new Map(
@@ -649,6 +684,7 @@ export class StoreCatalogService {
     schedule: Schedule,
     productIds: number[],
     today: Date,
+    channel: CatalogChannel = SERVICE_CODE,
   ): Promise<Map<number, CatalogProduct>> {
     const { storeId, bpCodeId } = store;
     const list = schedule?.productList;
@@ -662,6 +698,7 @@ export class StoreCatalogService {
           (id) => id !== null,
         ),
         category: usedCategoryWhere(store, list),
+        channel,
       }),
     });
     const mapping = list?.storeProductLists[0];
@@ -806,7 +843,10 @@ function productInclude(w: {
   category: Prisma.CategoryWhereInput;
   /** 기본값(품절 아님 · 판매)과 다른 설정 줄만 — 같은 줄은 결과를 바꾸지 않는다(묶음 읽기) */
   changedSettingsOnly?: boolean;
+  /** 가격 · 판매 여부를 읽을 판매 채널. 비면 픽업오더 */
+  channel?: CatalogChannel;
 }) {
+  const serviceCode = w.channel ?? SERVICE_CODE;
   return {
     productStoreMappings: { where: { storeId: { in: w.storeIds } } },
     productListItems: { where: { productListId: { in: w.productListIds } } },
@@ -814,7 +854,7 @@ function productInclude(w: {
     priceListItems: {
       where: { priceListId: { in: w.priceListIds } },
       include: {
-        priceListItemServicePrices: { where: { serviceCode: SERVICE_CODE } },
+        priceListItemServicePrices: { where: { serviceCode } },
       },
     },
     storeProductSettings: {
@@ -825,14 +865,14 @@ function productInclude(w: {
             { isSoldOut: true },
             {
               storeProductServiceSettings: {
-                some: { serviceCode: SERVICE_CODE, isOnSale: false },
+                some: { serviceCode, isOnSale: false },
               },
             },
           ],
         }),
       },
       include: {
-        storeProductServiceSettings: { where: { serviceCode: SERVICE_CODE } },
+        storeProductServiceSettings: { where: { serviceCode } },
       },
     },
     // 연결 상품별 묶음은 픽업오더에서 쓰지 않는다 (MNU-06)

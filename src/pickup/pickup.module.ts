@@ -50,6 +50,7 @@ import { StoreOrderEventsService } from './store-orders/store-order-events.servi
 import { StoreOrderPurgeScheduler } from './store-orders/store-order-purge';
 import { StoreOrdersController } from './store-orders/store-orders.controller';
 import { StoreOrdersService } from './store-orders/store-orders.service';
+import { PosMenusController } from './stores/pos-menus.controller';
 import { StoresController } from './stores/stores.controller';
 import { StoresService } from './stores/stores.service';
 
@@ -64,6 +65,7 @@ import { StoresService } from './stores/stores.service';
   ],
   controllers: [
     StoresController,
+    PosMenusController,
     FavoritesController,
     AddressesController,
     CartsController,

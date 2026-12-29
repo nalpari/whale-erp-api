@@ -42,24 +42,31 @@ describe('PosSessionService', () => {
   });
 
   it.each([
-    ['ERP', HOUR],
-    ['STORE', 30 * 24 * HOUR],
+    ['ERP', null, HOUR],
+    ['ERP', '12345', 30 * 24 * HOUR],
+    ['STORE', null, 30 * 24 * HOUR],
   ] as const)(
-    '%s 세션은 마지막 사용부터 정해진 시간 뒤에 끝난다',
-    async (accountKind, lifetime) => {
+    '%s 세션(토스 가맹점 %s)은 마지막 사용부터 정해진 시간 뒤에 끝난다',
+    async (accountKind, tossMerchantId, lifetime) => {
       const before = Date.now();
       const issued = await service.issue(prisma as never, {
         storeId: 5,
         deviceUid: 'uid',
         accountKind,
         adminAccountId: accountKind === 'ERP' ? 3 : null,
+        tossMerchantId,
       });
+      expect(prisma.posSession.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ tossMerchantId }) as unknown,
+        }),
+      );
       expect(issued.expiresAt.getTime() - before).toBeGreaterThanOrEqual(
         lifetime,
       );
       expect(issued.expiresAt.getTime() - before).toBeLessThan(lifetime + 5000);
 
-      const extended = await service.extend(9, accountKind);
+      const extended = await service.extend(9, { accountKind, tossMerchantId });
       expect(extended.getTime() - before).toBeGreaterThanOrEqual(lifetime);
       expect(extended.getTime() - before).toBeLessThan(lifetime + 5000);
     },
@@ -101,7 +108,7 @@ describe('PosSessionService', () => {
   });
 
   it('연장은 종료 · 만료된 접속을 되살리지 않는다', async () => {
-    await service.extend(9, 'ERP');
+    await service.extend(9, { accountKind: 'ERP', tossMerchantId: null });
     expect(prisma.posSession.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -138,8 +145,8 @@ describe('PosSessionService', () => {
 
   it('갱신하는 사이 종료된 세션은 401', async () => {
     prisma.posSession.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.extend(9, 'ERP')).rejects.toThrow(
-      UnauthorizedException,
-    );
+    await expect(
+      service.extend(9, { accountKind: 'ERP', tossMerchantId: null }),
+    ).rejects.toThrow(UnauthorizedException);
   });
 });
