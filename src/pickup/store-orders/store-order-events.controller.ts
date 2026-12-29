@@ -39,7 +39,7 @@ import {
 
 /** 연결을 지키는 값 — e2e 가 줄여 쓴다. */
 export const STORE_ORDER_STREAM_TIMING = {
-  /** 연결 유지 신호(`: ping`) 간격. 접속이 끝났는지도 이때 본다 (S-SYEVNT) */
+  /** 연결 유지 신호(`: ping`) 간격. 접속이 끝났는지도 이때 한 번 더 본다 (S-SYEVNT) */
   pingMs: 15_000,
   /** 보내지 못하고 쌓인 글이 이보다 크면 끊는다 */
   maxBufferedBytes: 1_000_000,
@@ -73,7 +73,7 @@ export class StoreOrderEventsController {
     description: [
       '그 점포에 연결된 모든 PC 가 같은 이벤트를 받는다. 메시지는 `id:` 이벤트 ID, `event: order`, `data:` StoreOrderEventDto JSON 한 줄이다.',
       '인증은 `Authorization: Bearer` 헤더로 연결할 때 한 번 본다 — 브라우저 기본 EventSource 는 헤더를 못 붙여 쓸 수 없다.',
-      '15초마다 `: ping` 을 보낸다. 접속 토큰이 만료되는 시각에 끊고, 로그아웃 · 접속 종료는 다음 ping 때(15초 안) 끊는다.',
+      '15초마다 `: ping` 을 보낸다. 접속 토큰이 만료되는 시각에 끊고, 로그아웃 · 접속 종료는 1초 안에 끊는다.',
       '놓친 이벤트는 다시 보내지 않는다(`Last-Event-ID` 를 읽지 않는다) — 다시 연결하면 처리할 주문(`GET /pickup/pos/active-orders`)으로 채운다.',
     ].join('\n\n'),
   })
@@ -143,6 +143,7 @@ export class StoreOrderEventsController {
     // 응답이 닫히면(매장이 끊음 · 네트워크) 정리한다
     res.on('close', () => close());
     unsubscribe = this.events.subscribe(store.storeId, {
+      sid: store.sid,
       send: write,
       close: () => close(true),
     });

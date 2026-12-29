@@ -21,8 +21,14 @@ export const STORE_ORDER_EVENT_TIMING = {
   lookBackMs: 10_000,
 };
 
-/** 연결 하나 — SSE 한 덩어리(`id:` · `event:` · `data:`)를 받고, 서버가 끌 때 닫힌다. */
-type Listener = { send: (chunk: string) => void; close: () => void };
+/**
+ * 연결 하나 — SSE 한 덩어리(`id:` · `event:` · `data:`)를 받고, 서버가 끌 때 · 접속(`sid`)이 끝났을 때 닫힌다.
+ */
+type Listener = {
+  sid: number;
+  send: (chunk: string) => void;
+  close: () => void;
+};
 
 /**
  * 점포별 주문 이벤트 전달 (S-SYEVNT) — 이 서버에 연결된 매장 PC 에 SSE 로 보낸다.
@@ -108,6 +114,8 @@ export class StoreOrderEventsService implements OnModuleDestroy {
     if (this.isPolling || !this.listeners.size) return;
     this.isPolling = true;
     try {
+      await this.closeEndedSessions();
+      if (!this.listeners.size) return;
       const now = Date.now();
       const since = new Date(now - STORE_ORDER_EVENT_TIMING.lookBackMs);
       // 보낸 시각 ≥ 만든 시각이라 되짚는 구간이 지난 것은 다시 읽히지 않는다. 서버 사이 시계 차이만큼 여유를 둔다
@@ -162,6 +170,29 @@ export class StoreOrderEventsService implements OnModuleDestroy {
     } finally {
       this.isPolling = false;
     }
+  }
+
+  /**
+   * 로그아웃 · 접속 종료 · 만료된 접속의 연결을 닫는다 (S-SYEVNT 「바로 끊는다」). 접속 종료는 DB 에 적히므로 어느 서버가 로그아웃을
+   * 받았든 1초 안에 끊긴다. 확인에 실패하면 바깥에서 기록만 하고 다음 차례에 다시 본다 — 컨트롤러의 ping 확인이 그대로 있다.
+   */
+  private async closeEndedSessions(): Promise<void> {
+    const connected = [...this.listeners].flatMap(([storeId, set]) =>
+      [...set].map((listener) => ({ storeId, listener })),
+    );
+    const live = await this.prisma.posSession.findMany({
+      where: {
+        posSessionId: {
+          in: [...new Set(connected.map((c) => c.listener.sid))],
+        },
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { posSessionId: true, storeId: true },
+    });
+    const alive = new Set(live.map((s) => `${s.storeId}:${s.posSessionId}`));
+    for (const { storeId, listener } of connected)
+      if (!alive.has(`${storeId}:${listener.sid}`)) listener.close();
   }
 }
 

@@ -268,15 +268,43 @@ describe('매장 주문 이벤트 SSE (e2e, DB)', () => {
     expect(await until(() => events.connectionCount === 0)).toBe(true);
   });
 
-  it('로그아웃(접속 종료)하면 다음 ping 때 끊는다', async () => {
+  it('로그아웃(접속 종료)하면 ping 을 기다리지 않고 이벤트 조회 차례에 끊는다', async () => {
+    // ping 이 오기 전에 끊기는지 본다 — 연결할 때 타이머가 이 값을 읽는다
+    STORE_ORDER_STREAM_TIMING.pingMs = 60_000;
+    const { token, sessionId } = await login();
+    const other = await login();
+    const stream = await open(token);
+    const kept = await open(other.token);
+    try {
+      expect(await until(() => stream.state.text.includes(': connected'))).toBe(
+        true,
+      );
+      await app
+        .get(PosSessionService, { strict: false })
+        .revoke(sessionId, 'LOGOUT');
+      expect(await until(() => stream.state.ended, 2_000)).toBe(true);
+      // 같은 점포의 다른 접속은 그대로다
+      expect(kept.state.ended).toBe(false);
+    } finally {
+      STORE_ORDER_STREAM_TIMING.pingMs = 300;
+      stream.close();
+      kept.close();
+    }
+  });
+
+  it('로그아웃(접속 종료)하면 ping 때도 끊는다', async () => {
     const { token, sessionId } = await login();
     const stream = await open(token);
+    const events = app.get(StoreOrderEventsService, { strict: false });
+    // 이벤트 조회 차례를 막아 ping 확인만 남긴다
+    const poll = jest.spyOn(events, 'poll').mockResolvedValue();
     try {
       await app
         .get(PosSessionService, { strict: false })
         .revoke(sessionId, 'LOGOUT');
       expect(await until(() => stream.state.ended)).toBe(true);
     } finally {
+      poll.mockRestore();
       stream.close();
     }
   });

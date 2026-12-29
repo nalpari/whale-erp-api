@@ -26621,7 +26621,7 @@
     },
     "/pickup/pos/order-events/stream": {
       "get": {
-        "description": "그 점포에 연결된 모든 PC 가 같은 이벤트를 받는다. 메시지는 `id:` 이벤트 ID, `event: order`, `data:` StoreOrderEventDto JSON 한 줄이다.\n\n인증은 `Authorization: Bearer` 헤더로 연결할 때 한 번 본다 — 브라우저 기본 EventSource 는 헤더를 못 붙여 쓸 수 없다.\n\n15초마다 `: ping` 을 보낸다. 접속 토큰이 만료되는 시각에 끊고, 로그아웃 · 접속 종료는 다음 ping 때(15초 안) 끊는다.\n\n놓친 이벤트는 다시 보내지 않는다(`Last-Event-ID` 를 읽지 않는다) — 다시 연결하면 처리할 주문(`GET /pickup/pos/active-orders`)으로 채운다.",
+        "description": "그 점포에 연결된 모든 PC 가 같은 이벤트를 받는다. 메시지는 `id:` 이벤트 ID, `event: order`, `data:` StoreOrderEventDto JSON 한 줄이다.\n\n인증은 `Authorization: Bearer` 헤더로 연결할 때 한 번 본다 — 브라우저 기본 EventSource 는 헤더를 못 붙여 쓸 수 없다.\n\n15초마다 `: ping` 을 보낸다. 접속 토큰이 만료되는 시각에 끊고, 로그아웃 · 접속 종료는 1초 안에 끊는다.\n\n놓친 이벤트는 다시 보내지 않는다(`Last-Event-ID` 를 읽지 않는다) — 다시 연결하면 처리할 주문(`GET /pickup/pos/active-orders`)으로 채운다.",
         "operationId": "StoreOrderEventsController_stream",
         "parameters": [],
         "responses": {
