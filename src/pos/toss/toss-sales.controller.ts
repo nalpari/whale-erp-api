@@ -11,20 +11,15 @@ import {
   ApiNoContentResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import {
-  AllowTossSession,
-  CurrentStore,
-  UserTypes,
-} from '../../auth/auth.decorators';
-import type { StoreUser } from '../../auth/auth.types';
+import { CurrentStore, UserTypes } from '../../auth/auth.decorators';
+import type { PosUser } from '../../auth/auth.types';
 import { PosErrorResponseDto } from '../auth/dto/pos-error.response.dto';
 import { PosExceptionFilter } from '../pos-error';
 import { PosTossSalesService } from './toss-sales.service';
 
 /** 토스 POS 플러그인의 매출 보고. 점포 · 가맹점은 토큰의 접속에서 정한다. */
 @ApiBearerAuth()
-@UserTypes('store')
-@AllowTossSession()
+@UserTypes('toss')
 @ApiUnauthorizedResponse({
   description: '접근 토큰이 없거나 끝난 접속 — `code` 가 없다',
   type: PosErrorResponseDto,
@@ -46,7 +41,7 @@ export class PosTossSalesController {
   })
   @Post()
   @HttpCode(HttpStatus.NO_CONTENT)
-  record(@CurrentStore() store: StoreUser): Promise<void> {
+  record(@CurrentStore() store: PosUser): Promise<void> {
     return this.sales.record({ sessionId: store.sid, storeId: store.storeId });
   }
 }

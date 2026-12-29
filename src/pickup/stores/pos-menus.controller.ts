@@ -6,12 +6,8 @@ import {
   ApiOperation,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import {
-  AllowTossSession,
-  CurrentStore,
-  UserTypes,
-} from '../../auth/auth.decorators';
-import type { StoreUser } from '../../auth/auth.types';
+import { CurrentStore, UserTypes } from '../../auth/auth.decorators';
+import type { PosUser } from '../../auth/auth.types';
 import { parseRouteId } from '../../common/route-id';
 import { PosErrorResponseDto } from '../../pos/auth/dto/pos-error.response.dto';
 import { posError, PosExceptionFilter } from '../../pos/pos-error';
@@ -24,8 +20,7 @@ import { MENU_NOT_FOUND, StoresService } from './stores.service';
  * 가격 · 판매 여부 · 품절로 준다. 모양은 픽업 메뉴 목록 · 상세(픽업 API 5 · 7)와 같다.
  */
 @ApiBearerAuth()
-@UserTypes('store')
-@AllowTossSession()
+@UserTypes('store', 'toss')
 @ApiUnauthorizedResponse({
   description: '접근 토큰이 없거나 끝난 접속 — `code` 가 없다',
   type: PosErrorResponseDto,
@@ -45,7 +40,7 @@ export class PosMenusController {
     type: PosErrorResponseDto,
   })
   @Get()
-  list(@CurrentStore() store: StoreUser): Promise<PickupStoreMenusResponseDto> {
+  list(@CurrentStore() store: PosUser): Promise<PickupStoreMenusResponseDto> {
     return this.stores.posMenus(store.storeId);
   }
 
@@ -57,7 +52,7 @@ export class PosMenusController {
   })
   @Get(':productId')
   detail(
-    @CurrentStore() store: StoreUser,
+    @CurrentStore() store: PosUser,
     @Param('productId') productId: string,
   ): Promise<PosMenuDetailResponseDto> {
     const id = parseRouteId(productId);

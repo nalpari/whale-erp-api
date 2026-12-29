@@ -410,7 +410,6 @@ describe('PosAuthService', () => {
       sid: 9,
       accountKind: 'ERP' as const,
       adminAccountId: 7,
-      tossMerchantId: null,
     };
     const pc = {
       storeId: 5,
@@ -1010,6 +1009,13 @@ describe('PosAuthService', () => {
         code: 'TOSS_MERCHANT_LINKED',
       });
       expect(sessions.issue).not.toHaveBeenCalled();
+    });
+
+    it('접근 토큰 종류는 toss 다 — 매장 프로그램 경로를 열지 않게', async () => {
+      await service.tossLogin(TOSS, null);
+      expect(jwt.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'toss', sub: 5 }),
+      );
     });
 
     it('매장 PC 로 등록하지 않는다 — 로그아웃이 점포의 주문받기를 끄지 않게', async () => {

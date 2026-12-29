@@ -17,13 +17,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
-import {
-  AllowTossSession,
-  CurrentStore,
-  Public,
-  UserTypes,
-} from '../../auth/auth.decorators';
-import type { StoreUser } from '../../auth/auth.types';
+import { CurrentStore, Public, UserTypes } from '../../auth/auth.decorators';
+import type { PosUser } from '../../auth/auth.types';
 import { REFRESH_IP_LIMIT } from '../../auth/throttle';
 import { PosExceptionFilter } from '../pos-error';
 import {
@@ -139,8 +134,7 @@ export class PosAuthController {
 
   /** 이 접속을 끝낸다. 접근 토큰이 바로 401 이 된다. */
   @ApiBearerAuth()
-  @UserTypes('store')
-  @AllowTossSession()
+  @UserTypes('store', 'toss')
   @ApiUnauthorizedResponse({
     description: '접근 토큰이 없거나 끝난 접속 — `code` 가 없다',
     type: PosErrorResponseDto,
@@ -151,7 +145,7 @@ export class PosAuthController {
   })
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  logout(@CurrentStore() store: StoreUser): Promise<void> {
+  logout(@CurrentStore() store: PosUser): Promise<void> {
     return this.auth.logout(store);
   }
 }

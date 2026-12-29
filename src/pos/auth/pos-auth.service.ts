@@ -14,7 +14,7 @@ import {
   LOCKED_MESSAGE,
 } from '../../auth/admin-auth.service';
 import { AdminScopeService } from '../../admin-scope/admin-scope.service';
-import { JwtPayload, type StoreUser } from '../../auth/auth.types';
+import { JwtPayload, type PosUser } from '../../auth/auth.types';
 import { errorKind } from '../../common/error-kind';
 import { PrismaService } from '../../prisma/prisma.service';
 import { retryOnDeadlock } from '../../store-closings/store-closings.service';
@@ -554,7 +554,10 @@ export class PosAuthService {
    * 로그아웃 — 이 접속을 끝내고, 같은 트랜잭션에서 이 PC 의 종료를 기록한다. 그 트랜잭션이 실패해도 접속은 끝낸다 —
    * 이때 PC 는 닫히지 않고 신호가 끊긴 것과 같아진다.
    */
-  async logout({ storeId, sid }: StoreUser): Promise<void> {
+  async logout({
+    storeId,
+    sid,
+  }: Pick<PosUser, 'storeId' | 'sid'>): Promise<void> {
     try {
       await this.prisma.$transaction(async (tx) => {
         const setting = await lockStoreSetting(tx, storeId);
@@ -588,7 +591,8 @@ export class PosAuthService {
     const exp = Math.floor(Date.now() / 1000) + ACCESS_TTL_SECONDS;
     const claims: JwtPayload & { jti: string; exp: number } = {
       sub: store.storeId,
-      type: 'store',
+      // 토스 POS 플러그인 접속은 종류가 따로다 — `@UserTypes` 에 toss 가 있는 경로(메뉴 · 매출 보고 · 로그아웃)만 연다.
+      type: tossMerchant ? 'toss' : 'store',
       typ: 'access',
       sid: sessionId,
       kind: accountKind,

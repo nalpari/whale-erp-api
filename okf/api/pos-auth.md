@@ -1,15 +1,15 @@
 ---
 type: API
 title: POS authentication (매장 프로그램 로그인)
-description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
+description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store · toss 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:25:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:42:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
     title: erp-login · toss-login · refresh · logout
-    last_modified: 2026-12-29T04:25:00Z
+    last_modified: 2026-12-29T04:42:00Z
   - id: pos-auth-controller
     resource: ../../src/pos/auth/pos-auth.controller.ts
     title: /pickup/pos/auth/* 경로 · 요청 한도 · 오류 문서
@@ -61,7 +61,7 @@ sources:
   - id: guard
     resource: ../../src/auth/jwt-auth.guard.ts
     title: store 토큰 분기
-    last_modified: 2026-12-29T04:25:00Z
+    last_modified: 2026-12-29T04:42:00Z
   - id: migration
     resource: ../../prisma/migrations/20261223161555_team3_pos_sessions/migration.sql
     title: pos_sessions · pos_devices · pos_login_attempts
@@ -79,10 +79,10 @@ sources:
 | `POST /pickup/pos/auth/erp-login` | yes | `{ loginId, password, storeCode, deviceUid, deviceName? }`(`deviceName` 은 `null` 가능) → 200 접속 |
 | `POST /pickup/pos/auth/toss-login` | yes | 토스 POS 플러그인 — `{ loginId, password, deviceUid, deviceName?, storeCode?, tossMerchantId, tossBusinessNumber, tossMerchantName? }` → 200 접속(erp-login 과 같은 모양). 아래 「토스 POS 플러그인」 |
 | `POST /pickup/pos/auth/refresh` | yes | `{ refreshToken }` → 새 접근 토큰. `refreshToken` 은 `null`(회전 없음) |
-| `POST /pickup/pos/auth/logout` | `@UserTypes('store')` | 204, 이 접속만 종료 |
-| `GET /pickup/pos/menus` · `GET /pickup/pos/menus/{productId}` | `@UserTypes('store')` | 토큰 점포의 POS 판매 채널 메뉴 목록 · 상세. 아래 「토스 POS 플러그인」 |
+| `POST /pickup/pos/auth/logout` | `@UserTypes('store', 'toss')` | 204, 이 접속만 종료 |
+| `GET /pickup/pos/menus` · `GET /pickup/pos/menus/{productId}` | `@UserTypes('store', 'toss')` | 토큰 점포의 POS 판매 채널 메뉴 목록 · 상세. 아래 「토스 POS 플러그인」 |
 | `DELETE /pickup/pos/toss-merchants/{tossMerchantId}` | `@UserTypes('admin')`, 플랫폼 관리자(PM · PA)만 | 204. 토스 가맹점 연결 해제 — 아래 「토스 POS 플러그인」 |
-| `POST /pickup/pos/toss-sales` | `@UserTypes('store')` | 204. 토스 플러그인 접속의 가맹점에 첫 매출 시각을 기록한다(여러 번 보내도 된다). 다른 접속은 403 `TOSS_SESSION_REQUIRED` |
+| `POST /pickup/pos/toss-sales` | `@UserTypes('toss')` | 204. 토스 플러그인 접속의 가맹점에 첫 매출 시각을 기록한다(여러 번 보내도 된다). store 토큰은 가드의 403(`code` 없음) |
 
 운영에서는 `/pickup` 전체와 같이 `PICKUP_API_ENABLED=true` 일 때만 열린다.
 
@@ -118,10 +118,11 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 
 # Tokens
 
-- 접근 토큰 15분. `type: 'store'`, `sub` = storeId, `sid` = pos_session_id. **`POS_JWT_SECRET` 으로 서명한다.**
-  가드는 두 키로 확인한 뒤 토큰 종류와 키가 어긋나면 401 이다. store 토큰은 `@UserTypes` 에 `store` 가 있는 경로만 열고,
-  `@UserTypes` 가 없는 경로도 403 이다. 토스 POS 플러그인 접속(`toss_merchant_id` 있음)은 그 가운데 `@AllowTossSession()` 을 붙인
-  경로 — 메뉴 · 매출 보고 · 로그아웃 — 만 열고 나머지(픽업 주문 · 주문 이벤트 · 주문 설정 · 주문받기 · 연결 신호 · PC 종료)는 403 이다.
+- 접근 토큰 15분. `type` 은 매장 프로그램이 `store`, 토스 POS 플러그인(`toss_merchant_id` 있는 접속)이 `toss` 다. `sub` = storeId,
+  `sid` = pos_session_id. **둘 다 `POS_JWT_SECRET` 으로 서명한다.** 가드는 두 키로 확인한 뒤 토큰 종류와 키가 어긋나면 401 이고,
+  토큰 종류가 접속의 것(가맹점 있음 → `toss`)과 다르면 401 이다. 직원 앱 · 픽업 고객 토큰처럼 각 종류는 `@UserTypes` 에 그 종류가
+  있는 경로만 열고, `@UserTypes` 가 없는 경로도 403 이다. `toss` 는 메뉴 · 매출 보고 · 로그아웃만 연다 — 픽업 주문 · 주문 이벤트 ·
+  주문 설정 · 주문받기 · 연결 신호 · PC 종료는 `store` 만이라 403 이다.
 - 재발급 토큰 `<sessionId>.<무작위>`, DB 에는 무작위 부분의 sha256. 웨일ERP 계정은 마지막 사용 + 1시간,
   토스 POS 플러그인 접속(`toss_merchant_id` 있음)과 점포번호 계정은 30일이다. 가드는 요청마다 접속을 확인해 로그아웃하면 접근 토큰이 바로 401 이다.
 - 재발급은 점포와 계정 · 관리 점포를 다시 확인하고 어긋나면 접속을 끝내며 `revoke_reason` 에 사유를 기록한다 —
@@ -189,10 +190,10 @@ PC 행을 참조하지 않는다.
 가 있는 접속이 그렇다. 비밀번호 변경 · 탈퇴 · 계정 미사용 · 관리 점포 제외 · 폐점에서 끊기는 것은 다른 ERP 접속과 같다(아래 「관리자 계정이 바뀔 때」 —
 미사용 · 삭제는 다음 재발급에서 끊겨 접근 토큰이 최대 15분 통과한다). 플러그인은
 10분마다 재발급하고, 재발급 토큰은 토스 SDK `secureStore` 에 저장한다.
-**30일 접속은 메뉴 · 매출 보고 · 로그아웃만 쓴다**(PR #409 리뷰). 가드가 `toss_merchant_id` 가 있는 store 접속을
-`@AllowTossSession()` 경로에만 통과시킨다. 매장 프로그램과 같은 store 토큰이라, 막지 않으면 유출된 플러그인 토큰이 30일 동안 그
-점포의 픽업 주문을 수락 · 거절하고 고객 주문 정보를 받는다 — ERP 접속 1시간이 막던 노출이다. 새 store 경로는 기본으로 토스 접속에
-닫혀 있고, 플러그인이 쓸 경로에만 붙인다.
+**30일 접속은 토큰 종류가 따로다(`toss`)** (PR #409 리뷰, 2026-12-29 사용자 — 3팀의 직원 앱 · 픽업 토큰과 같은 방식). 로그인 ·
+재발급이 `type: 'toss'` 로 서명하고, 경로는 `@UserTypes` 로만 연다. 매장 프로그램과 같은 `store` 토큰이면 유출된 플러그인 토큰이 30일
+동안 그 점포의 픽업 주문을 수락 · 거절하고 고객 주문 정보를 받는다 — ERP 접속 1시간이 막던 노출이다. 새 POS 경로는 `toss` 를 적지
+않는 한 플러그인에 닫혀 있다.
 
 **메뉴** — `GET /pickup/pos/menus` · `/{productId}` 는 픽업 메뉴 목록 · 상세(픽업 API 5 · 7)와 같은 모양이고 상세에 `isOpen` 이
 없다. 점포는 토큰의 점포이고 삭제됐거나 폐점이면 404 `STORE_NOT_FOUND`. 픽업 앱 노출 조건(운영 중 · 구독)은 보지 않는다 —
