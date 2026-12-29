@@ -296,6 +296,25 @@ describe('매장 주문 이벤트 SSE (e2e, DB)', () => {
     }
   });
 
+  it('접속 확인이 실패해도 그 차례의 이벤트는 보낸다', async () => {
+    const { token } = await login();
+    const stream = await open(token);
+    const findMany = jest
+      .spyOn(prisma.posSession, 'findMany')
+      .mockRejectedValue(new Error('접속 확인 실패'));
+    try {
+      const { eventUid } = await newOrderEvent();
+      expect(await until(() => stream.state.text.includes(eventUid))).toBe(
+        true,
+      );
+      expect(findMany).toHaveBeenCalled();
+      expect(stream.state.ended).toBe(false);
+    } finally {
+      findMany.mockRestore();
+      stream.close();
+    }
+  });
+
   it('로그아웃(접속 종료)하면 ping 때도 끊는다', async () => {
     const { token, sessionId } = await login();
     const stream = await open(token);

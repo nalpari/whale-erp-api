@@ -115,7 +115,10 @@ export class StoreOrderEventsService implements OnModuleDestroy {
     if (this.isPolling || !this.listeners.size) return;
     this.isPolling = true;
     try {
-      await this.closeEndedSessions();
+      // 접속 확인이 실패해도 이벤트는 보낸다 — 끊기는 ping 확인(실패하면 끊음)이 맡는다
+      await this.closeEndedSessions().catch((error: unknown) =>
+        this.logger.warn(`접속 확인 실패: ${String(error)}`),
+      );
       if (!this.listeners.size) return;
       const now = Date.now();
       const since = new Date(now - STORE_ORDER_EVENT_TIMING.lookBackMs);
@@ -175,7 +178,7 @@ export class StoreOrderEventsService implements OnModuleDestroy {
 
   /**
    * 로그아웃 · 접속 종료 · 만료된 접속의 연결을 닫는다 (S-SYEVNT 「바로 끊는다」). 접속 종료는 DB 에 적히므로 어느 서버가 로그아웃을
-   * 받았든 1초 안에 끊긴다. 확인에 실패하면 바깥에서 기록만 하고 다음 차례에 다시 본다 — 컨트롤러의 ping 확인이 그대로 있다.
+   * 받았든 1초 안에 끊긴다. 확인에 실패하면 부르는 쪽이 기록만 하고 다음 차례에 다시 본다 — 컨트롤러의 ping 확인이 그대로 있다.
    */
   private async closeEndedSessions(): Promise<void> {
     const connected = [...this.listeners].flatMap(([storeId, set]) =>
