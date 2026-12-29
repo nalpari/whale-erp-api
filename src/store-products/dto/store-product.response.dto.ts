@@ -213,6 +213,7 @@ export class ScheduleProductServicePriceDto {
   priceAmount: number;
 }
 
+/** 노출 여부(visibility)는 일정 기간이 아니라 지금 기준이다 */
 export class ScheduleProductRowDto extends PickType(StoreProductRowDto, [
   'productId',
   'productCode',
@@ -224,7 +225,7 @@ export class ScheduleProductRowDto extends PickType(StoreProductRowDto, [
   priceAmount: number;
   @ApiProperty({ enum: ['GENERAL', 'STANDARD'] })
   priceSource: 'GENERAL' | 'STANDARD';
-  /** 프로모션 가격 리스트의 기본 가격 — 없으면 null, 0 은 무료 */
+  /** 프로모션 가격 리스트의 기본 가격, 0 은 무료. null 이어도 채널별 가격(promotionServicePrices)은 있을 수 있다 */
   promotionAmount: number | null;
   /** 프로모션의 채널별 가격이 있는 것만, serviceCodes 순서 */
   promotionServicePrices: ScheduleProductServicePriceDto[];
@@ -249,7 +250,7 @@ export class StoreScheduleProductsResponseDto {
   promotion: ScheduleProductPromotionDto | null;
   /** 판매 채널 — GET /enums/SalesService 값 전부 */
   serviceCodes: string[];
-  /** 상품 코드순 */
+  /** 지금 그 상품 리스트에 있는 상품, 상품 코드순 — 끝난 일정도 같다. 당시 판매한 상품의 기록이 아니다 */
   items: ScheduleProductRowDto[];
 }
 

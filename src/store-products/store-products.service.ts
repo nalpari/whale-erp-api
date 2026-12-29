@@ -575,6 +575,7 @@ export class StoreProductsService {
         storeId,
         list,
         general ? [general.priceListId] : [],
+        false,
       ),
       this.prisma.priceListItem.findMany({
         where: {
@@ -1180,6 +1181,7 @@ export class StoreProductsService {
     storeId: number,
     list: { productListId: number; isStandard: boolean },
     priceListIds: number[],
+    hasOptions = true,
   ) {
     const { productListId, isStandard } = list;
     return this.prisma.product.findMany({
@@ -1187,7 +1189,13 @@ export class StoreProductsService {
         ? { bpCodeId }
         : { bpCodeId, productListItems: { some: { productListId } } },
       orderBy: [{ productCode: 'asc' }, { productId: 'asc' }],
-      include: productRowInclude(bpCodeId, storeId, list, priceListIds),
+      include: productRowInclude(
+        bpCodeId,
+        storeId,
+        list,
+        priceListIds,
+        hasOptions,
+      ),
     });
   }
 

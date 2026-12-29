@@ -27108,13 +27108,13 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 선택할 수 없는 리스트 · 기간 줄끼리 겹침 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 상품 리스트가 삭제된 일정 줄 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄 · 점포 적용을 가맹 역할이 바꿈"
           },
           "404": {
-            "description": "없거나 지운 점포 · 관리 범위 밖 · 본사 점포 · 다른 BP 의 점포"
+            "description": "없거나 삭제된 점포 · 관리 범위 밖 · 본사 점포 · 다른 BP 의 점포 · 없는 일정 줄 · 다른 점포의 일정 줄"
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
@@ -57503,7 +57503,7 @@
           "promotionAmount": {
             "type": "number",
             "nullable": true,
-            "description": "프로모션 가격 리스트의 기본 가격 — 없으면 null, 0 은 무료"
+            "description": "프로모션 가격 리스트의 기본 가격, 0 은 무료. null 이어도 채널별 가격(promotionServicePrices)은 있을 수 있다"
           },
           "promotionServicePrices": {
             "description": "프로모션의 채널별 가격이 있는 것만, serviceCodes 순서",
@@ -57584,7 +57584,7 @@
             }
           },
           "items": {
-            "description": "상품 코드순",
+            "description": "지금 그 상품 리스트에 있는 상품, 상품 코드순 — 끝난 일정도 같다. 당시 판매한 상품의 기록이 아니다",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ScheduleProductRowDto"

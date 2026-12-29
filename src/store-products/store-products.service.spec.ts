@@ -1,4 +1,5 @@
 import type { AdminScopeService } from '../admin-scope/admin-scope.service';
+import { coversWhere } from '../base-info/store-schedule';
 import { dateOnly } from '../common/date-only';
 import type { PrismaService } from '../prisma/prisma.service';
 import * as kstDate from '../staff-members/kst-date';
@@ -586,7 +587,11 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
 
   type ProductQuery = {
     where: unknown;
-    include: { priceListItems: { where: unknown } };
+    include: {
+      priceListItems: { where: unknown };
+      productOptionSets: { where: unknown };
+      storeProductSettings: { where: unknown };
+    };
   };
   const productQuery = () =>
     (prisma.product.findMany.mock.calls as ProductQuery[][])[0][0];
@@ -929,7 +934,24 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
 
     it('프로모션 기간이 일정의 일부여도 프로모션 가격을 내려 준다 — 채널별 가격만 있는 상품도', async () => {
       prisma.product.findMany.mockResolvedValue([
-        product(10, [{ priceListId: 11, basePriceAmount: 2500 }]),
+        {
+          ...product(10, [{ priceListId: 11, basePriceAmount: 2500 }]),
+          categoryProducts: [
+            {
+              category: {
+                name: '커피',
+                isActive: true,
+                categoryList: { isActive: true },
+                storeCategorySettings: [],
+                parentCategory: {
+                  name: '음료',
+                  isActive: true,
+                  storeCategorySettings: [],
+                },
+              },
+            },
+          ],
+        },
         product(11),
         product(12),
       ]);
@@ -976,8 +998,8 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
             productId: 10,
             productCode: 'PD000010',
             name: '상품10',
-            categoryPaths: [],
-            visibility: 'HIDDEN',
+            categoryPaths: ['음료 › 커피'],
+            visibility: 'VISIBLE',
             priceAmount: 2500,
             priceSource: 'GENERAL',
             // 0 은 무료 — 비어 있음(null)과 다르다
@@ -986,6 +1008,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
           },
           expect.objectContaining({
             productId: 11,
+            visibility: 'HIDDEN',
             priceAmount: 3000,
             priceSource: 'STANDARD',
             promotionAmount: null,
@@ -1005,9 +1028,23 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       expect(prisma.priceListItem.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { priceListId: { in: [12] } } }),
       );
-      expect(productQuery().where).toEqual({
+      const { where, include } = productQuery();
+      expect(where).toEqual({
         bpCodeId: 7,
         productListItems: { some: { productListId: 6 } },
+      });
+      // 일정 줄의 일반 가격 리스트로 읽는다
+      expect(include.priceListItems.where).toEqual({
+        priceListId: { in: [11] },
+      });
+      // 응답에 없는 옵션은 읽지 않는다
+      expect(include.productOptionSets.where).toEqual({
+        productOptionSetId: { in: [] },
+      });
+      expect(include.storeProductSettings.where).toEqual({
+        storeId: 3,
+        productListId: 6,
+        productOptionId: null,
       });
     });
 
@@ -1082,6 +1119,16 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
         items: [{ priceAmount: 3000, priceSource: 'STANDARD' }],
       });
       expect(productQuery().where).toEqual({ bpCodeId: 7 });
+      // 줄 번호를 빼면 오늘을 덮는 기본 줄만 찾는다
+      expect(prisma.productListSchedule.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            storeId: 3,
+            listRole: 'DEFAULT',
+            ...coversWhere(kstToday()),
+          },
+        }),
+      );
     });
 
     it('폐점 점포도 조회한다 · 관리 범위 밖은 404', async () => {

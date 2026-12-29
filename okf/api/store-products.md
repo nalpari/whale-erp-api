@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-29T01:11:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-29T02:30:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 일정 줄의 상품 보기 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-29T01:11:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -37,7 +37,7 @@ sources:
   - id: store-product-rows
     resource: ../../src/store-products/store-product-rows.ts
     title: 상품 줄 만들기와 본사 사용 분류 판정(isHqLiveCategory)
-    last_modified: 2026-12-24T07:00:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: store-visibility
     resource: ../../src/base-info/store-visibility.ts
     title: 점포 노출 판정과 숨김 사유(픽업과 함께 씀)
@@ -49,7 +49,7 @@ sources:
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 열과 메뉴 권한
-    last_modified: 2026-12-29T01:11:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: migration
     resource: ../../prisma/migrations/20261228134014_team1_store_products_menu/migration.sql
     title: 메뉴 「점포 상품 관리」와 PM000001 · BM000001 권한
@@ -57,7 +57,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-29T01:11:00Z
+    last_modified: 2026-12-29T02:30:00Z
 ---
 
 # Routes
@@ -129,8 +129,11 @@ The 「상품 보기」 popup (user decision 2026-12-29) looks at a whole row, n
 - `promotionAmount` is the promotion's base price only, and `promotionServicePrices` its per-channel prices. A product with channel
   prices only has `promotionAmount: null`, so **null does not mean "no promotion price"** — read both. 0 is free.
 - Amounts are the price lists' current ones, for ended rows and deleted price lists too, and `visibility` is as of now.
+- The products are the 상품 리스트's current members, also for ended rows — not a record of what was sold then.
+- Options are not read (`productRowInclude` with `hasOptions` false): the response has none, and the standard list covers every product of the BP.
 - Without `productListScheduleId` it is the base row covering today; a store with no such row gets the standard list at standard
   prices with `productListScheduleId: null`, as `base` in `GET :storeId`.
+  `baseHistories` items carry no row id, so an earlier base cannot be opened here — a call without the id shows today's base instead.
 
 # Saving 점포 적용
 
