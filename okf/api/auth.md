@@ -4,7 +4,7 @@ title: Authentication
 description: The 직원 근무 앱 login (login · refresh · logout over per-device sessions — 30 days from last use, 7 with 자동 로그인 off, a `me` read of the current account, 5-wrong-attempts lock, no refresh rotation), its PIN password reset, the 관리자 초기화 reset link and e-mail find, and the deny-by-default guard that checks the session on every request for both logins. 관리자 웹's login is in Admin authentication.
 tags: [auth, jwt, security, nestjs, session]
 status: stable
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T07:17:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:42:00Z }
 sources:
   - id: auth-module
     resource: ../../src/auth/auth.module.ts
@@ -17,7 +17,7 @@ sources:
   - id: jwt-auth-guard
     resource: ../../src/auth/jwt-auth.guard.ts
     title: Global guard (bearer parsing, token type, session check, user type)
-    last_modified: 2026-12-23T09:40:00Z
+    last_modified: 2026-12-29T04:42:00Z
   - id: jwt-secret
     resource: ../../src/auth/jwt-secret.ts
     title: Signing key validation at startup
@@ -170,8 +170,8 @@ and the 관리자 초기화 reset link WHALEERP-172, 2026-10-13). Ten routes und
 | `POST /auth/account/email-find-attempts` | yes | name + phone + birth date → the matching accounts' e-mails, masked; 404 if none, 429 while that phone is locked (with `lockExpiresAt`) or rate-limited (without) |
 
 **관리자 웹's login** (1팀 `admin_accounts`, `/auth/admin/*`) is described in
-[Admin authentication](/api/admin-auth.md). `UserType` is `'admin' | 'account' | 'store'`;
-`admin` and `account` are one value per login table, `store` is 매장 프로그램 ([POS authentication](/api/pos-auth.md)).[^auth-types] The template's sample login (`staff` and
+[Admin authentication](/api/admin-auth.md). `UserType` is `'admin' | 'account' | 'customer' | 'store' | 'toss'`;
+`admin` and `account` are one value per login table, `customer` is the pickup app, `store` is 매장 프로그램 and `toss` the 토스 POS 플러그인 ([POS authentication](/api/pos-auth.md)).[^auth-types] The template's sample login (`staff` and
 `customers`, `pnpm user:create`) was removed with the other samples (재영,
 2026-10-07); the rules it proved out are kept below. BP 회원가입 already exists
 ([BP signup](/api/admin-signup.md)): it stores 아이디 and 이메일 lowercased, while 플랫폼
@@ -183,8 +183,8 @@ Requests carry `Authorization: Bearer <accessToken>`. There is no cookie, so
 CORS stays simple and Next.js can call the API from either server or client.
 Where the token is stored is the frontend's decision.
 
-세 번째 토큰 종류 `store` 는 매장 프로그램이다([POS authentication](/api/pos-auth.md)). 키가 따로이고(`POS_JWT_SECRET`),
-`@UserTypes('store')` 경로만 연다.
+토큰 종류 `store` 는 매장 프로그램, `toss` 는 토스 POS 플러그인이다([POS authentication](/api/pos-auth.md)). 둘 다 키가 따로이고
+(`POS_JWT_SECRET`), `@UserTypes` 에 그 종류가 있는 경로만 연다.
 
 # Deny by default
 
@@ -239,7 +239,7 @@ Three details that matter:
   answers a customer 403 — anyone can sign up as a customer. See
   [Pickup customers](/api/pickup-customers.md).
 
-A `store` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`).
+A `store` or `toss` token is checked the same way, against `pos_sessions` (`PosSessionService.findActive(sid, storeId)`); the token's type must match the session (`toss_merchant_id` set → `toss`), or it is 401 ([POS authentication](/api/pos-auth.md)).
 
 The price is one indexed lookup per request. It was accepted over the
 alternatives (signature only, or a short cache) because both leave a window in

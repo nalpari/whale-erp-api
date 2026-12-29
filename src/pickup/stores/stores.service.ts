@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { isProduction } from '../../config/profile';
 import { DB_ENUMS } from '../../enums/db-enums.generated';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -7,13 +13,17 @@ import type { StorageService } from '../../storage/storage.service';
 import { breakTimesOf } from '../../stores/store-operation-info';
 import { dateOnly } from '../../common/date-only';
 import {
+  type CatalogChannel,
   type CatalogFile,
   type CatalogMenu,
+  type CatalogStore,
   type CatalogStoreDetail,
   type CatalogStoreSummary,
   StoreCatalogService,
 } from '../catalog/store-catalog.service';
 import { menusInOrder } from '../catalog/menu-sections';
+import { posError } from '../../pos/pos-error';
+import type { PosMenuDetailResponseDto } from './dto/pos-menu.response.dto';
 import type {
   PickupMenuDetailResponseDto,
   PickupMenuDto,
@@ -227,10 +237,42 @@ export class StoresService {
     storeId: number,
     now = new Date(),
   ): Promise<PickupStoreMenusResponseDto> {
-    const store = await this.storeOrThrow(storeId);
+    return this.menusFor(await this.storeOrThrow(storeId), now);
+  }
+
+  /** 토스 POS 플러그인의 메뉴 목록 — 토큰의 점포를 POS 판매 채널로. 모양은 픽업 메뉴 목록과 같다. */
+  async posMenus(
+    storeId: number,
+    now = new Date(),
+  ): Promise<PickupStoreMenusResponseDto> {
+    return this.menusFor(await this.posStoreOrThrow(storeId), now, 'POS');
+  }
+
+  /** 토스 POS 플러그인의 메뉴 상세 — 영업 여부(isOpen)는 매장에서 쓸 일이 없어 뺀다. */
+  async posMenu(
+    storeId: number,
+    productId: number,
+    now = new Date(),
+  ): Promise<PosMenuDetailResponseDto> {
+    const store = await this.posStoreOrThrow(storeId);
+    const menu = await this.catalog.findMenu(store, productId, now, 'POS');
+    if (!menu)
+      throw posError(HttpStatus.NOT_FOUND, 'MENU_NOT_FOUND', MENU_NOT_FOUND);
+    const [imageUrl] = await this.sign([menu.image], (s, f) =>
+      s.downloadUrl(f.storageKey, f.fileName),
+    );
+    return { ...menuFields(menu), imageUrl, optionSets: menu.optionSets };
+  }
+
+  private async menusFor(
+    store: Pick<CatalogStore, 'storeId' | 'bpCodeId'>,
+    now: Date,
+    channel?: CatalogChannel,
+  ): Promise<PickupStoreMenusResponseDto> {
     const { sections, uncategorized } = await this.catalog.findMenus(
       store,
       now,
+      ...(channel ? [channel] : []),
     );
     // 같은 메뉴가 여러 분류에 있어도 서명은 한 번만 한다
     const menus = menusInOrder({ sections, uncategorized });
@@ -278,6 +320,13 @@ export class StoresService {
   private async storeOrThrow(storeId: number) {
     const store = await this.catalog.findStore(storeId);
     if (!store) throw new NotFoundException(STORE_NOT_FOUND);
+    return store;
+  }
+
+  private async posStoreOrThrow(storeId: number) {
+    const store = await this.catalog.findPosStore(storeId);
+    if (!store)
+      throw posError(HttpStatus.NOT_FOUND, 'STORE_NOT_FOUND', STORE_NOT_FOUND);
     return store;
   }
 

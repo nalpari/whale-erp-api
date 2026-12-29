@@ -58,9 +58,11 @@ describe('JwtAuthGuard', () => {
       verifyAsync: jest.fn().mockRejectedValue(new Error('invalid signature')),
     };
     posSessions = {
-      findActive: jest
-        .fn()
-        .mockResolvedValue({ accountKind: 'ERP', adminAccountId: 3 }),
+      findActive: jest.fn().mockResolvedValue({
+        accountKind: 'ERP',
+        adminAccountId: 3,
+        tossMerchantId: null,
+      }),
     };
     reflector = {
       getAllAndOverride: jest.fn((key: string) => metadata[key]),
@@ -322,6 +324,58 @@ describe('JwtAuthGuard', () => {
     });
   });
 
+  describe('toss 토큰', () => {
+    const payload = { sub: 5, type: 'toss', typ: 'access', sid: 41 };
+
+    beforeEach(() => {
+      jwt.verifyAsync.mockRejectedValue(new Error('invalid signature'));
+      posJwt.verifyAsync.mockResolvedValue(payload);
+      posSessions.findActive.mockResolvedValue({
+        accountKind: 'ERP',
+        adminAccountId: 3,
+        tossMerchantId: '12345',
+      });
+      metadata.userTypes = ['toss'];
+    });
+
+    it("@UserTypes('toss') 경로를 통과하고 점포 · 계정 · 가맹점을 싣는다", async () => {
+      await expect(guard.canActivate(context())).resolves.toBe(true);
+      expect(posSessions.findActive).toHaveBeenCalledWith(41, 5);
+      expect(request.user).toEqual({
+        type: 'toss',
+        storeId: 5,
+        sid: 41,
+        adminAccountId: 3,
+        tossMerchantId: '12345',
+      });
+    });
+
+    it('@UserTypes 가 없는 경로는 403', async () => {
+      delete metadata.userTypes;
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        new ForbiddenException(ACCESS_DENIED_MESSAGE),
+      );
+    });
+
+    it('가맹점이 없는 접속(매장 프로그램)을 toss 토큰으로 보내면 401', async () => {
+      posSessions.findActive.mockResolvedValue({
+        accountKind: 'ERP',
+        adminAccountId: 3,
+        tossMerchantId: null,
+      });
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('관리자 · 직원 키로 서명한 toss 토큰은 401', async () => {
+      jwt.verifyAsync.mockResolvedValue(payload);
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+  });
+
   describe('store 토큰', () => {
     const payload = { sub: 5, type: 'store', typ: 'access', sid: 31 };
 
@@ -341,6 +395,30 @@ describe('JwtAuthGuard', () => {
         accountKind: 'ERP',
         adminAccountId: 3,
       });
+    });
+
+    it('토스 플러그인 접속을 store 토큰으로 보내면 401 — 접속과 토큰 종류가 같아야 한다', async () => {
+      posSessions.findActive.mockResolvedValue({
+        accountKind: 'ERP',
+        adminAccountId: 3,
+        tossMerchantId: '12345',
+      });
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it("toss 토큰은 @UserTypes('store') 경로에서 403", async () => {
+      posJwt.verifyAsync.mockResolvedValue({ ...payload, type: 'toss' });
+      posSessions.findActive.mockResolvedValue({
+        accountKind: 'ERP',
+        adminAccountId: 3,
+        tossMerchantId: '12345',
+      });
+      await expect(guard.canActivate(context())).rejects.toThrow(
+        new ForbiddenException(ACCESS_DENIED_MESSAGE),
+      );
+      expect(request.user).toBeUndefined();
     });
 
     it('@UserTypes 가 없는 기존 경로는 403', async () => {

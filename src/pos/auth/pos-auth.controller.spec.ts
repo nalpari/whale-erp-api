@@ -3,7 +3,7 @@ import { REFRESH_IP_LIMIT } from '../../auth/throttle';
 import { PosAuthController } from './pos-auth.controller';
 
 describe('PosAuthController', () => {
-  it.each(['erpLogin', 'refresh'] as const)(
+  it.each(['erpLogin', 'tossLogin', 'refresh'] as const)(
     '%s 는 요청 한도를 건다',
     (route) => {
       expect(

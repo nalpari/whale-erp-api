@@ -24623,6 +24623,129 @@
         ]
       }
     },
+    "/pickup/pos/menus": {
+      "get": {
+        "operationId": "PosMenusController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickupStoreMenusResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`STORE_NOT_FOUND` — 점포가 폐점 · 삭제됐다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "토스 POS 메뉴 목록",
+        "tags": [
+          "PosMenus"
+        ]
+      }
+    },
+    "/pickup/pos/menus/{productId}": {
+      "get": {
+        "operationId": "PosMenusController_detail",
+        "parameters": [
+          {
+            "name": "productId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosMenuDetailResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`MENU_NOT_FOUND` — 이 점포 POS 메뉴가 아니다 · `STORE_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "토스 POS 메뉴 상세",
+        "tags": [
+          "PosMenus"
+        ]
+      }
+    },
     "/pickup/me/favorites": {
       "get": {
         "operationId": "FavoritesController_list",
@@ -27798,6 +27921,88 @@
         ]
       }
     },
+    "/pickup/pos/auth/toss-login": {
+      "post": {
+        "operationId": "PosAuthController_tossLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosTossLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSessionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_CREDENTIALS` — 아이디 · 비밀번호 불일치",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ACCOUNT_UNAVAILABLE` · `PASSWORD_CHANGE_REQUIRED` · `STORE_NOT_MANAGED` · `BUSINESS_NUMBER_MISMATCH` — 토스 사업자등록번호와 같은 관리 점포가 없다(점포 변경은 연결 때의 번호와 같아야 한다)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`STORE_SELECTION_REQUIRED` 와 `stores`(storeCode · storeName) — 같은 번호 점포가 여럿, 점포코드를 넣어 다시 보낸다 · `TOSS_MERCHANT_LINKED` — 다른 점포에 연결된 가맹점(점포코드 없이 로그인했거나 다른 BP 의 점포로 변경) · `TOSS_MERCHANT_HAS_SALES` — 매출이 있어 점포를 변경할 수 없다 · `LOGIN_BUSY`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LOGIN_LOCKED` 와 `lockExpiresAt` — 계정 잠금. `code` 가 없으면 요청 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "토스 POS 플러그인 로그인 — 웨일ERP 아이디 · 비밀번호와 토스 가맹점 값으로 로그인하고, 그 가맹점을 점포와 연결한다.\n이미 연결된 가맹점은 그 점포로 로그인한다. 다른 점포코드를 보내면 첫 매출 전에만, 같은 BP 이고 연결 때와 같은\n사업자등록번호인 점포로 옮긴다. 응답은 erp-login 과 같다.",
+        "tags": [
+          "PosAuth"
+        ]
+      }
+    },
     "/pickup/pos/auth/refresh": {
       "post": {
         "operationId": "PosAuthController_refresh",
@@ -28223,6 +28428,81 @@
         "summary": "프로그램 종료 알림.",
         "tags": [
           "Acceptance"
+        ]
+      }
+    },
+    "/pickup/pos/toss-sales": {
+      "post": {
+        "operationId": "PosTossSalesController_record",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "기록했다(이미 기록됐으면 그대로)"
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`TOSS_SESSION_REQUIRED` — 토스 POS 플러그인 접속이 아니다. 매장 프로그램 토큰이 아니면 `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "웨일ERP 상품이 포함된 주문이 결제됐다고 알린다. 가맹점의 첫 매출 시각을 한 번 기록하고, 그 뒤로는 이 가맹점을 다른\n점포로 옮길 수 없다. 여러 번 보내도 된다.",
+        "tags": [
+          "PosTossSales"
+        ]
+      }
+    },
+    "/pickup/pos/toss-merchants/{tossMerchantId}": {
+      "delete": {
+        "operationId": "PosTossMerchantsController_unlink",
+        "parameters": [
+          {
+            "name": "tossMerchantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "해제했다"
+          },
+          "403": {
+            "description": "플랫폼 관리자가 아니거나 사용할 수 없는 관리자 계정"
+          },
+          "404": {
+            "description": "연결이 없다"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "토스 가맹점 ↔ 점포 연결을 해제한다. 남의 가맹점 ID 로 먼저 연결해 실제 주인의 로그인을 막는 경우에 쓴다. 그 가맹점의\n살아 있는 접속은 `TOSS_MERCHANT_UNLINKED` 로 끝나고 첫 매출 기록도 함께 삭제된다. 다음 플러그인 로그인이 다시 연결한다.",
+        "tags": [
+          "PosTossMerchants"
         ]
       }
     },
@@ -55227,6 +55507,109 @@
           "optionSets"
         ]
       },
+      "PosErrorCode": {
+        "type": "string",
+        "enum": [
+          "INVALID_CREDENTIALS",
+          "ACCOUNT_UNAVAILABLE",
+          "PASSWORD_CHANGE_REQUIRED",
+          "STORE_NOT_MANAGED",
+          "LOGIN_LOCKED",
+          "SESSION_EXPIRED",
+          "LOGIN_BUSY",
+          "RUN_ENDED",
+          "STORE_NOT_FOUND",
+          "MENU_NOT_FOUND",
+          "TOSS_MERCHANT_LINKED",
+          "BUSINESS_NUMBER_MISMATCH",
+          "STORE_SELECTION_REQUIRED",
+          "TOSS_MERCHANT_HAS_SALES",
+          "TOSS_SESSION_REQUIRED"
+        ]
+      },
+      "PosErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosErrorCode"
+              }
+            ]
+          },
+          "statusCode": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "lockExpiresAt": {
+            "type": "string",
+            "description": "`LOGIN_LOCKED` 에만 있다. 한국 시각 +09:00."
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
+        ]
+      },
+      "PosMenuDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "목록 이미지 원본의 주소"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupBadgeDto"
+            }
+          },
+          "priceAmount": {
+            "type": "number"
+          },
+          "listPriceAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "isSoldOut": {
+            "type": "boolean"
+          },
+          "optionSets": {
+            "description": "활성인 SET 만 노출 순서로. 비면 옵션 영역을 두지 않는다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickupOptionSetDto"
+            }
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "description",
+          "imageUrl",
+          "badges",
+          "priceAmount",
+          "listPriceAmount",
+          "isSoldOut",
+          "optionSets"
+        ]
+      },
       "PickupFavoriteDto": {
         "type": "object",
         "properties": {
@@ -56402,48 +56785,6 @@
           "title",
           "version",
           "content"
-        ]
-      },
-      "PosErrorCode": {
-        "type": "string",
-        "enum": [
-          "INVALID_CREDENTIALS",
-          "ACCOUNT_UNAVAILABLE",
-          "PASSWORD_CHANGE_REQUIRED",
-          "STORE_NOT_MANAGED",
-          "LOGIN_LOCKED",
-          "SESSION_EXPIRED",
-          "LOGIN_BUSY",
-          "RUN_ENDED"
-        ]
-      },
-      "PosErrorResponseDto": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PosErrorCode"
-              }
-            ]
-          },
-          "statusCode": {
-            "type": "number"
-          },
-          "message": {
-            "type": "string"
-          },
-          "error": {
-            "type": "string"
-          },
-          "lockExpiresAt": {
-            "type": "string",
-            "description": "`LOGIN_LOCKED` 에만 있다. 한국 시각 +09:00."
-          }
-        },
-        "required": [
-          "statusCode",
-          "message"
         ]
       },
       "StoreOrderStatus": {
@@ -58653,6 +58994,23 @@
           "roleTypeCode"
         ]
       },
+      "PosTossMerchantDto": {
+        "type": "object",
+        "properties": {
+          "tossMerchantId": {
+            "type": "string",
+            "description": "토스 가맹점 ID"
+          },
+          "hasSales": {
+            "type": "boolean",
+            "description": "첫 매출이 기록됐으면 true — 점포를 변경할 수 없으니 화면이 점포 변경을 표시하지 않는다."
+          }
+        },
+        "required": [
+          "tossMerchantId",
+          "hasSales"
+        ]
+      },
       "PosSubscriptionDto": {
         "type": "object",
         "properties": {
@@ -58714,7 +59072,17 @@
           },
           "refreshTokenExpiresAt": {
             "type": "string",
-            "description": "마지막 사용부터 웨일ERP 계정 1시간, 점포번호 계정 30일."
+            "description": "마지막 사용부터 웨일ERP 계정 1시간, 점포번호 계정 · 토스 POS 플러그인 30일."
+          },
+          "tossMerchant": {
+            "nullable": true,
+            "description": "토스 POS 플러그인 접속만. 그 밖에는 null.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosTossMerchantDto"
+              }
+            ]
           },
           "subscription": {
             "$ref": "#/components/schemas/PosSubscriptionDto"
@@ -58728,7 +59096,61 @@
           "accessTokenExpiresAt",
           "refreshToken",
           "refreshTokenExpiresAt",
+          "tossMerchant",
           "subscription"
+        ]
+      },
+      "PosTossLoginDto": {
+        "type": "object",
+        "properties": {
+          "loginId": {
+            "type": "string",
+            "description": "관리자 로그인ID. 대소문자를 구분한다.",
+            "maxLength": 20
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "deviceUid": {
+            "type": "string",
+            "description": "PC 식별값 — 매장 프로그램이 처음 실행 때 만들어 저장한다.",
+            "format": "uuid"
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Windows 컴퓨터 이름.",
+            "maxLength": 64,
+            "pattern": "^.{0,64}$"
+          },
+          "storeCode": {
+            "type": "string",
+            "description": "점포코드(ST000001). 비면(`null` 도 같다) 연결된 점포, 처음이면 토스 사업자등록번호로 점포를 찾는다. 보내면 처음 연결할\n점포이거나, 첫 매출 전 점포 변경의 새 점포다.",
+            "maxLength": 20
+          },
+          "tossMerchantId": {
+            "type": "string",
+            "description": "토스 가맹점 ID — SDK `merchant.getMerchant().id`(숫자)를 글자로",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "tossBusinessNumber": {
+            "type": "string",
+            "description": "토스 가맹점의 사업자등록번호 — 숫자 10자리, 하이픈은 있어도 된다",
+            "pattern": "^[0-9]{3}-?[0-9]{2}-?[0-9]{5}$"
+          },
+          "tossMerchantName": {
+            "type": "string",
+            "description": "토스 가맹점 상호명",
+            "pattern": "^.{0,100}$"
+          }
+        },
+        "required": [
+          "loginId",
+          "password",
+          "deviceUid",
+          "tossMerchantId",
+          "tossBusinessNumber"
         ]
       },
       "PosRefreshDto": {

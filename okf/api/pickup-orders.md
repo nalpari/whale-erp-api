@@ -29,7 +29,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-28T02:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: settings-migration
     resource: ../../prisma/migrations/20261217100517_team3_pickup_order_settings/migration.sql
     title: 점포 주문 설정 · 번호 발급 기록
@@ -74,7 +74,8 @@ sources:
 - **승인을 기다리는 사이에 주문이 버려질 수 있다.** PG 호출 동안 주문 행을 잠그지 않아서다. 그러면 `completePayment` 가 409
   `PAID_ORDER_ABANDONED` 를 주고, 부르는 쪽이 반드시 망취소한다.
 - **1팀 표는 `StoreCatalogService` 한 곳에서만 읽는다**(DC-PKTECH 4절). 노출 조건 다섯 가지와 프로모션 → 일반 → 표준가격 순서가
-  여기 있다. 점포 화면 API([Pickup store screens](/api/pickup-stores.md))도 같은 계산을 쓴다.[^store-catalog]
+  여기 있다. 점포 화면 API([Pickup store screens](/api/pickup-stores.md))도 같은 계산을 쓴다. 판매 채널은 인자라(기본 `PICK_UP_ORDER`) 주문 ·
+  장바구니는 픽업 채널로 읽고, 매장 프로그램 메뉴만 `POS` 를 넘긴다.[^store-catalog]
 - **기간 상품 리스트가 겹치면 늦게 시작한 것을 쓴다.** 1팀 문의 Q9 의 답이 오기 전까지의 임시 규칙이다. 하루 경계는 한국 0시로 본다.
 - **세트 상품은 안에 든 상품이 품절 · 비활성이어도 주문된다.** 연결은 세트의 가격 · 노출을 바꾸지 않는다(기초정보 PL-46). 점포가 세트도 품절로
   바꿔야 한다.

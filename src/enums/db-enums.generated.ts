@@ -310,6 +310,8 @@ export const DB_ENUMS: EnumSource = {
     ['STORE_CLOSED', '점포 폐점'],
     ['ACCOUNT_UNAVAILABLE', '계정 사용 불가'],
     ['STORE_NOT_MANAGED', '관리 점포 제외'],
+    ['TOSS_MERCHANT_RELINKED', '토스 가맹점 점포 변경'],
+    ['TOSS_MERCHANT_UNLINKED', '토스 가맹점 연결 해제'],
   ],
   PostAudienceType: [
     ['GUEST', '비회원'],

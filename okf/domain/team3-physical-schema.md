@@ -1,10 +1,10 @@
 ---
 type: Reference
 title: Team 3 physical schema
-description: The PostgreSQL schema for 3팀's 86 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
+description: The PostgreSQL schema for 3팀's 87 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T04:20:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T05:36:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -118,10 +118,14 @@ sources:
     resource: ../../docs/erd-physical/_model.py
     title: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
     last_modified: 2026-12-09T01:01:27Z
+  - id: pos-toss-merchants-migration
+    resource: ../../prisma/migrations/20261229160100_team3_pos_toss_merchants/migration.sql
+    title: 토스 POS 가맹점 연결 표
+    last_modified: 2026-12-29T05:36:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 86개 + 1팀 60개)
-    last_modified: 2026-12-28T04:20:00Z
+    title: Prisma 스키마 (3팀 87개 + 1팀 61개)
+    last_modified: 2026-12-29T02:30:00Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
     title: 계정 상태에 탈퇴를 더하는 마이그레이션
@@ -154,7 +158,7 @@ sources:
 
 # Status
 
-The 3팀 section holds 86 models. Of the generated ones, 51 were there by 2026-10-27 (with `invitation_code_attempts` — 초대 코드 입력 잠금, JOIN-7, added in
+The 3팀 section holds 87 models. Of the generated ones, 51 were there by 2026-10-27 (with `invitation_code_attempts` — 초대 코드 입력 잠금, JOIN-7, added in
 `20261021103042_team3_staff_signup`, `staff_tax_profile_histories` — 신고 정보 변경 이력, WHALEERP-334,
 added in `20261021110657_team3_staff_tax_profile_histories`, and `location_consent_histories` — 위치정보 동의 이력
 (동의 · 철회 · 잠시 멈춤 · 다시 켜기마다 한 줄, enum `location_consent_action`, 운영 정책 ATT-26 · 2026-10-23 재영), added in
@@ -295,6 +299,14 @@ match.
 **직원 앱 버전 기준 표도 손으로 썼다** (2026-12-24 재영 확정, 명세 F-WVSHAP). `20261224133506_team3_staff_app_versions` 의 `staff_app_versions` 는
 플랫폼(enum `staff_app_platform`)마다 한 행이고 외래키가 없다. CHECK 3개(버전 모양 2 · 최소 ≤ 최신)는 SQL 에만 있다. 값을 바꾸는 법과
 주의할 점은 [Staff app versions](/api/staff-app-versions.md) 에 있다. `_model.py` · `docs/raw` · front 논리 카탈로그에는 아직 없다.
+
+**토스 POS 가맹점 연결 표도 손으로 썼다** (2026-12-29 사용자). `20261229160100_team3_pos_toss_merchants` 의 `pos_toss_merchants` 는
+토스 가맹점 ID(텍스트 숫자, 기본키) 하나가 점포 하나에 연결된다는 행이다 — 점포 · 연결 때의 사업자등록번호(10자리) · 상호 · 연결한
+관리자(`linked_by`) · 시각 · 첫 매출 시각(`first_sale_at`, 기록되면 점포 변경 불가). CHECK 3개와 1팀 외래키 2개(`stores` ·
+`admin_accounts`)는 SQL 에만 있고 Prisma 모델은 관계 없이 `Int` 다. 같은 파일이 `pos_sessions.toss_merchant_id`(외래키 → 이 표,
+`ON DELETE SET NULL`, 인덱스 — 있으면 접속이 30일)와 종료 사유 `TOSS_MERCHANT_RELINKED` 를 더한다.
+`DO` 블록은 기본키 · CHECK · 외래키만 센다 — PostgreSQL 18 은 NOT NULL 도 `pg_constraint` 에 넣어서다. 규칙은
+[POS authentication](/api/pos-auth.md) 「토스 POS 플러그인」. `_model.py` · `docs/raw` · front 논리 카탈로그에는 아직 없다.
 
 **매장 프로그램 표 셋은 손으로 썼다** (2026-12-23, WHALEERP-830). `20261223161555_team3_pos_sessions` 의 `pos_sessions` ·
 `pos_devices` · `pos_login_attempts` 와 enum 둘은 픽업 표처럼 생성기 밖이라 `_model.py` · `docs/raw` 에 없다
@@ -883,7 +895,7 @@ table where it has them; the rest (`invitation_channel`,
 [^physical-erd]: 3팀 물리 ERD 테이블 정의서
 [^physical-sql]: 3팀 물리 스키마 DDL
 [^physical-model]: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-[^prisma-schema]: Prisma 스키마 (3팀 86개 + 1팀 60개)
+[^prisma-schema]: Prisma 스키마 (3팀 87개 + 1팀 61개)
 [^email-change-pins]: 이메일 변경 핀 테이블 (WHALEERP-191)
 [^auth-session-push-token]: 접속 상태의 앱 푸시 토큰 칸 (WHALEERP-321)
 [^auth-session-remember-me]: 접속 상태의 자동 로그인 칸 (끄면 7일)

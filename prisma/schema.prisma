@@ -2896,6 +2896,8 @@ enum PosSessionRevokeReason {
   STORE_CLOSED
   ACCOUNT_UNAVAILABLE
   STORE_NOT_MANAGED
+  TOSS_MERCHANT_RELINKED
+  TOSS_MERCHANT_UNLINKED
 
   @@map("pos_session_revoke_reason")
 }
@@ -2914,10 +2916,14 @@ model PosSession {
   expiresAt        DateTime                @map("expires_at") @db.Timestamptz(3)
   revokedAt        DateTime?               @map("revoked_at") @db.Timestamptz(3)
   revokeReason     PosSessionRevokeReason? @map("revoke_reason")
+  /// 토스 POS 플러그인 접속이면 그 가맹점 — 웨일ERP 계정이라도 마지막 사용 + 30일
+  /// 토스 POS 플러그인 접속의 가맹점. 외래키(pos_toss_merchants, ON DELETE SET NULL)는 SQL 에만 있다
+  tossMerchantId   String?                 @map("toss_merchant_id")
 
   @@unique([refreshTokenHash], map: "pos_sessions_refresh_token_hash_key")
   @@index([storeId], map: "pos_sessions_store_id_idx")
   @@index([adminAccountId], map: "pos_sessions_admin_account_id_idx")
+  @@index([tossMerchantId], map: "pos_sessions_toss_merchant_id_idx")
   @@map("pos_sessions")
 }
 
@@ -2944,6 +2950,23 @@ model PosLoginAttempt {
 
   @@id([storeId, deviceUid], map: "pos_login_attempts_pkey")
   @@map("pos_login_attempts")
+}
+
+/// 토스 POS 가맹점 연결(20261229160100_team3_pos_toss_merchants). 플러그인의 웨일ERP 로그인이 만든다. CHECK 3 · 1팀 외래키 2(stores · admin_accounts)는 SQL 에만 있다
+model PosTossMerchant {
+  /// 토스 가맹점 ID — SDK merchant.getMerchant() 의 id 를 글자로
+  tossMerchantId String   @id @map("toss_merchant_id")
+  storeId        Int      @map("store_id")
+  /// 연결할 때 토스가 준 사업자등록번호(숫자 10자리)
+  businessNumber String   @map("business_number")
+  merchantName   String   @default("") @map("merchant_name")
+  linkedBy       Int      @map("linked_by")
+  linkedAt       DateTime  @default(now()) @map("linked_at") @db.Timestamptz(3)
+  /// 웨일ERP 상품이 포함된 첫 결제를 플러그인이 알린 시각. 기록되면 다른 점포로 옮길 수 없다
+  firstSaleAt    DateTime? @map("first_sale_at") @db.Timestamptz(3)
+
+  @@index([storeId], map: "pos_toss_merchants_store_id_idx")
+  @@map("pos_toss_merchants")
 }
 
 // 직원 앱 버전 기준(20261224133506_team3_staff_app_versions). 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다.
