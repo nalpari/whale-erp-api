@@ -105,7 +105,7 @@ sources:
 - 결제 승인(`PaymentsService` 의 승인 요청 직전)이 잠금을 얻은 뒤 회원이 이용중인지 다시 보지 않는다. 결제 경로를 연결할 때 함께 넣어야
   탈퇴와 동시에 온 결제를 막는다. 주문 생성은 넣었다 — [Pickup order creation](/api/pickup-orders.md).
 - 본인인증(CI), 소셜 로그인, 이름 · 휴대폰번호 변경.
-- `pickup_orders` · `pickup_store_favorites` 의 `customer_id` 외래키(`pickup_carts` 는 걸었다 — [Pickup carts](/api/pickup-carts.md)).
+- `pickup_orders` 의 `customer_id` 외래키(`pickup_carts` · `pickup_store_favorites` 는 걸었다 — [Pickup carts](/api/pickup-carts.md) · [Pickup store screens](/api/pickup-stores.md)).
 
 [^customer-password-reset]: 비밀번호 찾기 인증번호
 [^customer-profile-service]: 비밀번호 변경 · 동의 · 탈퇴

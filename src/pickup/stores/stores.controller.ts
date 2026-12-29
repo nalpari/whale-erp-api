@@ -8,17 +8,19 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiHeader,
+  ApiBearerAuth,
   ApiOperation,
+  ApiSecurity,
   ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Public } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
 import {
-  DEV_CUSTOMER_HEADER,
-  PickupCustomer,
-} from '../customer/dev-customer.guard';
+  OptionalCustomer,
+  OptionalCustomerGuard,
+} from '../customers/optional-customer.guard';
 import { PickupStoreCardsQueryDto } from './dto/pickup-store-cards.query.dto';
 import { PickupSearchQueryDto } from './dto/pickup-store-search.query.dto';
 import {
@@ -84,17 +86,17 @@ export class PickupStoresController {
     return this.stores.search(q ?? '');
   }
 
-  // 임시 고객 가드를 붙이지 않는다 — 비회원도 열고, 고객 번호를 받을 수 있을 때만 내 찜 여부를 본다
+  // 비회원도 연다. 고객 토큰이 있으면 내 찜 여부를 보고, 맞지 않는 토큰이면 401 이다
   @ApiOperation({ summary: '점포 메인 머리 (픽업 API 4)' })
-  @ApiHeader({
-    name: DEV_CUSTOMER_HEADER,
-    required: false,
-    description: '임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다',
-  })
+  // 토큰은 선택이다 — 명세에 토큰 없는 호출({})도 함께 넣는다
+  @ApiBearerAuth()
+  @ApiSecurity({})
+  @ApiUnauthorizedResponse({ description: '보낸 고객 토큰이 맞지 않는다' })
+  @UseGuards(OptionalCustomerGuard)
   @Get(':storeId')
   store(
     @Param('storeId') storeId: string,
-    @PickupCustomer() customerId: number | null,
+    @OptionalCustomer() customerId: number | null,
   ): Promise<PickupStoreResponseDto> {
     return this.stores.store(idOf(storeId, STORE_NOT_FOUND), customerId);
   }

@@ -24493,15 +24493,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -24514,8 +24505,17 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "보낸 고객 토큰이 맞지 않는다"
           }
         },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ],
         "summary": "점포 메인 머리 (픽업 API 4)",
         "tags": [
           "PickupStores"
@@ -24628,15 +24628,6 @@
         "operationId": "FavoritesController_list",
         "parameters": [
           {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -24659,9 +24650,14 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "로그인하지 않았거나 접속이 끝났다"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "내 찜 목록 (픽업 API 8)",
         "tags": [
           "Favorites"
@@ -24673,15 +24669,6 @@
         "operationId": "FavoritesController_add",
         "parameters": [
           {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "storeId",
             "required": true,
             "in": "path",
@@ -24695,12 +24682,17 @@
             "description": ""
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "로그인하지 않았거나 접속이 끝났다"
           },
           "409": {
             "description": "보이는 찜이 이미 100개"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "찜 넣기 (픽업 API 9)",
         "tags": [
           "Favorites"
@@ -24710,15 +24702,6 @@
         "operationId": "FavoritesController_remove",
         "parameters": [
           {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "storeId",
             "required": true,
             "in": "path",
@@ -24732,9 +24715,14 @@
             "description": ""
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "로그인하지 않았거나 접속이 끝났다"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "찜 빼기 (픽업 API 10)",
         "tags": [
           "Favorites"
