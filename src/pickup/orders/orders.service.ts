@@ -221,6 +221,38 @@ export class OrdersService {
   }
 
   /**
+   * PG 승인 요청 직전 — 탈퇴와 같은 잠금을 잡은 뒤 회원이 이용중인지, 주문이 아직 결제 대기인지 본다. 주문 행은 부르는 쪽의
+   * 트랜잭션이 끝날 때까지 잠근다. 승인을 요청하지 말아야 하면 그 까닭(code · message)을, 아니면 null 을 준다.
+   *
+   * 잠금 순서는 주문 생성 · 탈퇴와 같다(회원 잠금 → 주문 행). 탈퇴가 먼저면 탈퇴가 이 주문을 버렸거나 회원이 탈퇴로 보이고,
+   * 나중이면 탈퇴가 승인 중인 결제를 보고 ORDER_IN_PROGRESS 로 거절된다. 지금은 탈퇴가 늘 주문도 버리므로 주문 상태만 봐도
+   * 결과가 같다 — 회원 상태 확인은 정지처럼 주문을 버리지 않는 회원 상태가 생길 때를 위한 것이다.
+   */
+  async refusalBeforeApproval(
+    tx: Prisma.TransactionClient,
+    customerId: number,
+    orderId: number,
+  ): Promise<{ code: string; message: string } | null> {
+    await this.lockCustomer(tx, customerId);
+    const isActive = await tx.customer.count({
+      where: { customerId, status: 'ACTIVE' },
+    });
+    if (!isActive)
+      return {
+        code: 'CUSTOMER_INACTIVE',
+        message: '탈퇴했거나 이용할 수 없는 회원입니다.',
+      };
+    const [order] = await tx.$queryRaw<
+      { status: string }[]
+    >`SELECT status FROM pickup_orders WHERE pickup_order_id = ${orderId} AND customer_id = ${customerId} FOR UPDATE`;
+    if (order?.status === 'PAYMENT_PENDING') return null;
+    const { code, message } = (
+      order?.status === 'PAYMENT_FAILED' ? abandoned() : alreadyPaid()
+    ).getResponse() as { code: string; message: string };
+    return { code, message };
+  }
+
+  /**
    * 결제가 승인된 주문을 접수대기로 넘긴다 (S-OCAPPR) — 번호 발급 · 이력 · 새 주문 이벤트 · 장바구니 비우기를 부르는 쪽의
    * 트랜잭션에 남긴다.
    * 승인된 뒤라 점포 · 품절은 다시 보지 않는다. 같은 주문으로 다시 부르면 처음 결과를 준다.

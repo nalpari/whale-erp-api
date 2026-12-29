@@ -1,9 +1,15 @@
 import { randomInt } from 'node:crypto';
 import { HttpException, INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
+import supertest from 'supertest';
+import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { CustomerProfileService } from '../src/pickup/customers/customer-profile.service';
+import { CustomerSessionService } from '../src/pickup/customers/customer-session.service';
 import { OrdersService } from '../src/pickup/orders/orders.service';
 import { InicisClient } from '../src/pickup/payments/inicis.client';
+import type { PaymentWindowDto } from '../src/pickup/payments/dto/payment.dto';
 import { PaymentsService } from '../src/pickup/payments/payments.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp, deleteBps, freeStoreCode } from './hq-bp';
@@ -18,7 +24,22 @@ describe('픽업 결제 (e2e, DB)', () => {
   let service: PaymentsService;
   let bpCodeId: number;
   let storeId: number;
-  const customerId = randomInt(100_000, 999_999);
+  /** 승인 직전에 회원이 이용중인지 보므로 실제 회원이다 */
+  let customerId = 0;
+  const members: number[] = [];
+  const n = randomInt(100_000, 999_999);
+  const newMember = async (i: number) => {
+    const { customerId: id } = await prisma.customer.create({
+      data: {
+        email: `pay${n}-${i}@whale.test`,
+        passwordHash: '!',
+        name: '박민준',
+        phone: '01012345678',
+      },
+    });
+    members.push(id);
+    return id;
+  };
   const MINUTE = 60_000;
 
   /** 가짜 이니시스 — 주소 끝(payAppl 등)마다 줄 응답. 함수면 보낸 주문번호(P_OID)로 부른다. */
@@ -98,6 +119,7 @@ describe('픽업 결제 (e2e, DB)', () => {
       },
     }));
     await prisma.pickupStoreSetting.create({ data: { storeId } });
+    customerId = await newMember(0);
   }, 30_000);
 
   beforeEach(() => {
@@ -128,10 +150,14 @@ describe('픽업 결제 (e2e, DB)', () => {
       await prisma.store.deleteMany({ where: { storeId } });
       await deleteBps(prisma, [bpCodeId]);
     }
+    if (members.length)
+      await prisma.customer.deleteMany({
+        where: { customerId: { in: members } },
+      });
     await app?.close();
   });
 
-  const newOrder = async () => {
+  const newOrder = async (owner = customerId) => {
     const line = {
       productId: 1,
       unitPriceAmount: 5000,
@@ -142,7 +168,7 @@ describe('픽업 결제 (e2e, DB)', () => {
       data: {
         bpCodeId,
         storeId,
-        customerId,
+        customerId: owner,
         pickupMinutes: 10,
         customerName: '박민준',
         customerPhone: '01012345678',
@@ -780,5 +806,210 @@ describe('픽업 결제 (e2e, DB)', () => {
     expect(
       await statusOfHttp(unset.start(customerId, orderId, 'CARD', next)),
     ).toBe(503);
+  });
+  describe('승인 직전 회원 확인', () => {
+    // 승인 직전 확인(assertPayable)은 beforeEach 가 mock 한다 — 그 확인을 지난 뒤 탈퇴가 커밋된 경우다. mock 이 없으면 탈퇴가
+    // 버린 주문을 그 확인이 먼저 ORDER_ABANDONED 로 막는다.
+    it('승인 직전 확인 뒤 탈퇴했으면 승인을 요청하지 않는다', async () => {
+      const leaving = await newMember(1);
+      const orderId = await newOrder(leaving);
+      const { P_OID } = await service.start(
+        leaving,
+        orderId,
+        'CARD',
+        'https://example.test/next',
+      );
+      const { customerSessionId } = await app
+        .get(CustomerSessionService, { strict: false })
+        .issue(prisma, { customerId: leaving, isRemembered: false });
+      await app
+        .get(CustomerProfileService, { strict: false })
+        .withdraw(leaving, customerSessionId, {
+          reasons: ['APP_INCONVENIENT'],
+        });
+
+      expect(await service.handleAuthResult(authOf(P_OID))).toEqual({
+        status: 'FAILED',
+        code: 'CUSTOMER_INACTIVE',
+        message: '탈퇴했거나 이용할 수 없는 회원입니다.',
+      });
+      expect(calls).toEqual([]);
+      expect(await orderStatus(orderId)).toBe('PAYMENT_FAILED');
+    });
+
+    it('승인 요청 전에 버려진 주문이면 승인을 요청하지 않는다', async () => {
+      const orderId = await newOrder();
+      const { P_OID } = await start(orderId);
+      // 승인 직전 확인(assertPayable)을 지난 뒤 다른 기기에서 버렸다
+      jest
+        .spyOn(orders, 'assertPayable')
+        .mockImplementation(() => orders.abandon(customerId, orderId));
+      expect(await service.handleAuthResult(authOf(P_OID))).toMatchObject({
+        status: 'FAILED',
+        code: 'ORDER_ABANDONED',
+      });
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe('경로 (HTTP)', () => {
+    const http = () => supertest(app.getHttpServer() as App);
+    const RETURN = '/pickup/payments/inicis/return';
+    let token = '';
+    beforeAll(async () => {
+      const { customerSessionId } = await app
+        .get(CustomerSessionService, { strict: false })
+        .issue(prisma, { customerId, isRemembered: false });
+      token = await app.get(JwtService, { strict: false }).signAsync({
+        sub: customerId,
+        type: 'customer',
+        typ: 'access',
+        sid: customerSessionId,
+      });
+    });
+    beforeEach(() => {
+      process.env.API_PUBLIC_URL = 'https://api.example.test/';
+      // 앱의 결제 서비스는 이니시스 설정이 없다 — 가짜 이니시스를 쓰는 서비스로 넘긴다
+      const real = app.get(PaymentsService);
+      jest
+        .spyOn(real, 'start')
+        .mockImplementation((...args) => service.start(...args));
+      jest
+        .spyOn(real, 'handleAuthResult')
+        .mockImplementation((...args) => service.handleAuthResult(...args));
+      jest
+        .spyOn(real, 'findOutcome')
+        .mockImplementation((...args) => service.findOutcome(...args));
+    });
+    afterAll(() => {
+      delete process.env.API_PUBLIC_URL;
+    });
+    const open = (
+      orderId: number | string,
+      body: object = { method: 'CARD' },
+    ) =>
+      http()
+        .post(`/pickup/me/orders/${orderId}/payments`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+    /** 결제창을 열고 P_OID 를 준다 */
+    const oidOf = async (orderId: number) =>
+      ((await open(orderId).expect(201)).body as PaymentWindowDto).fields.P_OID;
+    const outcome = (orderId: number) =>
+      http()
+        .get(`/pickup/me/orders/${orderId}/payment`)
+        .set('Authorization', `Bearer ${token}`);
+
+    it('고객 토큰이 없으면 결제창 · 결과는 401 이다', async () => {
+      const orderId = await newOrder();
+      await http()
+        .post(`/pickup/me/orders/${orderId}/payments`)
+        .send({ method: 'CARD' })
+        .expect(401);
+      await http().get(`/pickup/me/orders/${orderId}/payment`).expect(401);
+    });
+
+    it('결제창 칸을 주고, 이니시스가 돌아오면 승인해 결과로 준다', async () => {
+      const orderId = await newOrder();
+      const { fields } = (
+        await open(orderId, { method: 'KAKAO_PAY' }).expect(201)
+      ).body as PaymentWindowDto;
+      expect(fields).toMatchObject({
+        P_AMT: '10000',
+        P_NEXT_URL: `https://api.example.test${RETURN}`,
+      });
+      // 카드만 고른 게 아니면 간편결제를 감추지 않는다
+      expect(fields.P_RESERVED).toBeUndefined();
+      expect((await outcome(orderId).expect(200)).body).toEqual({
+        status: 'CONFIRMING',
+      });
+
+      // 고객 브라우저가 form 으로 보낸다 — 토큰이 없고, 모르는 칸이 와도 받는다
+      const page = await http()
+        .post(RETURN)
+        .type('form')
+        .send({ ...authOf(fields.P_OID), P_NOTI: '', P_MID: 'M' })
+        .expect(200);
+      expect(page.headers['content-type']).toMatch(/^text\/html/);
+      expect(page.text).toContain('결제 결과를 확인했습니다');
+      expect(calls).toEqual(['payAppl']);
+
+      expect((await outcome(orderId).expect(200)).body).toMatchObject({
+        status: 'PAID',
+        order: { orderId, pickupNumber: 900 },
+      });
+      // 새로고침 · 중복 전송은 승인을 다시 요청하지 않는다
+      await http()
+        .post(RETURN)
+        .type('form')
+        .send(authOf(fields.P_OID))
+        .expect(200);
+      expect(calls).toEqual(['payAppl']);
+    });
+
+    it('결제창에서 실패하거나 닫았으면 그 결과를 실패로 준다', async () => {
+      const orderId = await newOrder();
+      const oid = await oidOf(orderId);
+      await http()
+        .post(RETURN)
+        .type('form')
+        .send({
+          P_STATUS: '01',
+          P_RMESG: '고객이 결제를 취소했습니다',
+          P_OID: oid,
+        })
+        .expect(200);
+      expect(calls).toEqual([]);
+      expect((await outcome(orderId).expect(200)).body).toEqual({
+        status: 'FAILED',
+        code: '01',
+        message: '고객이 결제를 취소했습니다',
+      });
+    });
+
+    it('같은 칸을 두 번 보내 값이 배열이면 없는 값으로 본다', async () => {
+      const orderId = await newOrder();
+      const oid = await oidOf(orderId);
+      await http()
+        .post(RETURN)
+        .type('form')
+        .send(
+          `P_STATUS=00&P_OID=${oid}&P_AMT=10000&P_AMT=1&P_AUTH_TID=INIMX_AUTH${oid}&P_IDCNAME=stg`,
+        )
+        .expect(200);
+      expect(calls).toEqual([]);
+      expect((await outcome(orderId).expect(200)).body).toMatchObject({
+        status: 'FAILED',
+        code: 'AMOUNT_MISMATCH',
+      });
+    });
+
+    it('모르는 주문번호여도 같은 화면을 준다', async () => {
+      const page = await http()
+        .post(RETURN)
+        .type('form')
+        .send(authOf('PKunknown'))
+        .expect(200);
+      expect(page.text).toContain('결제 결과를 확인했습니다');
+      expect(calls).toEqual([]);
+    });
+
+    it('모르는 결제수단 · 칸은 400, 주문 번호가 아니면 404, 공개 주소가 없으면 503 이다', async () => {
+      const orderId = await newOrder();
+      await open(orderId, { method: 'BANK' }).expect(400);
+      await open(orderId, { method: 'CARD', cardCode: '11' }).expect(400);
+      await open('abc').expect(404);
+      await outcome(orderId).expect(404);
+      for (const base of [
+        ' ',
+        'http://api.example.test',
+        'https://api.example.test/?a=1',
+        'api.example.test',
+      ]) {
+        process.env.API_PUBLIC_URL = base;
+        await open(orderId).expect(503);
+      }
+      expect(await paymentsOf(orderId)).toEqual([]);
+    });
   });
 });

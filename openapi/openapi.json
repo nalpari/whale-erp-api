@@ -25317,6 +25317,113 @@
         ]
       }
     },
+    "/pickup/me/orders/{orderId}/payments": {
+      "post": {
+        "description": "결제 대기 주문의 결제 시도를 만들고 이니시스 결제창에 넘길 칸을 준다. [다시 결제하기] · [다른 수단으로 결제]도 새 시도다. 결제창을 마치면 앱은 결제 결과를 묻는다.",
+        "operationId": "OrdersController_startPayment",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentStartRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentWindowDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "모르는 결제수단 · 모르는 칸"
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND"
+          },
+          "409": {
+            "description": "결제 대기가 아닌 주문 · 앞 결제의 승인 결과를 아직 모른다(잠시 뒤 결제 결과를 묻는다)"
+          },
+          "503": {
+            "description": "결제를 설정하지 않은 서버(이니시스 키 · API_PUBLIC_URL)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "결제창 열기",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/pickup/me/orders/{orderId}/payment": {
+      "get": {
+        "description": "결제창을 마친 뒤 결과를 묻는다. 승인된 결제가 있으면 PAID, 승인 결과를 아직 모르면 CONFIRMING(잠시 뒤 다시 묻는다), 아니면 마지막 시도의 FAILED 다.",
+        "operationId": "OrdersController_paymentOutcome",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOutcomeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND · 결제를 연 적이 없는 주문"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "결제 결과",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/pickup/me/orders/{orderId}/abandon": {
       "post": {
         "description": "결제 실패 화면의 [주문 취소] — 결제 대기 주문을 결제 실패로 남긴다. 이미 버렸으면 그대로 204.",
@@ -56311,6 +56418,100 @@
           "code",
           "message",
           "check"
+        ]
+      },
+      "PaymentStartRequestDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "신용 · 체크카드를 선택하면 결제창에서 간편결제를 감춘다. 카드사 · 할부는 결제창에서 선택한다",
+            "enum": [
+              "CARD",
+              "KAKAO_PAY",
+              "NAVER_PAY",
+              "TOSS_PAY"
+            ]
+          }
+        },
+        "required": [
+          "method"
+        ]
+      },
+      "PaymentWindowDto": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "이니시스 결제창(INIpay PRO)에 그대로 넘길 칸. 앱의 웹뷰가 이 칸들을 POST · UTF-8 form 으로 이니시스 결제 JS\n(https://paypro.inicis.com/std/payment/js/INIPayPro_v2.js)에 넘긴다. 고객이 결제창을 마치면 이니시스가 P_NEXT_URL 로 돌아온다.",
+            "example": {
+              "P_MID": "INIpayTest",
+              "P_OID": "PK0f…",
+              "P_AMT": "8400"
+            }
+          }
+        },
+        "required": [
+          "fields"
+        ]
+      },
+      "PaidOrderDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number"
+          },
+          "orderNumber": {
+            "type": "string"
+          },
+          "pickupNumber": {
+            "type": "number"
+          },
+          "arrivalAt": {
+            "type": "string",
+            "description": "도착 예정 시각 = 결제 시각 + 선택한 분"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "pickupNumber",
+          "arrivalAt"
+        ]
+      },
+      "PaymentOutcomeDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "PAID",
+              "FAILED",
+              "CONFIRMING"
+            ],
+            "type": "string"
+          },
+          "order": {
+            "description": "PAID 일 때만 — 픽업번호 · 도착 예정 시각",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaidOrderDto"
+              }
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "FAILED 일 때만 — 이니시스 결과코드나 우리 코드(AMOUNT_MISMATCH · SOLD_OUT · CUSTOMER_INACTIVE 등)"
+          },
+          "message": {
+            "type": "string",
+            "description": "FAILED 일 때만 — 결제 실패 화면에 보일 문장"
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "CanceledOrderDto": {

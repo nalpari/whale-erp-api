@@ -40,7 +40,7 @@ export class PaidOrderDto {
   orderId: number;
   orderNumber: string;
   pickupNumber: number;
-  /** 도착 예정 시각 = 결제 시각 + 고른 분 */
+  /** 도착 예정 시각 = 결제 시각 + 선택한 분 */
   arrivalAt: string;
 }
 

@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+* **Update**: [Pickup payments](/api/pickup-payments.md) — 결제 경로: `POST /pickup/me/orders/{orderId}/payments`(결제창 칸) · `GET /pickup/me/orders/{orderId}/payment`(결제 결과, 고객 토큰) · `POST /pickup/payments/inicis/return`(이니시스 인증 결과, 로그인 없음 · openapi 제외 · 오류여도 같은 화면). `P_NEXT_URL` 은 새 환경 변수 `API_PUBLIC_URL` 로 만들고, 비면 결제창 열기만 503. 승인 요청 직전에 회원 잠금을 잡고 이용중인지 다시 본다(`CUSTOMER_INACTIVE`) — [Pickup customers](/api/pickup-customers.md) 「아직 없는 것」에서 뺐다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS authentication](/api/pos-auth.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) — 토스 POS 마이그레이션 폴더를 `20261229160100_team3_pos_toss_merchants` 로 바꿨다 — main 의 마지막 `20261229160000` 보다 뒤에 정렬되게(공용 DB 적용 전).
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 로그아웃은 PC 종료를 부르지 않고, 매장 PC 의 「더 나중 접속」 확인에서 토스 접속을 세지 않는다 — 기기 ID 가 매장 PC 와 겹쳐도 그 PC 를 건드리지 않게(PR #409 리뷰).
 * **Update**: [POS authentication](/api/pos-auth.md) · [Authentication](/api/auth.md) — 토스 POS 플러그인은 토큰 종류가 따로다(`toss`) — `@UserTypes` 에 `toss` 가 있는 경로(메뉴 · 매출 보고 · 로그아웃)만 열고 픽업 주문 · 주문 설정 · 주문받기는 403, 3팀 직원 앱 · 픽업 토큰과 같은 방식(PR #409 3차 머지 블로커).
