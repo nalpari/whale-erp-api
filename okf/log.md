@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 내 즐겨찾기(`/pickup/me/favorites`)를 임시 고객 가드에서 고객 토큰(`@UserTypes('customer')`)으로. 점포 메인(`GET /pickup/stores/:storeId`)은 비회원도 열고 고객 토큰이 있을 때만 내 찜 여부를 본다(`OptionalCustomerGuard`, 맞지 않는 토큰은 401). 찜 넣기는 회원 행을 FOR KEY SHARE 로 잡아 탈퇴한 회원이면 401. `pickup_store_favorites.customer_id` → `customers` 외래키(CASCADE, SQL 에만) `20261229160000_team3_pickup_store_favorites_customer_fk` — 그때까지의 찜(임시 가드로 만든 시험 자료)은 모두 지운다(공용 DB 미적용). 임시 고객 가드(`src/pickup/customer/dev-customer.guard.ts`)는 쓰는 곳이 없어 지웠다. [Pickup customers](/api/pickup-customers.md) 의 「아직 없는 것」에서 찜 외래키를 뺐다. openapi 갱신.
+
 * **Update**: [Pickup carts](/api/pickup-carts.md) — `/pickup/me/cart` 를 임시 고객 가드에서 고객 토큰(`@UserTypes('customer')`)으로. `pickup_carts.customer_id` → `customers` 외래키(CASCADE, SQL 에만) `20261229111723_team3_pickup_carts_customer_fk` — 그때까지의 장바구니(임시 가드로 만든 시험 자료)는 모두 지운다(공용 DB 미적용). 장바구니 쓰기는 회원 행을 FOR KEY SHARE 로 잡아 탈퇴한 회원이면 401. [Pickup customers](/api/pickup-customers.md) 의 「아직 없는 것」에서 장바구니 외래키를 뺐다. openapi 갱신.
 
 * **Update**: [Store products](/api/store-products.md) — PR #408 리뷰 반영. 「상품 보기」는 응답에 없는 옵션을 읽지 않는다. 상품은 지금 그 상품 리스트에 있는 것이라는 점, 프로모션 가격이 `null` 이어도 채널별 가격은 있을 수 있다는 점, 이 경로의 400 · 404 사유를 API 문서에 넣었다. 응답 모양은 그대로.

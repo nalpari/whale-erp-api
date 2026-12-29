@@ -7,35 +7,28 @@ import {
   Param,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiConflictResponse,
-  ApiHeader,
   ApiOperation,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Public } from '../../auth/auth.decorators';
+import { UserTypes } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
 import {
-  DEV_CUSTOMER_HEADER,
-  DevCustomerGuard,
-  PickupCustomer,
-} from '../customer/dev-customer.guard';
+  CurrentCustomer,
+  type CustomerPrincipal,
+} from '../customers/current-customer.decorator';
 import { PickupSearchQueryDto } from '../stores/dto/pickup-store-search.query.dto';
 import { STORE_NOT_FOUND } from '../stores/stores.service';
 import { PickupFavoriteListResponseDto } from './dto/pickup-favorite.response.dto';
 import { FavoritesService } from './favorites.service';
 
-/** 내 즐겨찾기 (F-FAVSTR) — 회원만. 고객 인증이 생기기 전에는 임시 고객 가드로 받는다. */
-@Public()
-@UseGuards(DevCustomerGuard)
-@ApiHeader({
-  name: DEV_CUSTOMER_HEADER,
-  required: true,
-  description: '임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다',
-})
-@ApiUnauthorizedResponse({ description: '고객 번호를 받을 수 없다' })
+/** 내 즐겨찾기 (F-FAVSTR) — 로그인한 고객만 */
+@ApiBearerAuth()
+@UserTypes('customer')
+@ApiUnauthorizedResponse({ description: '로그인하지 않았거나 접속이 끝났다' })
 @Controller('pickup/me/favorites')
 export class FavoritesController {
   constructor(private readonly favorites: FavoritesService) {}
@@ -43,7 +36,7 @@ export class FavoritesController {
   @ApiOperation({ summary: '내 찜 목록 (픽업 API 8)' })
   @Get()
   list(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Query() { q }: PickupSearchQueryDto,
   ): Promise<PickupFavoriteListResponseDto> {
     return this.favorites.list(customerId, q);
@@ -54,7 +47,7 @@ export class FavoritesController {
   @Put(':storeId')
   @HttpCode(204)
   add(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Param('storeId') storeId: string,
   ): Promise<void> {
     return this.favorites.add(customerId, idOf(storeId));
@@ -64,7 +57,7 @@ export class FavoritesController {
   @Delete(':storeId')
   @HttpCode(204)
   remove(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Param('storeId') storeId: string,
   ): Promise<void> {
     return this.favorites.remove(customerId, idOf(storeId));

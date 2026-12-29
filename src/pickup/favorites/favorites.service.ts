@@ -2,7 +2,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { INVALID_SESSION_MESSAGE } from '../../auth-session/auth-session.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { menusInOrder } from '../catalog/menu-sections';
 import { StoreCatalogService } from '../catalog/store-catalog.service';
@@ -53,9 +55,14 @@ export class FavoritesService {
   /**
    * 찜 넣기 (FAV-03 · 04) — 이미 있으면(숨긴 찜이어도) 개수와 상관없이 그대로 성공. 앱에 보이지 않는 점포는 404, 보이는 찜이 100개면 409.
    * 같은 고객의 동시 요청이 100개를 넘기지 않게 고객마다 잠그고, 잠근 트랜잭션의 연결 하나로만 읽는다.
+   * 가드가 확인한 뒤 탈퇴했을 수 있다 — 탈퇴(회원 행 FOR UPDATE → 찜 삭제)가 지운 뒤 다시 넣지 않게 회원 행을 먼저 잠근다.
    */
   async add(customerId: number, storeId: number): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      const [customer] = await tx.$queryRaw<
+        { customerId: number }[]
+      >`SELECT customer_id AS "customerId" FROM customers WHERE customer_id = ${customerId} AND status = 'ACTIVE' FOR KEY SHARE`;
+      if (!customer) throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pickup_store_favorites:${customerId}`}))`;
       const mine = await tx.pickupStoreFavorite.findMany({
         where: { customerId },

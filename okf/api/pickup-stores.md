@@ -1,7 +1,7 @@
 ---
 type: Service
 title: Pickup store screens
-description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 임시 고객 가드). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
+description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 고객 토큰). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:30:00Z }
@@ -42,10 +42,14 @@ sources:
     resource: ../../src/pickup/favorites/favorites.service.ts
     title: FavoritesService — 내 찜 목록 · 넣기 · 빼기, 100개 제한
     last_modified: 2026-12-24T02:09:55Z
-  - id: dev-customer-guard
-    resource: ../../src/pickup/customer/dev-customer.guard.ts
-    title: DevCustomerGuard — 임시 고객 가드
-    last_modified: 2026-12-24T02:09:55Z
+  - id: optional-customer-guard
+    resource: ../../src/pickup/customers/optional-customer.guard.ts
+    title: OptionalCustomerGuard — 공개 경로에서 고객 토큰이 있을 때만 읽기
+    last_modified: 2026-12-29T05:00:00Z
+  - id: favorites-customer-fk
+    resource: ../../prisma/migrations/20261229160000_team3_pickup_store_favorites_customer_fk/migration.sql
+    title: 점포 찜 회원 외래키
+    last_modified: 2026-12-29T05:00:00Z
   - id: favorites-migration
     resource: ../../prisma/migrations/20261223150000_team3_pickup_store_favorites/migration.sql
     title: 점포 찜 표
@@ -62,7 +66,7 @@ sources:
 | 1 | `GET /pickup/stores` | `{ items, total }` — 앱에 보이는 점포 전체(점포 번호 순서, 쪽을 나누지 않아 total 은 items 수): 점포명 · 좌표 · 영업중 · 찜 수 · 픽업완료 주문수. 거리 · 5km · 정렬은 앱이 한다(고객 위치를 보내지 않는다, MBR-46) |
 | 2 | `GET /pickup/stores/cards?ids=1,2,…` | `{ items, total }` — 받은 순서대로 카드의 나머지: 대표 이미지(없으면 서브 첫 장) 썸네일 · 도로명주소(상세 뺌) · 점포 메인에서 먼저 보이는 메뉴 이름 3개. 20곳까지, 같은 번호는 한 번(`?ids=1&ids=2` 꼴도 받는다), 보이지 않는 점포는 404 대신 뺀다. 같은 IP 는 분당 120건(확정 아님, `StoreCardsThrottlerGuard`) |
 | 3 | `GET /pickup/stores/search?q=` | `{ stores, menuStores }`(둘 다 `{ items, total }`) — [매장] 점포명에 검색어가 든 점포, [메뉴] 메뉴명에 검색어가 든 노출 메뉴를 파는 점포마다 한 줄 + 대표 메뉴 `menu: { name, priceAmount }`. 줄은 1번과 같은 값이고 사진 · 주소는 2번으로 받는다. 대소문자 무시 포함 검색(`%` · `_` · `\` 는 글자 그대로), 앞뒤 공백을 지운 검색어가 비면 빈 결과, 다듬은 뒤 50자를 넘거나 NUL 문자가 있으면 400. 같은 IP 분당 120건(확정 아님) |
-| 4 | `GET /pickup/stores/:storeId` | 점포명 · 소개 · 오늘의 공지 · 사진(대표 → 서브 순서, 원본 주소) · 영업중 · 픽업완료 주문수 · 찜 수 · 내 찜(임시 고객 가드가 받는 고객이면 그 고객의 찜, 아니면 false — 401 을 주지 않는다) |
+| 4 | `GET /pickup/stores/:storeId` | 점포명 · 소개 · 오늘의 공지 · 사진(대표 → 서브 순서, 원본 주소) · 영업중 · 픽업완료 주문수 · 찜 수 · 내 찜(고객 토큰이 있으면 그 고객의 찜, 없으면 false. 토큰이 맞지 않으면 401 — 아래 「즐겨찾기」) |
 | 5 | `GET /pickup/stores/:storeId/menus` | 1단계 분류(탭)마다 바로 배정한 메뉴 → 2단계 분류 묶음. 메뉴 줄은 썸네일 주소 · 설명 · 적용 가격 · 판매가 · 품절 · 뱃지 |
 | 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
 | 7 | `GET /pickup/stores/:storeId/menus/:productId` | 메뉴 줄 값 + 원본 이미지 주소 · 옵션 SET(필수 · 다중 · 기본 선택 · 기본 수량 · 품절) · 영업중 |
@@ -71,7 +75,7 @@ sources:
 | 10 | `DELETE /pickup/me/favorites/:storeId` | 찜 빼기 204. 없어도 · 숨긴 점포여도 204 |
 | 11 | `POST /pickup/addresses/search` `{ keyword, page }` · `POST /pickup/addresses/coordinates` `{ roadAddress, jibunAddress }` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 조회라 200. 아래 「주소 검색」 |
 
-`cards` · `search` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 점포 번호로 잡혀 404 다. 8 ~ 10 만 `@Public()` 에 임시 고객 가드를 더 건다.
+`cards` · `search` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 점포 번호로 잡혀 404 다. 8 ~ 10 은 `@Public()` 이 아니라 고객 토큰(`@UserTypes('customer')`)만 받는다.
 
 # 알아 둘 것
 
@@ -101,7 +105,7 @@ sources:
 - **이미지 주소는 300초 서명 주소다.** 서명이 실패하거나 저장소 설정이 없으면 null 이고 앱은 기본 그림을 보인다. 실패는 요청마다 warn 한 줄이다. 운영에서 저장소 설정이 없으면 기동 때 warn 을 한 번 남긴다.
 - **점포 전화번호는 DB 에 숫자만 있다.** 관리자 웹처럼 하이픈을 넣어 보이는 것은 앱이 한다(SIF-04).
 - **픽업오더 구독은 `isSubscribed` 하나가 본다.** 구독 표가 없어 지금은 모두 참이다. 표가 생기면 이 함수만 바꾼다 — 주문의 `findStore` 도 같이 따른다.
-- **찜 수는 `pickup_store_favorites` 를 바로 센다.** `customer_id` 에는 외래키가 없다(고객 표가 아직 없다).[^favorites-migration]
+- **찜 수는 `pickup_store_favorites` 를 바로 센다.** `customer_id` 는 `customers` 에 외래키(CASCADE)가 SQL 에만 있다. 외래키를 걸 때 임시 고객 번호로 만든 찜은 모두 지웠다.[^favorites-customer-fk]
 
 # 운영 스위치
 
@@ -125,8 +129,9 @@ sources:
 
 # 즐겨찾기
 
-- **고객은 임시 고객 가드로 받는다.** 고객 표 · 고객 인증이 생기기 전까지 `APP_ENV` 가 `local` · `dev` · `test` 로 분명히 적혀 있고 운영(`isProduction`)이 아닐 때만
-  헤더 `X-Pickup-Dev-Customer` 의 번호(1 ~ 2147483647)를 고객 번호로 받는다. 그 밖은 8 ~ 10 이 401 「로그인이 필요합니다.」다. 고객 인증이 들어오면 임시 가드는 바로 떼고, 8 ~ 10 은 `@Public()` 을 떼어 고객 인증으로, 4 는 토큰이 있을 때만 읽는 장치로 바꾼다(전역 인증 가드는 `@Public()` 경로에서 토큰을 읽지 않는다).[^dev-customer-guard]
+- **8 ~ 10 은 고객 토큰으로 받는다.** 전역 인증 가드가 고객 접속을 확인하고 `@CurrentCustomer()` 로 고객을 읽는다. 토큰이 없거나 끝난 접속이면 401 이다. 임시 고객 헤더(`X-Pickup-Dev-Customer`)는 2026-12-29 에 없앴다.
+- **4 는 토큰이 있을 때만 고객을 읽는다.** 전역 인증 가드는 `@Public()` 경로에서 토큰을 읽지 않아 `OptionalCustomerGuard` 가 따로 읽는다 — 토큰이 없으면 비회원(내 찜 false), 있는데 맞지 않거나 끝난 접속이면 401 이라 앱이 토큰을 갱신해 다시 부른다. 확인하는 것은 전역 가드의 고객 분기와 같다.[^optional-customer-guard]
+- **넣기는 회원 행을 먼저 잠근다.** 가드가 확인한 뒤 탈퇴했을 수 있어 같은 트랜잭션에서 `customers` 행을 `FOR KEY SHARE` 로 읽고, 이용중이 아니면 401 이다. 탈퇴(회원 행 `FOR UPDATE` → 찜 삭제)와 잠금 차례가 같아 지운 뒤 다시 들어가지 않는다.
 - **숨긴 찜(FAV-05)은 지우지 않는다.** 앱에 보이지 않게 된 점포의 찜은 목록과 100개 개수에서 빠지고, 다시 보이면 돌아온다. 빼기는 노출을 보지 않아 숨긴 찜도 뺀다.
 - **100개 제한은 보이는 찜만 센다.** 넣기는 고객마다 `pg_advisory_xact_lock` 으로 잠근 트랜잭션에서 이미 있는지 먼저 보고(있으면 개수와 상관없이 204), 그다음 점포 노출과 개수를 같은 연결로 한 번에 읽는다.
   숨긴 찜이 다시 보여 100개를 넘으면 그대로 두고 새로 넣기만 막는다.[^favorites-service]
@@ -139,6 +144,7 @@ sources:
 [^api-switch]: 운영 스위치 PICKUP_API_ENABLED
 [^favorites-migration]: 점포 찜 표
 [^favorites-service]: FavoritesService
-[^dev-customer-guard]: DevCustomerGuard
+[^optional-customer-guard]: OptionalCustomerGuard
+[^favorites-customer-fk]: 점포 찜 회원 외래키
 [^address-search]: AddressSearchService
 [^addresses-controller]: AddressesController — /pickup/addresses 와 요청 제한
