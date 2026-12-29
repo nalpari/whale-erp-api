@@ -10,6 +10,7 @@ import {
 import {
   ApiBearerAuth,
   ApiOperation,
+  ApiSecurity,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -87,7 +88,9 @@ export class PickupStoresController {
 
   // 비회원도 연다. 고객 토큰이 있으면 내 찜 여부를 보고, 맞지 않는 토큰이면 401 이다
   @ApiOperation({ summary: '점포 메인 머리 (픽업 API 4)' })
+  // 토큰은 선택이다 — 명세에 토큰 없는 호출({})도 함께 넣는다
   @ApiBearerAuth()
+  @ApiSecurity({})
   @ApiUnauthorizedResponse({ description: '보낸 고객 토큰이 맞지 않는다' })
   @UseGuards(OptionalCustomerGuard)
   @Get(':storeId')
