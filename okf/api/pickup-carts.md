@@ -4,7 +4,7 @@ title: Pickup carts
 description: 픽업오더 회원 장바구니 — 회원마다 하나인 서버 장바구니, 담기 · 합치기 · 고치기, 열 때 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인 때 비우기, 7일 보관. 경로는 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 tags: [pickup, carts, orders]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:30:00Z }
 sources:
   - id: carts-migration
     resource: ../../prisma/migrations/20261224104655_team3_pickup_carts/migration.sql
@@ -37,7 +37,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService.findOperatingOptions — 운영 중인 옵션
-    last_modified: 2026-12-28T02:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
 ---
 
 # 무엇을 저장하나
@@ -108,7 +108,8 @@ sources:
   지울 수 있어 실제로는 드물다 — 비활성 · 상품 리스트 제외 · 점포 매핑 해제는 「판매 중지 · 노출 조건 탈락」으로 보고 남긴다
   (F-CRTEDT 의 「메뉴관리에서 지워진 메뉴」를 행이 지워진 상품으로 읽었다).
 - 운영을 멈춘 옵션은 지우고 `OPTION_REMOVED`. **운영 중이란 옵션 줄 · 옵션 묶음이 지워지지 않았고 활성이며, 옵션 상품이 활성이고 지워지지 않은 것이다**
-  (`findOperatingOptions`) — 점포의 판매 중지 · 품절은 되돌아오는 변경이라 지우지 않는다.[^store-catalog]
+  (`findOperatingOptions`) — 점포의 판매 중지 · 품절은 되돌아오는 변경이라 지우지 않는다.[^store-catalog] 장바구니는 픽업 채널(`PICK_UP_ORDER`, 카탈로그의
+  기본 채널)로 읽는다.
 - 품절 · 판매 중지 · 노출 조건 탈락 · 주문받기 · 가격은 보지 않는다. 가격은 지금 값으로 보이고 줄의 `issues` 에는 옵션 문제만 넣는다
   — `OPTION_UNAVAILABLE`(점포가 판매를 멈춘 옵션), `OPTION_INVALID`(필수 묶음이 비었거나 옵션 수량이 넘침). 걸린 줄은
   `lineAmount` 가 null 이다.
