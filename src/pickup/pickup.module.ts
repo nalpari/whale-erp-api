@@ -36,6 +36,7 @@ import { AutoCancelService } from './orders/auto-cancel.service';
 import { OrdersController } from './orders/orders.controller';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
+import { InicisReturnController } from './payments/inicis-return.controller';
 import { readInicisConfig } from './payments/inicis.config';
 import { PaymentsScheduler } from './payments/payments.scheduler';
 import { PaymentsService } from './payments/payments.service';
@@ -77,6 +78,7 @@ import { StoresService } from './stores/stores.service';
     PickupTermsController,
     StoreOrdersController,
     StoreOrderEventsController,
+    InicisReturnController,
   ],
   providers: [
     StoreCatalogService,

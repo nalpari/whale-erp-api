@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   NotFoundException,
   Param,
   Post,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -16,8 +18,10 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiServiceUnavailableResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
 import { UserTypes } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
 import {
@@ -32,6 +36,13 @@ import {
   OrderCheckFailedResponseDto,
 } from './dto/order.response.dto';
 import { OrdersService, type OrderRequest } from './orders.service';
+import {
+  PaymentOutcomeDto,
+  PaymentStartRequestDto,
+  PaymentWindowDto,
+} from '../payments/dto/payment.dto';
+import { PaymentsService } from '../payments/payments.service';
+import { INICIS_RETURN_PATH } from '../payments/inicis-return.controller';
 
 const BAD_REQUEST =
   '요청 검사 — 줄 1~100개 · 수량 1~20 · 옵션 50개 · 같은 옵션 두 번 · 요청사항 1~80자 · 정수가 아닌 값 · 모르는 칸. 본문은 ValidationPipe 꼴(message 목록, code 없음)';
@@ -42,7 +53,6 @@ const ORDER_ID = {
 
 /**
  * 내 주문 (F-PAYMNT · S-PYCHCK · S-PYFAIL · S-ODCNCL) — 로그인한 회원만(고객 토큰). 다른 회원의 주문은 404 다.
- * 결제창을 여는 것 · 결제 결과는 결제 경로가 맡는다.
  */
 @ApiBearerAuth()
 @UserTypes('customer')
@@ -51,7 +61,11 @@ const ORDER_ID = {
 })
 @Controller('pickup/me/orders')
 export class OrdersController {
-  constructor(private readonly orders: OrdersService) {}
+  constructor(
+    private readonly orders: OrdersService,
+    private readonly payments: PaymentsService,
+    private readonly config: ConfigService,
+  ) {}
 
   @ApiOperation({
     summary: '결제 전 확인',
@@ -84,6 +98,58 @@ export class OrdersController {
     @Body() body: OrderRequestDto,
   ): Promise<CreatedOrderDto> {
     return this.orders.create(customerId, toRequest(body));
+  }
+
+  @ApiOperation({
+    summary: '결제창 열기',
+    description:
+      '결제 대기 주문의 결제 시도를 만들고 이니시스 결제창에 넘길 칸을 준다. [다시 결제하기] · [다른 수단으로 결제]도 새 시도다. 결제창을 마치면 앱은 결제 결과를 묻는다.',
+  })
+  @ApiParam(ORDER_ID)
+  @ApiCreatedResponse({ type: PaymentWindowDto })
+  @ApiBadRequestResponse({ description: '모르는 결제수단 · 모르는 칸' })
+  @ApiNotFoundResponse({ description: 'ORDER_NOT_FOUND' })
+  @ApiConflictResponse({
+    description:
+      '결제 대기가 아닌 주문 · 앞 결제의 승인 결과를 아직 모른다(잠시 뒤 결제 결과를 묻는다)',
+  })
+  @ApiServiceUnavailableResponse({
+    description: '결제를 설정하지 않은 서버(이니시스 키 · API_PUBLIC_URL)',
+  })
+  @Post(':orderId/payments')
+  async startPayment(
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
+    @Param('orderId') orderId: string,
+    @Body() body: PaymentStartRequestDto,
+  ): Promise<PaymentWindowDto> {
+    const base = this.config.get<string>('API_PUBLIC_URL')?.trim();
+    if (!base)
+      throw new ServiceUnavailableException('결제를 사용할 수 없습니다.');
+    const fields = await this.payments.start(
+      customerId,
+      idOf(orderId),
+      body.method,
+      `${base.replace(/\/+$/, '')}${INICIS_RETURN_PATH}`,
+    );
+    return { fields };
+  }
+
+  @ApiOperation({
+    summary: '결제 결과',
+    description:
+      '결제창을 마친 뒤 결과를 묻는다. 승인된 결제가 있으면 PAID, 승인 결과를 아직 모르면 CONFIRMING(잠시 뒤 다시 묻는다), 아니면 마지막 시도의 FAILED 다.',
+  })
+  @ApiParam(ORDER_ID)
+  @ApiOkResponse({ type: PaymentOutcomeDto })
+  @ApiNotFoundResponse({
+    description: 'ORDER_NOT_FOUND · 결제를 연 적이 없는 주문',
+  })
+  @Get(':orderId/payment')
+  paymentOutcome(
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
+    @Param('orderId') orderId: string,
+  ): Promise<PaymentOutcomeDto> {
+    return this.payments.findOutcome(customerId, idOf(orderId));
   }
 
   @ApiOperation({

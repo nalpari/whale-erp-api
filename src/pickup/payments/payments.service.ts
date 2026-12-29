@@ -166,6 +166,8 @@ export class PaymentsService {
     };
     try {
       const claim = await this.claim(payment, auth.authTid, authenticatedAt);
+      if (typeof claim === 'object')
+        return await this.close(payment, when('READY'), 'FAILED', claim);
       if (claim === 'BLOCKED')
         return await this.close(payment, when('READY'), 'FAILED', {
           code: 'ANOTHER_PAYMENT',
@@ -185,15 +187,21 @@ export class PaymentsService {
 
   /**
    * 승인을 요청하겠다고 남긴다. 같은 주문의 다른 결제가 승인됐거나 결과를 모르면 BLOCKED 다 — 미리 열어 둔 결제창으로 두 번
-   * 빠져나가지 않게, 주문 행을 잠그고 확인한다.
+   * 빠져나가지 않게, 주문 행을 잠그고 확인한다. 회원이 그 사이 탈퇴했거나 주문이 결제 대기가 아니면 그 까닭을 준다 — 승인을
+   * 요청하지 않는다.
    */
   private claim(
-    { pickupPaymentId, pickupOrderId }: PickupPayment,
+    { pickupPaymentId, pickupOrderId, order }: PaymentWithOrder,
     authTid: string,
     authenticatedAt: Date,
-  ): Promise<'CLAIMED' | 'BLOCKED' | 'TAKEN'> {
+  ): Promise<'CLAIMED' | 'BLOCKED' | 'TAKEN' | Failure> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT 1 FROM pickup_orders WHERE pickup_order_id = ${pickupOrderId} FOR UPDATE`;
+      const refusal = await this.orders.refusalBeforeApproval(
+        tx,
+        order.customerId,
+        pickupOrderId,
+      );
+      if (refusal) return refusal;
       const others = await tx.pickupPayment.count({
         where: {
           pickupOrderId,
