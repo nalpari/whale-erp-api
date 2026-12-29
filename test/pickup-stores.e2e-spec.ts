@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -16,6 +17,8 @@ import type {
 import type { PickupFavoriteListResponseDto } from '../src/pickup/favorites/dto/pickup-favorite.response.dto';
 import { menusInOrder } from '../src/pickup/catalog/menu-sections';
 import { StoreCatalogService } from '../src/pickup/catalog/store-catalog.service';
+import { CustomerSessionService } from '../src/pickup/customers/customer-session.service';
+import { FavoritesService } from '../src/pickup/favorites/favorites.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { STORAGE } from '../src/storage/storage.module';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
@@ -51,6 +54,9 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
   let tea: number;
   let hidden: number;
   const today = kstToday();
+  /** 찜하는 회원 셋과 그 접근 토큰 — 찜은 회원 표에 외래키가 있다 */
+  let customers: number[] = [];
+  let tokens: string[] = [];
 
   beforeAll(async () => {
     if (process.env.APP_ENV !== 'test' || !process.env.DATABASE_URL)
@@ -70,19 +76,49 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     app = moduleFixture.createNestApplication();
     await app.init();
     prisma = app.get(PrismaService);
+    const run = randomInt(10 ** 6, 10 ** 7);
+    customers = await Promise.all(
+      [1, 2, 3].map(
+        async (seq) =>
+          (
+            await prisma.customer.create({
+              data: {
+                email: `fav${run}-${seq}@whale.test`,
+                passwordHash: '!',
+                name: '박민준',
+                phone: `010${run}${seq}`.slice(0, 11),
+              },
+            })
+          ).customerId,
+      ),
+    );
+    tokens = await Promise.all(customers.map(tokenOf));
   }, 30_000);
+
+  /** 고객 로그인과 같은 접속 · 접근 토큰 */
+  const tokenOf = async (id: number) => {
+    const { customerSessionId } = await app
+      .get(CustomerSessionService, { strict: false })
+      .issue(prisma, { customerId: id, isRemembered: false });
+    return app.get(JwtService, { strict: false }).signAsync({
+      sub: id,
+      type: 'customer',
+      typ: 'access',
+      sid: customerSessionId,
+    });
+  };
 
   const get = async <T>(path: string, status = 200) =>
     (await request(app.getHttpServer()).get(path).expect(status)).body as T;
-  /** 임시 고객 가드 헤더를 붙여 부른다 */
+  /** n 번째 회원의 접근 토큰으로 부른다 */
   const asCustomer = (
     method: 'get' | 'put' | 'delete',
     path: string,
-    customer: string | number = 1,
+    customer = 1,
   ) =>
     request(app.getHttpServer())
       [method](path)
-      .set('X-Pickup-Dev-Customer', String(customer));
+      .set('Authorization', `Bearer ${tokens[customer - 1]}`);
   const post = async <T>(path: string, body: object, status = 200) =>
     (await request(app.getHttpServer()).post(path).send(body).expect(status))
       .body as T;
@@ -297,14 +333,21 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     await deleteBps(prisma, [bpCodeId]);
   });
 
-  afterAll(() => app?.close());
+  afterAll(async () => {
+    // 접속 · 찜은 CASCADE 로 함께 지워진다
+    if (prisma)
+      await prisma.customer.deleteMany({
+        where: { customerId: { in: customers } },
+      });
+    await app?.close();
+  });
 
   describe('점포 메인 머리 (API 4)', () => {
     it('토큰 없이 점포 값 · 영업중 · 찜 수를 준다', async () => {
       await prisma.pickupStoreFavorite.createMany({
         data: [
-          { customerId: 1, storeId },
-          { customerId: 2, storeId },
+          { customerId: customers[0], storeId },
+          { customerId: customers[1], storeId },
         ],
       });
       await prisma.storeImageFile.createMany({
@@ -709,7 +752,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
 
     it('좌표 · 영업중 · 찜 수 · 주문수(픽업완료만)를 주고, 본사 점포는 뺀다', async () => {
       await prisma.pickupStoreFavorite.createMany({
-        data: [1, 2, 3].map((customerId) => ({ customerId, storeId })),
+        data: customers.map((customerId) => ({ customerId, storeId })),
       });
       await order('PICKED_UP');
       await order('PICKED_UP');
@@ -730,7 +773,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
 
     it('점포마다 따로 센다 — 좌표 · 설정 행이 없는 점포는 null · 준비중이다', async () => {
       await prisma.pickupStoreFavorite.create({
-        data: { customerId: 1, storeId },
+        data: { customerId: customers[0], storeId },
       });
       await order('PICKED_UP');
       const other = await secondStore();
@@ -1196,7 +1239,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         });
       }
       await prisma.pickupStoreFavorite.create({
-        data: { customerId: 7, storeId },
+        data: { customerId: customers[2], storeId },
       });
 
       const body = await search(' LaTtE ');
@@ -1352,7 +1395,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
     afterEach(() => {
       process.env = { ...saved };
     });
-    const favoritesOf = async (customer: number | string, q?: string) => {
+    const favoritesOf = async (customer: number, q?: string) => {
       const list = (
         await asCustomer(
           'get',
@@ -1368,7 +1411,9 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
       await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(204);
       expect(
-        await prisma.pickupStoreFavorite.count({ where: { customerId: 1 } }),
+        await prisma.pickupStoreFavorite.count({
+          where: { customerId: customers[0] },
+        }),
       ).toBe(1);
       const [item] = await favoritesOf(1);
       expect(item).toMatchObject({
@@ -1406,34 +1451,73 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       });
     });
 
-    it('임시 가드는 APP_ENV 가 local · dev · test 일 때만 번호를 받고, 아니면 401 — 점포 메인은 헤더를 읽지 않는다', async () => {
+    it('고객 토큰이 없거나 맞지 않으면 즐겨찾기는 401, 점포 메인은 토큰이 없으면 비회원이고 맞지 않으면 401 — 임시 고객 헤더는 받지 않는다', async () => {
       await prisma.pickupStoreFavorite.create({
-        data: { customerId: 1, storeId },
+        data: { customerId: customers[0], storeId },
       });
-      await request(app.getHttpServer())
+      const http = () => request(app.getHttpServer());
+      await http().get('/pickup/me/favorites').expect(401);
+      await http()
         .get('/pickup/me/favorites')
+        .set('X-Pickup-Dev-Customer', String(customers[0]))
         .expect(401);
-      for (const bad of ['', 'abc', '0', '2147483648'])
-        await asCustomer('get', '/pickup/me/favorites', bad).expect(401);
-      process.env.APP_ENV = 'dev';
-      await asCustomer('get', '/pickup/me/favorites').expect(200);
-      for (const env of ['', 'staging', 'prod']) {
-        process.env.APP_ENV = env;
-        process.env.PICKUP_API_ENABLED = 'true';
-        await asCustomer('get', '/pickup/me/favorites').expect(401);
-        await asCustomer('put', `/pickup/me/favorites/${storeId}`).expect(401);
-        expect(
-          (await asCustomer('get', `/pickup/stores/${storeId}`).expect(200))
-            .body,
-        ).toMatchObject({ isFavorite: false });
-      }
-      // APP_ENV 가 test 여도 NODE_ENV 가 운영이면 받지 않는다
-      process.env.APP_ENV = 'test';
-      process.env.NODE_ENV = 'production';
-      await asCustomer('get', '/pickup/me/favorites').expect(401);
       expect(
-        (await asCustomer('get', `/pickup/stores/${storeId}`).expect(200)).body,
+        (
+          await http()
+            .get(`/pickup/stores/${storeId}`)
+            .set('X-Pickup-Dev-Customer', String(customers[0]))
+            .expect(200)
+        ).body,
       ).toMatchObject({ isFavorite: false });
+      for (const bad of ['Bearer', 'Bearer abc', 'Basic abc']) {
+        await http()
+          .get('/pickup/me/favorites')
+          .set('Authorization', bad)
+          .expect(401);
+        await http()
+          .get(`/pickup/stores/${storeId}`)
+          .set('Authorization', bad)
+          .expect(401);
+      }
+      // 접속이 끝난 토큰(로그아웃 · 탈퇴)도 401 이라 앱이 갱신하거나 로그인으로 보낸다
+      const ended = await tokenOf(customers[0]);
+      await prisma.customerSession.updateMany({
+        where: { customerId: customers[0], revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      for (const path of ['/pickup/me/favorites', `/pickup/stores/${storeId}`])
+        await http()
+          .get(path)
+          .set('Authorization', `Bearer ${ended}`)
+          .expect(401);
+      tokens[0] = await tokenOf(customers[0]);
+    });
+
+    it('가드를 지난 뒤 탈퇴한 회원의 찜은 넣지 않는다(401)', async () => {
+      const gone = await prisma.customer.create({
+        data: {
+          email: null,
+          passwordHash: null,
+          name: null,
+          phone: null,
+          status: 'WITHDRAWN',
+          withdrawnAt: new Date(),
+        },
+      });
+      try {
+        await expect(
+          app.get(FavoritesService).add(gone.customerId, storeId),
+        ).rejects.toMatchObject({ status: 401 });
+        expect(
+          await prisma.pickupStoreFavorite.count({
+            where: { customerId: gone.customerId },
+          }),
+        ).toBe(0);
+      } finally {
+        await prisma.customer.delete({
+          where: { customerId: gone.customerId },
+        });
+      }
     });
 
     it('앱에 보이지 않는 점포는 넣을 수 없고(404), 숨긴 찜은 목록에서 빠져도 뺄 수 있다', async () => {
@@ -1460,8 +1544,12 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       const second = await secondStore('바다 2호점');
       await prisma.pickupStoreFavorite.createMany({
         data: [
-          { customerId: 1, storeId, createdAt: new Date(Date.now() - 60_000) },
-          { customerId: 1, storeId: second },
+          {
+            customerId: customers[0],
+            storeId,
+            createdAt: new Date(Date.now() - 60_000),
+          },
+          { customerId: customers[0], storeId: second },
         ],
       });
       const ids = async (q?: string) =>
@@ -1505,7 +1593,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       // 1호점 + 98곳 = 99개
       await prisma.pickupStoreFavorite.createMany({
         data: [storeId, ...rest.slice(0, 98)].map((id) => ({
-          customerId: 1,
+          customerId: customers[0],
           storeId: id,
         })),
       });
