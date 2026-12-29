@@ -2529,7 +2529,7 @@ model PickupRecentRequestNote {
   customerId                Int      @map("customer_id")
   /// 요청사항 — 주문의 요청사항 그대로(앞뒤 공백을 뗀 1~80자)
   note                      String
-  /// 마지막으로 쓴 시각(그 주문의 결제 승인) — 최근 순서의 기준
+  /// 마지막으로 쓴 시각(그 주문의 승인을 처리한 시각) — 최근 순서의 기준
   usedAt                    DateTime @map("used_at") @db.Timestamptz(3)
 
   @@unique([customerId, note], map: "pickup_recent_request_notes_customer_id_note_key")

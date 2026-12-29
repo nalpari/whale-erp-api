@@ -14,6 +14,18 @@ sources:
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 고객 주문 경로
     last_modified: 2026-12-29T04:48:00Z
+  - id: request-notes-controller
+    resource: ../../src/pickup/request-notes/request-notes.controller.ts
+    title: RequestNotesController — 최근 요청사항 조회 · 삭제
+    last_modified: 2026-12-29T07:28:47Z
+  - id: recent-request-notes
+    resource: ../../src/pickup/request-notes/recent-request-notes.ts
+    title: rememberRequestNote — 결제 승인 때 최근 요청사항 저장
+    last_modified: 2026-12-29T07:28:47Z
+  - id: recent-request-notes-migration
+    resource: ../../prisma/migrations/20261229161152_team3_pickup_recent_request_notes/migration.sql
+    title: 픽업 회원 최근 요청사항 표
+    last_modified: 2026-12-29T07:28:47Z
   - id: order-request-dto
     resource: ../../src/pickup/orders/dto/order.request.dto.ts
     title: 결제 전 확인 · 주문 요청 검사
@@ -41,8 +53,8 @@ sources:
 1. `check` — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다(S-PYCHCK).
 2. `create` — 같은 확인을 다시 하고 주문을 결제 대기로 만든다. 걸리면 409 `ORDER_CHECK_FAILED` 와 확인 결과를 준다.
 3. `assertPayable` — PG 승인을 요청하기 직전 확인(S-PYAPPR). 가격은 보지 않는다.
-4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매기고, 회원 장바구니를 비운다(S-OCAPPR · S-OCNUMB ·
-   [Pickup carts](/api/pickup-carts.md)).
+4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매기고, 회원 장바구니를 비우고, 요청사항을 최근 요청사항에 넣는다
+   (S-OCAPPR · S-OCNUMB · S-PRNOTE · [Pickup carts](/api/pickup-carts.md)).
 
 [주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 고객 취소(`cancel`)는
 [Pickup cancellation and refunds](/api/pickup-refunds.md) 에 있다.[^orders-service]
@@ -58,6 +70,17 @@ sources:
 
 - 고객 토큰(`@UserTypes('customer')` · `@CurrentCustomer()`)만 받는다. 명세 권한이 회원이라 결제 전 확인도 로그인해야 한다(S-PYCHCK).
   다른 회원의 주문 · 숫자가 아닌 번호는 404 `ORDER_NOT_FOUND`.[^orders-controller]
+- 요청 검사(400): 줄 1~100개(20줄을 넘으면 400 이 아니라 `CART_FULL` 로 알린다), 수량 1~20, 한 줄 옵션 50개 · 같은 옵션 두 번 금지,
+  앱이 보인 줄 금액 0 이상, 요청사항은 앞뒤 공백을 떼고 1~80자(DB CHECK 처럼 코드 포인트로 센다, NUL 없음 — 비면 없는 것), 모르는 칸.
+  픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 허용 값(도착 최소 시간 이상 60분 이하 5분 단위)이 아니면
+  `PICKUP_MINUTES_UNAVAILABLE` 로 알린다.[^order-request-dto]
+- 결제 금액이 999,999,999원(이니시스 `P_AMT` 9자리)을 넘으면 `ABOVE_MAXIMUM_AMOUNT` 다 — DB 의 정수 칸을 넘기 전에 막는다.
+- **주문자 이름 · 휴대전화번호는 회원 정보에서 복사한다.** `create` 가 회원별 잠금 뒤에 `customers` 를 읽고, 이용중이 아니면 401 —
+  탈퇴도 같은 잠금을 먼저 잡으므로, 탈퇴와 동시에 오면 주문이 먼저면 탈퇴가 그 주문을 버리고(결제 실패) 탈퇴가 먼저면 주문이 401 이다 —
+  탈퇴한 회원의 결제 대기 주문은 남지 않는다.
+- **승인 요청 직전에도 같은 잠금으로 회원을 다시 본다**(`refusalBeforeApproval`). 결제 기록을 승인 요청 중으로 바꾸는 트랜잭션에서 부르고,
+  이용중이 아니면 `CUSTOMER_INACTIVE`, 결제 대기가 아니면 `ORDER_ABANDONED` · `ORDER_ALREADY_PAID` 를 결제 실패 까닭으로 준다.
+  승인을 요청하는 중에 온 탈퇴는 승인 중인 결제를 보고 `ORDER_IN_PROGRESS` 로 거절된다 — [Pickup payments](/api/pickup-payments.md).
 
 # 최근 요청사항
 
@@ -71,19 +94,8 @@ sources:
   주문도 빼지 않는다. 직접 넣는 경로는 없다 — 요청사항 칸의 값은 앱 기기 메모리에만 있다.
 - 같은 글(주문 요청 검사가 앞뒤 공백을 뗀 글)은 한 줄이고 `used_at` 만 바꿔 맨 위로 올린다(고유 인덱스 · `ON CONFLICT`). 5개를 넘는
   옛 줄은 같은 트랜잭션에서 지운다.
-- 회원 행이 없으면 넣지 않는다(`INSERT … SELECT FROM customers`) — 외래키 오류로 승인 저장이 실패해 망취소되지 않게.
-- 탈퇴하면 장바구니 · 찜과 함께 지운다.
-- 요청 검사(400): 줄 1~100개(20줄을 넘으면 400 이 아니라 `CART_FULL` 로 알린다), 수량 1~20, 한 줄 옵션 50개 · 같은 옵션 두 번 금지,
-  앱이 보인 줄 금액 0 이상, 요청사항은 앞뒤 공백을 떼고 1~80자(DB CHECK 처럼 코드 포인트로 센다, NUL 없음 — 비면 없는 것), 모르는 칸.
-  픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 허용 값(도착 최소 시간 이상 60분 이하 5분 단위)이 아니면
-  `PICKUP_MINUTES_UNAVAILABLE` 로 알린다.[^order-request-dto]
-- 결제 금액이 999,999,999원(이니시스 `P_AMT` 9자리)을 넘으면 `ABOVE_MAXIMUM_AMOUNT` 다 — DB 의 정수 칸을 넘기 전에 막는다.
-- **주문자 이름 · 휴대전화번호는 회원 정보에서 복사한다.** `create` 가 회원별 잠금 뒤에 `customers` 를 읽고, 이용중이 아니면 401 —
-  탈퇴도 같은 잠금을 먼저 잡으므로, 탈퇴와 동시에 오면 주문이 먼저면 탈퇴가 그 주문을 버리고(결제 실패) 탈퇴가 먼저면 주문이 401 이다 —
-  탈퇴한 회원의 결제 대기 주문은 남지 않는다.
-- **승인 요청 직전에도 같은 잠금으로 회원을 다시 본다**(`refusalBeforeApproval`). 결제 기록을 승인 요청 중으로 바꾸는 트랜잭션에서 부르고,
-  이용중이 아니면 `CUSTOMER_INACTIVE`, 결제 대기가 아니면 `ORDER_ABANDONED` · `ORDER_ALREADY_PAID` 를 결제 실패 까닭으로 준다.
-  승인을 요청하는 중에 온 탈퇴는 승인 중인 결제를 보고 `ORDER_IN_PROGRESS` 로 거절된다 — [Pickup payments](/api/pickup-payments.md).
+- 회원 행이 없으면 넣지 않는다(`INSERT … SELECT FROM customers`) — 외래키 오류로 승인 저장이 실패해 망취소되지 않게.[^recent-request-notes-migration]
+- 탈퇴하면 장바구니 · 찜과 함께 지운다.[^request-notes-controller][^recent-request-notes]
 
 # 알아 둘 것
 
@@ -130,3 +142,6 @@ sources:
 [^store-catalog]: StoreCatalogService
 [^settings-migration]: 점포 주문 설정 · 번호 발급 기록
 [^pickup-orders-migration]: 픽업오더 주문 표
+[^request-notes-controller]: RequestNotesController — 최근 요청사항 조회 · 삭제
+[^recent-request-notes]: rememberRequestNote — 결제 승인 때 최근 요청사항 저장
+[^recent-request-notes-migration]: 픽업 회원 최근 요청사항 표

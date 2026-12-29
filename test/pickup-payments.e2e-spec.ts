@@ -137,6 +137,9 @@ describe('픽업 결제 (e2e, DB)', () => {
   afterEach(async () => {
     jest.restoreAllMocks();
     const order = { bpCodeId };
+    // 고객 취소가 만든 환불 · 클레임이 결제 행을 가리킨다
+    await prisma.pickupRefund.deleteMany({ where: { order } });
+    await prisma.pickupClaim.deleteMany({ where: { order } });
     await prisma.pickupPayment.deleteMany({ where: { order } });
     await prisma.pickupOrderEvent.deleteMany({ where: { order } });
     await prisma.pickupOrderStatusHistory.deleteMany({ where: { order } });
@@ -1033,6 +1036,27 @@ describe('픽업 결제 (e2e, DB)', () => {
         expect(
           await prisma.pickupRecentRequestNote.count({ where: { customerId } }),
         ).toBe(5);
+      });
+
+      it('나중에 취소된 주문도 빼지 않고, 같은 주문의 승인을 다시 처리해도 한 번이다', async () => {
+        const orderId = await newOrder(customerId, '얼음 적게');
+        const { P_OID } = await start(orderId);
+        await service.handleAuthResult(authOf(P_OID));
+        const before = await prisma.pickupRecentRequestNote.findMany({
+          where: { customerId },
+        });
+        // 새로고침 · 중복 전송은 처음 결과를 준다 — 시각도 바뀌지 않는다
+        await service.handleAuthResult(authOf(P_OID));
+        await prisma.$transaction((tx) =>
+          orders.completePayment(tx, customerId, orderId, new Date()),
+        );
+        expect(
+          await prisma.pickupRecentRequestNote.findMany({
+            where: { customerId },
+          }),
+        ).toEqual(before);
+        await orders.cancel(customerId, orderId);
+        expect(await list()).toEqual(['얼음 적게']);
       });
 
       it('승인되지 않은 결제 · 요청사항 없는 주문은 넣지 않는다', async () => {
