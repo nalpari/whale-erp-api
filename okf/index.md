@@ -50,6 +50,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Products and product lists](/api/products.md) - 관리자 웹 기초정보관리 「상품 정보 관리」(/products): 단위 상품 · 세트 구성 · 옵션 묶음 · 대상 점포 · 목록 이미지와 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리 · 점포의 기본 노출 줄은 자동으로 생긴다.
 * [Categories](/api/categories.md) - 관리자 웹 기초정보관리 「카테고리 정보 관리」(/categories): 표준 카테고리와 카테고리 리스트(상품 리스트와 1:1)의 2단계 분류 트리 · 순서 · 상품 배정 · 리스트 복사. 저장은 트리의 updatedAt 하나로 낡은 화면을 가른다.
 * [Prices](/api/prices.md) - 관리자 웹 기초정보관리 「가격 정보 관리」(/prices): 상품 리스트에 붙는 일반 · 프로모션 가격 리스트, 부가서비스별 가격, 기준가격, 가격 변경 이력. 저장은 바꾼 상품만 받는다.
+* [Store products](/api/store-products.md) - 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products): 점포마다 쓰는 상품 리스트(기본 · 기간), 그 상품의 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사(ALL/PARTIAL).
 * [Store management](/api/stores.md) - 관리자 웹 점포 정보 관리(MN000002): list · register · edit · status change · delete of 1팀 stores, 대표 이미지 upload and 엑셀 바로 받기; one-way 미운영 → 운영 → 폐점, operating needs 사업자 인증 and coordinates, the 사업자등록번호 is unique among live stores under an advisory lock, and the 국세청 check uses the same client as BP signup.
 * [Notices and FAQ management](/api/posts.md) - 공지사항 · FAQ: platform-admin-only /posts CRUD (publishing needs an audience, concurrent edits are caught by an UPDATE conditioned on the updatedAt the editor read, deletion is a flag), plus the reading side — /public-posts for guests and /support-posts for signed-in admins, filtered by audience, status and KST publish window.
 * [My profile (staff app)](/api/my-profile.md) - 직원 근무 앱 마이페이지: GET /me/profile(계정 칸 · 계정의 본사 제공 동의 · 위치정보 동의 상태), GET /me/memberships(재직 직원 기준 소속 근무지), 소속별 신고 정보(가린 주민등록번호 · 급여 계좌), 개인정보 칸의 AES-256-GCM 형식과 행 id 를 담은 AAD.
@@ -63,7 +64,7 @@ responses is the [staff member list](/api/staff-members.md).
 * [Pickup order creation](/api/pickup-orders.md) - 픽업오더 주문 생성: 결제 전 확인, 결제 대기 주문, 접수대기 전환과 주문번호 · 픽업번호 발급, 1팀 메뉴 · 가격을 읽는 한 곳. 경로와 PG 는 아직 없다.
 * [Pickup carts](/api/pickup-carts.md) - 픽업오더 회원 장바구니: 회원마다 하나인 서버 장바구니, 담기 · 합치기(20개 · 20줄 · 한 점포) · 고치기, 열 때 되돌아오지 않는 변경만 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인과 같은 트랜잭션에서 비우기, 7일 보관(pickup-cart-purge). 경로 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 * [Pickup payments (KG Inicis)](/api/pickup-payments.md) - 픽업오더 결제: 이니시스 결제창 · 승인 · 망취소 · 대사, 결과를 모르는 결제를 맞추는 법. 경로는 아직 없다.
-* [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) - 픽업오더 매장 쪽 주문 처리: 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조(중복 방지 키), 1분마다 미접수 자동 취소와 연속 2건 주문받기 OFF(updated_at 은 그대로), 매장 프로그램 경로 /pickup/pos/active-orders · /pickup/pos/orders/{id}/accept 등(Idempotency-Key, 응답 시각 +09:00). SSE · 수신 확인은 아직 없다.
+* [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) - 픽업오더 매장 쪽 주문 처리: 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조(중복 방지 키), 1분마다 미접수 자동 취소와 연속 2건 주문받기 OFF, 주문 이벤트 SSE(서버마다 1초 읽기 · 15초 ping · 토큰 만료 때 끊기) · 수신 확인, 30일 지난 이벤트 · 요청 결과 삭제. 경로는 /pickup/pos 아래.
 * [Pickup cancellation and refunds](/api/pickup-refunds.md) - 픽업오더 취소와 환불: 고객 취소가 남기는 전액 환불, 이니시스 취소와 24시간 재시도. 경로와 운영 알림은 아직 없다.
 
 # Design

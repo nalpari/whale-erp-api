@@ -559,6 +559,7 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       expect(nodeIn(await tree(), next)?.categoryCode).toBe('SC0004');
 
       const where = { storeId: store.storeId };
+      await prisma.productListScheduleHistory.deleteMany({ where });
       await prisma.productListSchedule.deleteMany({ where });
       await prisma.storeChangeHistory.deleteMany({ where });
       await prisma.storeBusinessProfile.deleteMany({ where });

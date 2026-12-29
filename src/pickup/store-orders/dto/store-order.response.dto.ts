@@ -141,6 +141,22 @@ export class StoreOrderErrorResponseDto {
   order?: StoreOrderDto;
 }
 
+/** SSE `data:` 한 줄 — `id:` 는 eventId, `event:` 는 `order` 다 (S-SYEVNT). */
+export class StoreOrderEventDto {
+  /** 겹치지 않는 이벤트 ID — 매장 프로그램이 중복을 거른다 */
+  @ApiProperty({ format: 'uuid' })
+  eventId: string;
+  /** ORDER_CREATED 새 주문(결제 승인) · ORDER_UPDATED 주문 변경(상태 변경 · 취소 · 환불 완료 · 재제조) */
+  kind: 'ORDER_CREATED' | 'ORDER_UPDATED';
+  orderId: number;
+  /** 보낼 때의 주문 상태 — 환불이 끝났으면 REFUNDED */
+  @ApiProperty({ enum: STORE_ORDER_STATUSES, enumName: 'StoreOrderStatus' })
+  status: StoreOrderStatus;
+  /** 이벤트를 만든 시각 */
+  occurredAt: string;
+  order: StoreOrderDto;
+}
+
 export class ActiveStoreOrderListDto {
   items: StoreOrderDto[];
   total: number;
