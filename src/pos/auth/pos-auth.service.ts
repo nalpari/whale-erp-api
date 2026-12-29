@@ -380,24 +380,28 @@ export class PosAuthService {
             updatedAt: current.updatedAt, // 로그인은 계정 수정이 아니다
           },
         });
-      // 보냈을 때만 고친다 — undefined 면 Prisma 가 저장된 이름을 그대로 둔다.
-      const deviceName = dto.deviceName ?? undefined;
-      await tx.posDevice.upsert({
-        where: {
-          storeId_deviceUid: {
+      // 토스 POS 플러그인은 매장 PC 가 아니다 — 연결 신호를 보내지 않고 주문받기에 관여하지 않는다. PC 로 등록하면 그 로그아웃이
+      // 켜진 PC 가 없다고 보고 점포의 주문받기를 끈다(PR #409 리뷰). PC 행이 없으면 로그아웃의 PC 종료도 아무것도 하지 않는다.
+      if (!plan.tossMerchantId) {
+        // 보냈을 때만 고친다 — undefined 면 Prisma 가 저장된 이름을 그대로 둔다.
+        const deviceName = dto.deviceName ?? undefined;
+        await tx.posDevice.upsert({
+          where: {
+            storeId_deviceUid: {
+              storeId: store.storeId,
+              deviceUid: dto.deviceUid,
+            },
+          },
+          create: {
             storeId: store.storeId,
             deviceUid: dto.deviceUid,
+            deviceName: deviceName ?? '',
           },
-        },
-        create: {
-          storeId: store.storeId,
-          deviceUid: dto.deviceUid,
-          deviceName: deviceName ?? '',
-        },
-        // deviceUid 를 넣어야 이름이 없을 때도 ON CONFLICT 한 문장이 된다 — 비면 조회 뒤 INSERT 라 동시 첫 로그인이 500 이다.
-        update: { deviceUid: dto.deviceUid, deviceName },
-      });
-      await endCurrentRun(tx, store.storeId, dto.deviceUid);
+          // deviceUid 를 넣어야 이름이 없을 때도 ON CONFLICT 한 문장이 된다 — 비면 조회 뒤 INSERT 라 동시 첫 로그인이 500 이다.
+          update: { deviceUid: dto.deviceUid, deviceName },
+        });
+        await endCurrentRun(tx, store.storeId, dto.deviceUid);
+      }
       const session = await this.sessions.issue(tx, {
         storeId: store.storeId,
         deviceUid: dto.deviceUid,

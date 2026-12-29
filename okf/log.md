@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+* **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 로그인은 매장 PC 로 등록하지 않는다 — 플러그인 로그아웃이 점포의 주문받기를 끄던 것(PR #409 2차 머지 블로커).
 * **Update**: [POS authentication](/api/pos-auth.md) — 점포 변경은 살아 있는 옛 점포도 관리해야 한다(삭제 · 폐점 제외), 상호명 `null` 은 보내지 않은 것과 같다(PR #409 머지 블로커).
 * **Update**: [POS authentication](/api/pos-auth.md) — 선점된 토스 가맹점 연결을 플랫폼 관리자가 해제하는 `DELETE /pickup/pos/toss-merchants/{tossMerchantId}`(접속 종료 사유 `TOSS_MERCHANT_UNLINKED`) 추가. 마이그레이션 이름을 한국 시각 `20261229112929` 로 바꿨다(공용 DB 적용 전).
 * **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup carts](/api/pickup-carts.md) · [Pickup orders](/api/pickup-orders.md) — 카탈로그의 판매 채널 인자(`PICK_UP_ORDER` 기본 · `POS`)와 매장 프로그램 메뉴가 쓰는 `findPosStore`.

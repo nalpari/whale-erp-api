@@ -1011,6 +1011,12 @@ describe('PosAuthService', () => {
       expect(sessions.issue).not.toHaveBeenCalled();
     });
 
+    it('매장 PC 로 등록하지 않는다 — 로그아웃이 점포의 주문받기를 끄지 않게', async () => {
+      await service.tossLogin(TOSS, null);
+      expect(prisma.posDevice.upsert).not.toHaveBeenCalled();
+      expect(sessions.issue).toHaveBeenCalled();
+    });
+
     it('점포코드 null 은 보내지 않은 것과 같다', async () => {
       const result = await service.tossLogin(
         { ...TOSS, storeCode: null as unknown as string },

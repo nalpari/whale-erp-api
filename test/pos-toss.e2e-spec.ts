@@ -171,6 +171,7 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
     });
     await prisma.posSession.deleteMany({ where: byStore });
     await prisma.posDevice.deleteMany({ where: byStore });
+    await prisma.pickupStoreSetting.deleteMany({ where: byStore });
     await prisma.adminLoginLog.deleteMany({ where: byAdmin });
     await prisma.adminSession.deleteMany({ where: byAdmin });
     await prisma.adminStoreMapping.deleteMany({ where: byAdmin });
@@ -236,6 +237,37 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
         select: { storeId: true, revokedAt: true },
       }),
     ).toEqual([{ storeId: stores[0].storeId, revokedAt: null }]);
+  });
+
+  it('매장 PC 로 등록하지 않아 로그아웃이 점포의 주문받기를 끄지 않는다', async () => {
+    // 매장 프로그램 PC 신호가 끊긴 상태(켜진 PC 없음)에서 주문받기 ON
+    await prisma.pickupStoreSetting.upsert({
+      where: { storeId: stores[1].storeId },
+      create: { storeId: stores[1].storeId, isAcceptingOrders: true },
+      update: { isAcceptingOrders: true },
+    });
+    const deviceUid = randomUUID();
+    const res = await tossLogin({
+      deviceUid,
+      tossMerchantId: merchantId(),
+      tossBusinessNumber: stores[1].biz,
+    }).expect(200);
+    expect(
+      await prisma.posDevice.findUnique({
+        where: { storeId_deviceUid: { storeId: stores[1].storeId, deviceUid } },
+      }),
+    ).toBeNull();
+    const { accessToken } = res.body as PosSessionResponseDto;
+    await request(app.getHttpServer())
+      .post('/pickup/pos/auth/logout')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(204);
+    expect(
+      await prisma.pickupStoreSetting.findUniqueOrThrow({
+        where: { storeId: stores[1].storeId },
+        select: { isAcceptingOrders: true },
+      }),
+    ).toEqual({ isAcceptingOrders: true });
   });
 
   it('플랫폼 관리자가 선점된 연결을 해제하면 접속이 끝나고 실제 주인이 다시 연결한다', async () => {
