@@ -3,6 +3,7 @@ import type { Prisma, StoreAmenityValue } from '@prisma/client';
 import { containsText } from '../../common/contains-text';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
+import { coversWhere, pickOnDate } from '../../base-info/store-schedule';
 import {
   type BusinessHourPlan,
   hhmmOf,
@@ -240,7 +241,7 @@ export class StoreCatalogService {
     if (!stores.length) return result;
     const today = kstToday(now);
     const storeIds = stores.map((s) => s.storeId);
-    const schedules = await findSchedules(this.prisma, storeIds, today);
+    const schedules = await findSchedules(this.prisma, storeIds, now);
     const plans = stores.map((store) => {
       const schedule = schedules.get(store.storeId) ?? null;
       const list = schedule?.productList;
@@ -488,7 +489,7 @@ export class StoreCatalogService {
     now: Date,
   ): Promise<CatalogMenus> {
     const today = kstToday(now);
-    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, now);
     const list = schedule?.productList;
     if (!list) return { sections: [], uncategorized: [] };
     const usesCategories =
@@ -546,7 +547,7 @@ export class StoreCatalogService {
     now: Date,
   ): Promise<CatalogMenu | null> {
     const today = kstToday(now);
-    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, now);
     const menus = await this.menusOf(store, schedule, [productId], today);
     return menus.get(productId) ?? null;
   }
@@ -573,7 +574,7 @@ export class StoreCatalogService {
     now: Date,
   ): Promise<Map<number, CatalogProduct>> {
     const today = kstToday(now);
-    const schedule = await findSchedule(this.prisma, store.storeId, today);
+    const schedule = await findSchedule(this.prisma, store.storeId, now);
     return this.productsOf(store, schedule, productIds, today);
   }
 
@@ -701,60 +702,24 @@ export class StoreCatalogService {
 }
 
 /**
- * 오늘 노출되는 상품 리스트 — 기간 안인 기간 리스트, 없으면 기본 리스트 (SMN-01).
- * 기간이 겹칠 때의 규칙은 1팀 미정(문의 Q9)이라 늦게 시작한 것을 쓴다.
+ * 오늘 노출되는 상품 리스트 — 오늘(한국 날짜)이 든 기간 리스트, 없으면 오늘이 든 기본 리스트 (SMN-01). 점포 적용 표만 읽는다 —
+ * 이력은 기록이다(PL-3). 익일부터 복사한 날의 오늘은 오늘 끝나는 기존 기본 줄이다.
  */
-async function findSchedule(
-  prisma: PrismaService,
-  storeId: number,
-  today: Date,
-) {
-  const include = {
-    productList: {
-      include: { storeProductLists: { where: { storeId } } },
-    },
-    generalPriceList: true,
-    promotionPriceList: true,
-  };
-  return (
-    (await prisma.productListSchedule.findFirst({
-      where: {
-        storeId,
-        listRole: 'PERIOD',
-        startDate: { lte: today },
-        endDate: { gte: today },
-      },
-      orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
-      include,
-    })) ??
-    (await prisma.productListSchedule.findFirst({
-      where: { storeId, listRole: 'DEFAULT' },
-      include,
-    }))
-  );
+async function findSchedule(prisma: PrismaService, storeId: number, now: Date) {
+  return (await findSchedules(prisma, [storeId], now)).get(storeId) ?? null;
 }
 type Schedule = Awaited<ReturnType<typeof findSchedule>>;
 type ScheduleList = NonNullable<Schedule>['productList'];
 
-/** 여러 점포의 findSchedule — 같은 규칙(기간 리스트 가운데 늦게 시작한 것, 없으면 기본)으로 점포마다 하나 */
+/** 여러 점포의 findSchedule — 같은 규칙(pickOnDate)으로 점포마다 하나 */
 async function findSchedules(
   prisma: PrismaService,
   storeIds: number[],
-  today: Date,
-): Promise<Map<number, NonNullable<Schedule>>> {
+  now: Date,
+) {
+  const today = kstToday(now);
   const rows = await prisma.productListSchedule.findMany({
-    where: {
-      storeId: { in: storeIds },
-      OR: [
-        {
-          listRole: 'PERIOD',
-          startDate: { lte: today },
-          endDate: { gte: today },
-        },
-        { listRole: 'DEFAULT' },
-      ],
-    },
-    orderBy: [{ startDate: 'desc' }, { productListScheduleId: 'desc' }],
+    where: { storeId: { in: storeIds }, ...coversWhere(today) },
     include: {
       productList: {
         include: {
@@ -765,11 +730,14 @@ async function findSchedules(
       promotionPriceList: true,
     },
   });
-  const byStore = new Map<number, NonNullable<Schedule>>();
-  for (const role of ['PERIOD', 'DEFAULT'] as const)
-    for (const row of rows)
-      if (row.listRole === role && !byStore.has(row.storeId))
-        byStore.set(row.storeId, row);
+  const byStore = new Map<number, (typeof rows)[number]>();
+  for (const storeId of storeIds) {
+    const row = pickOnDate(
+      rows.filter((r) => r.storeId === storeId),
+      today,
+    );
+    if (row) byStore.set(storeId, row);
+  }
   return byStore;
 }
 
@@ -820,6 +788,7 @@ function productInclude(w: {
     storeProductSettings: {
       where: {
         storeId: { in: w.storeIds },
+        productListId: { in: w.productListIds },
         ...(w.changedSettingsOnly && {
           OR: [
             { isSoldOut: true },
@@ -890,9 +859,12 @@ function catalogProductOf(
   const settings =
     ctx.settings ??
     product.storeProductSettings.filter((row) => row.storeId === storeId);
+  // 품절 · 판매 채널은 상품 리스트별이다 — 지금 적용 중인 리스트의 것만
   const settingOf = (productOptionId: number | null) => {
     const setting = settings.find(
-      (row) => row.productOptionId === productOptionId,
+      (row) =>
+        row.productListId === list?.productListId &&
+        row.productOptionId === productOptionId,
     );
     return {
       isSoldOut: setting?.isSoldOut ?? false,
