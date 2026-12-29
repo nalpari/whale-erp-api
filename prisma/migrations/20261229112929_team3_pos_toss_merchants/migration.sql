@@ -2,7 +2,7 @@
 -- 3팀 논리 카탈로그에 아직 없어 생성기 밖에서 손으로 썼다. 1팀 표(stores · admin_accounts)를 가리키는 외래키는 SQL 에만 있다.
 -- 가맹점 하나는 점포 하나에만 연결된다(기본키). 점포 하나에는 가맹점이 여럿일 수 있다(POS 교체 · 여러 대).
 -- 점포 변경은 플러그인 로그인에서 다른 점포코드를 보내면 된다 — 첫 매출(first_sale_at)이 기록되기 전까지만이다(2026-12-29 사용자).
--- 연결을 끊는 경로는 없다 — 끊어야 하면 이 행을 직접 삭제한다. 그 가맹점 접속의 toss_merchant_id 는 NULL 이 된다.
+-- 연결은 플랫폼 관리자가 DELETE /pickup/pos/toss-merchants/:tossMerchantId 로 해제한다 — 그 가맹점 접속을 먼저 끝내고 이 행을 삭제한다.
 
 CREATE TABLE "pos_toss_merchants" (
     "toss_merchant_id" TEXT NOT NULL,

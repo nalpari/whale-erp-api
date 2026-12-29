@@ -4,12 +4,12 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T03:16:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
     title: erp-login · toss-login · refresh · logout
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-29T03:16:00Z
   - id: pos-auth-controller
     resource: ../../src/pos/auth/pos-auth.controller.ts
     title: /pickup/pos/auth/* 경로 · 요청 한도 · 오류 문서
@@ -37,7 +37,7 @@ sources:
   - id: pos-toss-merchants-migration
     resource: ../../prisma/migrations/20261229112929_team3_pos_toss_merchants/migration.sql
     title: 토스 POS 가맹점 연결 표
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-29T03:16:00Z
   - id: pos-menus-controller
     resource: ../../src/pickup/stores/pos-menus.controller.ts
     title: GET /pickup/pos/menus · /pickup/pos/menus/:productId
@@ -144,7 +144,7 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 
 1. 이 가맹점이 이미 연결됐으면 그 점포 — `storeCode` 가 없거나(`null` 도 같다) 같으면 사업자등록번호는 다시 보지 않는다. 다르면 **점포 변경**이다 —
    요청 번호가 **연결 때 저장한 번호**와 다르면 403 `BUSINESS_NUMBER_MISMATCH`, 2번처럼 그 점포를 확인하고(관리 · 번호), 옛 점포와
-   BP 가 다르면(옛 점포가 삭제됐어도 그 BP 와 비교한다) 409 `TOSS_MERCHANT_LINKED`, 첫 매출이 기록됐으면 409 `TOSS_MERCHANT_HAS_SALES`, 아니면 연결을 옮긴다. 번호를 연결 때
+   BP 가 다르거나(옛 점포가 삭제됐어도 그 BP 와 비교한다) 살아 있는 옛 점포를 관리하지 않으면 409 `TOSS_MERCHANT_LINKED`, 첫 매출이 기록됐으면 409 `TOSS_MERCHANT_HAS_SALES`, 아니면 연결을 옮긴다. 번호를 연결 때
    값과 맞추는 것은 남의 가맹점 ID 에 자기 점포 번호를 보내 가져가는 것을 막으려는 것이다(PR 전 리뷰).
 2. `storeCode` 를 보냈으면 그 점포 — 관리하지 않으면 403 `STORE_NOT_MANAGED`, 사업자등록번호가 다르면 403 `BUSINESS_NUMBER_MISMATCH`.
 3. 둘 다 아니면 관리하는 점포(폐점 제외) 가운데 사업자등록번호가 같은 점포 — 하나면 그 점포, 없으면 403
@@ -155,7 +155,8 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 기본키라 동시에 두 점포로 연결하려 하면 먼저 들어온 쪽이 이기고, 진 쪽은 접속을 만들지 않고 409 `TOSS_MERCHANT_LINKED` 다
 — 점포코드를 보냈어도 그렇다. 잠근 뒤 연결을 옮기는 것은 1번의 점포 변경 검사(저장 번호 · 같은 BP · 매출)를 마친 바로 그
 연결일 때뿐이고, 그 사이 연결이 다른 점포로 바뀌었거나 행이 삭제됐으면 409 다(PR 리뷰 — 처음 연결하려던 요청이 검사 없이
-남의 연결을 가져가는 경합). 점포를 변경할 때 `tossMerchantName` 을 보내지 않으면 저장된 상호를 유지한다. 한 점포에 가맹점이
+남의 연결을 가져가는 경합). 점포를 변경할 때 `tossMerchantName` 을 보내지 않거나 `null` 이면 저장된 상호를 유지한다. 옛 점포의 관리 여부를 보는 것은 같은
+BP 안에서 관리하지 않는 점포의 연결을 가져가 그 접속을 끊지 못하게 하려는 것이다(PR #409 리뷰) — 삭제 · 폐점된 옛 점포는 보지 않는다. 한 점포에 가맹점이
 여럿일 수는 있다.
 
 **점포 변경은 첫 매출 전까지만 된다**(2026-12-29 사용자). 우리 서버는 토스 결제를 볼 수 없어, 플러그인이 토스 SDK

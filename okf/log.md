@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+* **Update**: [POS authentication](/api/pos-auth.md) — 점포 변경은 살아 있는 옛 점포도 관리해야 한다(삭제 · 폐점 제외), 상호명 `null` 은 보내지 않은 것과 같다(PR #409 머지 블로커).
 * **Update**: [POS authentication](/api/pos-auth.md) — 선점된 토스 가맹점 연결을 플랫폼 관리자가 해제하는 `DELETE /pickup/pos/toss-merchants/{tossMerchantId}`(접속 종료 사유 `TOSS_MERCHANT_UNLINKED`) 추가. 마이그레이션 이름을 한국 시각 `20261229112929` 로 바꿨다(공용 DB 적용 전).
 * **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup carts](/api/pickup-carts.md) · [Pickup orders](/api/pickup-orders.md) — 카탈로그의 판매 채널 인자(`PICK_UP_ORDER` 기본 · `POS`)와 매장 프로그램 메뉴가 쓰는 `findPosStore`.
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 POS 플러그인 리뷰 반영: 잠근 뒤 연결을 옮기는 것은 점포 변경 검사를 마친 연결일 때만(처음 연결하려던 요청의 경합은 409), 옛 점포가 삭제됐어도 BP 비교, `storeCode: null` 은 없음과 같음, 점포 변경 때 상호를 보내지 않으면 유지, 매출 보고가 옮겨진 연결에 닿으면 401, 재발급 종료 사유 · 토큰 수명 · e2e 목록 정정. 로그인 트랜잭션은 교착 · 시간 초과만 `LOGIN_BUSY` 로 바꾼다.

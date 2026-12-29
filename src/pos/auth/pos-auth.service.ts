@@ -222,6 +222,14 @@ export class PosAuthService {
           const next = await storeByCode(storeCode, adminAccountId);
           if (!store || next.bpCodeId !== store.bpCodeId)
             throw tossMerchantLinked();
+          // 옛 점포도 관리해야 한다 — 같은 BP 라도 관리하지 않는 점포의 연결을 가져가 그 접속을 끊지 못하게(PR #409 리뷰).
+          // 삭제 · 폐점된 옛 점포는 관리 범위에서 빠지므로 보지 않는다.
+          if (
+            !store.isDeleted &&
+            store.storeStatusCode !== 'CLOSED' &&
+            !(await this.scope.canManageStore(adminAccountId, store.storeId))
+          )
+            throw tossMerchantLinked();
           if (link.firstSaleAt) throw tossMerchantHasSales();
           relinkFrom = link.storeId;
           return next;
@@ -278,7 +286,8 @@ export class PosAuthService {
             linkedBy: adminAccountId,
             linkedAt: new Date(),
             // 보내지 않으면 저장된 상호를 유지한다.
-            ...(dto.tossMerchantName !== undefined
+            // null 도 보내지 않은 것과 같다 — @IsOptional 이 null 을 그대로 넘기고 칸은 NOT NULL 이다.
+            ...(dto.tossMerchantName != null
               ? { merchantName: dto.tossMerchantName }
               : {}),
           },

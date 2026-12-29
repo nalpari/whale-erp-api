@@ -894,6 +894,48 @@ describe('PosAuthService', () => {
         expect(args.data).not.toHaveProperty('merchantName');
       });
 
+      it('옛 점포를 관리하지 않으면 옮기지 않는다 — 같은 BP 라도 남의 점포 접속을 끊지 못하게', async () => {
+        scope.canManageStore.mockImplementation((_: number, storeId: number) =>
+          Promise.resolve(storeId !== 5),
+        );
+        expect(
+          await body(
+            service.tossLogin({ ...TOSS, storeCode: 'ST000124' }, null),
+          ),
+        ).toMatchObject({ statusCode: 409, code: 'TOSS_MERCHANT_LINKED' });
+        expect(toss.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('옛 점포가 삭제됐으면 관리 여부를 보지 않고 같은 BP 점포로 옮긴다', async () => {
+        prisma.store.findUnique.mockResolvedValue({
+          ...store,
+          isDeleted: true,
+        });
+        scope.canManageStore.mockImplementation((_: number, storeId: number) =>
+          Promise.resolve(storeId !== 5),
+        );
+        const result = await service.tossLogin(
+          { ...TOSS, storeCode: 'ST000124' },
+          null,
+        );
+        expect(result.store.storeId).toBe(8);
+      });
+
+      it('상호명 null 은 보내지 않은 것과 같다 — 저장된 상호를 유지한다', async () => {
+        await service.tossLogin(
+          {
+            ...TOSS,
+            storeCode: 'ST000124',
+            tossMerchantName: null as unknown as string,
+          },
+          null,
+        );
+        const [[args]] = toss.updateMany.mock.calls as [
+          [{ data: Record<string, unknown> }],
+        ];
+        expect(args.data).not.toHaveProperty('merchantName');
+      });
+
       it('매출이 있으면 409 TOSS_MERCHANT_HAS_SALES', async () => {
         toss.findUnique.mockResolvedValue({
           ...LINK,
