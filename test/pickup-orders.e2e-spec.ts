@@ -1,12 +1,16 @@
 import { randomInt } from 'node:crypto';
 import { HttpException, INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
+import supertest from 'supertest';
+import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import {
   OrdersService,
   type OrderRequest,
 } from '../src/pickup/orders/orders.service';
 import { purgeExpiredCarts } from '../src/pickup/carts/cart-purge';
+import { CustomerSessionService } from '../src/pickup/customers/customer-session.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
@@ -43,9 +47,9 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
   let shot: number;
   let straw: number;
   const n = randomInt(100_000, 999_999);
-  /** 장바구니를 가진 회원 둘(회원 표의 행) */
+  /** 주문하는 회원들(회원 표의 행) — 주문자 이름 · 휴대전화번호를 회원 정보에서 복사한다. me 가 첫째다 */
   const members: number[] = [];
-  const customer = { customerId: n, name: '박민준', phone: '01012345678' };
+  let me: number;
   const today = kstToday();
 
   beforeAll(async () => {
@@ -60,8 +64,8 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     service = app.get(OrdersService);
-    // 장바구니는 회원 표에 외래키로 잇는다 — 장바구니를 만드는 시험의 회원 둘
-    for (const i of [0, 1])
+    // 동시 결제 시험이 여덟 회원을 쓴다
+    for (let i = 0; i < 8; i += 1)
       members.push(
         (
           await prisma.customer.create({
@@ -69,11 +73,12 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
               email: `order${n}-${i}@whale.test`,
               passwordHash: '!',
               name: '박민준',
-              phone: `010${n}${i}`,
+              phone: i === 0 ? '01012345678' : `010${n}${i}`,
             },
           })
         ).customerId,
       );
+    me = members[0];
   }, 30_000);
 
   const newProduct = async (
@@ -225,7 +230,10 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     const ofBp = { bpCodeId };
     const ofStore = { storeId };
     await prisma.pickupCart.deleteMany({ where: ofStore });
+    // 고객 취소 경로 시험이 환불 · 클레임을 남긴다
+    await prisma.pickupRefund.deleteMany({ where: { order: ofBp } });
     await prisma.pickupPayment.deleteMany({ where: { order: ofBp } });
+    await prisma.pickupClaim.deleteMany({ where: { order: ofBp } });
     await prisma.pickupOrderEvent.deleteMany({ where: { order: ofBp } });
     await prisma.pickupOrderStatusHistory.deleteMany({
       where: { order: ofBp },
@@ -297,10 +305,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       service.completePayment(tx, customerId, orderId, paidAt),
     );
   const pay = async (customerId: number, paidAt = new Date()) => {
-    const { orderId } = await service.create(
-      { ...customer, customerId },
-      request(),
-    );
+    const { orderId } = await service.create(customerId, request());
     return complete(customerId, orderId, paidAt);
   };
   const statusOf = async (pickupOrderId: number) =>
@@ -337,7 +342,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     it('결제 대기 주문에 주문 시점 값을 복사한다', async () => {
       const before = Date.now();
       const created = await service.create(
-        customer,
+        me,
         request({ requestNote: '  얼음 적게  ' }),
       );
       expect(created.paymentAmount).toBe(13000);
@@ -356,7 +361,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
         status: 'PAYMENT_PENDING',
         bpCodeId,
         storeId,
-        customerId: n,
+        customerId: me,
         orderNumber: null,
         pickupNumber: null,
         pickupMinutes: 10,
@@ -403,21 +408,21 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('새로 만들면 앞의 결제 대기 주문을 버린다', async () => {
-      const first = await service.create(customer, request());
-      const second = await service.create(customer, request());
+      const first = await service.create(me, request());
+      const second = await service.create(me, request());
       expect(await statusOf(first.orderId)).toBe('PAYMENT_FAILED');
       expect(await statusOf(second.orderId)).toBe('PAYMENT_PENDING');
       expect(
-        await failure(complete(n, first.orderId, new Date())),
+        await failure(complete(me, first.orderId, new Date())),
       ).toMatchObject({ status: 409, body: { code: 'PAID_ORDER_ABANDONED' } });
     });
 
     it('여러 기기가 동시에 만들어도 결제 대기는 하나다', async () => {
       await Promise.all(
-        Array.from({ length: 5 }, () => service.create(customer, request())),
+        Array.from({ length: 5 }, () => service.create(me, request())),
       );
       const orders = await prisma.pickupOrder.findMany({
-        where: { customerId: n },
+        where: { customerId: me },
       });
       expect(orders.map((o) => o.status).sort()).toEqual([
         ...Array<string>(4).fill('PAYMENT_FAILED'),
@@ -435,9 +440,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
         where: { productId: coffee },
         data: { standardPriceAmount: 4500 },
       });
-      const { status, body } = await failure(
-        service.create(customer, request()),
-      );
+      const { status, body } = await failure(service.create(me, request()));
       expect(status).toBe(409);
       expect(body).toMatchObject({
         code: 'ORDER_CHECK_FAILED',
@@ -459,6 +462,8 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       ['20줄 넘음', 21, 4000, 'CART_FULL'],
       ['0원', 1, 0, 'ZERO_AMOUNT'],
       ['999원', 1, 999, 'BELOW_MINIMUM_AMOUNT'],
+      // 이니시스 결제 금액은 9자리까지다
+      ['10억 원', 2, 500_000_000, 'ABOVE_MAXIMUM_AMOUNT'],
     ])('%s 은 만들지 않는다', async (_, count, amount, issue) => {
       await prisma.product.update({
         where: { productId: coffee },
@@ -742,7 +747,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
         where: { productId: coffee },
         data: { taxType: 'NON_TAXABLE' },
       });
-      const { orderId } = await service.create(customer, request());
+      const { orderId } = await service.create(me, request());
       expect(
         await prisma.pickupOrder.findUnique({
           where: { pickupOrderId: orderId },
@@ -918,7 +923,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
   describe('승인 직전 확인 (S-PYAPPR)', () => {
     let orderId: number;
     beforeEach(async () => {
-      ({ orderId } = await service.create(customer, request()));
+      ({ orderId } = await service.create(me, request()));
     });
 
     it('그대로면 통과하고 가격 · 픽업시간 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
@@ -934,7 +939,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
         where: { storeId },
         data: { minPickupMinutes: 30 },
       });
-      await expect(service.assertPayable(n, orderId)).resolves.toBeUndefined();
+      await expect(service.assertPayable(me, orderId)).resolves.toBeUndefined();
     });
 
     it.each([
@@ -965,10 +970,12 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       '%s 이면 막고 주문은 결제 대기로 둔다',
       async (_, change, code) => {
         await change();
-        expect(await failure(service.assertPayable(n, orderId))).toMatchObject({
-          status: 409,
-          body: { code },
-        });
+        expect(await failure(service.assertPayable(me, orderId))).toMatchObject(
+          {
+            status: 409,
+            body: { code },
+          },
+        );
         expect(await statusOf(orderId)).toBe('PAYMENT_PENDING');
       },
     );
@@ -977,8 +984,8 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       expect(
         await failure(service.assertPayable(n + 1, orderId)),
       ).toMatchObject({ status: 404 });
-      await service.abandon(n, orderId);
-      expect(await failure(service.assertPayable(n, orderId))).toMatchObject({
+      await service.abandon(me, orderId);
+      expect(await failure(service.assertPayable(me, orderId))).toMatchObject({
         status: 409,
         body: { code: 'ORDER_ABANDONED' },
       });
@@ -987,9 +994,9 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
 
   describe('결제 완료와 번호 발급 (S-OCAPPR · S-OCNUMB)', () => {
     it('접수대기로 바꾸고 번호 · 도착 예정 · 자동 취소 시각 · 새 주문 이벤트를 남긴다', async () => {
-      const { orderId } = await service.create(customer, request());
+      const { orderId } = await service.create(me, request());
       const paidAt = new Date(Date.now() - 2_000);
-      const result = await complete(n, orderId, paidAt);
+      const result = await complete(me, orderId, paidAt);
       const yymmdd = kstToday(paidAt)
         .toISOString()
         .slice(2, 10)
@@ -1047,13 +1054,10 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
             },
           },
         });
-      const [me, other] = members;
+      const other = members[1];
       await cartOf(me);
       await cartOf(other);
-      const { orderId } = await service.create(
-        { ...customer, customerId: me },
-        request(),
-      );
+      const { orderId } = await service.create(me, request());
       await complete(me, orderId, new Date());
 
       expect(
@@ -1068,11 +1072,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('이미 완료한 주문을 다시 완료해도 그 뒤에 담은 장바구니는 지우지 않는다', async () => {
-      const [me] = members;
-      const { orderId } = await service.create(
-        { ...customer, customerId: me },
-        request(),
-      );
+      const { orderId } = await service.create(me, request());
       await complete(me, orderId, new Date());
       await prisma.pickupCart.create({
         data: {
@@ -1090,9 +1090,9 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('같은 주문을 동시에 여러 번 완료해도 번호 · 이벤트는 하나다', async () => {
-      const { orderId } = await service.create(customer, request());
+      const { orderId } = await service.create(me, request());
       const results = await Promise.all(
-        Array.from({ length: 4 }, () => complete(n, orderId, new Date())),
+        Array.from({ length: 4 }, () => complete(me, orderId, new Date())),
       );
       expect(new Set(results.map((r) => r.orderNumber)).size).toBe(1);
       expect(
@@ -1103,7 +1103,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('남의 주문은 404 이고 번호를 쓰지 않는다', async () => {
-      const { orderId } = await service.create(customer, request());
+      const { orderId } = await service.create(me, request());
       expect(await failure(complete(n + 1, orderId, new Date()))).toMatchObject(
         { status: 404 },
       );
@@ -1115,7 +1115,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     it('동시에 결제돼도 번호가 겹치거나 비지 않는다', async () => {
       const paidAt = new Date();
       const results = await Promise.all(
-        Array.from({ length: 8 }, (_, i) => pay(n + i, paidAt)),
+        Array.from({ length: 8 }, (_, i) => pay(members[i], paidAt)),
       );
       const issued = results
         .map((r) => [r.orderNumber.slice(-4), r.pickupNumber])
@@ -1130,7 +1130,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       const before = new Date(midnight.getTime() - 1);
       const numbers: string[] = [];
       for (const paidAt of [before, midnight, before]) {
-        const { orderNumber } = await pay(n, paidAt);
+        const { orderNumber } = await pay(me, paidAt);
         numbers.push(`${orderNumber.slice(0, 6)}-${orderNumber.slice(-4)}`);
       }
       expect(numbers).toEqual(['261216-0001', '261217-0001', '261216-0002']);
@@ -1147,7 +1147,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
           nextPickupNumberDate: kstToday(paidAt),
         },
       });
-      const { orderId, pickupNumber } = await pay(n, paidAt);
+      const { orderId, pickupNumber } = await pay(me, paidAt);
       expect(pickupNumber).toBe(100);
       const order = await prisma.pickupOrder.findUniqueOrThrow({
         where: { pickupOrderId: orderId },
@@ -1159,11 +1159,11 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
 
     it('완료 · 새 주문 · 버리기가 겹치면 하나만 이기고, 진 완료는 망취소하라고 알린다', async () => {
       for (let i = 0; i < 10; i++) {
-        const { orderId } = await service.create(customer, request());
+        const { orderId } = await service.create(me, request());
         const [paid, created] = await Promise.allSettled([
-          complete(n, orderId, new Date()),
-          service.create(customer, request()),
-          service.abandon(n, orderId),
+          complete(me, orderId, new Date()),
+          service.create(me, request()),
+          service.abandon(me, orderId),
         ]);
         expect(created.status).toBe('fulfilled');
         const isPaid = paid.status === 'fulfilled';
@@ -1195,7 +1195,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
           lastPickupNumber: 50,
         },
       });
-      expect((await pay(n, paidAt)).pickupNumber).toBe(900);
+      expect((await pay(me, paidAt)).pickupNumber).toBe(900);
     });
 
     it('끝 번호 다음 픽업번호는 시작 번호이고 주문번호는 이어진다', async () => {
@@ -1208,7 +1208,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
           lastPickupNumber: 999,
         },
       });
-      const result = await pay(n, paidAt);
+      const result = await pay(me, paidAt);
       expect(result.pickupNumber).toBe(900);
       expect(result.orderNumber.slice(-4)).toBe('0101');
     });
@@ -1259,9 +1259,9 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
 
   describe('버리기 (S-PYFAIL [주문 취소])', () => {
     it('결제 실패로 남기고 다시 보내도 같다', async () => {
-      const { orderId } = await service.create(customer, request());
-      await service.abandon(n, orderId);
-      await service.abandon(n, orderId);
+      const { orderId } = await service.create(me, request());
+      await service.abandon(me, orderId);
+      await service.abandon(me, orderId);
       expect(await statusOf(orderId)).toBe('PAYMENT_FAILED');
       expect(
         await prisma.pickupOrderStatusHistory.count({
@@ -1271,8 +1271,8 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('결제가 끝난 주문은 409, 남의 주문은 404 다', async () => {
-      const { orderId } = await pay(n);
-      expect(await failure(service.abandon(n, orderId))).toMatchObject({
+      const { orderId } = await pay(me);
+      expect(await failure(service.abandon(me, orderId))).toMatchObject({
         status: 409,
         body: { code: 'ORDER_ALREADY_PAID' },
       });
@@ -1280,6 +1280,181 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
         status: 404,
       });
       expect(await statusOf(orderId)).toBe('WAITING_ACCEPTANCE');
+    });
+  });
+  describe('경로 (HTTP)', () => {
+    const http = () => supertest(app.getHttpServer() as App);
+    let token = '';
+    beforeAll(async () => {
+      const { customerSessionId } = await app
+        .get(CustomerSessionService, { strict: false })
+        .issue(prisma, { customerId: me, isRemembered: false });
+      token = await app.get(JwtService, { strict: false }).signAsync({
+        sub: me,
+        type: 'customer',
+        typ: 'access',
+        sid: customerSessionId,
+      });
+    });
+    const post = (path: string) =>
+      http()
+        .post(`/pickup/me/orders${path}`)
+        .set('Authorization', `Bearer ${token}`);
+    const body = (data: object = {}) => ({ ...request(), ...data });
+
+    it('고객 토큰이 없으면 401 이다', async () => {
+      await http().post('/pickup/me/orders/check').send(body()).expect(401);
+      await http().post('/pickup/me/orders').send(body()).expect(401);
+    });
+
+    it('결제 전 확인은 저장하지 않고 걸린 것을 준다', async () => {
+      const before = await prisma.pickupOrder.count({ where: { bpCodeId } });
+      const ok = await post('/check').send(body()).expect(200);
+      expect(ok.body).toMatchObject({
+        isOrderable: true,
+        paymentAmount: 13000,
+      });
+      const changed = await post('/check')
+        .send(body({ lines: [coffeeLine(3000)] }))
+        .expect(200);
+      expect(changed.body).toMatchObject({
+        isOrderable: false,
+        lines: [{ issues: ['PRICE_CHANGED'], lineAmount: 4000 }],
+      });
+      expect(await prisma.pickupOrder.count({ where: { bpCodeId } })).toBe(
+        before,
+      );
+    });
+
+    it('주문을 만들고 주문자를 회원 정보에서 복사한다 — 공백뿐인 요청사항은 없는 것이다', async () => {
+      const res = await post('')
+        .send(body({ requestNote: '   ' }))
+        .expect(201);
+      expect(res.body).toEqual({
+        orderId: expect.any(Number) as number,
+        paymentAmount: 13000,
+      });
+      expect(
+        await prisma.pickupOrder.findUniqueOrThrow({
+          where: { pickupOrderId: (res.body as { orderId: number }).orderId },
+        }),
+      ).toMatchObject({
+        customerId: me,
+        customerName: '박민준',
+        customerPhone: '01012345678',
+        requestNote: null,
+        status: 'PAYMENT_PENDING',
+      });
+    });
+
+    it('결제 전 확인에 걸리면 409 ORDER_CHECK_FAILED 와 확인 결과다', async () => {
+      const res = await post('')
+        .send(body({ pickupMinutes: 7 }))
+        .expect(409);
+      expect(res.body).toMatchObject({
+        code: 'ORDER_CHECK_FAILED',
+        check: { isOrderable: false, issues: ['PICKUP_MINUTES_UNAVAILABLE'] },
+      });
+    });
+
+    it.each([
+      ['수량 21', { lines: [{ ...coffeeLine(), quantity: 21 }] }],
+      ['수량 0', { lines: [{ ...coffeeLine(), quantity: 0 }] }],
+      ['빈 줄', { lines: [] }],
+      [
+        '같은 옵션 두 번',
+        {
+          lines: [
+            {
+              ...coffeeLine(),
+              options: [
+                { productOptionId: 1, quantity: 1 },
+                { productOptionId: 1, quantity: 1 },
+              ],
+            },
+          ],
+        },
+      ],
+      ['요청사항 81자', { requestNote: '가'.repeat(81) }],
+      // 이체 선택자가 붙은 글자는 MaxLength 로는 한 글자지만 DB 는 두 글자로 센다
+      ['요청사항 41개의 ❤️', { requestNote: '❤️'.repeat(41) }],
+      ['요청사항 NUL', { requestNote: 'a\u0000b' }],
+      ['모르는 칸', { couponId: 1 }],
+      ['배열 안의 배열', { lines: [[coffeeLine()]] }],
+    ])('%s 는 400 이다', async (_, data) => {
+      await post('/check').send(body(data)).expect(400);
+      await post('').send(body(data)).expect(400);
+    });
+
+    it('요청사항 80자 · 앞뒤 공백은 받는다', async () => {
+      const res = await post('')
+        .send(body({ requestNote: `  ${'가'.repeat(80)}  ` }))
+        .expect(201);
+      expect(
+        (
+          await prisma.pickupOrder.findUniqueOrThrow({
+            where: { pickupOrderId: (res.body as { orderId: number }).orderId },
+          })
+        ).requestNote,
+      ).toBe('가'.repeat(80));
+    });
+
+    it('결제 대기 주문을 버리고, 다시 버려도 204 다. 남의 주문 · 이상한 번호는 404 다', async () => {
+      const { orderId } = await service.create(me, request());
+      await post(`/${orderId}/abandon`).expect(204);
+      await post(`/${orderId}/abandon`).expect(204);
+      expect(await statusOf(orderId)).toBe('PAYMENT_FAILED');
+      const others = await service.create(members[1], request());
+      await post(`/${others.orderId}/abandon`).expect(404);
+      await post('/abc/abandon').expect(404);
+      await post('/0/abandon').expect(404);
+    });
+
+    it('접수대기 주문을 취소하고, 다시 보내면 처음 결과다', async () => {
+      const { orderId } = await pay(me);
+      // 취소는 승인된 결제를 환불로 남긴다
+      const paidAt = new Date();
+      await prisma.pickupPayment.create({
+        data: {
+          pickupOrderId: orderId,
+          storeId,
+          method: 'CARD',
+          status: 'APPROVED',
+          pgOrderId: `PK${n}-cancel`,
+          amount: 13000,
+          authTid: `AUTH${n}-cancel`,
+          tid: `TID${n}-cancel`,
+          authenticatedAt: paidAt,
+          approvedAt: paidAt,
+        },
+      });
+      const first = await post(`/${orderId}/cancel`).expect(200);
+      expect(first.body).toEqual({
+        orderId,
+        canceledAt: expect.any(String) as string,
+      });
+      const again = await post(`/${orderId}/cancel`).expect(200);
+      expect(again.body).toEqual(first.body);
+      expect(await statusOf(orderId)).toBe('CUSTOMER_CANCELED');
+    });
+
+    it('가드를 지난 뒤 탈퇴한 회원의 주문은 만들지 않는다(401)', async () => {
+      const { customerId: gone } = await prisma.customer.create({
+        data: {
+          status: 'WITHDRAWN',
+          withdrawnAt: new Date(),
+        },
+      });
+      try {
+        expect(await failure(service.create(gone, request()))).toMatchObject({
+          status: 401,
+        });
+        expect(
+          await prisma.pickupOrder.count({ where: { customerId: gone } }),
+        ).toBe(0);
+      } finally {
+        await prisma.customer.delete({ where: { customerId: gone } });
+      }
     });
   });
 });

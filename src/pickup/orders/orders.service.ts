@@ -1,5 +1,11 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { PickupStoreSetting, Prisma } from '@prisma/client';
+import { INVALID_SESSION_MESSAGE } from '../../auth-session/auth-session.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { kstToday } from '../../staff-members/kst-date';
 import {
@@ -30,12 +36,12 @@ import {
 const DEFAULT_MIN_PICKUP_MINUTES = 5;
 /** 이니시스 결제창의 최소 결제 금액(원). */
 const MIN_PAYMENT_AMOUNT = 1000;
+/** 이니시스 결제 금액(`P_AMT`)은 9자리까지다. */
+const MAX_PAYMENT_AMOUNT = 999_999_999;
 
 /** 고객 취소는 사유를 받지 않는다 (S-ODCNCL). */
 const CUSTOMER_CANCEL_REASON = '고객 요청';
 
-/** 주문자 — 고객 표가 생기기 전이라 부르는 쪽이 이름 · 휴대전화번호를 준다. */
-export type OrderCustomer = { customerId: number; name: string; phone: string };
 export type OrderRequest = {
   storeId: number;
   pickupMinutes: number;
@@ -87,10 +93,10 @@ export class OrdersService {
 
   /**
    * [동의하고 결제] — 다시 확인하고 주문을 결제 대기로 만든다 (S-PYCHCK · S-OCAPPR).
-   * 이 요청을 받은 시각을 취소 제한 안내에 동의한 시각으로 남긴다 (ORD-03).
+   * 이 요청을 받은 시각을 취소 제한 안내에 동의한 시각으로 남긴다 (ORD-03). 주문자 이름 · 휴대전화번호는 회원 정보에서 복사한다 (ORD-20).
    */
   async create(
-    customer: OrderCustomer,
+    customerId: number,
     request: OrderRequest,
   ): Promise<CreatedOrderDto> {
     const { check, store, lines } = await this.inspect(request, new Date());
@@ -102,10 +108,16 @@ export class OrdersService {
       );
 
     const amounts = amountsOf(lines);
-    const { customerId } = customer;
     const orderId = await this.prisma.$transaction(async (tx) => {
       // 회원마다 결제 대기 주문은 하나다 — 여러 기기가 함께 만들어도 차례로 버리고 만든다 (ORD-02)
       await this.lockCustomer(tx, customerId);
+      // 가드가 확인한 뒤 탈퇴했을 수 있다. 탈퇴도 이 잠금을 먼저 잡으므로, 잠금 뒤에 보면 탈퇴한 회원의 주문이 생기지 않는다
+      const customer = await tx.customer.findFirst({
+        where: { customerId, status: 'ACTIVE' },
+        select: { name: true, phone: true },
+      });
+      if (!customer?.name || !customer.phone)
+        throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
       // 잠금을 얻은 뒤의 시각이라야 앞 기기가 만든 주문보다 늦다
       const now = new Date();
       await this.abandonPending(tx, { customerId }, now);
@@ -365,6 +377,8 @@ export class OrdersService {
     if (paymentAmount === 0) issues.push('ZERO_AMOUNT');
     else if (paymentAmount !== null && paymentAmount < MIN_PAYMENT_AMOUNT)
       issues.push('BELOW_MINIMUM_AMOUNT');
+    else if (paymentAmount !== null && paymentAmount > MAX_PAYMENT_AMOUNT)
+      issues.push('ABOVE_MAXIMUM_AMOUNT');
 
     return {
       store,
@@ -384,7 +398,7 @@ export class OrdersService {
     };
   }
 
-  /** 같은 회원의 주문 생성과 탈퇴를 차례로 처리한다. */
+  /** 같은 회원의 주문 생성과 탈퇴를 차례로 처리한다. 탈퇴(CustomerProfileService.withdraw)도 회원 행보다 먼저 잡는다. */
   private async lockCustomer(
     tx: Prisma.TransactionClient,
     customerId: number,

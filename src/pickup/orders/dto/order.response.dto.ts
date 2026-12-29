@@ -8,7 +8,9 @@ export type OrderIssue =
   | 'CART_FULL'
   | 'ZERO_AMOUNT'
   /** 결제할 수 있는 가장 적은 금액(1,000원)보다 적다 */
-  | 'BELOW_MINIMUM_AMOUNT';
+  | 'BELOW_MINIMUM_AMOUNT'
+  /** 결제할 수 있는 가장 큰 금액(999,999,999원 — 이니시스 9자리)보다 크다 */
+  | 'ABOVE_MAXIMUM_AMOUNT';
 
 export class OrderCheckLineDto {
   productId: number;
