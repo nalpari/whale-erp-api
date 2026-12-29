@@ -20,6 +20,11 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
   let bpCodeId: number;
   let loginId: string;
   let adminAccountId: number;
+  // 다른 BP — 가맹점 ID 는 서버가 진위를 확인할 수 없어, 남의 연결을 가져가지 못하는지 본다
+  let otherBpCodeId: number;
+  let otherLoginId: string;
+  let otherAdminAccountId: number;
+  let otherStore: { storeId: number; storeCode: string };
   const stores: { storeId: number; storeCode: string; biz: string }[] = [];
   const merchantIds: string[] = [];
 
@@ -85,11 +90,55 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
     await prisma.adminStoreMapping.createMany({
       data: stores.map((s) => ({ adminAccountId, storeId: s.storeId })),
     });
+
+    // 다른 BP 에 stores[0] 과 같은 번호의 점포 — 탈퇴 · 삭제 뒤처럼 번호가 겹칠 수 있다
+    ({ bpCodeId: otherBpCodeId } = await createBp(prisma, {
+      data: {
+        bpCode: `BP${n + 50}`,
+        tradeName: '토스 다른 BP',
+        accountStatusCode: 'ACTIVE',
+      },
+    }));
+    otherStore = await prisma.store.create({
+      data: {
+        storeCode: `ST${n + 50}`,
+        bpCodeId: otherBpCodeId,
+        storeTypeCode: 'FRANCHISE',
+        name: '다른 BP 점포',
+        storeStatusCode: 'OPERATING',
+        businessProfile: { create: { bizRegistrationNumber: stores[0].biz } },
+      },
+    });
+    otherLoginId = `tosx${randomInt(10_000_000, 99_999_999)}`;
+    const other = await prisma.adminAccount.create({
+      data: {
+        loginId: otherLoginId,
+        bpCodeId: otherBpCodeId,
+        name: '김철수',
+        passwordHash: await hashPassword(PASSWORD),
+        roleTypeCode: 'BM',
+        roleGroupId,
+        joinPathCode: 'SIGNUP',
+        isAllStores: false,
+        accountStatusCode: 'ACTIVE',
+      },
+    });
+    otherAdminAccountId = other.adminAccountId;
+    await prisma.adminStoreMapping.create({
+      data: {
+        adminAccountId: otherAdminAccountId,
+        storeId: otherStore.storeId,
+      },
+    });
   });
 
   afterAll(async () => {
-    const byStore = { storeId: { in: stores.map((s) => s.storeId) } };
-    const byAdmin = { adminAccountId };
+    const byStore = {
+      storeId: { in: [...stores, otherStore].map((s) => s.storeId) },
+    };
+    const byAdmin = {
+      adminAccountId: { in: [adminAccountId, otherAdminAccountId] },
+    };
     await prisma.posTossMerchant.deleteMany({
       where: { tossMerchantId: { in: merchantIds } },
     });
@@ -100,7 +149,9 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
     await prisma.adminAccount.deleteMany({ where: byAdmin });
     await prisma.storeBusinessProfile.deleteMany({ where: byStore });
     await prisma.store.deleteMany({ where: byStore });
-    await deleteBps(prisma, { where: { bpCodeId } });
+    await deleteBps(prisma, {
+      where: { bpCodeId: { in: [bpCodeId, otherBpCodeId] } },
+    });
     await app.close();
   });
 
@@ -114,6 +165,88 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
         tossMerchantName: '힘이나커피',
         ...body,
       });
+
+  it('다른 BP 의 관리자는 연결된 가맹점을 가져가지 못한다', async () => {
+    const id = merchantId();
+    await tossLogin({
+      tossMerchantId: id,
+      tossBusinessNumber: stores[0].biz,
+    }).expect(200);
+    const before = await prisma.posTossMerchant.findUniqueOrThrow({
+      where: { tossMerchantId: id },
+    });
+    // 점포코드 없이 — 연결된 점포를 관리하지 않는다
+    expect(
+      (
+        await tossLogin({
+          loginId: otherLoginId,
+          tossMerchantId: id,
+          tossBusinessNumber: stores[0].biz,
+        }).expect(403)
+      ).body,
+    ).toMatchObject({ code: 'STORE_NOT_MANAGED' });
+    // 자기 점포코드 · 연결 때와 같은 번호로 — 다른 BP 라 옮기지 않는다
+    expect(
+      (
+        await tossLogin({
+          loginId: otherLoginId,
+          tossMerchantId: id,
+          tossBusinessNumber: stores[0].biz,
+          storeCode: otherStore.storeCode,
+        }).expect(409)
+      ).body,
+    ).toMatchObject({ code: 'TOSS_MERCHANT_LINKED' });
+    expect(
+      await prisma.posTossMerchant.findUniqueOrThrow({
+        where: { tossMerchantId: id },
+      }),
+    ).toEqual(before);
+    // 원래 점포의 접속은 그대로 살아 있다
+    expect(
+      await prisma.posSession.findMany({
+        where: { tossMerchantId: id },
+        select: { storeId: true, revokedAt: true },
+      }),
+    ).toEqual([{ storeId: stores[0].storeId, revokedAt: null }]);
+  });
+
+  it('같은 가맹점을 두 BP 가 동시에 처음 연결하면 한쪽만 연결하고 진 쪽은 접속이 없다', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const id = merchantId();
+      const results = await Promise.all([
+        tossLogin({
+          tossMerchantId: id,
+          tossBusinessNumber: stores[0].biz,
+          storeCode: stores[0].storeCode,
+        }),
+        tossLogin({
+          loginId: otherLoginId,
+          tossMerchantId: id,
+          tossBusinessNumber: stores[0].biz,
+          storeCode: otherStore.storeCode,
+        }),
+      ]);
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses).toEqual([200, 409]);
+      const winner = results.find((r) => r.status === 200)!;
+      const loser = results.find((r) => r.status === 409)!;
+      expect(loser.body).toMatchObject({ code: 'TOSS_MERCHANT_LINKED' });
+      const { store } = winner.body as PosSessionResponseDto;
+      expect(
+        await prisma.posTossMerchant.findUniqueOrThrow({
+          where: { tossMerchantId: id },
+          select: { storeId: true },
+        }),
+      ).toEqual({ storeId: store.storeId });
+      // 진 쪽은 접속이 없고, 이긴 쪽 접속은 살아 있다
+      expect(
+        await prisma.posSession.findMany({
+          where: { tossMerchantId: id },
+          select: { storeId: true, revokedAt: true },
+        }),
+      ).toEqual([{ storeId: store.storeId, revokedAt: null }]);
+    }
+  });
 
   it('사업자등록번호가 같은 관리 점포로 로그인하고 연결을 기록한다', async () => {
     const id = merchantId();
@@ -136,7 +269,7 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
     });
   });
 
-  it('연결된 가맹점은 다음 로그인에서 그 점포로만 들어간다', async () => {
+  it('연결된 가맹점은 다음 로그인에서 그 점포로 들어가고, 연결 때와 다른 번호로는 옮기지 않는다', async () => {
     const id = merchantId();
     await tossLogin({
       tossMerchantId: id,

@@ -51,7 +51,10 @@ export class PosErpLoginDto {
 export class PosTossLoginDto extends OmitType(PosErpLoginDto, [
   'storeCode',
 ] as const) {
-  /** 점포코드(ST000001) — 비면 연결된 점포, 처음이면 토스 사업자등록번호로 점포를 찾는다 */
+  /**
+   * 점포코드(ST000001). 비면(`null` 도 같다) 연결된 점포, 처음이면 토스 사업자등록번호로 점포를 찾는다. 보내면 처음 연결할
+   * 점포이거나, 첫 매출 전 점포 변경의 새 점포다.
+   */
   @IsOptional()
   @IsString()
   @IsNotEmpty()

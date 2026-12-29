@@ -4,7 +4,7 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T04:20:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T03:30:00Z }
 sources:
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql

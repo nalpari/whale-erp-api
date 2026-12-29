@@ -26,7 +26,7 @@ COMMENT ON TABLE "pos_toss_merchants" IS '토스 POS 가맹점 연결 — 토스
 COMMENT ON COLUMN "pos_toss_merchants"."toss_merchant_id" IS '토스 가맹점 ID — 토스 POS 플러그인 SDK merchant.getMerchant() 의 id(숫자)를 글자로';
 COMMENT ON COLUMN "pos_toss_merchants"."store_id" IS '연결한 점포';
 COMMENT ON COLUMN "pos_toss_merchants"."business_number" IS '연결할 때 토스가 준 사업자등록번호(숫자 10자리) — 점포의 사업자등록번호와 같았다';
-COMMENT ON COLUMN "pos_toss_merchants"."merchant_name" IS '연결할 때 토스가 준 상호명';
+COMMENT ON COLUMN "pos_toss_merchants"."merchant_name" IS '연결 · 점포 변경 때 토스가 준 상호명 — 점포 변경 때 보내지 않으면 그대로';
 COMMENT ON COLUMN "pos_toss_merchants"."linked_by" IS '연결한 관리자 — 그 로그인의 웨일ERP 계정';
 COMMENT ON COLUMN "pos_toss_merchants"."linked_at" IS '연결 시각 — 점포를 변경하면 그때로 바뀐다';
 COMMENT ON COLUMN "pos_toss_merchants"."first_sale_at" IS '첫 매출 시각 — 웨일ERP 상품이 담긴 첫 결제를 플러그인이 알린 때. 기록되면 다른 점포로 옮길 수 없다';

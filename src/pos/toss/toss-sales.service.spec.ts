@@ -5,7 +5,7 @@ import { PosTossSalesService } from './toss-sales.service';
 describe('PosTossSalesService', () => {
   let prisma: {
     posSession: { findUnique: jest.Mock };
-    posTossMerchant: { updateMany: jest.Mock };
+    posTossMerchant: { updateMany: jest.Mock; findUnique: jest.Mock };
   };
   let service: PosTossSalesService;
 
@@ -16,6 +16,7 @@ describe('PosTossSalesService', () => {
       },
       posTossMerchant: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUnique: jest.fn(),
       },
     };
     service = new PosTossSalesService(prisma as unknown as PrismaService);
@@ -30,6 +31,25 @@ describe('PosTossSalesService', () => {
     expect(prisma.posTossMerchant.updateMany).toHaveBeenCalledWith({
       where: { tossMerchantId: '12345', storeId: 5, firstSaleAt: null },
       data: { firstSaleAt: expect.any(Date) as unknown },
+    });
+  });
+
+  it('이미 기록됐으면 그대로 성공이다', async () => {
+    prisma.posTossMerchant.updateMany.mockResolvedValue({ count: 0 });
+    prisma.posTossMerchant.findUnique.mockResolvedValue({ storeId: 5 });
+    await expect(
+      service.record({ sessionId: 9, storeId: 5 }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('그 사이 가맹점이 다른 점포로 옮겨졌으면 401 — 플러그인이 다시 로그인해 다시 보고한다', async () => {
+    prisma.posTossMerchant.updateMany.mockResolvedValue({ count: 0 });
+    prisma.posTossMerchant.findUnique.mockResolvedValue({ storeId: 8 });
+    await expect(
+      service.record({ sessionId: 9, storeId: 5 }),
+    ).rejects.toMatchObject({
+      status: 401,
+      response: { code: 'SESSION_EXPIRED' },
     });
   });
 

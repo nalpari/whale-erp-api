@@ -16,7 +16,8 @@ type Lifetime = {
 
 /**
  * 재발급 토큰 수명 — 마지막 사용부터. 점포번호 계정 30일, 웨일ERP 계정 1시간. 토스 POS 플러그인의 웨일ERP 접속은
- * 가맹점이 점포에 연결돼 있어 30일이다(2026-12-29 사용자). 계정이 바뀌면 바로 끊기는 것은 같다.
+ * 가맹점이 점포에 연결돼 있어 30일이다(2026-12-29 사용자). 비밀번호 변경 · 탈퇴에서 바로, 그 밖의 계정 변경에서 다음
+ * 재발급 때 끊기는 것은 다른 ERP 접속과 같다.
  */
 function lifetimeMs({ accountKind, tossMerchantId }: Lifetime): number {
   return accountKind === 'STORE' || tossMerchantId !== null
@@ -39,15 +40,20 @@ export class PosSessionService {
       deviceUid: string;
       accountKind: PosAccountKind;
       adminAccountId: number | null;
-      tossMerchantId: string | null;
+      /** 토스 POS 플러그인 접속이면 그 가맹점. 생략하면 없음 */
+      tossMerchantId?: string | null;
     },
   ): Promise<{ sessionId: number; refreshToken: string; expiresAt: Date }> {
     const now = new Date();
     const secret = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(now.getTime() + lifetimeMs(input));
+    const tossMerchantId = input.tossMerchantId ?? null;
+    const expiresAt = new Date(
+      now.getTime() + lifetimeMs({ ...input, tossMerchantId }),
+    );
     const { posSessionId } = await client.posSession.create({
       data: {
         ...input,
+        tossMerchantId,
         refreshTokenHash: hashToken(secret),
         lastUsedAt: now,
         expiresAt,

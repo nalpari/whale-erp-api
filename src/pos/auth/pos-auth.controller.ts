@@ -73,7 +73,8 @@ export class PosAuthController {
 
   /**
    * 토스 POS 플러그인 로그인 — 웨일ERP 아이디 · 비밀번호와 토스 가맹점 값으로 로그인하고, 그 가맹점을 점포와 연결한다.
-   * 이미 연결된 가맹점은 그 점포로만 로그인한다. 응답은 erp-login 과 같다.
+   * 이미 연결된 가맹점은 그 점포로 로그인한다. 다른 점포코드를 보내면 첫 매출 전에만, 같은 BP 이고 연결 때와 같은
+   * 사업자등록번호인 점포로 옮긴다. 응답은 erp-login 과 같다.
    */
   @Public()
   @UseGuards(ThrottlerGuard)

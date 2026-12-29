@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AdminAuthService,
@@ -169,12 +176,13 @@ export class PosAuthService {
   ): Promise<PosSessionResponseDto> {
     const businessNumber = dto.tossBusinessNumber.replace(/-/g, '');
     const { tossMerchantId } = dto;
-    const linkData = (store: PosStore, adminAccountId: number) => ({
-      storeId: store.storeId,
-      businessNumber,
-      merchantName: dto.tossMerchantName ?? '',
-      linkedBy: adminAccountId,
-    });
+    // null 은 보내지 않은 것과 같다 — @IsOptional 이 null 을 그대로 넘긴다.
+    const storeCode = dto.storeCode ?? undefined;
+    /**
+     * 점포 변경으로 정한 옛 점포 — resolveStore 가 잠그기 전에 읽은 연결이다. 잠근 뒤 연결이 이 점포가 아니면(처음 연결하려던
+     * 사이 다른 요청이 먼저 연결했거나, 그 사이 옮겨졌으면) 옮기지 않는다. 점포 변경 검사는 이 연결로만 했기 때문이다.
+     */
+    let relinkFrom: number | null = null;
     /** 같은 번호의 점포코드 점포 — 새 연결 · 점포 변경 */
     const storeByCode = async (storeCode: string, adminAccountId: number) => {
       const store = await this.managedStoreByCode(storeCode, adminAccountId);
@@ -189,31 +197,37 @@ export class PosAuthService {
     return this.loginErp(dto, clientAddress, {
       tossMerchantId,
       resolveStore: async (adminAccountId) => {
+        relinkFrom = null;
         const link = await this.prisma.posTossMerchant.findUnique({
           where: { tossMerchantId },
           select: { storeId: true, firstSaleAt: true, businessNumber: true },
         });
         if (link) {
-          const store = await this.prisma.store.findFirst({
-            where: { storeId: link.storeId, isDeleted: false },
+          // 삭제된 점포도 읽는다 — 점포 변경에서 BP 를 비교해야 해서다. 그 점포로의 로그인은 assertManaged 가 막는다.
+          const store = await this.prisma.store.findUnique({
+            where: { storeId: link.storeId },
             select: STORE_SELECT,
           });
           if (
-            dto.storeCode === undefined ||
-            normalizeStoreCode(dto.storeCode) === store?.storeCode
+            storeCode === undefined ||
+            normalizeStoreCode(storeCode) === store?.storeCode
           )
-            return this.assertManaged(store, adminAccountId);
+            return this.assertManaged(
+              store?.isDeleted ? null : store,
+              adminAccountId,
+            );
           // 점포 변경 — 번호는 요청 값이 아니라 연결 때의 값과 맞춘다. 남의 가맹점 ID 에 자기 점포 번호를 보내 가져가지 못하게.
           if (businessNumber !== link.businessNumber)
             throw businessNumberMismatch();
-          const next = await storeByCode(dto.storeCode, adminAccountId);
-          if (store && next.bpCodeId !== store.bpCodeId)
+          const next = await storeByCode(storeCode, adminAccountId);
+          if (!store || next.bpCodeId !== store.bpCodeId)
             throw tossMerchantLinked();
           if (link.firstSaleAt) throw tossMerchantHasSales();
+          relinkFrom = link.storeId;
           return next;
         }
-        if (dto.storeCode !== undefined)
-          return storeByCode(dto.storeCode, adminAccountId);
+        if (storeCode !== undefined)
+          return storeByCode(storeCode, adminAccountId);
         const manageable = await this.scope.getManageableStores(adminAccountId);
         const openIds = (manageable?.stores ?? [])
           .filter((s) => s.storeStatusCode !== 'CLOSED')
@@ -234,7 +248,15 @@ export class PosAuthService {
       // 기본키라 먼저 들어온 연결이 이긴다. 이긴 연결이 다른 점포면 점포 변경(점포코드를 보냈을 때)이거나 거부다.
       beforeIssue: async (tx, store, adminAccountId) => {
         await tx.posTossMerchant.createMany({
-          data: [{ tossMerchantId, ...linkData(store, adminAccountId) }],
+          data: [
+            {
+              tossMerchantId,
+              storeId: store.storeId,
+              businessNumber,
+              merchantName: dto.tossMerchantName ?? '',
+              linkedBy: adminAccountId,
+            },
+          ],
           skipDuplicates: true,
         });
         // 잠가 읽는다 — 점포 변경 · 매출 보고 · 이 가맹점의 다른 로그인이 이 행에서 줄을 선다. 잠그지 않으면 변경이 커밋되기
@@ -242,12 +264,24 @@ export class PosAuthService {
         const [link] = await tx.$queryRaw<
           { storeId: number; firstSaleAt: Date | null }[]
         >`SELECT store_id AS "storeId", first_sale_at AS "firstSaleAt" FROM pos_toss_merchants WHERE toss_merchant_id = ${tossMerchantId} FOR UPDATE`;
+        // 그 사이 행이 삭제됐으면 다시 시도하게 한다.
+        if (!link) return tossMerchantLinked();
         if (link.storeId === store.storeId) return null;
-        if (dto.storeCode === undefined) return tossMerchantLinked();
+        // 옮기는 것은 resolveStore 가 점포 변경 검사를 마친 그 연결일 때뿐이다.
+        if (relinkFrom === null || link.storeId !== relinkFrom)
+          return tossMerchantLinked();
         if (link.firstSaleAt) return tossMerchantHasSales();
         await tx.posTossMerchant.updateMany({
           where: { tossMerchantId, storeId: link.storeId, firstSaleAt: null },
-          data: { ...linkData(store, adminAccountId), linkedAt: new Date() },
+          data: {
+            storeId: store.storeId,
+            linkedBy: adminAccountId,
+            linkedAt: new Date(),
+            // 보내지 않으면 저장된 상호를 유지한다.
+            ...(dto.tossMerchantName !== undefined
+              ? { merchantName: dto.tossMerchantName }
+              : {}),
+          },
         });
         // 옛 점포로 열린 이 가맹점의 접속은 끝낸다.
         await tx.posSession.updateMany({
@@ -369,8 +403,12 @@ export class PosAuthService {
       () => this.prisma.$transaction(login),
       `POS 로그인 관리자 ${adminAccountId}`,
     ).catch((error: unknown) => {
-      // retryOnDeadlock 의 409(두 번 교착) · 503(시간 초과)은 폐점 문구라 로그인 것으로 바꾼다.
-      if (error instanceof HttpException) throw loginBusy();
+      // retryOnDeadlock 의 409(두 번 교착) · 503(시간 초과)만 폐점 문구라 로그인 것으로 바꾼다. 다른 오류는 그대로다.
+      if (
+        error instanceof ConflictException ||
+        error instanceof ServiceUnavailableException
+      )
+        throw loginBusy();
       throw error;
     });
     // 잠금 뒤 재확인에서 거부한 시도도 관리자 웹 로그인과 같이 남긴다. 강제 변경 403 은 남기지 않는다.
