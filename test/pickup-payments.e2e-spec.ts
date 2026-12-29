@@ -1000,8 +1000,15 @@ describe('픽업 결제 (e2e, DB)', () => {
       await open(orderId, { method: 'CARD', cardCode: '11' }).expect(400);
       await open('abc').expect(404);
       await outcome(orderId).expect(404);
-      process.env.API_PUBLIC_URL = ' ';
-      await open(orderId).expect(503);
+      for (const base of [
+        ' ',
+        'http://api.example.test',
+        'https://api.example.test/?a=1',
+        'api.example.test',
+      ]) {
+        process.env.API_PUBLIC_URL = base;
+        await open(orderId).expect(503);
+      }
       expect(await paymentsOf(orderId)).toEqual([]);
     });
   });

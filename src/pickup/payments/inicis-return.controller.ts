@@ -42,7 +42,7 @@ export class InicisReturnController {
       await this.payments.handleAuthResult(result);
     } catch (error) {
       this.logger.error(
-        `이니시스 인증 결과(주문번호 ${result.P_OID ?? '없음'})를 처리하지 못했다`,
+        `이니시스 인증 결과(주문번호 ${JSON.stringify(result.P_OID?.slice(0, 64) ?? null)})를 처리하지 못했다`,
         error instanceof Error ? error.stack : String(error),
       );
     }

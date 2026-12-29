@@ -122,14 +122,14 @@ export class OrdersController {
     @Param('orderId') orderId: string,
     @Body() body: PaymentStartRequestDto,
   ): Promise<PaymentWindowDto> {
-    const base = this.config.get<string>('API_PUBLIC_URL')?.trim();
-    if (!base)
+    const nextUrl = returnUrlOf(this.config.get<string>('API_PUBLIC_URL'));
+    if (!nextUrl)
       throw new ServiceUnavailableException('결제를 사용할 수 없습니다.');
     const fields = await this.payments.start(
       customerId,
       idOf(orderId),
       body.method,
-      `${base.replace(/\/+$/, '')}${INICIS_RETURN_PATH}`,
+      nextUrl,
     );
     return { fields };
   }
@@ -209,6 +209,18 @@ function toRequest(body: OrderRequestDto): OrderRequest {
       shownLineAmount: line.shownLineAmount,
     })),
   };
+}
+
+/** 결제창이 인증 결과를 보낼 주소. 안드로이드 웹뷰는 http 로 결과를 보내지 못할 수 있어 https 주소만 쓴다 — 아니면 null. */
+function returnUrlOf(base: string | undefined): string | null {
+  let url: URL;
+  try {
+    url = new URL(base?.trim() ?? '');
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.search || url.hash) return null;
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}${INICIS_RETURN_PATH}`;
 }
 
 function idOf(raw: string): number {
