@@ -270,7 +270,9 @@ describe('매장 주문 이벤트 SSE (e2e, DB)', () => {
 
   it('로그아웃(접속 종료)하면 ping 을 기다리지 않고 이벤트 조회 차례에 끊는다', async () => {
     // ping 이 오기 전에 끊기는지 본다 — 연결할 때 타이머가 이 값을 읽는다
+    const shortPing = STORE_ORDER_STREAM_TIMING.pingMs;
     STORE_ORDER_STREAM_TIMING.pingMs = 60_000;
+    const events = app.get(StoreOrderEventsService, { strict: false });
     const { token, sessionId } = await login();
     const other = await login();
     const stream = await open(token);
@@ -283,10 +285,12 @@ describe('매장 주문 이벤트 SSE (e2e, DB)', () => {
         .get(PosSessionService, { strict: false })
         .revoke(sessionId, 'LOGOUT');
       expect(await until(() => stream.state.ended, 2_000)).toBe(true);
-      // 같은 점포의 다른 접속은 그대로다
+      // 같은 점포의 다른 접속은 그대로다 — 조회 몇 차례를 더 기다려 본다
+      await sleep(300);
       expect(kept.state.ended).toBe(false);
+      expect(events.connectionCount).toBe(1);
     } finally {
-      STORE_ORDER_STREAM_TIMING.pingMs = 300;
+      STORE_ORDER_STREAM_TIMING.pingMs = shortPing;
       stream.close();
       kept.close();
     }
@@ -299,6 +303,8 @@ describe('매장 주문 이벤트 SSE (e2e, DB)', () => {
     // 이벤트 조회 차례를 막아 ping 확인만 남긴다
     const poll = jest.spyOn(events, 'poll').mockResolvedValue();
     try {
+      // 막기 전에 시작한 조회 차례가 끝나기를 기다린다 — 그 차례가 끊으면 ping 확인을 증명하지 못한다
+      await sleep(150);
       await app
         .get(PosSessionService, { strict: false })
         .revoke(sessionId, 'LOGOUT');

@@ -27,7 +27,8 @@ export const STORE_ORDER_EVENT_TIMING = {
 type Listener = {
   sid: number;
   send: (chunk: string) => void;
-  close: () => void;
+  /** force 면 소켓을 바로 끊는다(서버 종료). 아니면 스트림을 정상으로 마친다(접속 종료) */
+  close: (force: boolean) => void;
 };
 
 /**
@@ -52,7 +53,7 @@ export class StoreOrderEventsService implements OnModuleDestroy {
   subscribe(storeId: number, listener: Listener): () => void {
     // 끄는 중이면 받지 않는다 — 닫은 뒤 곧바로 다시 붙은 연결이 종료를 또 붙잡지 않게(컨트롤러가 먼저 503 을 준다)
     if (this.isShuttingDown) {
-      listener.close();
+      listener.close(true);
       return () => {};
     }
     let set = this.listeners.get(storeId);
@@ -104,7 +105,7 @@ export class StoreOrderEventsService implements OnModuleDestroy {
   onModuleDestroy(): void {
     this.isShuttingDown = true;
     for (const set of [...this.listeners.values()])
-      for (const listener of [...set]) listener.close();
+      for (const listener of [...set]) listener.close(true);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
@@ -192,7 +193,7 @@ export class StoreOrderEventsService implements OnModuleDestroy {
     });
     const alive = new Set(live.map((s) => `${s.storeId}:${s.posSessionId}`));
     for (const { storeId, listener } of connected)
-      if (!alive.has(`${storeId}:${listener.sid}`)) listener.close();
+      if (!alive.has(`${storeId}:${listener.sid}`)) listener.close(false);
   }
 }
 

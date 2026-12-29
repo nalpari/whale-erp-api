@@ -145,7 +145,7 @@ export class StoreOrderEventsController {
     unsubscribe = this.events.subscribe(store.storeId, {
       sid: store.sid,
       send: write,
-      close: () => close(true),
+      close: (force) => close(force),
     });
     write(': connected\n\n');
     timers.ping = setInterval(() => {
