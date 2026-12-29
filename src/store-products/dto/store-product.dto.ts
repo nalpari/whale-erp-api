@@ -19,9 +19,13 @@ import { IsUpdatedAt } from '../../common/updated-at';
 import { SALES_SERVICES, type SalesService } from '../../prices/price-rules';
 import { IsId } from '../../products/dto/product.dto';
 
+// 빼면 그대로 — null 은 값이 아니라 400(@IsOptional 은 null 도 건너뛴다)
+const notOmitted = (_: object, value: unknown) => value !== undefined;
 const DATE_MESSAGE = '날짜는 YYYY-MM-DD 로 보내 주세요.';
-/** 한 점포의 기간 상품 리스트 — 화면에서 손으로 넣는 줄이라 넉넉히 설정한다 */
+/** 한 점포의 진행 중 · 예정 기간 상품 리스트 — 끝난 줄은 세지 않는다(서비스가 센다) */
 export const PERIOD_MAX = 200;
+/** 기간 줄 요청 상한 — 끝난 줄까지 보내는 화면이 있어 요청 크기만 막는다 */
+const PERIOD_SEND_MAX = 5_000;
 /** 판매 설정 한 번에 보내는 줄 — 상품 줄과 옵션 줄을 합쳐 */
 export const SETTINGS_MAX = 1_000;
 /** 분류 사용 저장 한 번에 보내는 분류 — 한 카테고리 리스트의 분류 전부를 넉넉히 */
@@ -69,14 +73,14 @@ export class ScheduleInputDto {
   promotionPriceListId?: number | null;
 }
 
-/** 점포 적용 저장 — 기본 하나와 기간 줄 전부를 통째로 바꾼다 */
+/** 점포 적용 저장 — 기본 하나와 기간 줄 전부를 통째로 바꾼다. 끝난 기간 줄은 빼도 된다(저장된 값 그대로) */
 export class SaveStoreApplyDto {
   @ValidateNested()
   @Type(() => ScheduleInputDto)
   base: ScheduleInputDto;
 
   @IsArray()
-  @ArrayMaxSize(PERIOD_MAX)
+  @ArrayMaxSize(PERIOD_SEND_MAX)
   @ValidateNested({ each: true })
   @Type(() => ScheduleInputDto)
   periods: ScheduleInputDto[];
@@ -126,12 +130,12 @@ export class StoreProductSettingInputDto {
   productOptionId?: number | null;
 
   /** 품절 — 빼면 그대로(처음이면 false) */
-  @IsOptional()
+  @ValidateIf(notOmitted)
   @IsBoolean()
   isSoldOut?: boolean;
 
   /** 바꿀 채널만 — 보내지 않은 채널은 그대로(처음이면 판매) */
-  @IsOptional()
+  @ValidateIf(notOmitted)
   @IsArray()
   @ArrayMaxSize(SALES_SERVICES.length)
   @ArrayUnique((s: StoreProductServiceInputDto) => s.serviceCode, {
@@ -172,12 +176,12 @@ export class SaveStoreCategoriesDto {
   productListId: number;
 
   /** 상품 리스트 단위 「카테고리 사용」 — 표준 상품 리스트에는 없다(400) */
-  @IsOptional()
+  @ValidateIf(notOmitted)
   @IsBoolean()
   isCategoryUsed?: boolean;
 
   /** 바꿀 분류만 — 보내지 않은 분류는 그대로(처음이면 사용) */
-  @IsOptional()
+  @ValidateIf(notOmitted)
   @IsArray()
   @ArrayMaxSize(CATEGORY_SETTINGS_MAX)
   @ArrayUnique((c: StoreCategoryInputDto) => c.categoryId, {

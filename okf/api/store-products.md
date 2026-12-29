@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T06:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T03:00:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-28T06:40:00Z
+    last_modified: 2026-12-29T03:00:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -45,7 +45,7 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-28T06:00:00Z
+    last_modified: 2026-12-29T03:00:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
     title: /store-products 경로 여덟과 메뉴 권한
@@ -139,7 +139,8 @@ The base row only matches the saved DEFAULT row that covers today, never a perio
 
 **Past dates do not change** (`pastError`, user decision 2026-12-23, PL-4), so the record of days already sold stays true. It runs
 after the four checks above:
-- a period that ended before today must come back exactly as saved (「종료된 기간은 변경하거나 삭제할 수 없습니다.」);
+- a period that ended before today may be left out of the request — the server fills it from the saved row (PR #404 review, 2026-12-29); sent, it must come back exactly as saved, or the save is refused (「종료된 기간은 변경하거나 삭제할 수 없습니다.」 · 「지난 날짜에는 기간을 등록하거나 옮길 수 없습니다.…」). The 200-row limit counts only running and planned periods (400 「기간 상품 리스트는 200개까지 저장할 수 있습니다.」); the request itself takes up to 5,000, so a screen that still sends every ended row keeps working;
+- `isSoldOut` · `services` (settings) and `isCategoryUsed` · `categories` (categories) may be left out but not sent as `null` — 400, not the 500 it was;
 - a running period keeps its start, list and price lists, and only its end may move, to today or later;
 - any other row starting before today is 400 「지난 날짜에는 기간을 등록하거나 옮길 수 없습니다…」. The screen (`apply-model`
   `pastErrors`) applies the same rule.

@@ -45,6 +45,15 @@ describe('SaveStoreProductSettingsDto', () => {
     ).toEqual([]);
   });
 
+  it.each(['isSoldOut', 'services'])(
+    '%s 에 null 을 보내면 거른다 — 빼는 것만 그대로',
+    (key) => {
+      expect(
+        errorsOf({ productListId: 6, items: [{ productId: 1, [key]: null }] }),
+      ).not.toEqual([]);
+    },
+  );
+
   it('상품 리스트는 꼭 보낸다', () => {
     expect(errorsOf({ items: [{ productId: 1 }] })).not.toEqual([]);
   });
@@ -61,6 +70,13 @@ describe('SaveStoreCategoriesDto', () => {
     ];
     expect(errors({ productListId: 6, categories })).not.toEqual([]);
   });
+
+  it.each(['isCategoryUsed', 'categories'])(
+    '%s 에 null 을 보내면 거른다',
+    (key) => {
+      expect(errors({ productListId: 6, [key]: null })).not.toEqual([]);
+    },
+  );
 
   it('isCategoryUsed 만 · categories 만 보내도 된다', () => {
     expect(errors({ productListId: 6, isCategoryUsed: false })).toEqual([]);

@@ -269,6 +269,56 @@ describe('StoreProductsService.saveApply', () => {
     expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
   });
 
+  const endedPeriod = {
+    ...savedDefault(6, 13),
+    listRole: 'PERIOD',
+    startDate: new Date('2020-01-01T00:00:00.000Z'),
+    endDate: new Date('2020-01-31T00:00:00.000Z'),
+  };
+
+  it('끝난 기간 줄은 보내지 않아도 그대로 유지된다 — 보내도 같다', async () => {
+    tx.productListSchedule.findMany.mockResolvedValue([
+      savedDefault(5),
+      savedPeriod,
+      endedPeriod,
+    ]);
+    await save();
+    await save(
+      dto({
+        periods: [
+          ...dto().periods,
+          { productListId: 6, startDate: '2020-01-01', endDate: '2020-01-31' },
+        ],
+      }),
+    );
+    expect(tx.productListScheduleHistory.createMany).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.deleteMany).not.toHaveBeenCalled();
+    expect(tx.productListSchedule.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('끝난 줄을 빼고 진행 중 · 예정 기간 줄이 200줄을 넘으면 400 — 끝난 줄은 세지 않는다', async () => {
+    const periods = (n: number) =>
+      Array.from({ length: n }, (_, i) => {
+        const day = new Date(Date.UTC(2090, 0, 1 + i * 2))
+          .toISOString()
+          .slice(0, 10);
+        return { productListId: 6, startDate: day, endDate: day };
+      });
+    tx.productListSchedule.findMany.mockResolvedValue([
+      savedDefault(5),
+      ...Array.from({ length: 300 }, (_, i) => ({
+        ...endedPeriod,
+        productListScheduleId: 1000 + i,
+        startDate: new Date(Date.UTC(2000, 0, 1 + i * 2)),
+        endDate: new Date(Date.UTC(2000, 0, 1 + i * 2)),
+      })),
+    ]);
+    await expect(save(dto({ periods: periods(201) }))).rejects.toThrow(
+      '기간 상품 리스트는 200개까지 저장할 수 있습니다.',
+    );
+    await expect(save(dto({ periods: periods(200) }))).resolves.toBeDefined();
+  });
+
   it('점포 적용 조회는 지난 기본을 날짜 구간으로 싣는다 — 삭제된 리스트도 삭제 표시와 함께', async () => {
     prisma.productList.findFirst.mockResolvedValue({ productListId: 5 });
     prisma.productList.findMany.mockResolvedValue([

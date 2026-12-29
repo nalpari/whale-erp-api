@@ -24,6 +24,7 @@ import type {
   SaveStoreProductSettingsDto,
   StoreScheduleHistoriesQueryDto,
 } from './dto/store-product.dto';
+import { PERIOD_MAX } from './dto/store-product.dto';
 import type {
   ApplyChoiceDto,
   CopyStoreApplyResponseDto,
@@ -71,6 +72,7 @@ const APPLY_BP_ONLY = '점포 적용은 BP 마스터 · BP 관리자만 바꿀 �
 const CLOSED_READ_ONLY = '폐점 점포는 조회만 할 수 있습니다.';
 const PERIOD_ROW_NOT_FOUND =
   '저장된 기간 줄을 찾을 수 없습니다. 화면을 다시 불러와 주세요.';
+const PERIOD_TOO_MANY = `기간 상품 리스트는 ${PERIOD_MAX}개까지 저장할 수 있습니다.`;
 const CHANGED_MEANWHILE =
   '다른 사람이 먼저 바꿨습니다. 새로 고친 뒤 다시 저장해 주세요.';
 /** 점포 적용(상품 리스트 · 가격 리스트 고르기)과 복사는 BP 역할만 — 가맹 역할(FM · FA)은 품절 · 판매 채널 · 분류 사용만 */
@@ -296,9 +298,44 @@ export class StoreProductsService {
           select: SAVED_SCHEDULE_SELECT,
         }),
       ]);
+      // 끝난 기간 줄은 보내지 않아도 된다 — 저장된 값으로 채운다. 보낸 끝난 줄은 저장된 줄과 같으면 그 줄로 본다(다르면 아래 검사가 막는다)
+      const endedSaved = saved.flatMap((r) =>
+        r.listRole === 'PERIOD' && r.endDate! < parseDateOnly(today)!
+          ? [
+              {
+                ...r,
+                startDate: dateOnly(r.startDate)!,
+                endDate: dateOnly(r.endDate)!,
+              },
+            ]
+          : [],
+      );
+      const isEndedSaved = (row: (typeof dto.periods)[number]) =>
+        endedSaved.some(
+          (s) =>
+            s.productListId === row.productListId &&
+            s.startDate === row.startDate &&
+            s.endDate === row.endDate &&
+            s.generalPriceListId === (row.generalPriceListId ?? null) &&
+            s.promotionPriceListId === (row.promotionPriceListId ?? null),
+        );
+      const sent = dto.periods.filter((row) => !isEndedSaved(row));
+      if (sent.filter((row) => row.endDate! >= today).length > PERIOD_MAX)
+        throw new BadRequestException(PERIOD_TOO_MANY);
+      const periods = [
+        ...sent,
+        ...endedSaved.map((s) => ({
+          productListId: s.productListId,
+          generalPriceListId: s.generalPriceListId,
+          promotionPriceListId: s.promotionPriceListId,
+          startDate: s.startDate,
+          endDate: s.endDate,
+          productListScheduleId: s.productListScheduleId,
+        })),
+      ];
       const error = scheduleError(
         dto.base,
-        dto.periods,
+        periods,
         choices.map(ruleChoiceOf),
         today,
         saved.map((row) => ({
@@ -314,7 +351,7 @@ export class StoreProductsService {
           .filter((r) => r.listRole === 'PERIOD')
           .map((r) => r.productListScheduleId),
       );
-      const sentIds = dto.periods.flatMap((row) =>
+      const sentIds = sent.flatMap((row) =>
         row.productListScheduleId == null ? [] : [row.productListScheduleId],
       );
       if (
@@ -358,7 +395,7 @@ export class StoreProductsService {
         ...bases
           .filter((r) => r.endDate && r.endDate < todayDate)
           .map(scheduleValueOf),
-        ...dto.periods.map((row) => ({
+        ...periods.map((row) => ({
           ...valueOf(row),
           pairWith: row.productListScheduleId ?? null,
           listRole: 'PERIOD' as const,
