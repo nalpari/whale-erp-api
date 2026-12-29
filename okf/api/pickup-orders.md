@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 경로와 PG 는 아직 없다.
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T08:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -21,7 +21,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-24T02:40:00Z
+    last_modified: 2026-12-28T02:30:00Z
   - id: settings-migration
     resource: ../../prisma/migrations/20261217100517_team3_pickup_order_settings/migration.sql
     title: 점포 주문 설정 · 번호 발급 기록

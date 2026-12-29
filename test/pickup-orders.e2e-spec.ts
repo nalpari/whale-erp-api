@@ -11,6 +11,21 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
 
+/** 점포의 기본 줄 상품 리스트 — 품절 · 판매 채널 설정은 상품 리스트별이다 */
+const appliedListOf = async (
+  prisma: {
+    productListSchedule: {
+      findFirstOrThrow: (a: object) => Promise<{ productListId: number }>;
+    };
+  },
+  storeId: number,
+) =>
+  (
+    await prisma.productListSchedule.findFirstOrThrow({
+      where: { storeId, listRole: 'DEFAULT' },
+    })
+  ).productListId;
+
 // 노출 조건 · 가격 순서는 1팀 표를 실제로 읽어야, 번호 발급과 결제 대기 하나는 동시에 요청해야 증명된다.
 // PGlite 는 연결이 하나뿐이라 진짜 PostgreSQL 로 돌린다.
 describe('픽업 주문 생성 (e2e, DB)', () => {
@@ -278,7 +293,12 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
   }) => {
     const { onSale, ...setting } = data;
     const { storeProductSettingId } = await prisma.storeProductSetting.create({
-      data: { storeId, updatedBy: adminId, ...setting },
+      data: {
+        productListId: await appliedListOf(prisma, storeId),
+        storeId,
+        updatedBy: adminId,
+        ...setting,
+      },
     });
     if (onSale)
       await prisma.storeProductServiceSetting.create({

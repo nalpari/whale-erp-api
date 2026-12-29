@@ -268,16 +268,72 @@ describe('매장 주문 이벤트 SSE (e2e, DB)', () => {
     expect(await until(() => events.connectionCount === 0)).toBe(true);
   });
 
-  it('로그아웃(접속 종료)하면 다음 ping 때 끊는다', async () => {
-    const { token, sessionId } = await login();
-    const stream = await open(token);
+  it('로그아웃(접속 종료)하면 ping 을 기다리지 않고 이벤트 조회 차례에 끊는다', async () => {
+    // ping 이 오기 전에 끊기는지 본다 — 연결할 때 타이머가 이 값을 읽는다
+    const shortPing = STORE_ORDER_STREAM_TIMING.pingMs;
+    STORE_ORDER_STREAM_TIMING.pingMs = 60_000;
+    const events = app.get(StoreOrderEventsService, { strict: false });
+    let stream: Awaited<ReturnType<typeof open>> | undefined;
+    let kept: Awaited<ReturnType<typeof open>> | undefined;
     try {
+      const { token, sessionId } = await login();
+      const other = await login();
+      stream = await open(token);
+      kept = await open(other.token);
+      const opened = stream;
+      expect(await until(() => opened.state.text.includes(': connected'))).toBe(
+        true,
+      );
       await app
         .get(PosSessionService, { strict: false })
         .revoke(sessionId, 'LOGOUT');
-      expect(await until(() => stream.state.ended)).toBe(true);
+      expect(await until(() => opened.state.ended, 2_000)).toBe(true);
+      // 같은 점포의 다른 접속은 그대로다 — 조회 몇 차례를 더 기다려 본다
+      await sleep(300);
+      expect(kept.state.ended).toBe(false);
+      expect(events.connectionCount).toBe(1);
     } finally {
+      STORE_ORDER_STREAM_TIMING.pingMs = shortPing;
+      stream?.close();
+      kept?.close();
+    }
+  });
+
+  it('접속 확인이 실패해도 그 차례의 이벤트는 보낸다', async () => {
+    const { token } = await login();
+    const stream = await open(token);
+    const findMany = jest
+      .spyOn(prisma.posSession, 'findMany')
+      .mockRejectedValue(new Error('접속 확인 실패'));
+    try {
+      const { eventUid } = await newOrderEvent();
+      expect(await until(() => stream.state.text.includes(eventUid))).toBe(
+        true,
+      );
+      expect(findMany).toHaveBeenCalled();
+      expect(stream.state.ended).toBe(false);
+    } finally {
+      findMany.mockRestore();
       stream.close();
+    }
+  });
+
+  it('로그아웃(접속 종료)하면 ping 때도 끊는다', async () => {
+    const events = app.get(StoreOrderEventsService, { strict: false });
+    // 연결하기 전에 이벤트 조회 차례를 막아 ping 확인만 남긴다 — 이 연결을 확인하는 조회 차례가 없다
+    const poll = jest.spyOn(events, 'poll').mockResolvedValue();
+    let stream: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      const { token, sessionId } = await login();
+      stream = await open(token);
+      const opened = stream;
+      await app
+        .get(PosSessionService, { strict: false })
+        .revoke(sessionId, 'LOGOUT');
+      expect(await until(() => opened.state.ended)).toBe(true);
+    } finally {
+      poll.mockRestore();
+      stream?.close();
     }
   });
 

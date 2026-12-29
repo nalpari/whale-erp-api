@@ -268,7 +268,16 @@ describe('StoreManagementService', () => {
       productList: {
         findFirst: jest.fn().mockResolvedValue({ productListId: 9 }),
       },
-      productListSchedule: { create: jest.fn().mockResolvedValue({}) },
+      productListSchedule: {
+        createManyAndReturn: jest.fn(({ data }: { data: object[] }) =>
+          Promise.resolve(
+            data.map((row, i) => ({ ...row, productListScheduleId: 70 + i })),
+          ),
+        ),
+      },
+      productListScheduleHistory: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       storeBusinessHour: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -819,14 +828,34 @@ describe('StoreManagementService', () => {
     it('표준 상품 리스트를 기본 리스트로 건다 — 상품 잠금은 모든 BP 가 줄을 서는 점포코드 잠금보다 먼저', async () => {
       prisma.store.findFirst.mockResolvedValue(null);
       await service.create(BM, OWN_BP, dto);
-      expect(prisma.productListSchedule.create).toHaveBeenCalledWith({
-        data: {
-          storeId: 50,
-          productListId: 9,
-          listRole: 'DEFAULT',
-          createdBy: BM,
+      expect(
+        prisma.productListSchedule.createManyAndReturn,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: [
+            expect.objectContaining({
+              storeId: 50,
+              productListId: 9,
+              listRole: 'DEFAULT',
+              createdBy: BM,
+            }),
+          ],
+        }),
+      );
+      // 점포를 만들 때의 기본 줄도 등록 이력에 기록한다
+      expect(prisma.productListScheduleHistory.createMany).toHaveBeenCalledWith(
+        {
+          data: [
+            expect.objectContaining({
+              productListScheduleId: 70,
+              changeType: 'CREATE',
+              storeId: 50,
+              productListId: 9,
+              createdBy: BM,
+            }),
+          ],
         },
-      });
+      );
       const locks = tx.$executeRaw.mock.calls.map((call) =>
         call.flat().join(' '),
       );

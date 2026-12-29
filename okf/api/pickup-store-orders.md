@@ -4,7 +4,7 @@ title: Pickup store orders and auto-cancel
 description: 픽업오더 매장 쪽 주문 처리 — 처리할 주문 조회, 접수 · 제조완료 · 픽업완료 · 완료 취소 · 거부 · 점포 취소 · 재제조, 미접수 자동 취소와 연속 2건 주문받기 OFF, 주문 이벤트 SSE · 수신 확인, 30일 지난 이벤트 · 요청 결과 삭제. 매장 프로그램 경로는 /pickup/pos 아래.
 tags: [pickup, orders, idempotency, batch]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T09:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T00:32:00Z }
 sources:
   - id: store-orders-service
     resource: ../../src/pickup/store-orders/store-orders.service.ts
@@ -21,11 +21,11 @@ sources:
   - id: store-order-events
     resource: ../../src/pickup/store-orders/store-order-events.service.ts
     title: StoreOrderEventsService — 주문 이벤트 전달 · 수신 확인
-    last_modified: 2026-12-24T09:30:00Z
+    last_modified: 2026-12-29T00:32:00Z
   - id: store-order-stream
     resource: ../../src/pickup/store-orders/store-order-events.controller.ts
     title: StoreOrderEventsController — SSE 연결
-    last_modified: 2026-12-24T09:30:00Z
+    last_modified: 2026-12-29T00:32:00Z
   - id: store-order-purge
     resource: ../../src/pickup/store-orders/store-order-purge.ts
     title: 30일 지난 이벤트 · 요청 결과 지우기
@@ -92,7 +92,9 @@ sources:
   놓친다. 10초보다 늦게 커밋된 것은 매장 프로그램이 30초마다 하는 처리할 주문 조회가 채운다. 놓친 이벤트를 다시 보내지 않고
   `Last-Event-ID` 도 읽지 않는다(ORD-13).
 - **인증은 연결할 때 한 번이다**(`Authorization: Bearer`, 쿼리 · 쿠키 아님). 접속 토큰의 `exp` 시각에 서버가 끊고, 로그아웃 · 접속 종료는
-  15초마다 보내는 `: ping` 때 접속을 다시 확인해 끊는다(확인하지 못해도 끊는다) — 명세의 「바로」를 15초 안으로 읽었다.[^store-order-stream]
+  1초마다 하는 이벤트 조회 차례에 연결된 접속을 함께 확인해 끊는다(S-SYEVNT 「바로 끊는다」). 접속 종료는 `pos_sessions.revoked_at` 에
+  기록되므로 로그아웃을 받은 서버와 스트림을 가진 서버가 달라도 다음 조회 차례에 끊긴다(조회가 늦으면 그만큼 늦다). 15초마다
+  보내는 `: ping` 때도 한 번 더 확인한다(확인하지 못하면 끊는다).[^store-order-stream]
 - 수신 확인은 처음 확인한 시각만 남기고 이미 확인된 이벤트도 204 다. 다른 점포 · 없는 이벤트 · UUID 가 아닌 번호는 404 `EVENT_NOT_FOUND`.
 - 프록시가 모아 두지 않게 `X-Accel-Buffering: no` · `Cache-Control: no-transform` 을 보낸다. 앞단 프록시의 읽기 제한 시간은 15초보다 길어야 한다.
 - 이 서버에 그 점포의 첫 연결이면 연결 전 최대 10초 안의 이벤트도 받는다(이미 연결이 있었으면 받지 않는다). 매장 프로그램은 이벤트 ID 로

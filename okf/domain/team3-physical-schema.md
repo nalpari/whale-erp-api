@@ -124,7 +124,7 @@ sources:
     last_modified: 2026-12-29T03:30:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
-    title: Prisma 스키마 (3팀 87개 + 1팀 60개)
+    title: Prisma 스키마 (3팀 87개 + 1팀 61개)
     last_modified: 2026-12-29T03:30:00Z
   - id: account-status-migration
     resource: ../../prisma/migrations/20261007100000_account_status_withdrawn/migration.sql
@@ -895,7 +895,7 @@ table where it has them; the rest (`invitation_channel`,
 [^physical-erd]: 3팀 물리 ERD 테이블 정의서
 [^physical-sql]: 3팀 물리 스키마 DDL
 [^physical-model]: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
-[^prisma-schema]: Prisma 스키마 (3팀 87개 + 1팀 60개)
+[^prisma-schema]: Prisma 스키마 (3팀 87개 + 1팀 61개)
 [^email-change-pins]: 이메일 변경 핀 테이블 (WHALEERP-191)
 [^auth-session-push-token]: 접속 상태의 앱 푸시 토큰 칸 (WHALEERP-321)
 [^auth-session-remember-me]: 접속 상태의 자동 로그인 칸 (끄면 7일)

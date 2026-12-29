@@ -38,6 +38,10 @@ export class CustomerConsentsResponseDto {
   marketingPush: boolean;
   marketingSms: boolean;
   location: boolean;
+  /** 위치 동의를 마지막으로 바꾼 일시. 동의도 철회도 한 적이 없으면 null */
+  locationChangedAt: Date | null;
+  /** 동의한 위치 약관 버전. 동의하지 않은 상태면 null. 지금 약관 버전과 다르면 앱이 다시 동의를 받는다 */
+  locationTermsVersion: string | null;
 }
 
 export class CustomerConsentUpdateResponseDto {

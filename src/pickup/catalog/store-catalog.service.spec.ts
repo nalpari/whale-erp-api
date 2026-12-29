@@ -9,7 +9,7 @@ describe('StoreCatalogService 판매 채널', () => {
   function setup() {
     const findMany = jest.fn().mockResolvedValue([]);
     const prisma = {
-      productListSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
+      productListSchedule: { findMany: jest.fn().mockResolvedValue([]) },
       product: { findMany },
     } as unknown as PrismaService;
     return { service: new StoreCatalogService(prisma), findMany };

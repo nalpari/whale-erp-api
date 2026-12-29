@@ -183,6 +183,10 @@ describe('MailService', () => {
       'href="https://erp.whale.test/login?token=t0ken&amp;next=1"',
     );
     expect(html).toContain('>바로가기</a>');
+    // 글자만이 아니라 상자 전체가 눌린다 — 여백은 칸이 아니라 링크에 있다
+    expect(html).toMatch(
+      /<td align="center"[^>]*;padding:0;[^>]*><a [^>]*style="display:block;padding:15px 24px;/,
+    );
     expect(html).toContain('WHALE ERP');
   });
 

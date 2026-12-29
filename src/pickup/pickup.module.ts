@@ -45,13 +45,13 @@ import {
   PickupApiSwitchMiddleware,
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
+import { PickupStoresController } from './stores/stores.controller';
 import { StoreOrderEventsController } from './store-orders/store-order-events.controller';
 import { StoreOrderEventsService } from './store-orders/store-order-events.service';
 import { StoreOrderPurgeScheduler } from './store-orders/store-order-purge';
 import { StoreOrdersController } from './store-orders/store-orders.controller';
 import { StoreOrdersService } from './store-orders/store-orders.service';
 import { PosMenusController } from './stores/pos-menus.controller';
-import { StoresController } from './stores/stores.controller';
 import { StoresService } from './stores/stores.service';
 
 // 고객 앱 경로는 /pickup 아래에 둔다. 매장 프로그램 · 고객 인증 경로는 그쪽이 정해지면 붙인다.
@@ -64,7 +64,7 @@ import { StoresService } from './stores/stores.service';
     PosSessionModule,
   ],
   controllers: [
-    StoresController,
+    PickupStoresController,
     PosMenusController,
     FavoritesController,
     AddressesController,

@@ -4,7 +4,7 @@ title: Admin authentication
 description: 관리자 웹 login (1팀 admin_accounts) — login · refresh · logout over admin_sessions, temporary-password login, 아이디 찾기 (masked login id), GET /auth/admin/login-info for the screen, the per-request menu-permission guard, the public 공통코드 API (platform BP only), a platform user's stores and 공통코드 of a picked BP, the store list version (`stores-version`, `me/stores`) the header store picker refreshes by, and the login info version (`me/login-info-version`) the screen re-reads login-info by.
 tags: [auth, jwt, security, session, admin, codes]
 status: stable
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
 sources:
   - id: access-messages
     resource: ../../src/auth/access-messages.ts
@@ -13,7 +13,7 @@ sources:
   - id: menu-permission-urls-spec
     resource: ../../src/auth/menu-permission-urls.spec.ts
     title: 컨트롤러 경로 ↔ 메뉴 URL 대응표
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-28T02:30:00Z
   - id: admin-auth-service
     resource: ../../src/auth/admin-auth.service.ts
     title: 관리자 웹 login · refresh · logout · signup-session
@@ -482,7 +482,8 @@ URL; no route uses a menu code now. `src/auth/menu-permission-urls.spec.ts` pins
 that table — every controller class that uses `@MenuPermission` (근로계약 · 재발송 joined on 2026-10-21,
 WHALEERP-592; 직원 상세 요약 the same day, WHALEERP-183; BP 공통코드 관리 on 2026-10-22; BP 권한 그룹 관리 on
 2026-10-30 — it was merged after the switch with `MN000013` codes and missed it, so `/bp-role-groups` was
-absent from the API 권한 주소 and its menu URL could be renamed) against the `menus.url` its
+absent from the API 권한 주소 and its menu URL could be renamed; 점포 상품 관리 `/store-products` on 2026-12-28, missed the same way
+until the PR #404 review) against the `menus.url` its
 migration set — so renaming a controller path fails a unit test instead of
 silently moving the API to another menu.
 
