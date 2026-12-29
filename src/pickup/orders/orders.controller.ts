@@ -29,6 +29,7 @@ import {
   CanceledOrderDto,
   CreatedOrderDto,
   OrderCheckDto,
+  OrderCheckFailedResponseDto,
 } from './dto/order.response.dto';
 import { OrdersService, type OrderRequest } from './orders.service';
 
@@ -75,6 +76,7 @@ export class OrdersController {
   @ApiConflictResponse({
     description:
       'ORDER_CHECK_FAILED — 결제 전 확인에 걸렸다. 본문의 check 가 결제 전 확인과 같은 모양이다',
+    type: OrderCheckFailedResponseDto,
   })
   @Post()
   create(
