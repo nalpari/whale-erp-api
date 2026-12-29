@@ -33,6 +33,7 @@ import {
 import { FavoritesController } from './favorites/favorites.controller';
 import { FavoritesService } from './favorites/favorites.service';
 import { AutoCancelService } from './orders/auto-cancel.service';
+import { OrdersController } from './orders/orders.controller';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
 import { readInicisConfig } from './payments/inicis.config';
@@ -70,6 +71,7 @@ import { StoresService } from './stores/stores.service';
     AddressesController,
     CartsController,
     GuestCartController,
+    OrdersController,
     CustomerAuthController,
     CustomerProfileController,
     PickupTermsController,

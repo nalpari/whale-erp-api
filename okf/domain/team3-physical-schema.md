@@ -4,7 +4,7 @@ title: Team 3 physical schema
 description: The PostgreSQL schema for 3팀's 87 tables, generated from the logical ERD; what it depends on, what it adds, and what Prisma cannot carry.
 tags: [database, schema, erd, postgresql, prisma]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T05:36:00Z }
 sources:
   - id: payslip-work-breakdown
     resource: ../../prisma/migrations/20261210114237_team3_payslip_work_breakdown/migration.sql
@@ -119,9 +119,9 @@ sources:
     title: 물리 결정 (이름 변경 · 나눔 · 추가 · 뺌 · 제약)
     last_modified: 2026-12-09T01:01:27Z
   - id: pos-toss-merchants-migration
-    resource: ../../prisma/migrations/20261229112929_team3_pos_toss_merchants/migration.sql
+    resource: ../../prisma/migrations/20261229160100_team3_pos_toss_merchants/migration.sql
     title: 토스 POS 가맹점 연결 표
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-29T05:36:00Z
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 87개 + 1팀 61개)
@@ -300,7 +300,7 @@ match.
 플랫폼(enum `staff_app_platform`)마다 한 행이고 외래키가 없다. CHECK 3개(버전 모양 2 · 최소 ≤ 최신)는 SQL 에만 있다. 값을 바꾸는 법과
 주의할 점은 [Staff app versions](/api/staff-app-versions.md) 에 있다. `_model.py` · `docs/raw` · front 논리 카탈로그에는 아직 없다.
 
-**토스 POS 가맹점 연결 표도 손으로 썼다** (2026-12-29 사용자). `20261229112929_team3_pos_toss_merchants` 의 `pos_toss_merchants` 는
+**토스 POS 가맹점 연결 표도 손으로 썼다** (2026-12-29 사용자). `20261229160100_team3_pos_toss_merchants` 의 `pos_toss_merchants` 는
 토스 가맹점 ID(텍스트 숫자, 기본키) 하나가 점포 하나에 연결된다는 행이다 — 점포 · 연결 때의 사업자등록번호(10자리) · 상호 · 연결한
 관리자(`linked_by`) · 시각 · 첫 매출 시각(`first_sale_at`, 기록되면 점포 변경 불가). CHECK 3개와 1팀 외래키 2개(`stores` ·
 `admin_accounts`)는 SQL 에만 있고 Prisma 모델은 관계 없이 `Int` 다. 같은 파일이 `pos_sessions.toss_merchant_id`(외래키 → 이 표,

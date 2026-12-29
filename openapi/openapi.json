@@ -24493,15 +24493,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — 받는 환경에서 맞으면 내 찜 여부를 본다",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -24514,8 +24505,17 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "보낸 고객 토큰이 맞지 않는다"
           }
         },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ],
         "summary": "점포 메인 머리 (픽업 API 4)",
         "tags": [
           "PickupStores"
@@ -24751,15 +24751,6 @@
         "operationId": "FavoritesController_list",
         "parameters": [
           {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -24782,9 +24773,14 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "로그인하지 않았거나 접속이 끝났다"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "내 찜 목록 (픽업 API 8)",
         "tags": [
           "Favorites"
@@ -24796,15 +24792,6 @@
         "operationId": "FavoritesController_add",
         "parameters": [
           {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "storeId",
             "required": true,
             "in": "path",
@@ -24818,12 +24805,17 @@
             "description": ""
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "로그인하지 않았거나 접속이 끝났다"
           },
           "409": {
             "description": "보이는 찜이 이미 100개"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "찜 넣기 (픽업 API 9)",
         "tags": [
           "Favorites"
@@ -24833,15 +24825,6 @@
         "operationId": "FavoritesController_remove",
         "parameters": [
           {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "storeId",
             "required": true,
             "in": "path",
@@ -24855,9 +24838,14 @@
             "description": ""
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "로그인하지 않았거나 접속이 끝났다"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "찜 빼기 (픽업 API 10)",
         "tags": [
           "Favorites"
@@ -25228,6 +25216,191 @@
         "summary": "비회원 장바구니 확인",
         "tags": [
           "GuestCart"
+        ]
+      }
+    },
+    "/pickup/me/orders/check": {
+      "post": {
+        "description": "[결제하기] — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다. 아무것도 저장하지 않는다. isOrderable 이 true 면 취소 제한 안내를 띄운다.",
+        "operationId": "OrdersController_check",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCheckDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "요청 검사 — 줄 1~100개 · 수량 1~20 · 옵션 50개 · 같은 옵션 두 번 · 요청사항 1~80자 · 정수가 아닌 값 · 모르는 칸. 본문은 ValidationPipe 꼴(message 목록, code 없음)"
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "결제 전 확인",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/pickup/me/orders": {
+      "post": {
+        "description": "다시 확인하고 결제 대기 주문을 만든다. 이 요청을 받은 시각이 취소 제한 안내 동의 시각이다. 그 회원의 앞 결제 대기 주문은 버린다(결제 실패).",
+        "operationId": "OrdersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedOrderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "요청 검사 — 줄 1~100개 · 수량 1~20 · 옵션 50개 · 같은 옵션 두 번 · 요청사항 1~80자 · 정수가 아닌 값 · 모르는 칸. 본문은 ValidationPipe 꼴(message 목록, code 없음)"
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          },
+          "409": {
+            "description": "ORDER_CHECK_FAILED — 결제 전 확인에 걸렸다. 본문의 check 가 결제 전 확인과 같은 모양이다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCheckFailedResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "주문 만들기([동의하고 결제])",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/pickup/me/orders/{orderId}/abandon": {
+      "post": {
+        "description": "결제 실패 화면의 [주문 취소] — 결제 대기 주문을 결제 실패로 남긴다. 이미 버렸으면 그대로 204.",
+        "operationId": "OrdersController_abandon",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "버림"
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND"
+          },
+          "409": {
+            "description": "ORDER_ALREADY_PAID — 이미 결제됐다"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "결제 대기 주문 버리기",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/pickup/me/orders/{orderId}/cancel": {
+      "post": {
+        "description": "접수대기 주문을 고객이 취소하고 환불을 요청한다. 이미 고객이 취소했으면 처음 결과를 준다.",
+        "operationId": "OrdersController_cancel",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanceledOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없거나 결제 전 주문"
+          },
+          "409": {
+            "description": "STORE_ALREADY_ACCEPTED — 매장이 이미 접수했다 · ORDER_ALREADY_CANCELED — 점포가 취소했다(본문 status)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "주문 취소",
+        "tags": [
+          "Orders"
         ]
       }
     },
@@ -55919,6 +56092,240 @@
         },
         "required": [
           "options"
+        ]
+      },
+      "OrderOptionInputDto": {
+        "type": "object",
+        "properties": {
+          "productOptionId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "옵션 수량 — 수량을 정하지 않는 옵션은 1. 옵션마다의 최대 수량은 서비스가 메뉴 값으로 본다",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "productOptionId",
+          "quantity"
+        ]
+      },
+      "OrderLineInputDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "1~20",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "options": {
+            "uniqueItems": true,
+            "maxItems": 50,
+            "description": "같은 productOptionId 는 한 번만",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderOptionInputDto"
+            }
+          },
+          "shownLineAmount": {
+            "type": "integer",
+            "description": "앱이 보인 줄 금액(원) — 지금 가격과 다르면 PRICE_CHANGED. 비교에만 쓰므로 정수 칸 상한이 아니라 안전한 정수까지 받는다 —\n결제 상한을 넘는 줄도 400 이 아니라 ABOVE_MAXIMUM_AMOUNT 로 알린다",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "format": "int64"
+          }
+        },
+        "required": [
+          "productId",
+          "quantity",
+          "options",
+          "shownLineAmount"
+        ]
+      },
+      "OrderRequestDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "pickupMinutes": {
+            "type": "integer",
+            "description": "선택한 예상 픽업시간(분) — 점포의 지금 도착 최소 시간 이상 60분 이하 5분 단위가 아니면 PICKUP_MINUTES_UNAVAILABLE",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "requestNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "요청사항 — 앞뒤 공백을 뗀 뒤 1~80자(코드 포인트). 떼고 비면 없는 것(null). 길이는 공백을 뗀 뒤에 센다"
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "20줄을 넘으면 CART_FULL",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineInputDto"
+            }
+          }
+        },
+        "required": [
+          "storeId",
+          "pickupMinutes",
+          "lines"
+        ]
+      },
+      "OrderCheckLineDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "number"
+          },
+          "issues": {
+            "type": "array",
+            "description": "비었으면 그대로 주문할 수 있는 줄",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT_REMOVED",
+                "PRODUCT_UNAVAILABLE",
+                "SOLD_OUT",
+                "OPTION_UNAVAILABLE",
+                "OPTION_INVALID",
+                "PRICE_CHANGED"
+              ]
+            }
+          },
+          "lineAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "지금 가격으로 셈한 줄 금액(원). 셈할 수 없으면 null"
+          }
+        },
+        "required": [
+          "productId",
+          "issues",
+          "lineAmount"
+        ]
+      },
+      "OrderCheckDto": {
+        "type": "object",
+        "properties": {
+          "isOrderable": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CART_FULL",
+                "STORE_NOT_ACCEPTING",
+                "PICKUP_MINUTES_UNAVAILABLE",
+                "ZERO_AMOUNT",
+                "BELOW_MINIMUM_AMOUNT",
+                "ABOVE_MAXIMUM_AMOUNT"
+              ]
+            }
+          },
+          "minPickupMinutes": {
+            "type": "number",
+            "description": "점포의 지금 도착 최소 시간(분)"
+          },
+          "paymentAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "지금 가격으로 셈한 결제 금액(원). 셈할 수 없는 줄이 있으면 null"
+          },
+          "lines": {
+            "description": "보낸 순서 그대로. 앱에 보이지 않는 점포면 비어 있다",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderCheckLineDto"
+            }
+          }
+        },
+        "required": [
+          "isOrderable",
+          "issues",
+          "minPickupMinutes",
+          "paymentAmount",
+          "lines"
+        ]
+      },
+      "CreatedOrderDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number"
+          },
+          "paymentAmount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orderId",
+          "paymentAmount"
+        ]
+      },
+      "OrderCheckFailedResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "ORDER_CHECK_FAILED"
+          },
+          "message": {
+            "type": "string"
+          },
+          "check": {
+            "description": "결제 전 확인과 같은 모양",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderCheckDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "code",
+          "message",
+          "check"
+        ]
+      },
+      "CanceledOrderDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number"
+          },
+          "canceledAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId",
+          "canceledAt"
         ]
       },
       "CustomerLoginDto": {
