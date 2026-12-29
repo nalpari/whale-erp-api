@@ -6,7 +6,7 @@ import { PaidOrderDto } from '../../orders/dto/order.response.dto';
 
 /** [결제하기] — 결제창을 열 결제수단 */
 export class PaymentStartRequestDto {
-  /** 신용 · 체크카드를 고르면 결제창에서 간편결제를 감춘다. 카드사 · 할부는 결제창에서 고른다 */
+  /** 신용 · 체크카드를 선택하면 결제창에서 간편결제를 감춘다. 카드사 · 할부는 결제창에서 선택한다 */
   @IsEnum($Enums.PickupPaymentMethod)
   method: $Enums.PickupPaymentMethod;
 }
