@@ -22,6 +22,21 @@ import { addDays, kstToday } from '../src/staff-members/kst-date';
 import { toTime } from '../src/stores/store-operation-info';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
 
+/** 점포의 기본 줄 상품 리스트 — 품절 · 판매 채널 설정은 상품 리스트별이다 */
+const appliedListOf = async (
+  prisma: {
+    productListSchedule: {
+      findFirstOrThrow: (a: object) => Promise<{ productListId: number }>;
+    };
+  },
+  storeId: number,
+) =>
+  (
+    await prisma.productListSchedule.findFirstOrThrow({
+      where: { storeId, listRole: 'DEFAULT' },
+    })
+  ).productListId;
+
 // 노출 조건 · 분류 순서 · 가격 순서는 1팀 표를 실제로 읽어야 증명된다. 토큰 없이 HTTP 로 부른다.
 describe('픽업 점포 화면 API (e2e, DB)', () => {
   let app: INestApplication<App>;
@@ -132,6 +147,7 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
   ) => {
     const { storeProductSettingId } = await prisma.storeProductSetting.create({
       data: {
+        productListId: await appliedListOf(prisma, storeId),
         storeId,
         productId,
         isSoldOut: data.isSoldOut,
@@ -978,7 +994,12 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       });
       const { storeProductSettingId } = await prisma.storeProductSetting.create(
         {
-          data: { storeId: second, productId: coffee, updatedBy: adminId },
+          data: {
+            productListId: await appliedListOf(prisma, second),
+            storeId: second,
+            productId: coffee,
+            updatedBy: adminId,
+          },
         },
       );
       await prisma.storeProductServiceSetting.create({
@@ -1158,7 +1179,12 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
       for (const productId of [plain, upper]) {
         const { storeProductSettingId } =
           await prisma.storeProductSetting.create({
-            data: { storeId: second, productId, updatedBy: adminId },
+            data: {
+              productListId: await appliedListOf(prisma, second),
+              storeId: second,
+              productId,
+              updatedBy: adminId,
+            },
           });
         await prisma.storeProductServiceSetting.create({
           data: {
@@ -1200,6 +1226,71 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         },
       ]);
       await expectSameMenus([storeId, second]);
+    });
+
+    it('오늘 파는 리스트의 판매 설정만 본다 — 표준 리스트에서 판매를 꺼도 오늘 기간 리스트로 팔면 찾고, 그 리스트에서 끄면 찾지 않는다', async () => {
+      const third = await secondStore('검색 3호점');
+      const { productListId: period } = await prisma.productList.create({
+        data: {
+          bpCodeId,
+          name: '오늘 기간',
+          isActive: true,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListItem.create({
+        data: { productListId: period, productId: tea, createdBy: adminId },
+      });
+      await prisma.storeProductList.create({
+        data: {
+          storeId: third,
+          productListId: period,
+          isCategoryUsed: false,
+          createdBy: adminId,
+        },
+      });
+      await prisma.productListSchedule.createMany({
+        data: [
+          {
+            storeId: third,
+            productListId: await standardListId(),
+            listRole: 'DEFAULT',
+          },
+          {
+            storeId: third,
+            productListId: period,
+            listRole: 'PERIOD',
+            startDate: today,
+            endDate: today,
+            createdBy: adminId,
+          },
+        ],
+      });
+      const stopSale = async (productListId: number) => {
+        const { storeProductSettingId } =
+          await prisma.storeProductSetting.create({
+            data: {
+              productListId,
+              storeId: third,
+              productId: tea,
+              updatedBy: adminId,
+            },
+          });
+        await prisma.storeProductServiceSetting.create({
+          data: {
+            storeProductSettingId,
+            serviceCode: 'PICK_UP_ORDER',
+            isOnSale: false,
+            updatedBy: adminId,
+          },
+        });
+      };
+      const found = async () =>
+        (await search('녹차')).menuStores.items.map((i) => i.storeId);
+      await stopSale(await standardListId());
+      expect(await found()).toEqual([third]);
+      await stopSale(period);
+      expect(await found()).toEqual([]);
     });
 
     it('점포명으로 찾고, 노출 조건에 빠진 메뉴 · 본사 점포는 찾지 않는다', async () => {

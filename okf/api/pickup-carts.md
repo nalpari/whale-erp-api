@@ -4,7 +4,7 @@ title: Pickup carts
 description: 픽업오더 회원 장바구니 — 회원마다 하나인 서버 장바구니, 담기 · 합치기 · 고치기, 열 때 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인 때 비우기, 7일 보관. 경로는 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
 tags: [pickup, carts, orders]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-24T05:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
 sources:
   - id: carts-migration
     resource: ../../prisma/migrations/20261224104655_team3_pickup_carts/migration.sql
@@ -37,7 +37,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService.findOperatingOptions — 운영 중인 옵션
-    last_modified: 2026-12-24T02:40:00Z
+    last_modified: 2026-12-28T02:30:00Z
 ---
 
 # 무엇을 저장하나

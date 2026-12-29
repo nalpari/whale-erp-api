@@ -47,7 +47,7 @@ export class StoreCardsThrottlerGuard extends ThrottlerGuard {
 /** 픽업오더 고객 앱의 홈 · 점포 화면 — 로그인 없이 연다. 앱에 보이지 않는 점포 · 메뉴는 404, 목록 · 카드에서는 뺀다 (SMN-11 · 01). */
 @Public()
 @Controller('pickup/stores')
-export class StoresController {
+export class PickupStoresController {
   constructor(private readonly stores: StoresService) {}
 
   @ApiOperation({ summary: '홈 점포 목록 (픽업 API 1)' })

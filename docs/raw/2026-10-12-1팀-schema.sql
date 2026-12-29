@@ -13,9 +13,12 @@ CREATE TYPE "process_result" AS ENUM ('SUCCEEDED', 'FAILED');  -- 성공 · 실�
 CREATE TYPE "use_status" AS ENUM ('ACTIVE', 'INACTIVE');  -- 사용 · 사용중지
 CREATE TYPE "repeat_end_type" AS ENUM ('NONE', 'UNTIL_DATE', 'COUNT');  -- 없음 · 날짜 · 횟수
 CREATE TYPE "store_image_file_type" AS ENUM ('JPG', 'PNG');  -- JPG · PNG
+CREATE TYPE "store_image_kind" AS ENUM ('MAIN', 'SUB');  -- 대표 · 서브
 CREATE TYPE "public_holiday_source" AS ENUM ('RULE', 'PUBLIC_API');  -- 규칙 계산 · 공식 API
 CREATE TYPE "excel_delivery_method" AS ENUM ('DIRECT', 'SCHEDULED');  -- 바로 받기 · 예약 생성
 CREATE TYPE "excel_download_status" AS ENUM ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED');  -- 대기 · 생성 중 · 완료 · 실패
+CREATE TYPE "facility_document_kind" AS ENUM ('USER_MANUAL', 'PRECAUTION', 'WARRANTY');  -- 사용 매뉴얼 · 주의사항 · 제품 보증서
+-- attachment_file_type (JPG, PNG, PDF) 는 다른 팀 마이그레이션에 있다 — 만들지 않는다
 
 -- 약관 버전
 CREATE TABLE "terms_versions" (
@@ -26,6 +29,7 @@ CREATE TABLE "terms_versions" (
     "title" TEXT NOT NULL,
     "effective_date" DATE NOT NULL,
     "is_active" BOOLEAN NOT NULL DEFAULT false,
+    "is_reagreement_required" BOOLEAN NOT NULL DEFAULT false,
     "is_deleted" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_by" INTEGER,
@@ -204,6 +208,11 @@ CREATE TABLE "stores" (
     "bp_code_id" INTEGER NOT NULL,
     "store_type_code" TEXT NOT NULL,
     "name" TEXT NOT NULL,
+    "sns_url" TEXT,
+    "introduction" TEXT,
+    "notice_content" TEXT,
+    "notice_start_date" DATE,
+    "notice_end_date" DATE,
     "phone" TEXT,
     "zip_code" TEXT,
     "address" TEXT,
@@ -240,10 +249,12 @@ CREATE TABLE "store_floors" (
     CONSTRAINT "store_floors_pkey" PRIMARY KEY ("store_floor_id")
 );
 
--- 점포 대표 이미지 파일
+-- 점포 이미지 파일
 CREATE TABLE "store_image_files" (
     "file_id" INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
     "store_id" INTEGER NOT NULL,
+    "image_kind" "store_image_kind" NOT NULL DEFAULT 'MAIN',
+    "display_order" INTEGER,
     "file_name" TEXT NOT NULL,
     "file_type" "store_image_file_type" NOT NULL,
     "size_bytes" INTEGER NOT NULL,
@@ -535,6 +546,64 @@ CREATE TABLE "excel_download_logs" (
     CONSTRAINT "excel_download_logs_pkey" PRIMARY KEY ("excel_download_id")
 );
 
+-- 시설물·장비
+CREATE TABLE "facilities" (
+    "facility_id" INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    "store_id" INTEGER NOT NULL,
+    "name" TEXT NOT NULL,
+    "facility_status_code" TEXT NOT NULL,
+    "facility_group_code" TEXT NOT NULL,
+    "facility_category_code" TEXT NOT NULL,
+    "memo" TEXT,
+    "brand" TEXT,
+    "manufacturer" TEXT,
+    "serial_number" TEXT,
+    "installation_location" TEXT,
+    "vendor_name" TEXT,
+    "vendor_phone" TEXT,
+    "sales_representative_name" TEXT,
+    "sales_representative_phone" TEXT,
+    "unit_price_amount" NUMERIC(10,0),
+    "quantity" INTEGER NOT NULL DEFAULT 1,
+    "total_amount" NUMERIC(14,0),
+    "is_vat_included" BOOLEAN NOT NULL DEFAULT true,
+    "purchase_date" DATE,
+    "installation_date" DATE,
+    "usage_expiry_date" DATE,
+    "warranty_expiry_date" DATE,
+    "manager_staff_member_id" INTEGER,
+    "manager_phone" TEXT,
+    "inspection_cycle_code" TEXT,
+    "inspection_note" TEXT,
+    "service_center_zip_code" TEXT,
+    "service_center_address" TEXT,
+    "service_center_address_detail" TEXT,
+    "service_center_phone" TEXT,
+    "is_deleted" BOOLEAN NOT NULL DEFAULT false,
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_by" INTEGER NOT NULL,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_by" INTEGER,
+
+    CONSTRAINT "facilities_pkey" PRIMARY KEY ("facility_id")
+);
+
+-- 시설물·장비 문서
+CREATE TABLE "facility_documents" (
+    "facility_document_id" INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    "facility_id" INTEGER NOT NULL,
+    "document_kind" "facility_document_kind" NOT NULL,
+    "file_name" TEXT NOT NULL,
+    "file_type" "attachment_file_type" NOT NULL,
+    "size_bytes" INTEGER NOT NULL,
+    "storage_key" TEXT NOT NULL,
+    "is_deleted" BOOLEAN NOT NULL DEFAULT false,
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_by" INTEGER NOT NULL,
+
+    CONSTRAINT "facility_documents_pkey" PRIMARY KEY ("facility_document_id")
+);
+
 -- ── CHECK 제약 ──
 ALTER TABLE "bp_codes" ADD CONSTRAINT "bp_codes_bp_code_format" CHECK ("bp_code" ~ '^BP[0-9]{6}$');
 ALTER TABLE "bp_codes" ADD CONSTRAINT "bp_codes_trade_name_length" CHECK (char_length("trade_name") BETWEEN 1 AND 50);
@@ -555,6 +624,12 @@ ALTER TABLE "store_floors" ADD CONSTRAINT "store_floors_seat_count_nonnegative" 
 ALTER TABLE "store_floors" ADD CONSTRAINT "store_floors_floor_area_pyeong_nonnegative" CHECK ("floor_area_pyeong" >= 0);
 ALTER TABLE "store_floors" ADD CONSTRAINT "store_floors_floor_area_sqm_nonnegative" CHECK ("floor_area_sqm" >= 0);
 ALTER TABLE "store_image_files" ADD CONSTRAINT "store_image_files_size_bytes_range" CHECK ("size_bytes" BETWEEN 1 AND 5242880);
+ALTER TABLE "store_image_files" ADD CONSTRAINT "store_image_files_display_order_by_kind" CHECK (("image_kind" = 'MAIN' AND "display_order" IS NULL) OR ("image_kind" = 'SUB' AND "display_order" BETWEEN 1 AND 9));
+ALTER TABLE "stores" ADD CONSTRAINT "stores_introduction_length" CHECK (char_length("introduction") <= 500);
+ALTER TABLE "stores" ADD CONSTRAINT "stores_sns_url_format" CHECK ("sns_url" ~* '^https?://[^[:space:]]+$');
+ALTER TABLE "stores" ADD CONSTRAINT "stores_notice_content_length" CHECK (char_length("notice_content") BETWEEN 1 AND 200);
+ALTER TABLE "stores" ADD CONSTRAINT "stores_notice_dates_with_content" CHECK (num_nulls("notice_content", "notice_start_date", "notice_end_date") IN (0, 3));
+ALTER TABLE "stores" ADD CONSTRAINT "stores_notice_end_date_after_start" CHECK ("notice_end_date" >= "notice_start_date");
 ALTER TABLE "store_business_profiles" ADD CONSTRAINT "store_business_profiles_biz_ceo_phone_format" CHECK ("biz_ceo_phone" ~ '^[0-9]{10,11}$');
 ALTER TABLE "store_business_profiles" ADD CONSTRAINT "store_business_profiles_biz_category_length" CHECK (char_length("biz_category") <= 50);
 ALTER TABLE "store_business_profiles" ADD CONSTRAINT "store_business_profiles_biz_item_length" CHECK (char_length("biz_item") <= 50);
@@ -574,6 +649,22 @@ ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_counts_non
 ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_scheduled_file_when_succeeded" CHECK ("delivery_method" <> 'SCHEDULED' OR "status" <> 'SUCCEEDED' OR ("storage_key" IS NOT NULL AND "expires_at" IS NOT NULL));
 ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_started_when_processing" CHECK ("status" <> 'PROCESSING' OR "started_at" IS NOT NULL);
 ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_direct_not_pending" CHECK ("delivery_method" <> 'DIRECT' OR "status" <> 'PENDING');
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_name_length" CHECK (char_length("name") BETWEEN 1 AND 100);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_facility_group_code_allowed" CHECK ("facility_group_code" IN ('STORE_FACILITY', 'STORE_EQUIPMENT'));
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_memo_length" CHECK (char_length("memo") <= 200);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_product_text_length" CHECK (char_length("brand") <= 100 AND char_length("manufacturer") <= 100 AND char_length("serial_number") <= 100 AND char_length("installation_location") <= 100);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_purchase_text_length" CHECK (char_length("vendor_name") <= 100 AND char_length("sales_representative_name") <= 50);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_phone_format" CHECK ("vendor_phone" ~ '^[0-9]{9,12}$' AND "sales_representative_phone" ~ '^[0-9]{9,12}$' AND "manager_phone" ~ '^[0-9]{9,12}$' AND "service_center_phone" ~ '^[0-9]{9,12}$');
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_unit_price_amount_range" CHECK ("unit_price_amount" >= 0);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_quantity_range" CHECK ("quantity" BETWEEN 1 AND 9999);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_total_amount_product" CHECK ("total_amount" IS NOT DISTINCT FROM "unit_price_amount" * "quantity");
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_installation_date_after_purchase" CHECK ("installation_date" >= "purchase_date");
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_inspection_note_length" CHECK (char_length("inspection_note") <= 200);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_service_center_zip_code_format" CHECK ("service_center_zip_code" ~ '^[0-9]{5}$');
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_service_center_address_length" CHECK (char_length("service_center_address") <= 200 AND char_length("service_center_address_detail") <= 100);
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_service_center_address_complete" CHECK (("service_center_zip_code" IS NULL) = ("service_center_address" IS NULL) AND ("service_center_address_detail" IS NULL OR "service_center_address" IS NOT NULL));
+ALTER TABLE "facility_documents" ADD CONSTRAINT "facility_documents_size_bytes_range" CHECK ("size_bytes" BETWEEN 1 AND 10485760);
+ALTER TABLE "facility_documents" ADD CONSTRAINT "facility_documents_file_name_length" CHECK (char_length("file_name") BETWEEN 1 AND 255);
 
 -- ── 고유 제약 ──
 CREATE UNIQUE INDEX "bp_codes_bp_code_key" ON "bp_codes" ("bp_code");  -- BP 코드 고유
@@ -583,7 +674,8 @@ CREATE UNIQUE INDEX "admin_accounts_login_id_key" ON "admin_accounts" ("login_id
 CREATE UNIQUE INDEX "admin_accounts_email_key" ON "admin_accounts" ("email") WHERE "is_deleted" = false AND "account_status_code" <> 'WITHDRAWN';  -- 사용·미사용 계정 간 고유 — 탈퇴 코드 값이 정해지면 조건을 맞춘다
 CREATE UNIQUE INDEX "terms_versions_terms_type_code_version_key" ON "terms_versions" ("terms_type_code", "version");  -- 약관 유형별 버전 고유
 CREATE UNIQUE INDEX "stores_store_code_key" ON "stores" ("store_code");  -- 점포코드 고유
-CREATE UNIQUE INDEX "store_image_files_store_id_key" ON "store_image_files" ("store_id") WHERE "is_deleted" = false;  -- 삭제되지 않은 대표 이미지는 점포당 하나
+CREATE UNIQUE INDEX "store_image_files_store_id_key" ON "store_image_files" ("store_id") WHERE "is_deleted" = false AND "image_kind" = 'MAIN';  -- 삭제되지 않은 대표 이미지는 점포당 하나(서브는 9장까지 앱 검사)
+CREATE UNIQUE INDEX "store_image_files_store_id_display_order_key" ON "store_image_files" ("store_id", "display_order") WHERE "is_deleted" = false AND "image_kind" = 'SUB';  -- 삭제되지 않은 서브 이미지는 점포 안에서 표시 순서가 겹치지 않는다
 CREATE UNIQUE INDEX "role_groups_role_code_key" ON "role_groups" ("role_code");  -- 권한 코드 고유
 CREATE UNIQUE INDEX "menus_menu_code_key" ON "menus" ("menu_code");  -- 메뉴 코드 고유
 CREATE UNIQUE INDEX "public_holidays_holiday_date_key" ON "public_holidays" ("holiday_date");  -- 한 날짜에 한 건
@@ -591,6 +683,8 @@ CREATE UNIQUE INDEX "menus_url_key" ON "menus" ("url") WHERE "is_deleted" = fals
 CREATE UNIQUE INDEX "holiday_store_mappings_bp_holiday_id_store_id_key" ON "holiday_store_mappings" ("bp_holiday_id", "store_id") WHERE "is_deleted" = false AND "effective_end_date" IS NULL;  -- 열린 기간(종료일 없음)은 휴일 · 점포마다 하나 — api 이름 holiday_store_mappings_open_period_key
 CREATE UNIQUE INDEX "holiday_excluded_stores_bp_holiday_id_store_id_key" ON "holiday_excluded_stores" ("bp_holiday_id", "store_id") WHERE "is_deleted" = false AND "effective_end_date" IS NULL;  -- 열린 예외 기간은 휴일 · 점포마다 하나 — api 이름 holiday_excluded_stores_open_period_key
 CREATE UNIQUE INDEX "excel_download_logs_requested_by_menu_id_key" ON "excel_download_logs" ("requested_by", "menu_id") WHERE "status" IN ('PENDING', 'PROCESSING');  -- 같은 사람 · 같은 화면은 생성 중(바로 받기 · 예약 생성)인 요청이 하나뿐 — 앱이 409 로 먼저 막고 이 인덱스가 마지막 방어선이다
+CREATE UNIQUE INDEX "facility_documents_facility_id_document_kind_key" ON "facility_documents" ("facility_id", "document_kind") WHERE NOT "is_deleted";  -- 문서는 종류마다 1개 — 교체하면 기존 행을 삭제 처리하고 새 행을 만든다
+CREATE UNIQUE INDEX "facility_documents_storage_key_key" ON "facility_documents" ("storage_key");  -- 저장소 키는 행마다 다르다 — 올리기 실패 뒤 그 파일을 가리키는 행이 있는지 이 키로 센다
 CREATE UNIQUE INDEX "role_groups_bp_code_id_manager_admin_account_id_name_key" ON "role_groups" ("bp_code_id", "manager_admin_account_id", "name") NULLS NOT DISTINCT WHERE "is_deleted" = false;  -- 같은 BP·같은 관리계정ID 안 권한명 고유. 관리계정이 없는 그룹끼리도 겹치지 않게 NULLS NOT DISTINCT
 
 -- ── 외래키 (모두 ON DELETE RESTRICT — 삭제는 논리 삭제다) ──
@@ -671,6 +765,12 @@ ALTER TABLE "bp_holiday_change_histories" ADD CONSTRAINT "bp_holiday_change_hist
 ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_requested_by_fkey" FOREIGN KEY ("requested_by") REFERENCES "admin_accounts" ("admin_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
 ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_menu_id_fkey" FOREIGN KEY ("menu_id") REFERENCES "menus" ("menu_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
 ALTER TABLE "excel_download_logs" ADD CONSTRAINT "excel_download_logs_bp_code_id_fkey" FOREIGN KEY ("bp_code_id") REFERENCES "bp_codes" ("bp_code_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_store_id_fkey" FOREIGN KEY ("store_id") REFERENCES "stores" ("store_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_manager_staff_member_id_fkey" FOREIGN KEY ("manager_staff_member_id") REFERENCES "staff_members" ("staff_member_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "admin_accounts" ("admin_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "facilities" ADD CONSTRAINT "facilities_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "admin_accounts" ("admin_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "facility_documents" ADD CONSTRAINT "facility_documents_facility_id_fkey" FOREIGN KEY ("facility_id") REFERENCES "facilities" ("facility_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+ALTER TABLE "facility_documents" ADD CONSTRAINT "facility_documents_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "admin_accounts" ("admin_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION;
 
 -- ── 조회 인덱스 ──
 CREATE INDEX "admin_accounts_bp_code_id_idx" ON "admin_accounts" ("bp_code_id");
@@ -698,6 +798,7 @@ CREATE INDEX "bp_holiday_change_histories_bp_holiday_id_changed_at_idx" ON "bp_h
 CREATE INDEX "public_holidays_year_idx" ON "public_holidays" ("year");
 CREATE INDEX "excel_download_logs_requested_by_menu_id_requested_at_idx" ON "excel_download_logs" ("requested_by", "menu_id", "requested_at");
 CREATE INDEX "excel_download_logs_status_requested_at_idx" ON "excel_download_logs" ("status", "requested_at");
+CREATE INDEX "facilities_store_id_idx" ON "facilities" ("store_id");
 
 -- ── 주석 ──
 COMMENT ON TABLE "terms_versions" IS '약관 버전';
@@ -707,7 +808,8 @@ COMMENT ON COLUMN "terms_versions"."version" IS '버전 번호 — 예: v1.0, v1
 COMMENT ON COLUMN "terms_versions"."content" IS '약관 내용 — 약관 본문';
 COMMENT ON COLUMN "terms_versions"."title" IS '제목';
 COMMENT ON COLUMN "terms_versions"."effective_date" IS '시행일';
-COMMENT ON COLUMN "terms_versions"."is_active" IS '사용 여부 — 현재 적용 중인 버전';
+COMMENT ON COLUMN "terms_versions"."is_active" IS '사용 여부 — 현재 적용 중인 버전. 매일 0시 배치가 시행일로 바꾼다 — 시행일이 된 버전을 켜고 이전 버전을 끈다';
+COMMENT ON COLUMN "terms_versions"."is_reagreement_required" IS '재동의 여부 — 모든 유형, 기본 false. true 면 시행 뒤 다음 로그인 때 다시 동의받는다';
 COMMENT ON COLUMN "terms_versions"."is_deleted" IS '삭제 여부';
 COMMENT ON COLUMN "terms_versions"."created_at" IS '등록 일시';
 COMMENT ON COLUMN "terms_versions"."created_by" IS '등록자 — admin_accounts FK';
@@ -745,9 +847,9 @@ COMMENT ON COLUMN "admin_accounts"."phone" IS '연락처 — 숫자 10~11자리'
 COMMENT ON COLUMN "admin_accounts"."email" IS '이메일 — 사용·미사용 계정 간 고유';
 COMMENT ON COLUMN "admin_accounts"."role_type_code" IS '권한 유형 코드 — 공통코드 `ROLE_TYPE`(플랫폼 마스터·플랫폼 관리자·BP 마스터·BP 관리자·가맹 마스터·가맹 관리자)';
 COMMENT ON COLUMN "admin_accounts"."role_group_id" IS '권한 그룹 — 한 명에 하나';
-COMMENT ON COLUMN "admin_accounts"."terms_of_use_version_id" IS '이용약관 최근 동의 버전 — terms_versions FK, 동의 전(플랫폼등록 계정 첫 로그인 전)은 비움';
+COMMENT ON COLUMN "admin_accounts"."terms_of_use_version_id" IS '이용약관 최근 동의 버전 — terms_versions FK, 동의 전(플랫폼등록 계정 첫 로그인 전)은 비움. 시행일 0시 배치(간주 동의)가 새 버전으로 바꾼다';
 COMMENT ON COLUMN "admin_accounts"."terms_of_use_agreed_at" IS '이용약관 동의 일시';
-COMMENT ON COLUMN "admin_accounts"."privacy_version_id" IS '개인정보 최근 동의 버전 — terms_versions FK, 동의 전은 비움';
+COMMENT ON COLUMN "admin_accounts"."privacy_version_id" IS '개인정보 최근 동의 버전 — terms_versions FK, 동의 전은 비움. 시행일 0시 배치(간주 동의)가 새 버전으로 바꾸고, 재동의 버전이면 다음 로그인 때 재동의하면서 바꾼다';
 COMMENT ON COLUMN "admin_accounts"."privacy_agreed_at" IS '개인정보 동의 일시';
 COMMENT ON COLUMN "admin_accounts"."terms_agreed_at" IS '약관 최근 동의 일시 — 이용약관과 개인정보 수집·이용 동의한 일시';
 COMMENT ON COLUMN "admin_accounts"."is_password_change_required" IS '강제 비밀번호 변경 대상 — 초기·임시 비밀번호 발급 시 true';
@@ -821,7 +923,7 @@ COMMENT ON COLUMN "terms_agreement_logs"."admin_account_id" IS '관리자 — ad
 COMMENT ON COLUMN "terms_agreement_logs"."terms_version_id" IS '약관 버전 — terms_versions FK';
 COMMENT ON COLUMN "terms_agreement_logs"."is_agreed" IS '동의 여부';
 COMMENT ON COLUMN "terms_agreement_logs"."agreed_at" IS '동의 일시';
-COMMENT ON COLUMN "terms_agreement_logs"."channel" IS '동의 경로 — 회원가입·최초 로그인·재동의·약관변경';
+COMMENT ON COLUMN "terms_agreement_logs"."channel" IS '동의 경로 — 회원가입·최초 로그인·재동의·약관변경. `TERMS_CHANGED`(약관변경)는 시행일 0시 배치가 남기는 간주 동의, `REAGREEMENT`(재동의)는 재동의 여부를 켠 버전에 다음 로그인 때 동의한 것';
 COMMENT ON COLUMN "terms_agreement_logs"."client_address" IS '접속 IP';
 COMMENT ON TABLE "mail_send_logs" IS '메일 발송 이력';
 COMMENT ON COLUMN "mail_send_logs"."mail_id" IS '발송 이력 ID';
@@ -841,6 +943,11 @@ COMMENT ON COLUMN "stores"."store_code" IS '점포코드 — ST+6자리, 고유,
 COMMENT ON COLUMN "stores"."bp_code_id" IS 'BP — 소속 BP, bp_codes FK';
 COMMENT ON COLUMN "stores"."store_type_code" IS '점포 유형 코드 — 공통코드 `STORE_TYPE`(DIRECT 직영점포·FRANCHISE 가맹점포), 변경 불가';
 COMMENT ON COLUMN "stores"."name" IS '점포명 — 1~50자, 필수';
+COMMENT ON COLUMN "stores"."sns_url" IS 'SNS URL — 선택, http(s) 주소, 점포마다 1개. 점포 등록 · 수정에서 받는다(2026-12-16, api 마이그레이션 전)';
+COMMENT ON COLUMN "stores"."introduction" IS '점포 소개 — 500자, 선택, 줄바꿈 보존. 픽업오더 앱 점포 정보에 보인다(2026-11-30 · spec-store S-STRINF 제안, api 마이그레이션 전)';
+COMMENT ON COLUMN "stores"."notice_content" IS '공지 내용 — 200자, 선택, 줄바꿈 보존. 점포마다 1건이라 따로 테이블을 두지 않는다. 비면 공지 없음 — 점포 상세에서 등록 · 수정 · 삭제한다(2026-12-16, api 마이그레이션 전)';
+COMMENT ON COLUMN "stores"."notice_start_date" IS '공지 시작일 — 공지가 있으면 필수';
+COMMENT ON COLUMN "stores"."notice_end_date" IS '공지 종료일 — 공지가 있으면 필수, 시작일 이후(같은 날 가능). 게시 예정 · 게시 중 · 게시 종료는 저장하지 않고 두 날짜로 셈한다';
 COMMENT ON COLUMN "stores"."phone" IS '점포 연락처 — 숫자 9~12자리(050X 평생번호 12자리 · api 마이그레이션 `20261023103403_team1_stores_phone_twelve_digits`)';
 COMMENT ON COLUMN "stores"."zip_code" IS '우편번호';
 COMMENT ON COLUMN "stores"."address" IS '기본주소';
@@ -868,9 +975,11 @@ COMMENT ON COLUMN "store_floors"."created_at" IS '등록 일시';
 COMMENT ON COLUMN "store_floors"."created_by" IS '등록자 — admin_accounts FK';
 COMMENT ON COLUMN "store_floors"."updated_at" IS '최근 수정 일시';
 COMMENT ON COLUMN "store_floors"."updated_by" IS '수정자 — admin_accounts FK';
-COMMENT ON TABLE "store_image_files" IS '점포 대표 이미지 파일';
+COMMENT ON TABLE "store_image_files" IS '점포 이미지 파일';
 COMMENT ON COLUMN "store_image_files"."file_id" IS '파일 ID';
-COMMENT ON COLUMN "store_image_files"."store_id" IS '점포 — stores FK, 삭제되지 않은 행은 점포당 1개';
+COMMENT ON COLUMN "store_image_files"."store_id" IS '점포 — stores FK, 삭제되지 않은 대표 이미지는 점포당 1개 · 서브 이미지는 9개까지(앱 검사)';
+COMMENT ON COLUMN "store_image_files"."image_kind" IS '이미지 구분 — 대표(MAIN) · 서브(SUB), 기본 대표';
+COMMENT ON COLUMN "store_image_files"."display_order" IS '표시 순서 — 서브 이미지만 1~9, 대표는 비운다';
 COMMENT ON COLUMN "store_image_files"."file_name" IS '원본 파일명';
 COMMENT ON COLUMN "store_image_files"."file_type" IS '파일 구분 — JPG·PNG';
 COMMENT ON COLUMN "store_image_files"."size_bytes" IS '파일 크기 — 5MB 이하';
@@ -900,7 +1009,7 @@ COMMENT ON COLUMN "store_business_profiles"."updated_by" IS '수정자 — admin
 COMMENT ON TABLE "store_change_histories" IS '점포 변경 이력';
 COMMENT ON COLUMN "store_change_histories"."change_id" IS '변경 이력 ID';
 COMMENT ON COLUMN "store_change_histories"."store_id" IS '점포';
-COMMENT ON COLUMN "store_change_histories"."field" IS '변경 항목 — 점포명·점포상태·연락처·삭제 등';
+COMMENT ON COLUMN "store_change_histories"."field" IS '변경 항목 — 점포명·점포상태·연락처·점포 공지·삭제 등';
 COMMENT ON COLUMN "store_change_histories"."before_value" IS '변경 전 값';
 COMMENT ON COLUMN "store_change_histories"."after_value" IS '변경 후 값';
 COMMENT ON COLUMN "store_change_histories"."changed_by" IS '변경자 — BP 탈퇴로 자동 폐점하면 탈퇴한 BP 마스터';
@@ -1078,3 +1187,51 @@ COMMENT ON COLUMN "excel_download_logs"."requested_at" IS '요청 일시 — 2�
 COMMENT ON COLUMN "excel_download_logs"."started_at" IS '생성 시작 일시 — 이번 시도를 시작한 시각. 멈춘 작업 판단 기준';
 COMMENT ON COLUMN "excel_download_logs"."completed_at" IS '완료 일시';
 COMMENT ON COLUMN "excel_download_logs"."scope_key" IS '범위 지문 — 만들 때 요청자가 볼 수 있던 범위(플랫폼 여부 · 대상 BP · 전체 점포 · 매핑 점포). 받을 때 지금 범위와 다르면 막는다';
+COMMENT ON TABLE "facilities" IS '시설물·장비';
+COMMENT ON COLUMN "facilities"."facility_id" IS '시설물·장비 ID';
+COMMENT ON COLUMN "facilities"."store_id" IS '점포 — stores FK, 등록 뒤 변경 불가, 폐점 점포에는 등록 불가';
+COMMENT ON COLUMN "facilities"."name" IS '시설물/장비명 — 1~100자';
+COMMENT ON COLUMN "facilities"."facility_status_code" IS '운영상태 코드 — 공통코드 `FACILITY_STATUS`(플랫폼고정 · 운영 · 보관 · 폐기), 처음 값 운영';
+COMMENT ON COLUMN "facilities"."facility_group_code" IS '그룹 — 공통코드 그룹 코드 `STORE_FACILITY` · `STORE_EQUIPMENT` 중 하나';
+COMMENT ON COLUMN "facilities"."facility_category_code" IS '분류 코드 — 고른 그룹의 상세 코드(점포 BP 의 행). 미사용으로 바뀐 분류도 지금 값으로 남는다';
+COMMENT ON COLUMN "facilities"."memo" IS '메모 — 줄바꿈 · 공백 포함 200자까지';
+COMMENT ON COLUMN "facilities"."brand" IS '브랜드 — 100자까지';
+COMMENT ON COLUMN "facilities"."manufacturer" IS '제조사 — 100자까지';
+COMMENT ON COLUMN "facilities"."serial_number" IS 'Serial number — 100자까지';
+COMMENT ON COLUMN "facilities"."installation_location" IS '설치 위치 — 100자까지';
+COMMENT ON COLUMN "facilities"."vendor_name" IS '구매처 — 100자까지';
+COMMENT ON COLUMN "facilities"."vendor_phone" IS '구매처 전화번호 — 숫자 9~12자리(세 칸을 이어 저장)';
+COMMENT ON COLUMN "facilities"."sales_representative_name" IS '영업사원 — 50자까지';
+COMMENT ON COLUMN "facilities"."sales_representative_phone" IS '영업사원 전화번호 — 숫자 9~12자리';
+COMMENT ON COLUMN "facilities"."unit_price_amount" IS '단가 — 원 단위 정수, 10자리까지';
+COMMENT ON COLUMN "facilities"."quantity" IS '수량 — 1~9,999, 기본 1';
+COMMENT ON COLUMN "facilities"."total_amount" IS '총금액 — 단가 × 수량, 서버 계산(입력 불가). 단가가 없으면 비운다';
+COMMENT ON COLUMN "facilities"."is_vat_included" IS '부가세 포함 여부 — 기본 true, 단가 · 총금액에 적용';
+COMMENT ON COLUMN "facilities"."purchase_date" IS '구매일';
+COMMENT ON COLUMN "facilities"."installation_date" IS '설치일 — 구매일보다 앞설 수 없다';
+COMMENT ON COLUMN "facilities"."usage_expiry_date" IS '사용 유효기한';
+COMMENT ON COLUMN "facilities"."warranty_expiry_date" IS '품질 보증기한';
+COMMENT ON COLUMN "facilities"."manager_staff_member_id" IS '관리 담당자 — staff_members FK(3팀, 같은 점포 재직 직원). 외래키는 SQL 에만';
+COMMENT ON COLUMN "facilities"."manager_phone" IS '관리 담당자 전화번호 — 숫자 9~12자리. 담당자를 고르면 휴대폰 번호로 채운다';
+COMMENT ON COLUMN "facilities"."inspection_cycle_code" IS '점검 주기 코드 — 공통코드 `INSPECTION_CYCLE`(플랫폼제공 · 매일 · 매주 · 매월 · 수시), 점포 BP 의 행';
+COMMENT ON COLUMN "facilities"."inspection_note" IS '점검 비고 — 200자까지';
+COMMENT ON COLUMN "facilities"."service_center_zip_code" IS 'A/S센터 우편번호 — 5자리, 공통 주소 검색 결과. 기본주소와 함께 채운다';
+COMMENT ON COLUMN "facilities"."service_center_address" IS 'A/S센터 기본주소 — 공통 주소 검색 결과, 200자까지';
+COMMENT ON COLUMN "facilities"."service_center_address_detail" IS 'A/S센터 상세주소 — 100자까지, 기본주소가 있을 때만';
+COMMENT ON COLUMN "facilities"."service_center_phone" IS 'A/S센터 전화번호 — 숫자 9~12자리';
+COMMENT ON COLUMN "facilities"."is_deleted" IS '삭제 여부 — 수리 이력 · 점검 결과가 있으면 삭제 불가';
+COMMENT ON COLUMN "facilities"."created_at" IS '등록 일시';
+COMMENT ON COLUMN "facilities"."created_by" IS '등록자 — admin_accounts FK';
+COMMENT ON COLUMN "facilities"."updated_at" IS '최근 수정 일시';
+COMMENT ON COLUMN "facilities"."updated_by" IS '수정자 — admin_accounts FK';
+COMMENT ON TABLE "facility_documents" IS '시설물·장비 문서';
+COMMENT ON COLUMN "facility_documents"."facility_document_id" IS '문서 ID';
+COMMENT ON COLUMN "facility_documents"."facility_id" IS '시설물·장비 — facilities FK';
+COMMENT ON COLUMN "facility_documents"."document_kind" IS '문서 종류 — 사용 매뉴얼 · 주의사항 · 제품 보증서';
+COMMENT ON COLUMN "facility_documents"."file_name" IS '파일 이름 — 1~255자';
+COMMENT ON COLUMN "facility_documents"."file_type" IS '파일 종류 — JPG · PNG · PDF(3팀 첨부와 같은 enum `attachment_file_type`), 파일 내용으로 확인';
+COMMENT ON COLUMN "facility_documents"."size_bytes" IS '파일 크기 — 10MB 이하';
+COMMENT ON COLUMN "facility_documents"."storage_key" IS '저장 위치 — 파일 저장소 키(facilities/{facility_id}/…), 공개 주소 아님, 행마다 고유';
+COMMENT ON COLUMN "facility_documents"."is_deleted" IS '삭제 여부 — 교체 · 빼기 시 true, 파일은 남긴다';
+COMMENT ON COLUMN "facility_documents"."created_at" IS '등록 일시';
+COMMENT ON COLUMN "facility_documents"."created_by" IS '등록자 — admin_accounts FK';
