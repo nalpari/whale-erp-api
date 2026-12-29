@@ -4,12 +4,12 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store · toss 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T04:42:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T05:31:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
     title: erp-login · toss-login · refresh · logout
-    last_modified: 2026-12-29T04:42:00Z
+    last_modified: 2026-12-29T05:31:00Z
   - id: pos-auth-controller
     resource: ../../src/pos/auth/pos-auth.controller.ts
     title: /pickup/pos/auth/* 경로 · 요청 한도 · 오류 문서
@@ -17,7 +17,7 @@ sources:
   - id: pos-device-runs
     resource: ../../src/pos/devices/device-runs.ts
     title: 로그아웃 · 로그인의 PC 실행 처리
-    last_modified: 2026-12-24T07:55:00Z
+    last_modified: 2026-12-29T05:31:00Z
   - id: pos-jwt-service
     resource: ../../src/pos/session/pos-jwt.service.ts
     title: POS_JWT_SECRET 검사
@@ -184,7 +184,9 @@ BP 안에서 관리하지 않는 점포의 연결을 가져가 그 접속을 끊
 **토스 플러그인은 매장 PC 로 등록하지 않는다**(PR #409 리뷰). 로그인이 `pos_devices` 행과 실행 기록(`last_run_uid`)을 만들지 않아,
 플러그인 로그아웃의 PC 종료도 아무것도 하지 않는다 — 플러그인은 연결 신호를 보내지 않고 주문받기에 관여하지 않는데, PC 로 등록하면
 매장 프로그램 PC 신호가 잠시 끊긴 순간의 플러그인 로그아웃이 켜진 PC 가 없다고 보고 점포의 주문받기를 껐다. 접속(`pos_sessions`)은
-PC 행을 참조하지 않는다.
+PC 행을 참조하지 않는다. 플러그인(`toss` 토큰) 로그아웃은 PC 종료를 부르지 않고 접속만 끝내며, 매장 PC 의 로그아웃 · 종료 알림이 보는
+「그 PC 의 더 나중 접속」에서도 토스 접속은 세지 않는다 — 플러그인이 보낸 기기 ID 가 매장 PC 와 겹쳐도 그 PC 를 닫거나 닫지 못하게
+막지 않는다(PR #409 리뷰).
 
 **토스 플러그인 접속은 마지막 사용 + 30일이다**(2026-12-29 사용자 — 웨일ERP 계정 접속의 1시간 예외). `pos_sessions.toss_merchant_id`
 가 있는 접속이 그렇다. 비밀번호 변경 · 탈퇴 · 계정 미사용 · 관리 점포 제외 · 폐점에서 끊기는 것은 다른 ERP 접속과 같다(아래 「관리자 계정이 바뀔 때」 —

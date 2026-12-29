@@ -493,6 +493,29 @@ describe('PosAuthService', () => {
       await expect(service.logout(user)).rejects.toThrow('db down');
     });
 
+    it('토스 플러그인 접속은 PC 를 건드리지 않고 접속만 끝낸다 — 기기 ID 가 매장 PC 와 겹쳐도', async () => {
+      await service.logout({
+        type: 'toss',
+        storeId: 5,
+        sid: 9,
+        adminAccountId: 7,
+        tossMerchantId: '12345',
+      });
+
+      expect(device.findMany).not.toHaveBeenCalled();
+      expect(device.update).not.toHaveBeenCalled();
+      expect(setting.update).not.toHaveBeenCalled();
+      expect(sessions.revoke).toHaveBeenCalledWith(9, 'LOGOUT');
+    });
+
+    it('더 나중 접속을 볼 때 토스 플러그인 접속은 세지 않는다', async () => {
+      await service.logout(user);
+      const [[args]] = session.findFirst.mock.calls as [
+        [{ where: Record<string, unknown> }],
+      ];
+      expect(args.where).toMatchObject({ tossMerchantId: null });
+    });
+
     it('그 PC 에 더 나중의 살아 있는 접속이 있으면 PC 를 닫지 않는다', async () => {
       session.findFirst.mockResolvedValue({ posSessionId: 10 });
 

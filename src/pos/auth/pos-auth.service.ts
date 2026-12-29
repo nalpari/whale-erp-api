@@ -554,10 +554,10 @@ export class PosAuthService {
    * 로그아웃 — 이 접속을 끝내고, 같은 트랜잭션에서 이 PC 의 종료를 기록한다. 그 트랜잭션이 실패해도 접속은 끝낸다 —
    * 이때 PC 는 닫히지 않고 신호가 끊긴 것과 같아진다.
    */
-  async logout({
-    storeId,
-    sid,
-  }: Pick<PosUser, 'storeId' | 'sid'>): Promise<void> {
+  async logout(user: PosUser): Promise<void> {
+    const { storeId, sid } = user;
+    // 토스 POS 플러그인은 매장 PC 가 아니다(PC 행을 만들지 않는다) — 기기 ID 가 매장 PC 와 겹쳐도 그 PC 를 닫지 않게 접속만 끝낸다.
+    if (user.type === 'toss') return this.sessions.revoke(sid, 'LOGOUT');
     try {
       await this.prisma.$transaction(async (tx) => {
         const setting = await lockStoreSetting(tx, storeId);

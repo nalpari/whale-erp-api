@@ -4,7 +4,7 @@ title: POS acceptance and heartbeats (매장 프로그램 연결 신호 · 주�
 description: POST /pickup/pos/heartbeats · PUT /pickup/pos/accepting-orders · POST /pickup/pos/devices/current/close — 실행 ID 로 새로 켜짐 · 종료를 가려 점포의 주문받기를 저장한다.
 tags: [pos, pickup, orders]
 status: draft
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-24T08:05:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T05:31:00Z }
 sources:
   - id: acceptance-service
     resource: ../../src/pos/devices/acceptance.service.ts
@@ -13,7 +13,7 @@ sources:
   - id: device-runs
     resource: ../../src/pos/devices/device-runs.ts
     title: 실행 · 종료 규칙과 PC 행 잠금
-    last_modified: 2026-12-24T07:55:00Z
+    last_modified: 2026-12-29T05:31:00Z
   - id: lock-store-setting
     resource: ../../src/pos/lock-store-setting.ts
     title: 설정 행 잠금
@@ -92,7 +92,7 @@ sources:
 - **실행 ID 는 프로그램을 켤 때(자동 로그인 재개 포함)와 로그인할 때마다 새로 만들고 저장하지 않는 UUID 다.** 저장했다 다시 쓰면
   끝난 실행이라 409 다.
 - **로그아웃은 실행 ID 없이 이 PC 를 닫는다**([POS authentication](/api/pos-auth.md)). 그 PC 에 더 나중에 만든 살아 있는 접속이
-  있으면 닫지 않는다.
+  있으면 닫지 않는다. 토스 POS 플러그인 접속은 이 「더 나중 접속」에 세지 않고, 그 로그아웃은 PC 를 닫지 않는다(매장 PC 가 아니다).
 - **로그인은 그 PC 의 앞 실행을 끝낸다** — `last_run_uid` 를 `ended_run_uids` 에 넣고 비운다.
 - **로그아웃의 PC 종료가 실패하면**(잠금 대기 시간 초과 등) 오류를 기록하고 접속만 끝낸다. PC 는 닫히지 않아 신호가 끊긴 것과 같다.
 - **비밀번호 변경 · 탈퇴 · 재발급 거부로 끝난 접속은 PC 를 닫지 않아** 끊김과 같다 — ON 이 유지되고 결제는 마지막 신호부터 30초까지

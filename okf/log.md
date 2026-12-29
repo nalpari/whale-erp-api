@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+* **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 로그아웃은 PC 종료를 부르지 않고, 매장 PC 의 「더 나중 접속」 확인에서 토스 접속을 세지 않는다 — 기기 ID 가 매장 PC 와 겹쳐도 그 PC 를 건드리지 않게(PR #409 리뷰).
 * **Update**: [POS authentication](/api/pos-auth.md) · [Authentication](/api/auth.md) — 토스 POS 플러그인은 토큰 종류가 따로다(`toss`) — `@UserTypes` 에 `toss` 가 있는 경로(메뉴 · 매출 보고 · 로그아웃)만 열고 픽업 주문 · 주문 설정 · 주문받기는 403, 3팀 직원 앱 · 픽업 토큰과 같은 방식(PR #409 3차 머지 블로커).
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 로그인은 매장 PC 로 등록하지 않는다 — 플러그인 로그아웃이 점포의 주문받기를 끄던 것(PR #409 2차 머지 블로커).
 * **Update**: [POS authentication](/api/pos-auth.md) — 점포 변경은 살아 있는 옛 점포도 관리해야 한다(삭제 · 폐점 제외), 상호명 `null` 은 보내지 않은 것과 같다(PR #409 머지 블로커).

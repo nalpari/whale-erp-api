@@ -91,6 +91,8 @@ export async function hasNewerSession(
       posSessionId: { gt: posSessionId },
       revokedAt: null,
       expiresAt: { gt: now },
+      // 토스 POS 플러그인 접속은 매장 PC 가 아니다 — 기기 ID 가 겹쳐도 PC 종료를 막지 않는다.
+      tossMerchantId: null,
     },
     select: { posSessionId: true },
   });
