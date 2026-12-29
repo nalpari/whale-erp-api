@@ -2,7 +2,7 @@
 
 ## 2026-12-29
 
-* **Update**: [Pickup carts](/api/pickup-carts.md) — `/pickup/me/cart` 를 임시 고객 가드에서 고객 토큰(`@UserTypes('customer')`)으로. `pickup_carts.customer_id` → `customers` 외래키(CASCADE, SQL 에만) `20261229111723_team3_pickup_carts_customer_fk` — 회원 표에 없는 번호의 장바구니는 지운다(공용 DB 미적용). 장바구니 쓰기는 회원 행을 FOR KEY SHARE 로 잡아 탈퇴한 회원이면 401. [Pickup customers](/api/pickup-customers.md) 의 「아직 없는 것」에서 장바구니 외래키를 뺐다. openapi 갱신.
+* **Update**: [Pickup carts](/api/pickup-carts.md) — `/pickup/me/cart` 를 임시 고객 가드에서 고객 토큰(`@UserTypes('customer')`)으로. `pickup_carts.customer_id` → `customers` 외래키(CASCADE, SQL 에만) `20261229111723_team3_pickup_carts_customer_fk` — 그때까지의 장바구니(임시 가드로 만든 시험 자료)는 모두 지운다(공용 DB 미적용). 장바구니 쓰기는 회원 행을 FOR KEY SHARE 로 잡아 탈퇴한 회원이면 401. [Pickup customers](/api/pickup-customers.md) 의 「아직 없는 것」에서 장바구니 외래키를 뺐다. openapi 갱신.
 
 * **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 로그아웃 · 접속 종료된 매장 PC 의 SSE 연결을 1초마다 하는 이벤트 조회 차례에 끊는다(S-SYEVNT 「바로 끊는다」, 사용자 결정). 접속 종료는 DB 에 기록되므로 서버가 여러 대여도 다음 조회 차례에 끊긴다. 15초 ping 확인은 그대로. openapi 설명 갱신, 마이그레이션 없음.
 

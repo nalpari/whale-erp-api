@@ -148,8 +148,8 @@ sources:
   장바구니 행 차례이므로, 장바구니를 잠근 채 주문 행을 잠그면 승인과 교착한다.[^carts-service]
 - 영업중은 `StoresService.openStoreIds` 가 private 이라 설정 행을 직접 읽고 같은 판정 함수(`isOpenForBusiness`)를 쓴다.
 - `customer_id` 는 `customers` 에 외래키(`ON DELETE CASCADE`)로 잇는다 — 회원 모델을 고치지 않으려고 SQL 에만 있다. 탈퇴는 회원 행을
-  지우지 않고 장바구니를 직접 지운다. 외래키를 걸 때 회원 표에 없는 번호의 장바구니(임시 고객 가드로 만든 자료)는 지웠다
-  (`20261229111723_team3_pickup_carts_customer_fk`).[^carts-customer-fk-migration]
+  지우지 않고 장바구니를 직접 지운다. 외래키를 걸 때 그때까지의 장바구니는 모두 지웠다 — 임시 고객 가드로 만든 시험 자료라, 번호가
+  실제 회원과 겹치면 남의 장바구니가 붙는다(`20261229111723_team3_pickup_carts_customer_fk`).[^carts-customer-fk-migration]
 
 # 아직 없는 것
 
