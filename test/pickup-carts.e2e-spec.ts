@@ -848,44 +848,50 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       try {
         let settled = false;
         // 탈퇴 트랜잭션처럼 회원 행을 FOR UPDATE 로 잡은 채 담기를 시작한다
-        const { adding } = await prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${gone} FOR UPDATE`;
-          const [{ holder }] = await tx.$queryRaw<
-            { holder: number }[]
-          >`SELECT pg_backend_pid() AS holder`;
-          const started = service
-            .add(gone, {
-              storeId,
-              line: line(coffee),
-              replaceOtherStore: false,
-            })
-            .catch((e: unknown) => e)
-            .finally(() => (settled = true));
-          // 이 트랜잭션이 담기를 막고 있을 때까지 본다 — 그 전에 탈퇴하면 기다리는 경로를 증명하지 못한다
-          let blocked = false;
-          for (const end = Date.now() + 10_000; !blocked && Date.now() < end;) {
-            const [{ count }] = await prisma.$queryRaw<{ count: number }[]>`
+        const { adding } = await prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${gone} FOR UPDATE`;
+            const [{ holder }] = await tx.$queryRaw<
+              { holder: number }[]
+            >`SELECT pg_backend_pid() AS holder`;
+            const started = service
+              .add(gone, {
+                storeId,
+                line: line(coffee),
+                replaceOtherStore: false,
+              })
+              .catch((e: unknown) => e)
+              .finally(() => (settled = true));
+            // 이 트랜잭션이 담기를 막고 있을 때까지 본다 — 그 전에 탈퇴하면 기다리는 경로를 증명하지 못한다
+            let blocked = false;
+            for (
+              const end = Date.now() + 10_000;
+              !blocked && Date.now() < end;
+            ) {
+              const [{ count }] = await prisma.$queryRaw<{ count: number }[]>`
               SELECT count(*)::int AS count FROM pg_stat_activity
               WHERE ${holder} = ANY(pg_blocking_pids(pid))`;
-            blocked = count > 0;
-            if (!blocked) await new Promise((r) => setTimeout(r, 50));
-          }
-          expect(blocked).toBe(true);
-          expect(settled).toBe(false);
-          await tx.customer.update({
-            where: { customerId: gone },
-            data: {
-              status: 'WITHDRAWN',
-              withdrawnAt: new Date(),
-              email: null,
-              passwordHash: null,
-              name: null,
-              phone: null,
-            },
-          });
-          // 트랜잭션 안에서 기다리면 서로 기다린다 — 커밋한 뒤에 본다
-          return { adding: started };
-        });
+              blocked = count > 0;
+              if (!blocked) await new Promise((r) => setTimeout(r, 50));
+            }
+            expect(blocked).toBe(true);
+            expect(settled).toBe(false);
+            await tx.customer.update({
+              where: { customerId: gone },
+              data: {
+                status: 'WITHDRAWN',
+                withdrawnAt: new Date(),
+                email: null,
+                passwordHash: null,
+                name: null,
+                phone: null,
+              },
+            });
+            // 트랜잭션 안에서 기다리면 서로 기다린다 — 커밋한 뒤에 본다
+            return { adding: started };
+          },
+          { timeout: 20_000 },
+        );
         const error = await adding;
         expect(error).toBeInstanceOf(HttpException);
         expect((error as HttpException).getStatus()).toBe(401);
@@ -895,7 +901,7 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       } finally {
         await prisma.customer.delete({ where: { customerId: gone } });
       }
-    });
+    }, 30_000);
 
     it('회원 행이 지워지면 장바구니도 지워진다(외래키 CASCADE)', async () => {
       const gone = await newCustomer(4);
