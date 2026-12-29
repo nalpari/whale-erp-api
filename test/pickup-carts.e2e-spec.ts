@@ -850,6 +850,9 @@ describe('픽업 장바구니 (e2e, DB)', () => {
         // 탈퇴 트랜잭션처럼 회원 행을 FOR UPDATE 로 잡은 채 담기를 시작한다
         const { adding } = await prisma.$transaction(async (tx) => {
           await tx.$queryRaw`SELECT 1 FROM customers WHERE customer_id = ${gone} FOR UPDATE`;
+          const [{ holder }] = await tx.$queryRaw<
+            { holder: number }[]
+          >`SELECT pg_backend_pid() AS holder`;
           const started = service
             .add(gone, {
               storeId,
@@ -858,15 +861,16 @@ describe('픽업 장바구니 (e2e, DB)', () => {
             })
             .catch((e: unknown) => e)
             .finally(() => (settled = true));
-          // 담기가 잠금을 기다리기 시작할 때까지 본다 — 그 전에 탈퇴하면 기다리는 경로를 증명하지 못한다
-          const end = Date.now() + 10_000;
-          while (Date.now() < end) {
-            const [{ waiting }] = await prisma.$queryRaw<
-              { waiting: number }[]
-            >`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-            if (waiting > 0) break;
-            await new Promise((r) => setTimeout(r, 50));
+          // 이 트랜잭션이 담기를 막고 있을 때까지 본다 — 그 전에 탈퇴하면 기다리는 경로를 증명하지 못한다
+          let blocked = false;
+          for (const end = Date.now() + 10_000; !blocked && Date.now() < end;) {
+            const [{ count }] = await prisma.$queryRaw<{ count: number }[]>`
+              SELECT count(*)::int AS count FROM pg_stat_activity
+              WHERE ${holder} = ANY(pg_blocking_pids(pid))`;
+            blocked = count > 0;
+            if (!blocked) await new Promise((r) => setTimeout(r, 50));
           }
+          expect(blocked).toBe(true);
           expect(settled).toBe(false);
           await tx.customer.update({
             where: { customerId: gone },
