@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T06:49:01Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T07:23:19Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -14,6 +14,18 @@ sources:
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 고객 주문 경로
     last_modified: 2026-12-29T04:48:00Z
+  - id: request-notes-controller
+    resource: ../../src/pickup/request-notes/request-notes.controller.ts
+    title: RequestNotesController — 최근 요청사항 조회 · 삭제
+    last_modified: 2026-12-29T07:28:47Z
+  - id: recent-request-notes
+    resource: ../../src/pickup/request-notes/recent-request-notes.ts
+    title: rememberRequestNote — 결제 승인 때 최근 요청사항 저장
+    last_modified: 2026-12-29T07:28:47Z
+  - id: recent-request-notes-migration
+    resource: ../../prisma/migrations/20261229161152_team3_pickup_recent_request_notes/migration.sql
+    title: 픽업 회원 최근 요청사항 표
+    last_modified: 2026-12-29T07:28:47Z
   - id: order-request-dto
     resource: ../../src/pickup/orders/dto/order.request.dto.ts
     title: 결제 전 확인 · 주문 요청 검사
@@ -41,8 +53,8 @@ sources:
 1. `check` — 점포 · 픽업시간 · 메뉴 · 가격을 지금 값으로 보고 걸린 것을 모두 준다(S-PYCHCK).
 2. `create` — 같은 확인을 다시 하고 주문을 결제 대기로 만든다. 걸리면 409 `ORDER_CHECK_FAILED` 와 확인 결과를 준다.
 3. `assertPayable` — PG 승인을 요청하기 직전 확인(S-PYAPPR). 가격은 보지 않는다.
-4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매기고, 회원 장바구니를 비운다(S-OCAPPR · S-OCNUMB ·
-   [Pickup carts](/api/pickup-carts.md)).
+4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매기고, 회원 장바구니를 비우고, 요청사항을 최근 요청사항에 넣는다
+   (S-OCAPPR · S-OCNUMB · S-PRNOTE · [Pickup carts](/api/pickup-carts.md)).
 
 [주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 고객 취소(`cancel`)는
 [Pickup cancellation and refunds](/api/pickup-refunds.md) 에 있다.[^orders-service]
@@ -70,6 +82,21 @@ sources:
   이용중이 아니면 `CUSTOMER_INACTIVE`, 결제 대기가 아니면 `ORDER_ABANDONED` · `ORDER_ALREADY_PAID` 를 결제 실패 까닭으로 준다.
   승인을 요청하는 중에 온 탈퇴는 승인 중인 결제를 보고 `ORDER_IN_PROGRESS` 로 거절된다 — [Pickup payments](/api/pickup-payments.md).
 
+# 최근 요청사항
+
+| 경로 | 하는 일 |
+|---|---|
+| `GET /pickup/me/request-notes` | 요청사항 바텀시트 — 200 `{ items: [{ requestNoteId, note }] }`, 최근 것이 위 · 최대 5개 |
+| `DELETE /pickup/me/request-notes/{requestNoteId}` | [삭제] — 204, 이미 삭제된 항목이거나 남의 것이어도 204(아무것도 하지 않음), 숫자가 아니면 404 `REQUEST_NOTE_NOT_FOUND` |
+
+- **넣는 것은 결제 승인이다**(S-PRNOTE, 2026-12-09 결정). `completePayment` 가 승인과 같은 트랜잭션에서 그 주문의 요청사항을
+  `pickup_recent_request_notes` 맨 위에 넣는다 — 대사가 뒤늦게 승인을 확정해도 같다. 결제 실패 · 버린 주문은 넣지 않고, 나중에 취소된
+  주문도 빼지 않는다. 직접 넣는 경로는 없다 — 요청사항 칸의 값은 앱 기기 메모리에만 있다.
+- 같은 글(주문 요청 검사가 앞뒤 공백을 뗀 글)은 한 줄이고 `used_at` 만 바꿔 맨 위로 올린다(고유 인덱스 · `ON CONFLICT`). 5개를 넘는
+  옛 줄은 같은 트랜잭션에서 삭제한다.
+- 회원 행이 없으면 넣지 않는다(`INSERT … SELECT FROM customers`) — 외래키 오류로 승인 저장이 실패해 망취소되지 않게.[^recent-request-notes-migration]
+- 탈퇴하면 장바구니 · 찜과 함께 삭제한다.[^request-notes-controller][^recent-request-notes]
+
 # 알아 둘 것
 
 - **`completePayment` 는 승인을 확인하지 않는다.** [Pickup payments](/api/pickup-payments.md) 가 승인된 결제 기록과 같은 트랜잭션에서만 부른다.
@@ -93,7 +120,7 @@ sources:
 # 아직 없는 것
 
 - 서비스는 요청 범위를 다시 검사하지 않는다 — 다른 곳에서 부를 때도 같은 검사를 거쳐야 한다(넘치면 DB 오류 500).
-- 결제 대기 유효 시간, 최근 요청사항.
+- 결제 대기 유효 시간.
 - 픽업오더 구독 확인(SMN-11) — 구독 표가 없어 `StoreCatalogService.isSubscribed` 가 늘 참이다.
 
 # 매장 쪽 주문 처리
@@ -115,3 +142,6 @@ sources:
 [^store-catalog]: StoreCatalogService
 [^settings-migration]: 점포 주문 설정 · 번호 발급 기록
 [^pickup-orders-migration]: 픽업오더 주문 표
+[^request-notes-controller]: RequestNotesController — 최근 요청사항 조회 · 삭제
+[^recent-request-notes]: rememberRequestNote — 결제 승인 때 최근 요청사항 저장
+[^recent-request-notes-migration]: 픽업 회원 최근 요청사항 표

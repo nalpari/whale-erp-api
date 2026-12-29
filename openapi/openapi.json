@@ -27105,6 +27105,74 @@
         ]
       }
     },
+    "/pickup/me/request-notes": {
+      "get": {
+        "description": "요청사항 바텀시트 — 결제가 승인된 주문의 요청사항을 최근 것이 위로 최대 5개. 같은 글은 한 줄이다.",
+        "operationId": "RequestNotesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentRequestNoteListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "최근 요청사항",
+        "tags": [
+          "RequestNotes"
+        ]
+      }
+    },
+    "/pickup/me/request-notes/{requestNoteId}": {
+      "delete": {
+        "description": "줄 오른쪽 [삭제] — 확인 없이 최근 목록에서 삭제한다. 이미 삭제했거나 남의 것이면 아무것도 하지 않고 204.",
+        "operationId": "RequestNotesController_remove",
+        "parameters": [
+          {
+            "name": "requestNoteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "삭제했거나 삭제할 것이 없음"
+          },
+          "401": {
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
+          },
+          "404": {
+            "description": "REQUEST_NOTE_NOT_FOUND — 번호 모양이 아니다"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "최근 요청사항 삭제",
+        "tags": [
+          "RequestNotes"
+        ]
+      }
+    },
     "/store-products/stores": {
       "get": {
         "operationId": "StoreProductsController_stores",
@@ -57522,6 +57590,38 @@
           "orderId",
           "occurredAt",
           "order"
+        ]
+      },
+      "RecentRequestNoteDto": {
+        "type": "object",
+        "properties": {
+          "requestNoteId": {
+            "type": "number",
+            "description": "[삭제]에 쓰는 번호"
+          },
+          "note": {
+            "type": "string",
+            "description": "요청사항(1~80자)"
+          }
+        },
+        "required": [
+          "requestNoteId",
+          "note"
+        ]
+      },
+      "RecentRequestNoteListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "최근 것이 위, 최대 5개. 쓴 적이 없으면 빈 배열(「저장된 요청사항이 없습니다.」)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentRequestNoteDto"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "StoreProductStoreDto": {

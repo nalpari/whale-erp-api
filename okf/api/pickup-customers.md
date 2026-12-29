@@ -4,7 +4,7 @@ title: Pickup customers
 description: 픽업오더 고객 앱의 로그인 · 가입 · 아이디 / 비밀번호 찾기 · 내 정보 · 수신 동의 · 탈퇴 · 약관 API(/pickup/auth · /pickup/me · /pickup/terms), customer 토큰과 그 범위, 고객 표와 보존 기간.
 tags: [pickup, customers, auth, session, terms, privacy]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-29T06:48:46Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-29T07:23:19Z }
 sources:
   - id: customer-auth-controller
     resource: ../../src/pickup/customers/customer-auth.controller.ts
@@ -88,7 +88,7 @@ sources:
 - 접수대기 · 준비중 · 픽업대기 주문, 끝나지 않은 환불, 승인 중인 결제가 있으면 409 `ORDER_IN_PROGRESS` 다. 결제창만
   연 주문은 버리고 탈퇴한다 — 탈퇴한 뒤에 결제가 승인되지 않게.
 - 주문에 복사된 이름 · 휴대폰번호는 거래 기록이라 5년 보존한다(MBR-38).
-- 탈퇴하면 개인정보 · 동의 · 접속 · 찜 · 장바구니 · 위치 동의 기록을 바로 삭제하고 회원 행만 유지한다. 직접 입력한 의견은 회원과 연결하지 않고 날짜와
+- 탈퇴하면 개인정보 · 동의 · 접속 · 찜 · 장바구니 · 최근 요청사항 · 위치 동의 기록을 바로 삭제하고 회원 행만 유지한다. 직접 입력한 의견은 회원과 연결하지 않고 날짜와
   함께 `customer_withdrawal_comments` 에 저장한다[^customer-profile-service].
 - 매일 03:50 에 로그인 기록 3개월, 끝난 접속, 하루 지난 인증번호 · 찾기 횟수를 삭제한다. 주문과 로그인 기록이 모두 없어진 탈퇴 회원은 행도
   삭제한다[^customer-purge].

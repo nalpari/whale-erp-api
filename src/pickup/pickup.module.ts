@@ -37,6 +37,7 @@ import { OrdersController } from './orders/orders.controller';
 import { OrdersService } from './orders/orders.service';
 import { InicisClient } from './payments/inicis.client';
 import { InicisReturnController } from './payments/inicis-return.controller';
+import { RequestNotesController } from './request-notes/request-notes.controller';
 import { readInicisConfig } from './payments/inicis.config';
 import { PaymentsScheduler } from './payments/payments.scheduler';
 import { PaymentsService } from './payments/payments.service';
@@ -79,6 +80,7 @@ import { StoresService } from './stores/stores.service';
     StoreOrdersController,
     StoreOrderEventsController,
     InicisReturnController,
+    RequestNotesController,
   ],
   providers: [
     StoreCatalogService,

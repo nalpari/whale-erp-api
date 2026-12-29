@@ -2518,6 +2518,24 @@ model PickupStoreFavorite {
   @@map("pickup_store_favorites")
 }
 
+// 픽업 회원의 최근 요청사항(20261229161152_team3_pickup_recent_request_notes, S-PRNOTE).
+// SQL 에만 있는 것: CHECK 1(1~80자), 회원 외래키 1(customer_id → customers, CASCADE — 회원 모델을 고치지 않으려고).
+
+/// 회원의 최근 요청사항 — 결제가 승인된 주문의 요청사항, 회원마다 최근 5개. 같은 글은 한 줄이다
+model PickupRecentRequestNote {
+  /// 최근 요청사항 ID
+  pickupRecentRequestNoteId Int      @id @default(autoincrement()) @map("pickup_recent_request_note_id")
+  /// 회원 — 외래키는 SQL 에만 있다
+  customerId                Int      @map("customer_id")
+  /// 요청사항 — 주문의 요청사항 그대로(앞뒤 공백을 뗀 1~80자)
+  note                      String
+  /// 마지막으로 쓴 시각(그 주문의 승인을 처리한 시각) — 최근 순서의 기준
+  usedAt                    DateTime @map("used_at") @db.Timestamptz(3)
+
+  @@unique([customerId, note], map: "pickup_recent_request_notes_customer_id_note_key")
+  @@map("pickup_recent_request_notes")
+}
+
 // 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts, 이름 칸 20261224111128_team3_pickup_cart_names, 회원 외래키 20261229111723_team3_pickup_carts_customer_fk). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
 // SQL 에만 있는 것: CHECK 2, 1팀 외래키 1(store_id), 회원 외래키 1(customer_id → customers, CASCADE — 회원 모델을 고치지 않으려고).
 
