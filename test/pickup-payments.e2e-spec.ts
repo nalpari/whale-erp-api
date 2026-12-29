@@ -808,7 +808,9 @@ describe('픽업 결제 (e2e, DB)', () => {
     ).toBe(503);
   });
   describe('승인 직전 회원 확인', () => {
-    it('결제창을 연 뒤 탈퇴했으면 승인을 요청하지 않는다', async () => {
+    // 승인 직전 확인(assertPayable)은 beforeEach 가 mock 한다 — 그 확인을 지난 뒤 탈퇴가 커밋된 경우다. mock 이 없으면 탈퇴가
+    // 버린 주문을 그 확인이 먼저 ORDER_ABANDONED 로 막는다.
+    it('승인 직전 확인 뒤 탈퇴했으면 승인을 요청하지 않는다', async () => {
       const leaving = await newMember(1);
       const orderId = await newOrder(leaving);
       const { P_OID } = await service.start(
@@ -980,6 +982,16 @@ describe('픽업 결제 (e2e, DB)', () => {
         status: 'FAILED',
         code: 'AMOUNT_MISMATCH',
       });
+    });
+
+    it('모르는 주문번호여도 같은 화면을 준다', async () => {
+      const page = await http()
+        .post(RETURN)
+        .type('form')
+        .send(authOf('PKunknown'))
+        .expect(200);
+      expect(page.text).toContain('결제 결과를 확인했습니다');
+      expect(calls).toEqual([]);
     });
 
     it('모르는 결제수단 · 칸은 400, 주문 번호가 아니면 404, 공개 주소가 없으면 503 이다', async () => {

@@ -1,4 +1,11 @@
-import { Body, Controller, Header, HttpCode, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Header,
+  HttpCode,
+  Logger,
+  Post,
+} from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../../auth/auth.decorators';
 import { type InicisAuthResult, PaymentsService } from './payments.service';
@@ -13,13 +20,16 @@ const PAGE = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta n
  * 받은 값은 믿지 않고 결제 기록과 맞춰 본 뒤 승인한다. 이니시스가 칸을 더할 수 있어 모르는 칸도 막지 않는다 — 그래서 DTO 를 두지
  * 않는다(ValidationPipe 는 Object 를 검사하지 않는다).
  *
- * 응답은 웹뷰에 보일 짧은 화면이다. 앱은 웹뷰가 이 주소를 연 것을 보고 웹뷰를 닫고 결제 결과(GET /pickup/me/orders/:orderId/payment)를
- * 묻는다. 결과는 여기서 주지 않는다 — 새로고침 · 중복 전송은 처음 결과를 다시 맞추기만 한다.
+ * 응답은 웹뷰에 보일 짧은 화면이다. 앱은 이 화면을 다 불러온 뒤 웹뷰를 닫고 결제 결과(GET /pickup/me/orders/:orderId/payment)를
+ * 묻는다. 결과는 여기서 주지 않는다 — 새로고침 · 중복 전송은 처음 결과를 다시 맞추기만 한다. 모르는 주문번호 · 서버 오류여도 같은
+ * 화면을 준다 — 웹뷰에 오류 본문을 보이지 않고, 결과는 앱이 결제 결과로 묻는다.
  */
 @ApiExcludeController()
 @Public()
 @Controller()
 export class InicisReturnController {
+  private readonly logger = new Logger(InicisReturnController.name);
+
   constructor(private readonly payments: PaymentsService) {}
 
   @Post(INICIS_RETURN_PATH)
@@ -27,7 +37,15 @@ export class InicisReturnController {
   @Header('Content-Type', 'text/html; charset=utf-8')
   @Header('Cache-Control', 'no-store')
   async receive(@Body() body: Record<string, unknown>): Promise<string> {
-    await this.payments.handleAuthResult(toAuthResult(body));
+    const result = toAuthResult(body);
+    try {
+      await this.payments.handleAuthResult(result);
+    } catch (error) {
+      this.logger.error(
+        `이니시스 인증 결과(주문번호 ${result.P_OID ?? '없음'})를 처리하지 못했다`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
     return PAGE;
   }
 }
