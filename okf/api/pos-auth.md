@@ -4,16 +4,16 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T03:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:30:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
     title: erp-login · toss-login · refresh · logout
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: pos-auth-controller
     resource: ../../src/pos/auth/pos-auth.controller.ts
     title: /pickup/pos/auth/* 경로 · 요청 한도 · 오류 문서
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: pos-device-runs
     resource: ../../src/pos/devices/device-runs.ts
     title: 로그아웃 · 로그인의 PC 실행 처리
@@ -33,27 +33,31 @@ sources:
   - id: pos-error
     resource: ../../src/pos/pos-error.ts
     title: POS 오류 형식(code)과 시각 변환 필터
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: pos-toss-merchants-migration
-    resource: ../../prisma/migrations/20261229002915_team3_pos_toss_merchants/migration.sql
+    resource: ../../prisma/migrations/20261229112929_team3_pos_toss_merchants/migration.sql
     title: 토스 POS 가맹점 연결 표
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: pos-menus-controller
     resource: ../../src/pickup/stores/pos-menus.controller.ts
     title: GET /pickup/pos/menus · /pickup/pos/menus/:productId
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: store-catalog-service
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: 판매 채널(PICK_UP_ORDER · POS)별 메뉴 읽기
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
+  - id: toss-merchants-service
+    resource: ../../src/pos/toss/toss-merchants.service.ts
+    title: 토스 가맹점 연결 해제(플랫폼 관리자)
+    last_modified: 2026-12-29T02:30:00Z
   - id: toss-sales-service
     resource: ../../src/pos/toss/toss-sales.service.ts
     title: 토스 POS 매출 보고(첫 매출 시각)
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: pos-session-service-toss
     resource: ../../src/pos/session/pos-session.service.ts
     title: 토스 플러그인 접속 30일
-    last_modified: 2026-12-29T03:30:00Z
+    last_modified: 2026-12-29T02:30:00Z
   - id: guard
     resource: ../../src/auth/jwt-auth.guard.ts
     title: store 토큰 분기
@@ -77,6 +81,7 @@ sources:
 | `POST /pickup/pos/auth/refresh` | yes | `{ refreshToken }` → 새 접근 토큰. `refreshToken` 은 `null`(회전 없음) |
 | `POST /pickup/pos/auth/logout` | `@UserTypes('store')` | 204, 이 접속만 종료 |
 | `GET /pickup/pos/menus` · `GET /pickup/pos/menus/{productId}` | `@UserTypes('store')` | 토큰 점포의 POS 판매 채널 메뉴 목록 · 상세. 아래 「토스 POS 플러그인」 |
+| `DELETE /pickup/pos/toss-merchants/{tossMerchantId}` | `@UserTypes('admin')`, 플랫폼 관리자(PM · PA)만 | 204. 토스 가맹점 연결 해제 — 아래 「토스 POS 플러그인」 |
 | `POST /pickup/pos/toss-sales` | `@UserTypes('store')` | 204. 토스 플러그인 접속의 가맹점에 첫 매출 시각을 기록한다(여러 번 보내도 된다). 다른 접속은 403 `TOSS_SESSION_REQUIRED` |
 
 운영에서는 `/pickup` 전체와 같이 `PICKUP_API_ENABLED=true` 일 때만 열린다.
@@ -154,14 +159,20 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 여럿일 수는 있다.
 
 **점포 변경은 첫 매출 전까지만 된다**(2026-12-29 사용자). 우리 서버는 토스 결제를 볼 수 없어, 플러그인이 토스 SDK
-`payment` 의 `paid` 에서 웨일ERP 상품(`item.code` 가 `WHALE-…`)이 담긴 주문을 찾으면 `POST /pickup/pos/toss-sales` 로 알리고,
+`payment` 의 `paid` 에서 웨일ERP 상품(`item.code` 가 `WHALE-…`)이 포함된 주문을 찾으면 `POST /pickup/pos/toss-sales` 로 알리고,
 서버는 `pos_toss_merchants.first_sale_at` 을 한 번 기록한다. 이미 기록됐으면 그대로 204, 그 사이 연결이 다른 점포로
 옮겨졌으면 옛 점포의 보고는 기록하지 않고 401 `SESSION_EXPIRED` 다 — 플러그인이 다시 로그인해 새 점포로 다시 보고한다(204 로
 답하면 결제가 있었는데도 매출이 기록되지 않아 점포 변경이 계속 열린다).
 접속을 만드는 트랜잭션은 연결 행을 `FOR UPDATE` 로 다시 읽어, 점포 변경 · 매출 보고 · 같은 가맹점의 다른 로그인이 이 행에서
 줄을 선다. 옮기면 그 가맹점의 살아 있는 접속을 `TOSS_MERCHANT_RELINKED` 로 끝내고, 재발급도 접속의 점포가 연결의 점포와 다르면
 같은 사유로 끝낸다. **플러그인이 꺼져 있는 동안의 결제는 알 수 없다** — 그 결제만 있으면 점포를 바꿀 수 있다.
-연결을 끊는 경로는 없다 — 끊으려면 행을 직접 삭제한다(그 가맹점 접속의 `toss_merchant_id` 는 NULL 이 되어 1시간 접속이 된다).
+**선점된 연결은 플랫폼 관리자가 해제한다**(PR #409 리뷰, 2026-12-29 사용자). 가맹점 ID 와 번호를 서버가 확인할 수 없어, 아무 BP 의
+관리자가 남의 가맹점 ID 에 자기 점포 번호를 보내 먼저 연결하고 매출 보고로 점포 변경을 막으면 실제 주인은 그 가맹점으로 로그인할
+수 없다. `DELETE /pickup/pos/toss-merchants/{tossMerchantId}`(플랫폼 BP 의 사용 중인 PM · PA 만, 그 밖은 403, 연결이 없거나 가맹점 ID
+모양이 아니면 404)가 연결 행을 `FOR UPDATE` 로 잠근 뒤 그 가맹점의 살아 있는 접속을 `TOSS_MERCHANT_UNLINKED` 로 끝내고 행을 삭제한다 —
+첫 매출 기록도 함께 삭제되고, 다음 플러그인 로그인이 다시 연결한다. 접속을 먼저 끝내는 것은 행을 삭제하면 외래키가 접속의
+`toss_merchant_id` 를 NULL 로 만들어 찾을 수 없어서다. 관리자 웹 화면은 없고 서버 로그에 가맹점 · 점포 · 관리자를 기록한다. 경로가
+`/pickup` 아래라 운영에서는 `PICKUP_API_ENABLED=true` 일 때만 열린다.
 
 **화면에서도 막는다.** 로그인 · 재발급 응답의 `tossMerchant`(`{ tossMerchantId, hasSales }`, 토스 플러그인 접속만 — 그 밖에는
 `null`)로 플러그인이 매출 뒤에는 점포 변경 안내와 점포코드 칸을 표시하지 않는다. 플러그인은 그 값을 기기 저장소에도 저장해
@@ -181,7 +192,7 @@ PC 이름은 64자(코드 포인트, DB CHECK 와 같다)까지다.
 실제 DB 확인은 `test/pos-toss.e2e-spec.ts` 다 — 자동 선택 · 재로그인 · 번호 불일치 점포 변경 403 · 30일 접속 · 매출 전 점포 변경과
 옛 접속 `TOSS_MERCHANT_RELINKED` · 매출 보고 두 번 · 매출 뒤 409 `TOSS_MERCHANT_HAS_SALES` · `hasSales` · 후보 409 · 번호 불일치 ·
 비밀번호 틀림 · store 토큰 메뉴, 다른 BP 관리자가 연결된 가맹점을 가져가지 못하는 것(403 · 409, 연결 · 접속 그대로), 두 BP 의
-동시 첫 연결(다섯 번 — 한쪽만 200, 진 쪽은 접속 없음).
+동시 첫 연결(다섯 번 — 한쪽만 200, 진 쪽은 접속 없음), 플랫폼 관리자의 선점 연결 해제(BP 관리자 403 · 접속 종료 · 404 · 실제 주인 재연결).
 
 # 관리자 계정이 바뀔 때
 

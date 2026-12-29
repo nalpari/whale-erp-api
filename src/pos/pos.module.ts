@@ -8,6 +8,8 @@ import { AcceptanceService } from './devices/acceptance.service';
 import { OrderSettingsController } from './order-settings/order-settings.controller';
 import { OrderSettingsService } from './order-settings/order-settings.service';
 import { PosSessionModule } from './session/pos-session.module';
+import { PosTossMerchantsController } from './toss/toss-merchants.controller';
+import { PosTossMerchantsService } from './toss/toss-merchants.service';
 import { PosTossSalesController } from './toss/toss-sales.controller';
 import { PosTossSalesService } from './toss/toss-sales.service';
 
@@ -19,12 +21,14 @@ import { PosTossSalesService } from './toss/toss-sales.service';
     OrderSettingsController,
     AcceptanceController,
     PosTossSalesController,
+    PosTossMerchantsController,
   ],
   providers: [
     PosAuthService,
     OrderSettingsService,
     AcceptanceService,
     PosTossSalesService,
+    PosTossMerchantsService,
   ],
 })
 export class PosModule {}

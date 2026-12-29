@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { posError, sessionExpired } from '../pos-error';
 
 /**
- * 토스 POS 매출 보고. 플러그인이 웨일ERP 상품이 담긴 주문의 결제(SDK `payment` 의 `paid`)를 알리면 그 가맹점의 첫 매출
+ * 토스 POS 매출 보고. 플러그인이 웨일ERP 상품이 포함된 주문의 결제(SDK `payment` 의 `paid`)를 알리면 그 가맹점의 첫 매출
  * 시각을 한 번 기록한다. 기록된 가맹점은 다른 점포로 옮길 수 없다(2026-12-29 사용자).
  */
 @Injectable()

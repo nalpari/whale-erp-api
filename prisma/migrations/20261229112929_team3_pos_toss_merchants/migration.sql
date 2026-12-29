@@ -29,7 +29,7 @@ COMMENT ON COLUMN "pos_toss_merchants"."business_number" IS '연결할 때 토�
 COMMENT ON COLUMN "pos_toss_merchants"."merchant_name" IS '연결 · 점포 변경 때 토스가 준 상호명 — 점포 변경 때 보내지 않으면 그대로';
 COMMENT ON COLUMN "pos_toss_merchants"."linked_by" IS '연결한 관리자 — 그 로그인의 웨일ERP 계정';
 COMMENT ON COLUMN "pos_toss_merchants"."linked_at" IS '연결 시각 — 점포를 변경하면 그때로 바뀐다';
-COMMENT ON COLUMN "pos_toss_merchants"."first_sale_at" IS '첫 매출 시각 — 웨일ERP 상품이 담긴 첫 결제를 플러그인이 알린 때. 기록되면 다른 점포로 옮길 수 없다';
+COMMENT ON COLUMN "pos_toss_merchants"."first_sale_at" IS '첫 매출 시각 — 웨일ERP 상품이 포함된 첫 결제를 플러그인이 알린 때. 기록되면 다른 점포로 옮길 수 없다';
 
 -- 토스 POS 플러그인 접속의 가맹점. 웨일ERP 계정 접속은 마지막 사용 + 1시간이지만 플러그인 접속은 30일이다(2026-12-29 사용자).
 -- 매출 보고가 이 값으로 가맹점을 찾고, 점포 변경이 이 가맹점의 옛 접속을 끝낸다. 지금 있는 접속은 모두 매장 프로그램 것이라 NULL 이다.
@@ -39,7 +39,8 @@ CREATE INDEX "pos_sessions_toss_merchant_id_idx" ON "pos_sessions" ("toss_mercha
 COMMENT ON COLUMN "pos_sessions"."toss_merchant_id" IS '토스 POS 플러그인 접속이면 그 가맹점 — 웨일ERP 계정이라도 재발급 토큰이 마지막 사용 + 30일';
 
 ALTER TYPE "pos_session_revoke_reason" ADD VALUE 'TOSS_MERCHANT_RELINKED';
-COMMENT ON TYPE "pos_session_revoke_reason" IS '로그아웃 · 비밀번호 변경 · 구독 종료 · 점포 폐점 · 계정 사용 불가 · 관리 점포 제외 · 토스 가맹점 점포 변경';
+ALTER TYPE "pos_session_revoke_reason" ADD VALUE 'TOSS_MERCHANT_UNLINKED';
+COMMENT ON TYPE "pos_session_revoke_reason" IS '로그아웃 · 비밀번호 변경 · 구독 종료 · 점포 폐점 · 계정 사용 불가 · 관리 점포 제외 · 토스 가맹점 점포 변경 · 토스 가맹점 연결 해제';
 
 DO $$
 BEGIN

@@ -25,6 +25,9 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
   let otherLoginId: string;
   let otherAdminAccountId: number;
   let otherStore: { storeId: number; storeCode: string };
+  // 플랫폼 관리자 — 연결 해제
+  let platformLoginId: string;
+  let platformAdminAccountId: number;
   const stores: { storeId: number; storeCode: string; biz: string }[] = [];
   const merchantIds: string[] = [];
 
@@ -130,6 +133,28 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
         storeId: otherStore.storeId,
       },
     });
+
+    const platform = await prisma.bpCode.findFirstOrThrow({
+      where: { isPlatform: true },
+    });
+    const pmGroup = await prisma.roleGroup.findFirstOrThrow({
+      where: { roleCode: 'PM000001' },
+    });
+    platformLoginId = `tosp${randomInt(10_000_000, 99_999_999)}`;
+    ({ adminAccountId: platformAdminAccountId } =
+      await prisma.adminAccount.create({
+        data: {
+          loginId: platformLoginId,
+          bpCodeId: platform.bpCodeId,
+          name: '이운영',
+          passwordHash: await hashPassword(PASSWORD),
+          roleTypeCode: 'PA',
+          roleGroupId: pmGroup.roleGroupId,
+          joinPathCode: 'PLATFORM',
+          isAllStores: true,
+          accountStatusCode: 'ACTIVE',
+        },
+      }));
   });
 
   afterAll(async () => {
@@ -137,7 +162,9 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
       storeId: { in: [...stores, otherStore].map((s) => s.storeId) },
     };
     const byAdmin = {
-      adminAccountId: { in: [adminAccountId, otherAdminAccountId] },
+      adminAccountId: {
+        in: [adminAccountId, otherAdminAccountId, platformAdminAccountId],
+      },
     };
     await prisma.posTossMerchant.deleteMany({
       where: { tossMerchantId: { in: merchantIds } },
@@ -145,6 +172,7 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
     await prisma.posSession.deleteMany({ where: byStore });
     await prisma.posDevice.deleteMany({ where: byStore });
     await prisma.adminLoginLog.deleteMany({ where: byAdmin });
+    await prisma.adminSession.deleteMany({ where: byAdmin });
     await prisma.adminStoreMapping.deleteMany({ where: byAdmin });
     await prisma.adminAccount.deleteMany({ where: byAdmin });
     await prisma.storeBusinessProfile.deleteMany({ where: byStore });
@@ -208,6 +236,71 @@ describe('토스 POS 플러그인 (e2e, DB)', () => {
         select: { storeId: true, revokedAt: true },
       }),
     ).toEqual([{ storeId: stores[0].storeId, revokedAt: null }]);
+  });
+
+  it('플랫폼 관리자가 선점된 연결을 해제하면 접속이 끝나고 실제 주인이 다시 연결한다', async () => {
+    const id = merchantId();
+    // 다른 BP 가 먼저 연결하고 매출까지 기록해 점포 변경을 막아 둔다
+    const squatter = await tossLogin({
+      loginId: otherLoginId,
+      tossMerchantId: id,
+      tossBusinessNumber: stores[0].biz,
+    }).expect(200);
+    const { accessToken } = squatter.body as PosSessionResponseDto;
+    await request(app.getHttpServer())
+      .post('/pickup/pos/toss-sales')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(204);
+
+    const adminToken = async (id_: string) =>
+      (
+        (
+          await request(app.getHttpServer())
+            .post('/auth/admin/login')
+            .send({ loginId: id_, password: PASSWORD })
+            .expect(200)
+        ).body as { accessToken: string }
+      ).accessToken;
+    const unlink = (token: string, merchant: string) =>
+      request(app.getHttpServer())
+        .delete(`/pickup/pos/toss-merchants/${merchant}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    // BP 관리자는 해제할 수 없다
+    await unlink(await adminToken(loginId), id).expect(403);
+    const platformToken = await adminToken(platformLoginId);
+    await unlink(platformToken, id).expect(204);
+    expect(
+      await prisma.posTossMerchant.findUnique({
+        where: { tossMerchantId: id },
+      }),
+    ).toBeNull();
+    expect(
+      await prisma.posSession.findMany({
+        where: {
+          storeId: otherStore.storeId,
+          revokeReason: 'TOSS_MERCHANT_UNLINKED',
+        },
+        select: { revokedAt: true },
+      }),
+    ).toHaveLength(1);
+    // 끝난 접속은 바로 401 이다
+    await request(app.getHttpServer())
+      .post('/pickup/pos/toss-sales')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(401);
+    await unlink(platformToken, id).expect(404);
+    await unlink(platformToken, 'abc').expect(404);
+
+    // 실제 주인이 다시 연결한다
+    const owner = await tossLogin({
+      tossMerchantId: id,
+      tossBusinessNumber: stores[0].biz,
+      storeCode: stores[0].storeCode,
+    }).expect(200);
+    expect((owner.body as PosSessionResponseDto).store.storeId).toBe(
+      stores[0].storeId,
+    );
   });
 
   it('같은 가맹점을 두 BP 가 동시에 처음 연결하면 한쪽만 연결하고 진 쪽은 접속이 없다', async () => {

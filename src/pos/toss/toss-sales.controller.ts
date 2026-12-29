@@ -30,7 +30,7 @@ export class PosTossSalesController {
   constructor(private readonly sales: PosTossSalesService) {}
 
   /**
-   * 웨일ERP 상품이 담긴 주문이 결제됐다고 알린다. 가맹점의 첫 매출 시각을 한 번 기록하고, 그 뒤로는 이 가맹점을 다른
+   * 웨일ERP 상품이 포함된 주문이 결제됐다고 알린다. 가맹점의 첫 매출 시각을 한 번 기록하고, 그 뒤로는 이 가맹점을 다른
    * 점포로 옮길 수 없다. 여러 번 보내도 된다.
    */
   @ApiNoContentResponse({ description: '기록했다(이미 기록됐으면 그대로)' })

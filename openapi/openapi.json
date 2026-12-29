@@ -28253,9 +28253,44 @@
             "bearer": []
           }
         ],
-        "summary": "웨일ERP 상품이 담긴 주문이 결제됐다고 알린다. 가맹점의 첫 매출 시각을 한 번 기록하고, 그 뒤로는 이 가맹점을 다른\n점포로 옮길 수 없다. 여러 번 보내도 된다.",
+        "summary": "웨일ERP 상품이 포함된 주문이 결제됐다고 알린다. 가맹점의 첫 매출 시각을 한 번 기록하고, 그 뒤로는 이 가맹점을 다른\n점포로 옮길 수 없다. 여러 번 보내도 된다.",
         "tags": [
           "PosTossSales"
+        ]
+      }
+    },
+    "/pickup/pos/toss-merchants/{tossMerchantId}": {
+      "delete": {
+        "operationId": "PosTossMerchantsController_unlink",
+        "parameters": [
+          {
+            "name": "tossMerchantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "해제했다"
+          },
+          "403": {
+            "description": "플랫폼 관리자가 아니거나 사용할 수 없는 관리자 계정"
+          },
+          "404": {
+            "description": "연결이 없다"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "토스 가맹점 ↔ 점포 연결을 해제한다. 남의 가맹점 ID 로 먼저 연결해 실제 주인의 로그인을 막는 경우에 쓴다. 그 가맹점의\n살아 있는 접속은 `TOSS_MERCHANT_UNLINKED` 로 끝나고 첫 매출 기록도 함께 삭제된다. 다음 플러그인 로그인이 다시 연결한다.",
+        "tags": [
+          "PosTossMerchants"
         ]
       }
     },
