@@ -9,22 +9,20 @@ import {
   Patch,
   Post,
   Put,
-  UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiConflictResponse,
-  ApiHeader,
   ApiNotFoundResponse,
   ApiOperation,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Public } from '../../auth/auth.decorators';
+import { Public, UserTypes } from '../../auth/auth.decorators';
 import { parseRouteId } from '../../common/route-id';
 import {
-  DEV_CUSTOMER_HEADER,
-  DevCustomerGuard,
-  PickupCustomer,
-} from '../customer/dev-customer.guard';
+  CurrentCustomer,
+  type CustomerPrincipal,
+} from '../customers/current-customer.decorator';
 import { CartsService } from './carts.service';
 import { CartDto } from './dto/cart.dto';
 import {
@@ -35,17 +33,14 @@ import {
 } from './dto/cart.request.dto';
 
 /**
- * 내 장바구니 (F-CRTEDT) — 회원만. 고객 인증이 생기기 전에는 임시 고객 가드로 받는다.
+ * 내 장바구니 (F-CRTEDT) — 로그인한 회원만(고객 토큰).
  * 쓰는 경로는 모두 바뀐 장바구니를 장바구니 열기와 같은 값으로 준다.
  */
-@Public()
-@UseGuards(DevCustomerGuard)
-@ApiHeader({
-  name: DEV_CUSTOMER_HEADER,
-  required: true,
-  description: '임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다',
+@ApiBearerAuth()
+@UserTypes('customer')
+@ApiUnauthorizedResponse({
+  description: '고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원',
 })
-@ApiUnauthorizedResponse({ description: '고객 번호를 받을 수 없다' })
 @Controller('pickup/me/cart')
 export class CartsController {
   constructor(private readonly carts: CartsService) {}
@@ -56,7 +51,9 @@ export class CartsController {
       '앱에 보이지 않는 점포 · 지워진 메뉴 · 운영을 멈춘 옵션을 정리하고 notices 로 알린다. 품절 · 주문받기 · 가격은 보지 않는다.',
   })
   @Get()
-  open(@PickupCustomer() customerId: number): Promise<CartDto> {
+  open(
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
+  ): Promise<CartDto> {
     return this.carts.open(customerId);
   }
 
@@ -67,7 +64,7 @@ export class CartsController {
   })
   @Put()
   replace(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Body() body: DeviceCartDto,
   ): Promise<CartDto> {
     return this.carts.replace(customerId, body);
@@ -84,7 +81,7 @@ export class CartsController {
   @Post('items')
   @HttpCode(200)
   add(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Body() { replaceOtherStore, ...line }: AddCartItemDto,
   ): Promise<CartDto> {
     const { storeId, ...rest } = line;
@@ -99,7 +96,7 @@ export class CartsController {
   @ApiNotFoundResponse({ description: 'CART_ITEM_NOT_FOUND' })
   @Patch('items/:cartItemId')
   changeQuantity(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Param('cartItemId') cartItemId: string,
     @Body() { quantity }: ChangeCartQuantityDto,
   ): Promise<CartDto> {
@@ -114,7 +111,7 @@ export class CartsController {
   @ApiConflictResponse({ description: 'LINE_NOT_ORDERABLE(issues)' })
   @Put('items/:cartItemId/options')
   changeOptions(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Param('cartItemId') cartItemId: string,
     @Body() { options }: ChangeCartOptionsDto,
   ): Promise<CartDto> {
@@ -125,7 +122,7 @@ export class CartsController {
   @ApiNotFoundResponse({ description: 'CART_ITEM_NOT_FOUND' })
   @Delete('items/:cartItemId')
   remove(
-    @PickupCustomer() customerId: number,
+    @CurrentCustomer() { id: customerId }: CustomerPrincipal,
     @Param('cartItemId') cartItemId: string,
   ): Promise<CartDto> {
     return this.carts.remove(customerId, idOf(cartItemId));

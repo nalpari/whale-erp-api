@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { HttpException, INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -9,6 +10,7 @@ import type {
   CartLineInput,
   DeviceCart,
 } from '../src/pickup/carts/dto/cart.dto';
+import { CustomerSessionService } from '../src/pickup/customers/customer-session.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createBp, deleteBaseInfo, deleteBps, freeStoreCode } from './hq-bp';
 
@@ -42,7 +44,21 @@ describe('픽업 장바구니 (e2e, DB)', () => {
   let shot: number;
   let hot: number;
   let syrup: number;
-  const customerId = randomInt(100_000, 999_999);
+  const n = randomInt(100_000, 999_999);
+  /** 장바구니 회원과 다른 회원 — 장바구니는 회원 표에 외래키로 잇는다 */
+  let customerId: number;
+  let otherCustomerId: number;
+  const newCustomer = async (seq: number) =>
+    (
+      await prisma.customer.create({
+        data: {
+          email: `cart${n}-${seq}@whale.test`,
+          passwordHash: '!',
+          name: '박민준',
+          phone: `010${n}${seq}`.slice(0, 11),
+        },
+      })
+    ).customerId;
 
   beforeAll(async () => {
     if (process.env.APP_ENV !== 'test' || !process.env.DATABASE_URL)
@@ -56,6 +72,8 @@ describe('픽업 장바구니 (e2e, DB)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     service = app.get(CartsService);
+    customerId = await newCustomer(1);
+    otherCustomerId = await newCustomer(2);
   }, 30_000);
 
   const newProduct = async (name: string, price: number, seq: number) => {
@@ -224,7 +242,14 @@ describe('픽업 장바구니 (e2e, DB)', () => {
     await deleteBps(prisma, [bpCodeId]);
   });
 
-  afterAll(() => app?.close());
+  afterAll(async () => {
+    // 접속 · 장바구니는 CASCADE 로 함께 지워진다
+    if (prisma)
+      await prisma.customer.deleteMany({
+        where: { customerId: { in: [customerId, otherCustomerId] } },
+      });
+    await app?.close();
+  });
 
   const line = (
     productId: number,
@@ -584,7 +609,7 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       const { lines } = await add(line(coffee));
       expect(
         await failure(
-          service.changeQuantity(customerId + 1, lines[0].cartItemId!, 2),
+          service.changeQuantity(otherCustomerId, lines[0].cartItemId!, 2),
         ),
       ).toMatchObject({ status: 404, body: { code: 'CART_ITEM_NOT_FOUND' } });
       expect(
@@ -746,13 +771,29 @@ describe('픽업 장바구니 (e2e, DB)', () => {
 
   describe('경로 (HTTP)', () => {
     const http = () => request(app.getHttpServer());
+    /** 고객 로그인과 같은 접속 · 접근 토큰 */
+    const tokenOf = async (id: number) => {
+      const { customerSessionId } = await app
+        .get(CustomerSessionService, { strict: false })
+        .issue(prisma, { customerId: id, isRemembered: false });
+      return app.get(JwtService, { strict: false }).signAsync({
+        sub: id,
+        type: 'customer',
+        typ: 'access',
+        sid: customerSessionId,
+      });
+    };
+    let token = '';
+    beforeAll(async () => {
+      token = await tokenOf(customerId);
+    });
     const me = (
       method: 'get' | 'put' | 'post' | 'patch' | 'delete',
       path: string,
     ) =>
       http()
         [method](`/pickup/me/cart${path}`)
-        .set('X-Pickup-Dev-Customer', String(customerId));
+        .set('Authorization', `Bearer ${token}`);
     const coffeeBody = (data: object = {}) => ({
       storeId,
       productId: coffee,
@@ -761,9 +802,58 @@ describe('픽업 장바구니 (e2e, DB)', () => {
       ...data,
     });
 
-    it('고객 번호가 없으면 401 이다', async () => {
+    it('고객 토큰이 없으면 401 이고, 임시 고객 헤더는 받지 않는다', async () => {
       await http().get('/pickup/me/cart').expect(401);
       await http().post('/pickup/me/cart/items').send(coffeeBody()).expect(401);
+      await http()
+        .get('/pickup/me/cart')
+        .set('X-Pickup-Dev-Customer', String(customerId))
+        .expect(401);
+    });
+
+    it('가드를 지난 뒤 탈퇴한 회원의 장바구니는 만들지 않는다(401)', async () => {
+      const gone = await newCustomer(3);
+      try {
+        // 가드 확인과 서비스 사이에 탈퇴한 것과 같다 — 서비스를 바로 부른다
+        await prisma.customer.update({
+          where: { customerId: gone },
+          data: {
+            status: 'WITHDRAWN',
+            withdrawnAt: new Date(),
+            email: null,
+            passwordHash: null,
+            name: null,
+            phone: null,
+          },
+        });
+        const error: unknown = await service
+          .add(gone, {
+            storeId,
+            line: line(coffee),
+            replaceOtherStore: false,
+          })
+          .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(HttpException);
+        expect((error as HttpException).getStatus()).toBe(401);
+        expect(
+          await prisma.pickupCart.findUnique({ where: { customerId: gone } }),
+        ).toBeNull();
+      } finally {
+        await prisma.customer.delete({ where: { customerId: gone } });
+      }
+    });
+
+    it('회원 행이 지워지면 장바구니도 지워진다(외래키 CASCADE)', async () => {
+      const gone = await newCustomer(4);
+      await service.add(gone, {
+        storeId,
+        line: line(coffee),
+        replaceOtherStore: false,
+      });
+      await prisma.customer.delete({ where: { customerId: gone } });
+      expect(
+        await prisma.pickupCart.findUnique({ where: { customerId: gone } }),
+      ).toBeNull();
     });
 
     it('담고 열고 수량 · 옵션을 바꾸고 지운다', async () => {

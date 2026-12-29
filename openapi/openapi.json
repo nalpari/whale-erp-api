@@ -24815,17 +24815,7 @@
       "get": {
         "description": "앱에 보이지 않는 점포 · 지워진 메뉴 · 운영을 멈춘 옵션을 정리하고 notices 로 알린다. 품절 · 주문받기 · 가격은 보지 않는다.",
         "operationId": "CartsController_open",
-        "parameters": [
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": "",
@@ -24838,9 +24828,14 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "장바구니 열기",
         "tags": [
           "Carts"
@@ -24849,17 +24844,7 @@
       "put": {
         "description": "기기 장바구니가 비었으면 서버 장바구니를 그대로 쓴다. 둘 다 있으면 기기 장바구니로 바꾸고 CART_REPLACED 를 알린다.",
         "operationId": "CartsController_replace",
-        "parameters": [
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -24882,9 +24867,14 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "로그인 때 기기 장바구니 옮기기",
         "tags": [
           "Carts"
@@ -24894,17 +24884,7 @@
     "/pickup/me/cart/items": {
       "post": {
         "operationId": "CartsController_add",
-        "parameters": [
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -24927,7 +24907,7 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           },
           "404": {
             "description": "STORE_NOT_FOUND — 앱에 보이지 않는 점포"
@@ -24936,6 +24916,11 @@
             "description": "CART_OTHER_STORE(cartStoreId) · CART_FULL · STORE_NOT_OPEN · LINE_NOT_ORDERABLE(issues)"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "담기",
         "tags": [
           "Carts"
@@ -24946,15 +24931,6 @@
       "patch": {
         "operationId": "CartsController_changeQuantity",
         "parameters": [
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "cartItemId",
             "required": true,
@@ -24986,12 +24962,17 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           },
           "404": {
             "description": "CART_ITEM_NOT_FOUND"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "수량 바꾸기",
         "tags": [
           "Carts"
@@ -25000,15 +24981,6 @@
       "delete": {
         "operationId": "CartsController_remove",
         "parameters": [
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "cartItemId",
             "required": true,
@@ -25030,12 +25002,17 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           },
           "404": {
             "description": "CART_ITEM_NOT_FOUND"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "지우기",
         "tags": [
           "Carts"
@@ -25047,15 +25024,6 @@
         "description": "바꾼 결과가 다른 줄과 같으면 그 줄을 이 줄에 합친다.",
         "operationId": "CartsController_changeOptions",
         "parameters": [
-          {
-            "name": "x-pickup-dev-customer",
-            "in": "header",
-            "description": "임시 고객 번호 — APP_ENV local · dev · test 에서만 받는다",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "cartItemId",
             "required": true,
@@ -25087,7 +25055,7 @@
             }
           },
           "401": {
-            "description": "고객 번호를 받을 수 없다"
+            "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"
           },
           "404": {
             "description": "CART_ITEM_NOT_FOUND · STORE_NOT_FOUND"
@@ -25096,6 +25064,11 @@
             "description": "LINE_NOT_ORDERABLE(issues)"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "옵션 바꾸기",
         "tags": [
           "Carts"
