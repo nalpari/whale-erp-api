@@ -15,6 +15,7 @@ import type {
   StoreApplyResponseDto,
   StoreProductRowsResponseDto,
   StoreProductStoresResponseDto,
+  StoreScheduleProductsResponseDto,
 } from '../src/store-products/dto/store-product.response.dto';
 import { StoreCatalogService } from '../src/pickup/catalog/store-catalog.service';
 import {
@@ -729,6 +730,131 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     });
     expect(saved.plannedBases).toEqual([]);
     expect(await soldOut(new Date())).toBe(false);
+  });
+
+  it('상품 보기 — 일정의 일부만 덮는 프로모션과 채널별 가격도 내려 주고, 빼면 오늘의 기본 줄이다', async () => {
+    const store = await addStore('상품보기점');
+    await prisma.storeProductList.create({
+      data: { storeId: store, productListId: summer, createdBy: by },
+    });
+    const { priceListId } = await prisma.priceList.create({
+      data: {
+        bpCodeId,
+        productListId: summer,
+        priceListType: 'PROMOTION',
+        name: '채널 특가',
+        startDate: new Date(`${day(10)}T00:00:00.000Z`),
+        endDate: new Date(`${day(12)}T00:00:00.000Z`),
+        createdBy: by,
+      },
+    });
+    await prisma.priceListItem.create({
+      data: {
+        priceListId,
+        productId: latte,
+        basePriceAmount: null,
+        createdBy: by,
+        priceListItemServicePrices: {
+          create: [{ serviceCode: 'KIOSK', priceAmount: 0, updatedBy: by }],
+        },
+      },
+    });
+    const general = await prisma.priceList.create({
+      data: {
+        bpCodeId,
+        productListId: summer,
+        priceListType: 'GENERAL',
+        name: '상품보기 일반가',
+        createdBy: by,
+        priceListItems: {
+          create: [{ productId: latte, basePriceAmount: 2700, createdBy: by }],
+        },
+      },
+    });
+    const { updatedAt } = await applyOf(store);
+    await call('put', `/store-products/${store}`, {
+      base: { productListId: standardId },
+      periods: [
+        {
+          productListId: summer,
+          startDate: day(5),
+          endDate: day(20),
+          generalPriceListId: general.priceListId,
+          promotionPriceListId: priceListId,
+        },
+      ],
+      updatedAt,
+    }).expect(200);
+    const { base, periods } = await applyOf(store);
+    const path = `/store-products/${store}/schedule-products`;
+    const periodId = periods[0].productListScheduleId;
+    const period = await call(
+      'get',
+      `${path}?productListScheduleId=${periodId}`,
+    ).expect(200);
+    expect(period.body as StoreScheduleProductsResponseDto).toMatchObject({
+      productListScheduleId: periodId,
+      listRole: 'PERIOD',
+      startDate: day(5),
+      endDate: day(20),
+      productListName: '여름',
+      generalPriceListName: '상품보기 일반가',
+      promotion: { name: '채널 특가', startDate: day(10), endDate: day(12) },
+      items: [
+        {
+          productId: latte,
+          priceAmount: 2700,
+          priceSource: 'GENERAL',
+          promotionAmount: null,
+          promotionServicePrices: [{ serviceCode: 'KIOSK', priceAmount: 0 }],
+        },
+      ],
+    });
+    const today = (await call('get', path).expect(200))
+      .body as StoreScheduleProductsResponseDto;
+    expect(today).toMatchObject({
+      productListScheduleId: base.productListScheduleId,
+      listRole: 'DEFAULT',
+      isStandard: true,
+      promotion: null,
+    });
+    expect(today.items.map((i) => i.productId)).toEqual([americano, latte]);
+    // 다른 점포의 줄 · 없는 줄은 404, 모양이 틀리면 400
+    await call(
+      'get',
+      `/store-products/${mapped}/schedule-products?productListScheduleId=${periodId}`,
+    ).expect(404);
+    await call('get', `${path}?productListScheduleId=2147483647`).expect(404);
+    await call('get', `${path}?productListScheduleId=abc`).expect(400);
+
+    // 끝난 기본 줄 · 오늘 진행 중인 기간 줄이 먼저 있어도 오늘의 기본 줄을 찾는다
+    const dated = await addStore('기본줄점');
+    const at = (n: number) => new Date(`${day(n)}T00:00:00.000Z`);
+    await prisma.productListSchedule.updateMany({
+      where: { storeId: dated },
+      data: { endDate: at(-1) },
+    });
+    const row = { storeId: dated, productListId: standardId, createdBy: by };
+    await prisma.productListSchedule.create({
+      data: { ...row, listRole: 'PERIOD', startDate: at(-2), endDate: at(2) },
+    });
+    const current = await prisma.productListSchedule.create({
+      data: {
+        ...row,
+        productListId: summer,
+        listRole: 'DEFAULT',
+        startDate: at(0),
+      },
+    });
+    const found = await call(
+      'get',
+      `/store-products/${dated}/schedule-products`,
+    ).expect(200);
+    expect(found.body).toMatchObject({
+      productListScheduleId: current.productListScheduleId,
+      listRole: 'DEFAULT',
+      productListName: '여름',
+    });
   });
 
   it('삭제된 리스트의 끝난 기간 줄은 그대로 보이고(삭제 표시), 선택지 · 상품 탭에서는 빠진다', async () => {

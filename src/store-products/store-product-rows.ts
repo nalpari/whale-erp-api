@@ -12,6 +12,8 @@ export function productRowInclude(
   storeId: number,
   list: { productListId: number; isStandard: boolean },
   priceListIds: number[],
+  /** false 면 옵션을 읽지 않는다 — 「상품 보기」 */
+  hasOptions = true,
 ) {
   return {
     productStoreMappings: { where: { storeId }, select: { storeId: true } },
@@ -57,7 +59,11 @@ export function productRowInclude(
       select: { priceListId: true, basePriceAmount: true },
     },
     storeProductSettings: {
-      where: { storeId, productListId: list.productListId },
+      where: {
+        storeId,
+        productListId: list.productListId,
+        ...(!hasOptions && { productOptionId: null }),
+      },
       select: {
         productOptionId: true,
         isSoldOut: true,
@@ -68,7 +74,9 @@ export function productRowInclude(
     },
     // 연결 상품별 묶음은 쓰지 않는다 — 픽업과 같다 (MNU-06)
     productOptionSets: {
-      where: { isActive: true, productComponentId: null },
+      where: hasOptions
+        ? { isActive: true, productComponentId: null }
+        : { productOptionSetId: { in: [] } },
       orderBy: [{ displayOrder: 'asc' }, { productOptionSetId: 'asc' }],
       select: {
         name: true,

@@ -26,6 +26,7 @@ describe('StoreProductsController', () => {
       apply: jest.fn(),
       saveApply: jest.fn(),
       products: jest.fn(),
+      scheduleProducts: jest.fn(),
       saveSettings: jest.fn(),
       categories: jest.fn(),
       saveCategories: jest.fn(),
@@ -67,6 +68,12 @@ describe('StoreProductsController', () => {
 
   it.each([
     ['products', 'read', RequestMethod.GET, ':storeId/products'],
+    [
+      'scheduleProducts',
+      'read',
+      RequestMethod.GET,
+      ':storeId/schedule-products',
+    ],
     ['saveSettings', 'update', RequestMethod.PUT, ':storeId/settings'],
     ['categories', 'read', RequestMethod.GET, ':storeId/categories'],
     ['saveCategories', 'update', RequestMethod.PUT, ':storeId/categories'],
