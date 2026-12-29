@@ -27153,7 +27153,7 @@
         ],
         "responses": {
           "204": {
-            "description": "지움"
+            "description": "삭제했거나 삭제할 것이 없음"
           },
           "401": {
             "description": "고객 토큰이 없거나 끝난 접속 · 탈퇴한 회원"

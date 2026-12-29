@@ -70,7 +70,7 @@ export class RequestNotesController {
     name: 'requestNoteId',
     schema: { type: 'integer', minimum: 1 },
   })
-  @ApiNoContentResponse({ description: '지움' })
+  @ApiNoContentResponse({ description: '삭제했거나 삭제할 것이 없음' })
   @ApiNotFoundResponse({
     description: 'REQUEST_NOTE_NOT_FOUND — 번호 모양이 아니다',
   })

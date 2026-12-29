@@ -87,7 +87,7 @@ sources:
 | 경로 | 하는 일 |
 |---|---|
 | `GET /pickup/me/request-notes` | 요청사항 바텀시트 — 200 `{ items: [{ requestNoteId, note }] }`, 최근 것이 위 · 최대 5개 |
-| `DELETE /pickup/me/request-notes/{requestNoteId}` | [삭제] — 204, 이미 지웠거나 남의 것이어도 204(아무것도 하지 않음), 숫자가 아니면 404 `REQUEST_NOTE_NOT_FOUND` |
+| `DELETE /pickup/me/request-notes/{requestNoteId}` | [삭제] — 204, 이미 삭제된 항목이거나 남의 것이어도 204(아무것도 하지 않음), 숫자가 아니면 404 `REQUEST_NOTE_NOT_FOUND` |
 
 - **넣는 것은 결제 승인이다**(S-PRNOTE, 2026-12-09 결정). `completePayment` 가 승인과 같은 트랜잭션에서 그 주문의 요청사항을
   `pickup_recent_request_notes` 맨 위에 넣는다 — 대사가 뒤늦게 승인을 확정해도 같다. 결제 실패 · 버린 주문은 넣지 않고, 나중에 취소된
