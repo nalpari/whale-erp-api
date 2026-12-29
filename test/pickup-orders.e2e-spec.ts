@@ -43,6 +43,8 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
   let shot: number;
   let straw: number;
   const n = randomInt(100_000, 999_999);
+  /** 장바구니를 가진 회원 둘(회원 표의 행) */
+  const members: number[] = [];
   const customer = { customerId: n, name: '박민준', phone: '01012345678' };
   const today = kstToday();
 
@@ -58,6 +60,20 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     service = app.get(OrdersService);
+    // 장바구니는 회원 표에 외래키로 잇는다 — 장바구니를 만드는 시험의 회원 둘
+    for (const i of [0, 1])
+      members.push(
+        (
+          await prisma.customer.create({
+            data: {
+              email: `order${n}-${i}@whale.test`,
+              passwordHash: '!',
+              name: '박민준',
+              phone: `010${n}${i}`,
+            },
+          })
+        ).customerId,
+      );
   }, 30_000);
 
   const newProduct = async (
@@ -231,7 +247,13 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     await deleteBps(prisma, [bpCodeId]);
   });
 
-  afterAll(() => app?.close());
+  afterAll(async () => {
+    if (prisma)
+      await prisma.customer.deleteMany({
+        where: { customerId: { in: members } },
+      });
+    await app?.close();
+  });
 
   /** 아메리카노 2잔(샷 3개 — 기본 1개를 넘긴 2개에 +1,000원) · 우유 1개(면세). */
   const request = (data: Partial<OrderRequest> = {}): OrderRequest => ({
@@ -1025,37 +1047,45 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
             },
           },
         });
-      await cartOf(n);
-      await cartOf(n + 1);
-      const { orderId } = await service.create(customer, request());
-      await complete(n, orderId, new Date());
+      const [me, other] = members;
+      await cartOf(me);
+      await cartOf(other);
+      const { orderId } = await service.create(
+        { ...customer, customerId: me },
+        request(),
+      );
+      await complete(me, orderId, new Date());
 
       expect(
-        await prisma.pickupCart.findUnique({ where: { customerId: n } }),
+        await prisma.pickupCart.findUnique({ where: { customerId: me } }),
       ).toBeNull();
       expect(
-        await prisma.pickupCartItem.count({ where: { customerId: n } }),
+        await prisma.pickupCartItem.count({ where: { customerId: me } }),
       ).toBe(0);
       expect(
-        await prisma.pickupCartItem.count({ where: { customerId: n + 1 } }),
+        await prisma.pickupCartItem.count({ where: { customerId: other } }),
       ).toBe(1);
     });
 
     it('이미 완료한 주문을 다시 완료해도 그 뒤에 담은 장바구니는 지우지 않는다', async () => {
-      const { orderId } = await service.create(customer, request());
-      await complete(n, orderId, new Date());
+      const [me] = members;
+      const { orderId } = await service.create(
+        { ...customer, customerId: me },
+        request(),
+      );
+      await complete(me, orderId, new Date());
       await prisma.pickupCart.create({
         data: {
-          customerId: n,
+          customerId: me,
           storeId,
           items: {
             create: { productId: milk, productName: '우유', quantity: 1 },
           },
         },
       });
-      await complete(n, orderId, new Date());
+      await complete(me, orderId, new Date());
       expect(
-        await prisma.pickupCartItem.count({ where: { customerId: n } }),
+        await prisma.pickupCartItem.count({ where: { customerId: me } }),
       ).toBe(1);
     });
 
@@ -1207,8 +1237,10 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
             },
           },
         });
-      await cartOf(n, daysAgo(7, -1));
-      await cartOf(n + 1, daysAgo(7));
+      // 7일 하고 1ms 지난 것은 지우고, 딱 7일인 것은 그대로 둔다
+      const [expired, kept] = members;
+      await cartOf(expired, daysAgo(7, -1));
+      await cartOf(kept, daysAgo(7));
 
       expect(await purgeExpiredCarts(prisma, now)).toBeGreaterThanOrEqual(1);
       expect(
@@ -1216,10 +1248,10 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
           where: { storeId },
           select: { customerId: true },
         }),
-      ).toEqual([{ customerId: n + 1 }]);
+      ).toEqual([{ customerId: kept }]);
       expect(
         await prisma.pickupCartItemOption.count({
-          where: { item: { customerId: n } },
+          where: { item: { customerId: expired } },
         }),
       ).toBe(0);
     });

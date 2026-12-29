@@ -10,6 +10,13 @@
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 POS 플러그인 리뷰 반영: 잠근 뒤 연결을 옮기는 것은 점포 변경 검사를 마친 연결일 때만(처음 연결하려던 요청의 경합은 409), 옛 점포가 삭제됐어도 BP 비교, `storeCode: null` 은 없음과 같음, 점포 변경 때 상호를 보내지 않으면 유지, 매출 보고가 옮겨진 연결에 닿으면 401, 재발급 종료 사유 · 토큰 수명 · e2e 목록 정정. 로그인 트랜잭션은 교착 · 시간 초과만 `LOGIN_BUSY` 로 바꾼다.
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 접속은 마지막 사용 + 30일(`pos_sessions.toss_merchant_id`). 첫 매출 전에는 다른 점포코드로 로그인해 점포를 변경할 수 있고(옛 접속은 `TOSS_MERCHANT_RELINKED` 로 종료), 매출 보고 `POST /pickup/pos/toss-sales` 가 `first_sale_at` 을 기록하면 409 `TOSS_MERCHANT_HAS_SALES`. 로그인 · 재발급 응답 `tossMerchant.hasSales` 로 플러그인 화면도 점포 변경을 표시하지 않는다. 점포 변경은 연결 때 저장한 사업자등록번호 · 같은 BP 점포로만 되고(PR 전 리뷰 — 남의 가맹점을 가져가는 경로), 로그인은 연결 행을 `FOR UPDATE` 로 읽으며 재발급은 연결 점포와 다른 접속을 끝낸다. 같은 마이그레이션에 넣음(아직 공용 DB 에 적용 전). openapi 갱신.
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 POS 플러그인: `POST /pickup/pos/auth/toss-login`(웨일ERP 계정 + 토스 가맹점 값, 가맹점을 점포와 연결 — 이미 연결된 점포 → 점포코드 → 같은 사업자등록번호 관리 점포, 새 연결은 번호가 같아야 한다), `GET /pickup/pos/menus` · `/{productId}`(토큰 점포의 POS 판매 채널 메뉴). 새 코드 `STORE_NOT_FOUND` · `MENU_NOT_FOUND` · `TOSS_MERCHANT_LINKED` · `BUSINESS_NUMBER_MISMATCH` · `STORE_SELECTION_REQUIRED`. 픽업 카탈로그가 판매 채널을 인자로 받는다(기본 픽업오더). `20261229112929_team3_pos_toss_merchants`, [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 87. openapi 갱신.
+
+* **Update**: [Pickup carts](/api/pickup-carts.md) — `/pickup/me/cart` 를 임시 고객 가드에서 고객 토큰(`@UserTypes('customer')`)으로. `pickup_carts.customer_id` → `customers` 외래키(CASCADE, SQL 에만) `20261229111723_team3_pickup_carts_customer_fk` — 그때까지의 장바구니(임시 가드로 만든 시험 자료)는 모두 지운다(공용 DB 미적용). 장바구니 쓰기는 회원 행을 FOR KEY SHARE 로 잡아 탈퇴한 회원이면 401. [Pickup customers](/api/pickup-customers.md) 의 「아직 없는 것」에서 장바구니 외래키를 뺐다. openapi 갱신.
+
+* **Update**: [Store products](/api/store-products.md) — PR #408 리뷰 반영. 「상품 보기」는 응답에 없는 옵션을 읽지 않는다. 상품은 지금 그 상품 리스트에 있는 것이라는 점, 프로모션 가격이 `null` 이어도 채널별 가격은 있을 수 있다는 점, 이 경로의 400 · 404 사유를 API 문서에 넣었다. 응답 모양은 그대로.
+
+* **Update**: [Store products](/api/store-products.md) — 일정 줄 하나에 적용되는 상품과 가격을 주는 `GET /store-products/:storeId/schedule-products` 추가(「상품 보기」 팝업, 1팀 사용자 결정). 프로모션은 기간과 관계없이 채널별 가격까지 내려 준다. 기존 `products` 응답은 그대로. openapi 갱신.
+
 * **Update**: [Pickup store orders and auto-cancel](/api/pickup-store-orders.md) — 로그아웃 · 접속 종료된 매장 PC 의 SSE 연결을 1초마다 하는 이벤트 조회 차례에 끊는다(S-SYEVNT 「바로 끊는다」, 사용자 결정). 접속 종료는 DB 에 기록되므로 서버가 여러 대여도 다음 조회 차례에 끊긴다. 15초 ping 확인은 그대로. openapi 설명 갱신, 마이그레이션 없음.
 * **Update**: [Store products](/api/store-products.md) — PR #404 자동 리뷰 반영. 점포 적용 저장은 끝난 기간 줄을 보내지 않아도 저장된 값으로 채우고, 200줄 제한은 진행 중 · 예정 기간 줄에만 적용한다(사용자 결정 — 끝난 줄이 쌓여 저장이 막히던 문제). 요청 상한은 5,000줄. 품절 · 판매 채널 · 카테고리 사용 · 분류 칸에 `null` 을 보내면 400(전에는 500).
 

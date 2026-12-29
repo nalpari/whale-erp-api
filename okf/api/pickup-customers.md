@@ -4,7 +4,7 @@ title: Pickup customers
 description: 픽업오더 고객 앱의 로그인 · 가입 · 아이디 / 비밀번호 찾기 · 내 정보 · 수신 동의 · 탈퇴 · 약관 API(/pickup/auth · /pickup/me · /pickup/terms), customer 토큰과 그 범위, 고객 표와 보존 기간.
 tags: [pickup, customers, auth, session, terms, privacy]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-24T01:01:50Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-29T02:32:00Z }
 sources:
   - id: customer-auth-controller
     resource: ../../src/pickup/customers/customer-auth.controller.ts
@@ -105,7 +105,7 @@ sources:
 - 주문 생성(`OrdersService.create`)과 결제 승인(`PaymentsService` 의 승인 요청 직전)이 잠금을 얻은 뒤 회원이 이용중인지 다시 보지 않는다. 고객
   주문 경로를 연결할 때 함께 넣어야 탈퇴와 동시에 온 주문 · 결제를 막는다.
 - 본인인증(CI), 소셜 로그인, 이름 · 휴대폰번호 변경.
-- `pickup_orders` · `pickup_store_favorites` · `pickup_carts` 의 `customer_id` 외래키.
+- `pickup_orders` · `pickup_store_favorites` 의 `customer_id` 외래키(`pickup_carts` 는 걸었다 — [Pickup carts](/api/pickup-carts.md)).
 
 [^customer-password-reset]: 비밀번호 찾기 인증번호
 [^customer-profile-service]: 비밀번호 변경 · 동의 · 탈퇴

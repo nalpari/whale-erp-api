@@ -2518,12 +2518,12 @@ model PickupStoreFavorite {
   @@map("pickup_store_favorites")
 }
 
-// 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts, 이름 칸 20261224111128_team3_pickup_cart_names). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
-// SQL 에만 있는 것: CHECK 2, 1팀 외래키 1(store_id).
+// 픽업오더 회원 장바구니(20261224104655_team3_pickup_carts, 이름 칸 20261224111128_team3_pickup_cart_names, 회원 외래키 20261229111723_team3_pickup_carts_customer_fk). 비회원 장바구니는 기기에 있다 (F-CRTEDT).
+// SQL 에만 있는 것: CHECK 2, 1팀 외래키 1(store_id), 회원 외래키 1(customer_id → customers, CASCADE — 회원 모델을 고치지 않으려고).
 
 /// 회원 장바구니 — 회원마다 하나, 한 점포 메뉴만 담는다. 마지막으로 바꾼 때부터 7일이 지나면 지운다
 model PickupCart {
-  /// 고객 — customers 표가 생기면 외래키를 건다
+  /// 회원(customers) — 외래키는 SQL 에만 있다
   customerId Int      @id @map("customer_id")
   /// 담은 메뉴의 점포
   storeId    Int      @map("store_id")
