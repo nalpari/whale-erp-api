@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+* **Update**: [Pickup order creation](/api/pickup-orders.md) — 최근 요청사항(S-PRNOTE): `GET /pickup/me/request-notes`(최근 것이 위 · 최대 5개) · `DELETE /pickup/me/request-notes/{requestNoteId}`(204, 고객 토큰). 결제 승인(`completePayment`)이 같은 트랜잭션에서 그 주문의 요청사항을 넣고 같은 글은 맨 위로 올리며 5개를 넘는 줄은 지운다. 탈퇴하면 지운다([Pickup customers](/api/pickup-customers.md)). 새 표 `20261229161152_team3_pickup_recent_request_notes`(회원 외래키 CASCADE · CHECK 는 SQL 에만, 공용 DB 미적용) — [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 88. openapi 갱신.
 * **Update**: [Pickup payments](/api/pickup-payments.md) — 결제 경로: `POST /pickup/me/orders/{orderId}/payments`(결제창 칸) · `GET /pickup/me/orders/{orderId}/payment`(결제 결과, 고객 토큰) · `POST /pickup/payments/inicis/return`(이니시스 인증 결과, 로그인 없음 · openapi 제외 · 오류여도 같은 화면). `P_NEXT_URL` 은 새 환경 변수 `API_PUBLIC_URL` 로 만들고, 비면 결제창 열기만 503. 승인 요청 직전에 회원 잠금을 잡고 이용중인지 다시 본다(`CUSTOMER_INACTIVE`) — [Pickup customers](/api/pickup-customers.md) 「아직 없는 것」에서 뺐다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [POS authentication](/api/pos-auth.md) · [Team 3 physical schema](/domain/team3-physical-schema.md) — 토스 POS 마이그레이션 폴더를 `20261229160100_team3_pos_toss_merchants` 로 바꿨다 — main 의 마지막 `20261229160000` 보다 뒤에 정렬되게(공용 DB 적용 전).
 * **Update**: [POS authentication](/api/pos-auth.md) — 토스 플러그인 로그아웃은 PC 종료를 부르지 않고, 매장 PC 의 「더 나중 접속」 확인에서 토스 접속을 세지 않는다 — 기기 ID 가 매장 PC 와 겹쳐도 그 PC 를 건드리지 않게(PR #409 리뷰).

@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T06:49:01Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T07:23:19Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -58,6 +58,21 @@ sources:
 
 - 고객 토큰(`@UserTypes('customer')` · `@CurrentCustomer()`)만 받는다. 명세 권한이 회원이라 결제 전 확인도 로그인해야 한다(S-PYCHCK).
   다른 회원의 주문 · 숫자가 아닌 번호는 404 `ORDER_NOT_FOUND`.[^orders-controller]
+
+# 최근 요청사항
+
+| 경로 | 하는 일 |
+|---|---|
+| `GET /pickup/me/request-notes` | 요청사항 바텀시트 — 200 `{ items: [{ requestNoteId, note }] }`, 최근 것이 위 · 최대 5개 |
+| `DELETE /pickup/me/request-notes/{requestNoteId}` | [삭제] — 204, 이미 지웠거나 남의 것이어도 204(아무것도 하지 않음), 숫자가 아니면 404 `REQUEST_NOTE_NOT_FOUND` |
+
+- **넣는 것은 결제 승인이다**(S-PRNOTE, 2026-12-09 결정). `completePayment` 가 승인과 같은 트랜잭션에서 그 주문의 요청사항을
+  `pickup_recent_request_notes` 맨 위에 넣는다 — 대사가 뒤늦게 승인을 확정해도 같다. 결제 실패 · 버린 주문은 넣지 않고, 나중에 취소된
+  주문도 빼지 않는다. 직접 넣는 경로는 없다 — 요청사항 칸의 값은 앱 기기 메모리에만 있다.
+- 같은 글(주문 요청 검사가 앞뒤 공백을 뗀 글)은 한 줄이고 `used_at` 만 바꿔 맨 위로 올린다(고유 인덱스 · `ON CONFLICT`). 5개를 넘는
+  옛 줄은 같은 트랜잭션에서 지운다.
+- 회원 행이 없으면 넣지 않는다(`INSERT … SELECT FROM customers`) — 외래키 오류로 승인 저장이 실패해 망취소되지 않게.
+- 탈퇴하면 장바구니 · 찜과 함께 지운다.
 - 요청 검사(400): 줄 1~100개(20줄을 넘으면 400 이 아니라 `CART_FULL` 로 알린다), 수량 1~20, 한 줄 옵션 50개 · 같은 옵션 두 번 금지,
   앱이 보인 줄 금액 0 이상, 요청사항은 앞뒤 공백을 떼고 1~80자(DB CHECK 처럼 코드 포인트로 센다, NUL 없음 — 비면 없는 것), 모르는 칸.
   픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 허용 값(도착 최소 시간 이상 60분 이하 5분 단위)이 아니면
@@ -93,7 +108,7 @@ sources:
 # 아직 없는 것
 
 - 서비스는 요청 범위를 다시 검사하지 않는다 — 다른 곳에서 부를 때도 같은 검사를 거쳐야 한다(넘치면 DB 오류 500).
-- 결제 대기 유효 시간, 최근 요청사항.
+- 결제 대기 유효 시간.
 - 픽업오더 구독 확인(SMN-11) — 구독 표가 없어 `StoreCatalogService.isSubscribed` 가 늘 참이다.
 
 # 매장 쪽 주문 처리
