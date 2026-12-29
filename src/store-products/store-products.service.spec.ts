@@ -547,9 +547,10 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
   const prisma = {
     adminAccount: { findFirst: jest.fn() },
     store: { findFirst: jest.fn() },
-    productListSchedule: { findMany: jest.fn() },
+    productListSchedule: { findMany: jest.fn(), findFirst: jest.fn() },
     productListScheduleHistory: { findMany: jest.fn() },
     productList: { findFirst: jest.fn() },
+    priceListItem: { findMany: jest.fn() },
     product: { findMany: jest.fn() },
     $transaction: jest.fn((work: (t: typeof tx) => unknown) => work(tx)),
   };
@@ -887,6 +888,210 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
         { listRole: 'PERIOD', productListId: 6, createdAt: OLD },
       ]);
       await expect(rows()).rejects.toMatchObject({ status: 400 });
+    });
+  });
+
+  describe('scheduleProducts', () => {
+    const rows = (productListScheduleId?: number) =>
+      service.scheduleProducts(1, bp, 3, productListScheduleId);
+    const schedule = (over = {}) => ({
+      productListScheduleId: 40,
+      listRole: 'PERIOD',
+      productListId: 6,
+      startDate: new Date('2026-12-01T00:00:00Z'),
+      endDate: new Date('2026-12-31T00:00:00Z'),
+      generalPriceList: priceList(11),
+      promotionPriceList: priceList(12, {
+        startDate: new Date('2026-12-10T00:00:00Z'),
+        endDate: new Date('2026-12-20T00:00:00Z'),
+      }),
+      ...over,
+    });
+    const product = (productId: number, priceListItems: object[] = []) => ({
+      productId,
+      productCode: `PD0000${productId}`,
+      name: `상품${productId}`,
+      isActive: true,
+      isAllStores: true,
+      standardPriceAmount: 3000,
+      productStoreMappings: [],
+      categoryProducts: [],
+      priceListItems,
+      storeProductSettings: [],
+      productOptionSets: [],
+    });
+
+    beforeEach(() => {
+      prisma.productList.findFirst.mockResolvedValue(list({ name: '겨울' }));
+      prisma.productListSchedule.findFirst.mockResolvedValue(schedule());
+      prisma.priceListItem.findMany.mockResolvedValue([]);
+    });
+
+    it('프로모션 기간이 일정의 일부여도 프로모션 가격을 내려 준다 — 채널별 가격만 있는 상품도', async () => {
+      prisma.product.findMany.mockResolvedValue([
+        product(10, [{ priceListId: 11, basePriceAmount: 2500 }]),
+        product(11),
+        product(12),
+      ]);
+      prisma.priceListItem.findMany.mockResolvedValue([
+        {
+          productId: 10,
+          basePriceAmount: 0,
+          priceListItemServicePrices: [],
+        },
+        {
+          productId: 11,
+          basePriceAmount: null,
+          priceListItemServicePrices: [
+            { serviceCode: 'KIOSK', priceAmount: 1900 },
+            { serviceCode: 'POS', priceAmount: 0 },
+          ],
+        },
+      ]);
+      expect(await rows(40)).toEqual({
+        productListScheduleId: 40,
+        listRole: 'PERIOD',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
+        productListId: 6,
+        productListName: '겨울',
+        isStandard: false,
+        generalPriceListName: '가격11',
+        isGeneralPriceListDeleted: false,
+        promotion: {
+          name: '가격12',
+          startDate: '2026-12-10',
+          endDate: '2026-12-20',
+          isDeleted: false,
+        },
+        serviceCodes: [
+          'POS',
+          'KIOSK',
+          'TABLE_ORDER',
+          'PICK_UP_ORDER',
+          'QR_ORDER',
+        ],
+        items: [
+          {
+            productId: 10,
+            productCode: 'PD000010',
+            name: '상품10',
+            categoryPaths: [],
+            visibility: 'HIDDEN',
+            priceAmount: 2500,
+            priceSource: 'GENERAL',
+            // 0 은 무료 — 비어 있음(null)과 다르다
+            promotionAmount: 0,
+            promotionServicePrices: [],
+          },
+          expect.objectContaining({
+            productId: 11,
+            priceAmount: 3000,
+            priceSource: 'STANDARD',
+            promotionAmount: null,
+            // serviceCodes 순서
+            promotionServicePrices: [
+              { serviceCode: 'POS', priceAmount: 0 },
+              { serviceCode: 'KIOSK', priceAmount: 1900 },
+            ],
+          }),
+          expect.objectContaining({
+            productId: 12,
+            promotionAmount: null,
+            promotionServicePrices: [],
+          }),
+        ],
+      });
+      expect(prisma.priceListItem.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { priceListId: { in: [12] } } }),
+      );
+      expect(productQuery().where).toEqual({
+        bpCodeId: 7,
+        productListItems: { some: { productListId: 6 } },
+      });
+    });
+
+    it('프로모션이 없는 줄은 promotion null', async () => {
+      prisma.productListSchedule.findFirst.mockResolvedValue(
+        schedule({ promotionPriceList: null }),
+      );
+      expect(await rows(40)).toMatchObject({ promotion: null });
+      expect(prisma.priceListItem.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { priceListId: { in: [] } } }),
+      );
+    });
+
+    it('줄은 그 점포 것만 찾고, 없으면 404', async () => {
+      prisma.productListSchedule.findFirst.mockResolvedValue(null);
+      await expect(rows(40)).rejects.toMatchObject({
+        status: 404,
+        message: '상품 리스트 일정을 찾을 수 없습니다.',
+      });
+      expect(prisma.productListSchedule.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { storeId: 3, productListScheduleId: 40 },
+        }),
+      );
+    });
+
+    it('상품 리스트가 삭제된 줄은 400', async () => {
+      prisma.productList.findFirst.mockResolvedValue(list({ isDeleted: true }));
+      await expect(rows(40)).rejects.toMatchObject({ status: 400 });
+      expect(prisma.product.findMany).not.toHaveBeenCalled();
+    });
+
+    it('삭제된 가격 리스트는 삭제 표시와 함께 그 금액을 내려 준다', async () => {
+      prisma.productListSchedule.findFirst.mockResolvedValue(
+        schedule({
+          generalPriceList: priceList(11, { isDeleted: true }),
+          promotionPriceList: priceList(12, {
+            isDeleted: true,
+            startDate: new Date('2026-12-10T00:00:00Z'),
+            endDate: new Date('2026-12-20T00:00:00Z'),
+          }),
+        }),
+      );
+      expect(await rows(40)).toMatchObject({
+        isGeneralPriceListDeleted: true,
+        promotion: { isDeleted: true },
+      });
+    });
+
+    it('기본 줄이 없는 옛 데이터는 표준 상품 리스트 · 표준가격', async () => {
+      prisma.productListSchedule.findFirst.mockResolvedValue(null);
+      prisma.productList.findFirst.mockResolvedValue(
+        list({
+          productListId: 5,
+          name: '표준',
+          isStandard: true,
+          storeProductLists: [],
+        }),
+      );
+      prisma.product.findMany.mockResolvedValue([product(10)]);
+      expect(await rows()).toMatchObject({
+        productListScheduleId: null,
+        listRole: 'DEFAULT',
+        startDate: null,
+        endDate: null,
+        productListId: 5,
+        productListName: '표준',
+        isStandard: true,
+        generalPriceListName: null,
+        isGeneralPriceListDeleted: false,
+        promotion: null,
+        items: [{ priceAmount: 3000, priceSource: 'STANDARD' }],
+      });
+      expect(productQuery().where).toEqual({ bpCodeId: 7 });
+    });
+
+    it('폐점 점포도 조회한다 · 관리 범위 밖은 404', async () => {
+      given('FM', 'CLOSED');
+      await expect(rows(40)).resolves.toBeDefined();
+      scope.getManageableStores.mockResolvedValue({
+        roleTypeCode: 'FM',
+        stores: [],
+      });
+      await expect(rows(40)).rejects.toMatchObject({ status: 404 });
     });
   });
 

@@ -9,7 +9,7 @@ import type { Prisma } from '@prisma/client';
 import { AdminScopeService } from '../admin-scope/admin-scope.service';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
-import { covers, isBaseChain } from '../base-info/store-schedule';
+import { covers, coversWhere, isBaseChain } from '../base-info/store-schedule';
 import { dateOnly } from '../common/date-only';
 import { isSameMillisecond } from '../common/updated-at';
 import { PrismaService } from '../prisma/prisma.service';
@@ -38,6 +38,7 @@ import type {
   StoreProductStoreDto,
   StoreProductStoresResponseDto,
   StoreScheduleHistoriesResponseDto,
+  StoreScheduleProductsResponseDto,
 } from './dto/store-product.response.dto';
 import {
   applyFromDate,
@@ -79,6 +80,8 @@ const CHANGED_MEANWHILE =
 const BP_ROLES = ['PM', 'PA', 'BM', 'BA'];
 const CLOSED = 'CLOSED';
 const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다.';
+const SCHEDULE_NOT_FOUND = '상품 리스트 일정을 찾을 수 없습니다.';
+const LIST_DELETED = '삭제된 상품 리스트의 상품은 볼 수 없습니다.';
 const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
 const PRODUCT_NOT_IN_LIST = '이 상품 리스트의 상품이 아닙니다.';
 const LIST_NOT_USABLE = '이 점포에서 쓸 수 없는 상품 리스트입니다.';
@@ -486,13 +489,12 @@ export class StoreProductsService {
       (id): id is number => id != null,
     );
 
-    const products = await this.prisma.product.findMany({
-      where: list.isStandard
-        ? { bpCodeId }
-        : { bpCodeId, productListItems: { some: { productListId } } },
-      orderBy: [{ productCode: 'asc' }, { productId: 'asc' }],
-      include: productRowInclude(bpCodeId, storeId, list, priceListIds),
-    });
+    const products = await this.listProducts(
+      bpCodeId,
+      storeId,
+      list,
+      priceListIds,
+    );
     const ctx: RowContext = {
       list,
       mapping: list.isStandard ? null : (list.storeProductLists[0] ?? null),
@@ -517,6 +519,122 @@ export class StoreProductsService {
         : null,
       serviceCodes: SALES_SERVICES,
       items: products.map((product) => buildStoreProductRow(product, ctx)),
+    };
+  }
+
+  /**
+   * 일정 줄 하나에 적용되는 상품과 가격(「상품 보기」 팝업). 하루가 아니라 줄 전체를 보는 화면이라 프로모션은 기간이 일정과 겹치는지
+   * 보지 않고 내려 준다 — 화면이 안내한다. 금액은 가격 리스트의 현재 금액이다(끝난 줄도).
+   */
+  async scheduleProducts(
+    callerId: number,
+    bp: TargetBpContext,
+    storeId: number,
+    productListScheduleId?: number,
+  ): Promise<StoreScheduleProductsResponseDto> {
+    const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
+    const schedule = await this.prisma.productListSchedule.findFirst({
+      where: productListScheduleId
+        ? { storeId, productListScheduleId }
+        : { storeId, listRole: 'DEFAULT', ...coversWhere(kstToday()) },
+      select: {
+        productListScheduleId: true,
+        listRole: true,
+        productListId: true,
+        startDate: true,
+        endDate: true,
+        generalPriceList: PRICE_LIST_SELECT,
+        promotionPriceList: PRICE_LIST_SELECT,
+      },
+    });
+    if (productListScheduleId && !schedule)
+      throw new NotFoundException(SCHEDULE_NOT_FOUND);
+    // 옛 데이터라 기본 줄이 없으면 표준 상품 리스트 · 표준가격이다(점포 적용의 base 와 같다)
+    const productListId =
+      schedule?.productListId ?? (await this.standardListId(bpCodeId));
+    const list = await this.prisma.productList.findFirst({
+      where: { productListId, bpCodeId },
+      select: {
+        productListId: true,
+        name: true,
+        isStandard: true,
+        isActive: true,
+        isDeleted: true,
+        storeProductLists: {
+          where: { storeId },
+          select: { isCategoryUsed: true },
+        },
+      },
+    });
+    if (!list || list.isDeleted) throw new BadRequestException(LIST_DELETED);
+    const general = schedule?.generalPriceList ?? null;
+    const promotion = schedule?.promotionPriceList ?? null;
+    const [products, promotionItems] = await Promise.all([
+      this.listProducts(
+        bpCodeId,
+        storeId,
+        list,
+        general ? [general.priceListId] : [],
+      ),
+      this.prisma.priceListItem.findMany({
+        where: {
+          priceListId: { in: promotion ? [promotion.priceListId] : [] },
+        },
+        select: {
+          productId: true,
+          basePriceAmount: true,
+          priceListItemServicePrices: {
+            select: { serviceCode: true, priceAmount: true },
+          },
+        },
+      }),
+    ]);
+    const promotionOf = new Map(promotionItems.map((i) => [i.productId, i]));
+    const ctx: RowContext = {
+      list,
+      mapping: list.storeProductLists[0] ?? null,
+      serviceCodes: SALES_SERVICES,
+      generalPriceListId: general?.priceListId ?? null,
+      promotion: null,
+    };
+    return {
+      productListScheduleId: schedule?.productListScheduleId ?? null,
+      listRole: schedule?.listRole ?? 'DEFAULT',
+      startDate: dateOnly(schedule?.startDate ?? null),
+      endDate: dateOnly(schedule?.endDate ?? null),
+      productListId,
+      productListName: list.name,
+      isStandard: list.isStandard,
+      generalPriceListName: general?.name ?? null,
+      isGeneralPriceListDeleted: general?.isDeleted ?? false,
+      promotion: promotion && {
+        name: promotion.name,
+        // 프로모션은 DB CHECK(price_lists_price_list_type_fields)로 기간이 늘 있다
+        startDate: dateOnly(promotion.startDate!),
+        endDate: dateOnly(promotion.endDate!),
+        isDeleted: promotion.isDeleted,
+      },
+      serviceCodes: SALES_SERVICES,
+      items: products.map((product) => {
+        const row = buildStoreProductRow(product, ctx);
+        const item = promotionOf.get(product.productId);
+        return {
+          productId: row.productId,
+          productCode: row.productCode,
+          name: row.name,
+          categoryPaths: row.categoryPaths,
+          visibility: row.visibility,
+          priceAmount: row.priceAmount,
+          priceSource: row.priceSource,
+          promotionAmount: item?.basePriceAmount ?? null,
+          promotionServicePrices: SALES_SERVICES.flatMap(
+            (code) =>
+              item?.priceListItemServicePrices.filter(
+                (s) => s.serviceCode === code,
+              ) ?? [],
+          ),
+        };
+      }),
     };
   }
 
@@ -1054,6 +1172,23 @@ export class StoreProductsService {
     if (!list || list.isDeleted || (!isScheduled && !isFallback))
       throw new BadRequestException(NOT_APPLIED);
     return { list, schedules };
+  }
+
+  /** 상품 리스트의 상품 — 표준이면 BP 의 모든 단위 상품, 상품 코드순. */
+  private listProducts(
+    bpCodeId: number,
+    storeId: number,
+    list: { productListId: number; isStandard: boolean },
+    priceListIds: number[],
+  ) {
+    const { productListId, isStandard } = list;
+    return this.prisma.product.findMany({
+      where: isStandard
+        ? { bpCodeId }
+        : { bpCodeId, productListItems: { some: { productListId } } },
+      orderBy: [{ productCode: 'asc' }, { productId: 'asc' }],
+      include: productRowInclude(bpCodeId, storeId, list, priceListIds),
+    });
   }
 
   /** 탭 BP 의 관리 범위 안 점포(본사 아님)와 호출자의 권한 유형 — 아니면 404. */

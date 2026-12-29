@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T03:00:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-29T01:11:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
-    title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-29T03:00:00Z
+    title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 일정 줄의 상품 보기 · 판매 설정 · 분류 사용 · 복사
+    last_modified: 2026-12-29T01:11:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -45,11 +45,11 @@ sources:
   - id: store-products-dto
     resource: ../../src/store-products/dto/store-product.dto.ts
     title: 요청 형식 — 판매 설정 · 분류 1,000줄, 복사 대상 50곳
-    last_modified: 2026-12-29T03:00:00Z
+    last_modified: 2026-12-29T01:11:00Z
   - id: store-products-controller
     resource: ../../src/store-products/store-products.controller.ts
-    title: /store-products 경로 여덟과 메뉴 권한
-    last_modified: 2026-12-24T09:30:00Z
+    title: /store-products 경로 열과 메뉴 권한
+    last_modified: 2026-12-29T01:11:00Z
   - id: migration
     resource: ../../prisma/migrations/20261228134014_team1_store_products_menu/migration.sql
     title: 메뉴 「점포 상품 관리」와 PM000001 · BM000001 권한
@@ -57,7 +57,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-28T06:00:00Z
+    last_modified: 2026-12-29T01:11:00Z
 ---
 
 # Routes
@@ -73,6 +73,7 @@ menu. Rules marked "가맹 역할도 된다" below apply once that is done.
 | `GET /store-products/:storeId/schedule-histories?productListId=&page=&pageSize=` | read | scope, 폐점 점포도 | 일정 변경 이력(PL-5) — every history row, newest `changedAt` first then id; `productListId` filters; `{ items, total, productLists }`, `productLists` being every list in that store's history by name, whatever the filter. Items: `changedAt`, `changeType` (`CREATE` · `UPDATE` · `DELETE`, 등록 · 수정 · 삭제 — the value after the change, or the deleted row's value), `changedByName` (null for the standard base the code made, or after a withdrawal erased the name), role, list and price-list names with deleted flags, dates |
 | `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store (checked again under a `FOR SHARE` lock inside the write transaction, so a store closed meanwhile is 409 too — likewise for settings, categories and copy) or a stale `updatedAt` |
 | `GET /store-products/:storeId/products?productListId=&priceDate=` | read | scope | that list's products with price on 가격 기준일 (below), visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
+| `GET /store-products/:storeId/schedule-products?productListScheduleId=` | read | scope, 폐점 점포도 | 「상품 보기」 — one 점포 적용 row's products with the general and promotion prices (below); 404 for a row of another store or none, 400 when its 상품 리스트 is deleted |
 | `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | `{ productListId, items }` — sold-out and per-channel on-sale of one 상품 리스트, up to 1,000 lines; 409 for 폐점 |
 | `GET /store-products/:storeId/categories?productListId=` | read | scope | the list's category tree (standard → 표준 카테고리) and this store's use |
 | `PUT /store-products/:storeId/categories` | update | 가맹 역할도 된다 | category use and the list-level 「카테고리 사용」 |
@@ -118,6 +119,18 @@ One list can be scheduled in several periods with different price lists, so the 
 
 The general price is the general list's amount, else the standard price; 0 means free. The CHECK `price_lists_price_list_type_fields` guarantees a promotion has dates and a general list has none, so
 the general list's period never matters.
+
+# Products of one schedule row (`schedule-products`)
+
+The 「상품 보기」 popup (user decision 2026-12-29) looks at a whole row, not at a day, so it differs from the products route:
+
+- The row's `promotion` and its amounts come back **whatever the dates** — even when the promotion's period does not overlap the row's.
+  The screen explains the period; the api does not judge it.
+- `promotionAmount` is the promotion's base price only, and `promotionServicePrices` its per-channel prices. A product with channel
+  prices only has `promotionAmount: null`, so **null does not mean "no promotion price"** — read both. 0 is free.
+- Amounts are the price lists' current ones, for ended rows and deleted price lists too, and `visibility` is as of now.
+- Without `productListScheduleId` it is the base row covering today; a store with no such row gets the standard list at standard
+  prices with `productListScheduleId: null`, as `base` in `GET :storeId`.
 
 # Saving 점포 적용
 

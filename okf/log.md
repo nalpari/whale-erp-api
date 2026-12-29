@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* **Update**: [Store products](/api/store-products.md) — 일정 줄 하나에 적용되는 상품과 가격을 주는 `GET /store-products/:storeId/schedule-products` 추가(「상품 보기」 팝업, 1팀 사용자 결정). 프로모션은 기간과 관계없이 채널별 가격까지 내려 준다. 기존 `products` 응답은 그대로. openapi 갱신.
+
 * **Update**: [Store products](/api/store-products.md) — PR #404 자동 리뷰 반영. 점포 적용 저장은 끝난 기간 줄을 보내지 않아도 저장된 값으로 채우고, 200줄 제한은 진행 중 · 예정 기간 줄에만 적용한다(사용자 결정 — 끝난 줄이 쌓여 저장이 막히던 문제). 요청 상한은 5,000줄. 품절 · 판매 채널 · 카테고리 사용 · 분류 칸에 `null` 을 보내면 400(전에는 500).
 
 ## 2026-12-28

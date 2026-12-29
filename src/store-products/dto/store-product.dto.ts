@@ -107,6 +107,15 @@ export class StoreProductRowsQueryDto extends StoreCategoriesQueryDto {
   priceDate?: string;
 }
 
+/** 상품 리스트 일정의 줄 하나에 적용되는 상품 조회 */
+export class StoreScheduleProductsQueryDto {
+  /** 점포 적용 조회(GET :storeId)의 productListScheduleId — 빼면 오늘의 기본 줄 */
+  @IsOptional()
+  @Type(() => Number)
+  @IsId()
+  productListScheduleId?: number;
+}
+
 /** 판매 채널 하나의 판매 여부 */
 export class StoreProductServiceInputDto {
   @IsIn(SALES_SERVICES)
