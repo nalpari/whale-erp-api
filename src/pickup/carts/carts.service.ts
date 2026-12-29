@@ -1,5 +1,11 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { INVALID_SESSION_MESSAGE } from '../../auth-session/auth-session.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   type CatalogProduct,
@@ -59,8 +65,8 @@ const itemInclude = {
 /**
  * 회원 장바구니 (F-CRTEDT) — 비회원 장바구니는 기기에 있고, 여기서는 확인(inspect)만 한다.
  *
- * 쓰는 트랜잭션은 모두 회원별 advisory lock → 장바구니 행 FOR UPDATE 차례로 잡는다. 결제 승인(completePayment)은
- * 주문 행 → 장바구니 행 차례이므로, 여기서 주문 행을 잠그지 않는 한 엇갈리지 않는다.
+ * 쓰는 트랜잭션은 모두 회원 행 FOR KEY SHARE → 회원별 advisory lock → 장바구니 행 FOR UPDATE 차례로 잡는다. 탈퇴는
+ * 회원 행 FOR UPDATE → 장바구니 삭제, 결제 승인(completePayment)은 주문 행 → 장바구니 행 차례이므로 엇갈리지 않는다.
  */
 @Injectable()
 export class CartsService {
@@ -384,6 +390,12 @@ export class CartsService {
     customerId: number,
     now: Date,
   ): Promise<{ storeId: number; updatedAt: Date } | null> {
+    // 가드가 확인한 뒤 탈퇴했을 수 있다 — 탈퇴가 장바구니를 지운 뒤 다시 만들지 않게 탈퇴(FOR UPDATE)와 차례를 맞춘다.
+    // FOR KEY SHARE 는 탈퇴만 기다리고 비밀번호 변경 같은 회원 행 수정은 막지 않는다
+    const [customer] = await tx.$queryRaw<
+      { customerId: number }[]
+    >`SELECT customer_id AS "customerId" FROM customers WHERE customer_id = ${customerId} AND status = 'ACTIVE' FOR KEY SHARE`;
+    if (!customer) throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
     // 행이 없을 때 둘이 함께 만들지 않게 — 행 잠금만으로는 없는 행을 막을 수 없다
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pickup_carts:customer:${customerId}`}, 0))`;
     const [cart] = await tx.$queryRaw<

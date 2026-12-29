@@ -1,10 +1,10 @@
 ---
 type: Service
 title: Pickup carts
-description: 픽업오더 회원 장바구니 — 회원마다 하나인 서버 장바구니, 담기 · 합치기 · 고치기, 열 때 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인 때 비우기, 7일 보관. 경로는 /pickup/me/cart(임시 고객 가드) · /pickup/cart/check.
+description: 픽업오더 회원 장바구니 — 회원마다 하나인 서버 장바구니, 담기 · 합치기 · 고치기, 열 때 정리, 로그인 때 기기 장바구니로 바꾸기, 비회원 확인, 결제 승인 때 비우기, 7일 보관. 경로는 /pickup/me/cart(고객 토큰) · /pickup/cart/check.
 tags: [pickup, carts, orders]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-28T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:32:00Z }
 sources:
   - id: carts-migration
     resource: ../../prisma/migrations/20261224104655_team3_pickup_carts/migration.sql
@@ -14,14 +14,18 @@ sources:
     resource: ../../prisma/migrations/20261224111128_team3_pickup_cart_names/migration.sql
     title: 장바구니에 담을 때의 메뉴명 · 옵션명
     last_modified: 2026-12-24T02:40:00Z
+  - id: carts-customer-fk-migration
+    resource: ../../prisma/migrations/20261229111723_team3_pickup_carts_customer_fk/migration.sql
+    title: 장바구니 회원 외래키
+    last_modified: 2026-12-29T02:32:00Z
   - id: carts-service
     resource: ../../src/pickup/carts/carts.service.ts
     title: CartsService — 열기 · 확인 · 담기 · 고치기 · 지우기 · 바꾸기
-    last_modified: 2026-12-24T02:40:00Z
+    last_modified: 2026-12-29T02:32:00Z
   - id: carts-controller
     resource: ../../src/pickup/carts/carts.controller.ts
     title: CartsController · GuestCartController — 장바구니 경로
-    last_modified: 2026-12-24T05:00:00Z
+    last_modified: 2026-12-29T02:32:00Z
   - id: carts-request-dto
     resource: ../../src/pickup/carts/dto/cart.request.dto.ts
     title: 장바구니 요청 검사
@@ -66,8 +70,8 @@ sources:
 | `DELETE /pickup/me/cart/items/:cartItemId` | 지우기 — 204 가 아니라 바뀐 장바구니를 준다 |
 | `POST /pickup/cart/check` | 비회원 장바구니 확인(`inspect`) — 로그인 없이, 200 |
 
-- `/pickup/me/cart` 는 찜과 같이 임시 고객 가드(`DevCustomerGuard`, 헤더 `x-pickup-dev-customer`)로 받는다 — 고객 인증이 들어오면
-  가드만 바꾼다. 응답은 모두 `CartDto` 다.[^carts-controller]
+- `/pickup/me/cart` 는 고객 토큰(`@UserTypes('customer')` · `@CurrentCustomer()`)으로 받는다 — 토큰이 없거나 끝난 접속 · 탈퇴한
+  회원은 401. 임시 고객 헤더(`x-pickup-dev-customer`)는 읽지 않는다. 응답은 모두 `CartDto` 다.[^carts-controller]
 - 요청 검사(400): 수량 1~20, 기기 장바구니 20줄, 한 줄 옵션 50개 · 같은 옵션 두 번 금지, 옵션 수량 1 이상, 기기 줄의 메뉴명 · 옵션명
   1~200자(NUL 없음), 배열 안의 배열, 모르는 칸. 400 본문은 다른 경로와 같은 ValidationPipe 꼴(`message` 가 목록, `code` 없음)이라
   앱은 HTTP 상태로 가른다. 옵션마다의 최대 수량은 메뉴 값을 아는 서비스가 본다(409 `LINE_NOT_ORDERABLE`).[^carts-request-dto]
@@ -138,18 +142,22 @@ sources:
   함께 돌아도 지울 것을 지울 뿐이라 잠그지 않는다.[^cart-purge]
 - **장바구니 행은 지우고 다시 만들지 않는다.** 다른 점포로 바꾸기 · 로그인 때 바꾸기는 줄만 지우고 행의 점포를 고친다. 행을 지우고
   새로 만들면 겹친 결제 승인의 `deleteMany` 가 새 행을 보지 못해 장바구니를 비우지 못한다.
-- **잠금 차례는 회원별 advisory lock → 장바구니 행이다.** 행이 없을 때 둘이 함께 만들지 않게 advisory lock 을 먼저 잡는다. 승인
-  트랜잭션은 주문 행 → 장바구니 행 차례이므로, 장바구니를 잠근 채 주문 행을 잠그면 승인과 교착한다.
+- **잠금 차례는 회원 행(FOR KEY SHARE) → 회원별 advisory lock → 장바구니 행이다.** 회원 행은 `ACTIVE` 일 때만 잡고 아니면 401 —
+  가드를 지난 뒤 탈퇴하면 탈퇴(회원 행 FOR UPDATE → 장바구니 삭제)가 지운 장바구니를 다시 만들지 않는다. FOR KEY SHARE 라 비밀번호
+  변경 같은 회원 행 수정은 기다리지 않는다. 행이 없을 때 둘이 함께 만들지 않게 advisory lock 을 잡는다. 승인 트랜잭션은 주문 행 →
+  장바구니 행 차례이므로, 장바구니를 잠근 채 주문 행을 잠그면 승인과 교착한다.[^carts-service]
 - 영업중은 `StoresService.openStoreIds` 가 private 이라 설정 행을 직접 읽고 같은 판정 함수(`isOpenForBusiness`)를 쓴다.
-- `customer_id` 에는 외래키가 없다. 고객 표(`customers`)가 생기는 마이그레이션에서 건다.
+- `customer_id` 는 `customers` 에 외래키(`ON DELETE CASCADE`)로 잇는다 — 회원 모델을 고치지 않으려고 SQL 에만 있다. 탈퇴는 회원 행을
+  지우지 않고 장바구니를 직접 지운다. 외래키를 걸 때 그때까지의 장바구니는 모두 지웠다 — 임시 고객 가드로 만든 시험 자료라, 번호가
+  실제 회원과 겹치면 남의 장바구니가 붙는다(`20261229111723_team3_pickup_carts_customer_fk`).[^carts-customer-fk-migration]
 
 # 아직 없는 것
 
-- 고객 인증 — 들어오면 임시 고객 가드를 바꾼다. 서비스는 요청 범위를 다시 검사하지 않으므로, 다른 곳에서 서비스를 부를 때도 같은
-  검사를 거쳐야 한다(넘치면 DB 오류 500).
+- 서비스는 요청 범위를 다시 검사하지 않으므로, 다른 곳에서 서비스를 부를 때도 같은 검사를 거쳐야 한다(넘치면 DB 오류 500).
 - 같은 메뉴 담기 · 원터치 재주문(S-RESAME) — 같은 합치기 규칙을 쓴다.
 
 [^carts-migration]: 픽업오더 회원 장바구니 표
+[^carts-customer-fk-migration]: 장바구니 회원 외래키
 [^cart-names-migration]: 장바구니에 담을 때의 메뉴명 · 옵션명
 [^carts-controller]: CartsController · GuestCartController — 장바구니 경로
 [^carts-request-dto]: 장바구니 요청 검사
