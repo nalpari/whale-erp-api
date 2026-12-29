@@ -93,9 +93,9 @@ sources:
   `pickup_recent_request_notes` 맨 위에 넣는다 — 대사가 뒤늦게 승인을 확정해도 같다. 결제 실패 · 버린 주문은 넣지 않고, 나중에 취소된
   주문도 빼지 않는다. 직접 넣는 경로는 없다 — 요청사항 칸의 값은 앱 기기 메모리에만 있다.
 - 같은 글(주문 요청 검사가 앞뒤 공백을 뗀 글)은 한 줄이고 `used_at` 만 바꿔 맨 위로 올린다(고유 인덱스 · `ON CONFLICT`). 5개를 넘는
-  옛 줄은 같은 트랜잭션에서 지운다.
+  옛 줄은 같은 트랜잭션에서 삭제한다.
 - 회원 행이 없으면 넣지 않는다(`INSERT … SELECT FROM customers`) — 외래키 오류로 승인 저장이 실패해 망취소되지 않게.[^recent-request-notes-migration]
-- 탈퇴하면 장바구니 · 찜과 함께 지운다.[^request-notes-controller][^recent-request-notes]
+- 탈퇴하면 장바구니 · 찜과 함께 삭제한다.[^request-notes-controller][^recent-request-notes]
 
 # 알아 둘 것
 

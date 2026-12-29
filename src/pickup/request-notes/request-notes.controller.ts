@@ -64,7 +64,7 @@ export class RequestNotesController {
   @ApiOperation({
     summary: '최근 요청사항 삭제',
     description:
-      '줄 오른쪽 [삭제] — 확인 없이 최근 목록에서 지운다. 이미 지웠거나 남의 것이면 아무것도 하지 않고 204.',
+      '줄 오른쪽 [삭제] — 확인 없이 최근 목록에서 삭제한다. 이미 삭제했거나 남의 것이면 아무것도 하지 않고 204.',
   })
   @ApiParam({
     name: 'requestNoteId',
