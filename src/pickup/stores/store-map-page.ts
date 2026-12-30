@@ -26,7 +26,8 @@ export function jsonForScript(value: unknown): string {
 }
 
 /**
- * 앱의 지도 창(웹뷰)이 여는 페이지. 다 그리면 `MapSheet.postMessage('ready')`, SDK 를 불러오지 못하면 `'error'`.
+ * 앱의 지도 창(웹뷰)이 여는 페이지. 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나
+ * 오류가 나면 `'error'` — 둘 중 먼저 생긴 것 하나만 알린다. 그 밖(응답 없음)은 앱의 시간 초과가 실패로 본다.
  * 고객 위치는 쓰지 않는다(PL MBR-46) — geolocation 을 부르지 않는다.
  */
 export function storeMapPage(
@@ -44,8 +45,10 @@ export function storeMapPage(
 </head><body><div id="map"></div>
 <script type="application/json" id="store">${jsonForScript({ ...point, options: MAP_OPTIONS })}</script>
 <script nonce="${nonce}">
-function tell(m){if(window.MapSheet)window.MapSheet.postMessage(m)}
-function draw(){
+var told=false;
+function tell(m){if(told)return;told=true;if(window.MapSheet)window.MapSheet.postMessage(m)}
+window.addEventListener('error',function(){tell('error')},true);
+function draw(){try{
   var s=JSON.parse(document.getElementById('store').textContent);
   var at=new kakao.maps.LatLng(s.latitude,s.longitude);
   var map=new kakao.maps.Map(document.getElementById('map'),{center:at,level:s.options.level,draggable:s.options.draggable});
@@ -54,7 +57,7 @@ function draw(){
   var name=document.createElement('div');name.className='name';name.textContent=s.name;
   new kakao.maps.CustomOverlay({map:map,position:at,content:name,yAnchor:1});
   kakao.maps.event.addListener(map,'tilesloaded',function(){tell('ready')});
-}
+}catch(e){tell('error')}}
 var sdk=document.createElement('script');
 sdk.src=${jsonForScript(sdk)};
 sdk.onload=function(){try{kakao.maps.load(draw)}catch(e){tell('error')}};

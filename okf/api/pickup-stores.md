@@ -82,7 +82,6 @@ sources:
 | 9 | `PUT /pickup/me/favorites/:storeId` | 찜 넣기 204. 이미 있으면(숨긴 찜이어도) 204, 보이지 않는 점포 404, 보이는 찜이 100개면 409 |
 | 10 | `DELETE /pickup/me/favorites/:storeId` | 찜 빼기 204. 없어도 · 숨긴 점포여도 204 |
 | 11 | `POST /pickup/addresses/search` `{ keyword, page }` · `POST /pickup/addresses/coordinates` `{ roadAddress, jibunAddress }` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 조회라 200. 아래 「주소 검색」 |
-
 | 12 | `GET /pickup/stores/:storeId/map` | `text/html` — 앱의 점포 지도 창(웹뷰)이 여는 카카오 지도 페이지. 아래 「점포 지도 페이지」 |
 
 `cards` · `search` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 점포 번호로 잡혀 404 다. 8 ~ 10 은 `@Public()` 이 아니라 고객 토큰(`@UserTypes('customer')`)만 받는다.
@@ -128,7 +127,7 @@ sources:
 - 값은 `<script type="application/json">` 한 덩어리로 넣고 `<` · `>` · `&` · U+2028 · U+2029 를 `\uXXXX` 로 바꾼다(`jsonForScript`). 점포명은 `textContent` 로만 넣는다.[^store-map-page]
 - CSP 는 `default-src 'none'`, 인라인 스크립트는 요청마다 만든 nonce 만, 카카오 스크립트 · 타일 주소만 연다. 카카오가 실제로 부르는 주소는 도메인 등록 뒤 개발 서버에서 확인하고 막힌 것만 `KAKAO_SCRIPTS` · `KAKAO_IMAGES` 에 더한다. nonce 가 요청마다 달라 `no-store` 다.
 - **Referrer-Policy 를 `no-referrer` 로 하지 않는다.** 카카오가 Referer 로 「JavaScript SDK 도메인」을 확인한다 — 앞단(nginx)에서 덮어도 지도가 나오지 않는다.
-- 지도 끌기 · 확대는 `MAP_OPTIONS` 에서 막는다(창은 끌어내려 닫는다, 2026-12-30 우선 이렇게). 다 그리면 `MapSheet.postMessage('ready')`, SDK 를 불러오지 못하면 `'error'`. 고객 위치는 쓰지 않는다(MBR-46).
+- 지도 끌기 · 확대는 `MAP_OPTIONS` 에서 막는다(창은 끌어내려 닫는다, 2026-12-30 우선 이렇게). 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나 오류가 나면 `'error'` — 먼저 생긴 것 하나만 알린다. 응답이 없으면 앱의 10초 시간 초과가 실패로 본다. 고객 위치는 쓰지 않는다(MBR-46).
 
 # 운영 스위치
 

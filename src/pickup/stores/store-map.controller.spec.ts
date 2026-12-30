@@ -97,7 +97,10 @@ describe('StoreMapController', () => {
     let tiles: (() => void) | undefined;
     const ctx: Record<string, unknown> = {
       JSON,
-      window: { MapSheet: { postMessage: (m: string) => told.push(m) } },
+      window: {
+        MapSheet: { postMessage: (m: string) => told.push(m) },
+        addEventListener: () => {},
+      },
       document: {
         getElementById: (id: string) =>
           id === 'store' ? { textContent: json } : { id },
@@ -147,8 +150,43 @@ describe('StoreMapController', () => {
     ]);
     expect(told).toEqual([]);
     tiles!();
+    tiles!();
     sdk!.onerror();
-    expect(told).toEqual(['ready', 'error']);
+    // 먼저 생긴 것 하나만 알린다
+    expect(told).toEqual(['ready']);
+  });
+
+  it('지도를 그리다 오류가 나면 error 하나만 알린다', async () => {
+    const html = await controller.map('7', res);
+    const json =
+      /<script type="application\/json" id="store">([\s\S]*?)<\/script>/.exec(
+        html,
+      )![1];
+    const code = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1];
+    const told: string[] = [];
+    let sdk: { onload(): void; onerror(): void } | undefined;
+    let onError: (() => void) | undefined;
+    const ctx: Record<string, unknown> = {
+      JSON,
+      window: {
+        MapSheet: { postMessage: (m: string) => told.push(m) },
+        addEventListener: (ev: string, f: () => void) => {
+          if (ev === 'error') onError = f;
+        },
+      },
+      document: {
+        getElementById: () => ({ textContent: json }),
+        createElement: () => ({}),
+        head: { appendChild: (s: typeof sdk) => (sdk = s) },
+      },
+      // 도메인이 등록되지 않으면 SDK 안에서 오류가 난다
+      kakao: { maps: { load: (cb: () => void) => cb() } },
+    };
+    runInNewContext(code, ctx);
+    sdk!.onload();
+    onError!();
+    sdk!.onerror();
+    expect(told).toEqual(['error']);
   });
 
   it('jsonForScript 는 되읽으면 같은 값이다', () => {

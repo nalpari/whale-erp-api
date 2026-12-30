@@ -29,6 +29,7 @@ export const STORE_MAP_UNAVAILABLE = '지도를 불러올 수 없습니다.';
 @Controller('pickup/stores')
 export class StoreMapController {
   private readonly logger = new Logger(StoreMapController.name);
+  private warned = false;
 
   constructor(
     private readonly catalog: StoreCatalogService,
@@ -51,7 +52,10 @@ export class StoreMapController {
       throw new NotFoundException(STORE_MAP_NO_COORDINATE);
     const key = this.config.get<string>('KAKAO_MAP_JS_KEY');
     if (!key) {
-      this.logger.error('KAKAO_MAP_JS_KEY 가 없어 점포 지도를 내지 못한다');
+      // 앱이 다시 시도할 때마다 쌓이지 않게 한 번만 남긴다
+      if (!this.warned)
+        this.logger.error('KAKAO_MAP_JS_KEY 가 없어 점포 지도를 내지 못한다');
+      this.warned = true;
       throw new ServiceUnavailableException(STORE_MAP_UNAVAILABLE);
     }
     const page = storeMapPage({ name, latitude, longitude }, key);
