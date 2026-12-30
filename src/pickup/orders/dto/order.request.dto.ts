@@ -99,7 +99,7 @@ export class OrderRequestDto {
   @Max(MAX_ID)
   storeId: number;
 
-  /** 선택한 예상 픽업시간(분) — 0(지금) · 5 · 10 · 15 · 20 · 30 이 아니면 PICKUP_MINUTES_UNAVAILABLE */
+  /** 선택한 예상 픽업시간(분) — 0(지금) · 5 · 10 · 15 · 20 · 30 중 점포의 지금 도착 최소 시간 이상이 아니면 PICKUP_MINUTES_UNAVAILABLE */
   @ApiProperty({ type: 'integer' })
   @IsInt()
   @Min(0)

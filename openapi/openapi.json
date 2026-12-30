@@ -56426,7 +56426,7 @@
           },
           "pickupMinutes": {
             "type": "integer",
-            "description": "선택한 예상 픽업시간(분) — 0(지금) · 5 · 10 · 15 · 20 · 30 이 아니면 PICKUP_MINUTES_UNAVAILABLE",
+            "description": "선택한 예상 픽업시간(분) — 0(지금) · 5 · 10 · 15 · 20 · 30 중 점포의 지금 도착 최소 시간 이상이 아니면 PICKUP_MINUTES_UNAVAILABLE",
             "minimum": 0,
             "maximum": 2147483647
           },
@@ -56504,6 +56504,10 @@
               ]
             }
           },
+          "minPickupMinutes": {
+            "type": "number",
+            "description": "점포의 지금 도착 최소 시간(분) — 앱은 여섯 칸 중 이 값 이상만 보인다"
+          },
           "paymentAmount": {
             "type": "number",
             "nullable": true,
@@ -56520,6 +56524,7 @@
         "required": [
           "isOrderable",
           "issues",
+          "minPickupMinutes",
           "paymentAmount",
           "lines"
         ]

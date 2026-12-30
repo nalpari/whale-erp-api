@@ -4,7 +4,7 @@ title: Pickup payments (KG Inicis)
 description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 고객 경로는 결제창 열기 · 결제 결과, 이니시스 인증 결과는 로그인 없이 받는다.
 tags: [pickup, payments, inicis]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-30T01:24:26Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T03:19:41Z }
 sources:
   - id: payments-service
     resource: ../../src/pickup/payments/payments.service.ts
@@ -75,7 +75,7 @@ sources:
 - **망취소 결과도 모르면 `NET_CANCELING` 으로 남는다.** 10분마다 `settleUnconfirmed` 가 5분 넘은 `APPROVING` · `NET_CANCELING` 을 거래조회로
   맞춘다. 5분은 결제창을 연 때가 아니라 이니시스에 요청한 때부터다. `APPROVING` 은 승인돼 있으면 주문을 마저 처리하고, 쓸 수 없으면 보통
   취소로 돌려준다 — 금액이 다름, 주문이 버려졌거나 다른 결제로 끝남, 도착 예정 시각이 지남, 점포가 주문을 받지 않음, 품절(망취소는 10분까지만 된다).
-  대사는 요청한 지 5분이 지난 결제만 보므로, 픽업시간 「지금」(0분) · 5분 주문은 대사까지 가면 늘 도착 예정 시각이 지난 것으로 보고 취소한다.
+  대사는 요청한 지 5분이 지난 결제만 보므로, 픽업시간 5분 주문(점포 설정 DB 제약이 바뀐 뒤에는 「지금」 0분 주문도)은 대사까지 가면 늘 도착 예정 시각이 지난 것으로 보고 취소한다.
 - **`NET_CANCELING` 이 된 결제는 취소로만 끝난다.** 이미 보낸 취소가 뒤늦게 반영될 수 있어, 승인돼 있어도 주문으로 되살리지 않고 다시
   취소한다.
 - 결과를 모르는 결제가 남은 주문은 다시 결제하지 못한다(409). 다만 고객이 새 주문을 만들어 결제하는 것은 막지 않아, 대사가 돌 때까지 두 번

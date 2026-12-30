@@ -185,8 +185,17 @@ describe('isPickupMinutesAllowed', () => {
     [60, false],
     [12, false],
     [-5, false],
-  ])('%i분 → %s', (minutes, allowed) => {
-    expect(isPickupMinutesAllowed(minutes)).toBe(allowed);
+  ])('도착 최소 시간이 0분(지금)일 때 %i분 → %s', (minutes, allowed) => {
+    expect(isPickupMinutesAllowed(minutes, 0)).toBe(allowed);
+  });
+
+  it.each([
+    [0, false],
+    [5, false],
+    [10, true],
+    [30, true],
+  ])('도착 최소 시간이 10분일 때 %i분 → %s', (minutes, allowed) => {
+    expect(isPickupMinutesAllowed(minutes, 10)).toBe(allowed);
   });
 });
 
