@@ -20,7 +20,7 @@ sources:
     last_modified: 2026-12-30T05:20:00Z
   - id: category-copy
     resource: ../../src/categories/category-copy.ts
-    title: 복사 창에서 체크한 분류만 고르기(상위 1단계 자동 포함 · 원본에 없는 분류 400)
+    title: 복사 창에서 체크한 분류만 복사(상위 1단계 자동 포함 · 원본에 없는 분류 400)
     last_modified: 2026-12-30T05:20:00Z
   - id: category-tree
     resource: ../../src/categories/category-tree.ts
@@ -98,11 +98,13 @@ The tree answer holds the 분류 with their `productIds` in order and, once, eve
 - **A copy** keeps structure, 순서, 사용 여부 and the list's own 상태 (a copy of the 표준 카테고리 starts 사용), takes new CT · CL
   codes, and drops assignments of products not in the new 상품 리스트. Per-store 분류 settings are not copied.
 - **`categoryIds` copies only the checked 분류** (2026-12-30 user request — the copy popup shows the source tree with a checkbox per
-  분류). Absent means every 분류, as before; an empty array is 400. A checked 2단계 brings its 1단계 along, since a 2단계 cannot
+  분류). Absent means every 분류, as before; an empty array or `null` is 400. A checked 2단계 brings its 1단계 along, since a 2단계 cannot
   stand without one; a checked 1단계 does not bring its 2단계 — the screen checks them itself. An id that is not in the source tree
-  is 400 and nothing is made (`pickCopiedCategories`). A 1단계 brought along this way has no assignments of its own to carry, since a
-  1단계 with 2단계 cannot hold products. Gaps left in `displayOrder` by unchecked siblings are kept as they are.
-- **SC · CL codes have four digits and are never reissued**, across all of a BP's lists; a copy spends one per 분류. After 9,999 the
+  is 400 and nothing is made — checked before the list is made, so it comes before the name and 상품 리스트 409s
+  (`pickCopiedCategories`). A 1단계 brought along this way has no assignments of its own to carry, since a
+  1단계 with 2단계 cannot hold products — an app rule, not the database's; such a row would be copied too. Gaps left in `displayOrder` by unchecked siblings are kept as they are.
+- **SC · CL codes have four digits and are never reissued**, across all of a BP's lists; a copy spends one CL per copied 분류 (a 1단계 brought
+  along included). After 9,999 the
   answer is 409.
 - **Deleting is real** (PL-27): a 분류 goes with its 2단계, assignments and the stores' 분류 사용 settings.
 - **A 카테고리 리스트 in use cannot be switched off or deleted** (user decision 2026-12-22). Its 쓰는 점포 are those of its 상품 리스트

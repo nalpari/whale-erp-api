@@ -301,6 +301,16 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
         ).productLists.map((l) => l.productListId);
       expect(await choices(otherBm)).toEqual([target]);
       expect(await choices(bm)).toEqual([]);
+      // 표준 복사는 자기 BP 의 표준만 — 내 표준의 분류를 넣으면 400 이고 내 표준은 그대로다
+      const myStandard = await addCategory('내 표준 분류');
+      const before = await tree();
+      await call(
+        'post',
+        `${STANDARD}/copies`,
+        { name: '남', productListId: target, categoryIds: [myStandard] },
+        otherBm,
+      ).expect(400);
+      expect(await tree()).toEqual(before);
       // 이름은 BP 안에서만 겹치지 않으면 된다
       const sameName = { name: '여름', productListId: target };
       await call('post', '/categories/lists', sameName, otherBm).expect(201);
@@ -1016,14 +1026,38 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
 
       const winter = await addProductList('겨울', [p]);
       const named = { name: '겨울 카테고리', productListId: winter };
-      for (const [path, categoryIds] of [
-        [`/categories/lists/${summer}/copies`, [standardCategory]],
-        [`/categories/lists/${summer}/copies`, []],
-        [`${STANDARD}/copies`, [food]],
-        [`${STANDARD}/copies`, []],
+      const notInSource =
+        '복사할 리스트에 없는 분류가 있습니다. 화면을 새로 고친 뒤 다시 선택해 주세요.';
+      const noneChecked = '복사할 분류를 선택해 주세요.';
+      for (const [path, categoryIds, message] of [
+        [`/categories/lists/${summer}/copies`, [standardCategory], notInSource],
+        [`/categories/lists/${summer}/copies`, [], noneChecked],
+        [`/categories/lists/${summer}/copies`, null, noneChecked],
+        [`${STANDARD}/copies`, [food], notInSource],
+        [`${STANDARD}/copies`, [], noneChecked],
+        [`${STANDARD}/copies`, null, noneChecked],
       ] as const) {
-        await call('post', path, { ...named, categoryIds }).expect(400);
+        const bad = await call('post', path, { ...named, categoryIds }).expect(
+          400,
+        );
+        expect(messageOf(bad)).toContain(message);
       }
+      // 없는 분류는 리스트를 만들기 전에 본다 — 이름이 겹쳐도 409 가 아니라 400 이다
+      const taken = await call('post', `${STANDARD}/copies`, {
+        name: '가을 카테고리',
+        productListId: winter,
+        categoryIds: [food],
+      }).expect(400);
+      expect(messageOf(taken)).toContain(notInSource);
+      // 표준 복사도 리스트 등록과 같은 409 — 이미 있는 이름 · 카테고리 리스트가 있는 상품 리스트
+      await call('post', `${STANDARD}/copies`, {
+        name: '가을 카테고리',
+        productListId: winter,
+      }).expect(409);
+      await call('post', `${STANDARD}/copies`, {
+        name: '새 이름',
+        productListId: fall,
+      }).expect(409);
       // 400 이면 리스트도 만들지 않는다 — 겨울 상품 리스트는 여전히 후보다
       const { productLists } = (
         await call('get', '/categories/lists/choices').expect(200)

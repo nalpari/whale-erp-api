@@ -56,7 +56,8 @@ import { ListInUseConflictResponseDto } from '../products/dto/list-in-use.respon
     '직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄',
 })
 @ApiBadRequestResponse({
-  description: '입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)',
+  description:
+    '입력 형식 · 복사할 리스트에 없는 분류 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)',
 })
 @ApiNotFoundResponse({
   description:
@@ -127,7 +128,7 @@ export class CategoryListsController {
 
   /**
    * 표준 카테고리 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 카테고리 리스트(사용 상태)로. `categoryIds` 를 보내면
-   * 체크한 분류만 옮긴다. 새 상품 리스트에 담지 않은 상품의 배정은 빠진다.
+   * 체크한 분류만 복사한다. 새 상품 리스트에 포함하지 않은 상품의 배정은 제외된다.
    */
   // `:id/copies` 보다 먼저 선언해야 한다 — 뒤에 두면 standard 를 ID 로 읽는다
   @Post('standard/copies')
@@ -145,8 +146,8 @@ export class CategoryListsController {
   }
 
   /**
-   * 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트로. `categoryIds` 를 보내면 체크한 분류만 옮긴다. 새 상품
-   * 리스트에 담지 않은 상품의 배정은 빠진다.
+   * 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트(원본 리스트의 사용 여부 그대로)로. `categoryIds` 를 보내면
+   * 체크한 분류만 복사한다. 새 상품 리스트에 포함하지 않은 상품의 배정은 제외된다.
    */
   @Post(':id/copies')
   @MenuPermission('create')

@@ -461,38 +461,25 @@ async function copyInto(
     callerId: number;
   },
 ): Promise<CreateCategoryListResponseDto> {
+  // 체크한 분류를 리스트를 만들기 전에 본다 — 원본에 없는 ID 면 이름 · 상품 리스트 409 보다 먼저 400 이다
+  const rows = pickCopiedCategories(
+    await sourceCategories(tx, sourceId),
+    dto.categoryIds,
+  );
   const created = await insertList(tx, bpCodeId, dto, isActive, callerId);
   await copyCategories(tx, {
     bpCodeId,
-    sourceId,
+    rows,
     categoryListId: created.categoryListId,
     productListId: dto.productListId,
-    categoryIds: dto.categoryIds,
     callerId,
   });
   return created;
 }
 
-/** 분류를 새 리스트로 옮겨 적고, 새 상품 리스트에 담긴 상품의 배정만 따라오게 한다. */
-async function copyCategories(
-  tx: Tx,
-  {
-    bpCodeId,
-    sourceId,
-    categoryListId,
-    productListId,
-    categoryIds,
-    callerId,
-  }: {
-    bpCodeId: number;
-    sourceId: number;
-    categoryListId: number;
-    productListId: number;
-    categoryIds: number[] | undefined;
-    callerId: number;
-  },
-): Promise<void> {
-  const all = await tx.category.findMany({
+/** 원본 리스트의 분류 — 1단계가 앞, 같은 단계 안에서는 순서대로 */
+function sourceCategories(tx: Tx, sourceId: number) {
+  return tx.category.findMany({
     where: { categoryListId: sourceId },
     orderBy: [{ depth: 'asc' }, ...BY_ORDER],
     select: {
@@ -504,8 +491,25 @@ async function copyCategories(
       displayOrder: true,
     },
   });
-  // 체크한 분류만 — 원본에 없는 ID 면 400 이고 트랜잭션째 되돌려 리스트도 남지 않는다
-  const rows = pickCopiedCategories(all, categoryIds);
+}
+
+/** 분류를 새 리스트로 옮겨 적고, 새 상품 리스트에 담긴 상품의 배정만 따라오게 한다. */
+async function copyCategories(
+  tx: Tx,
+  {
+    bpCodeId,
+    rows,
+    categoryListId,
+    productListId,
+    callerId,
+  }: {
+    bpCodeId: number;
+    rows: Awaited<ReturnType<typeof sourceCategories>>;
+    categoryListId: number;
+    productListId: number;
+    callerId: number;
+  },
+): Promise<void> {
   if (!rows.length) return;
   const codes = await nextBaseInfoCodes(tx, bpCodeId, 'CL', rows.length);
   const sources = rows.map((row, i) => ({ ...row, categoryCode: codes[i] }));
