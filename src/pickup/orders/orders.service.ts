@@ -34,7 +34,7 @@ import {
   nextUpdatedAt,
 } from './order-rules';
 
-/** 점포 설정이 없을 때의 도착 최소 시간 — 매장 프로그램 기본값 「지금」. 설정이 없으면 주문을 받지 않는 점포다. */
+/** 점포 설정 행이 없을 때의 도착 최소 시간 — 0(「지금」)으로 본다. 설정이 없으면 어차피 주문을 받지 않는 점포다. */
 const DEFAULT_MIN_PICKUP_MINUTES = 0;
 /** 이니시스 결제창의 최소 결제 금액(원). */
 const MIN_PAYMENT_AMOUNT = 1000;
