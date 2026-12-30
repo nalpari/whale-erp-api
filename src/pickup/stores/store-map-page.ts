@@ -19,8 +19,11 @@ const MAP_OPTIONS = {
   disableDoubleClickZoom: true,
 };
 
-/** 지도 타일 한 장의 크기(px). 이보다 작은 그림(마커)은 타일로 세지 않는다. */
+/** 지도 타일 한 장의 크기(px). 이보다 작은 그림(마커 · 로고)은 타일로 세지 않는다. */
 const TILE_PX = 256;
+
+/** 첫 타일을 받고 이만큼(ms) 지나면 나머지 타일이 매달려 있어도 다 그린 것으로 본다. 앱의 시간 초과(10초)보다 짧게. */
+const SETTLE_MS = 3000;
 
 /** 카카오 SDK · 그것이 더 부르는 스크립트 · 지도 타일. 도메인 등록 뒤 막힌 것이 있으면 여기에만 더한다. */
 const KAKAO_SCRIPTS = 'https://dapi.kakao.com https://*.daumcdn.net';
@@ -38,7 +41,8 @@ export function jsonForScript(value: unknown): string {
  * 앱의 지도 창(웹뷰)이 여는 페이지. 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나
  * 오류가 나면 `'error'` — 둘 중 먼저 생긴 것 하나만 알린다. 그 밖(응답 없음)은 앱의 시간 초과가 실패로 본다.
  * 「다 그림」은 타일을 모두 받은 때(tilesloaded)다. 타일 일부가 실패하면 tilesloaded 가 오지 않으므로(SDK 는 load 만 센다)
- * 지도 · 마커를 그렸고 타일을 한 장이라도 받았으면 다 그린 것으로 본다. 한 장도 못 받으면 알리지 않아 앱이 실패로 본다.
+ * 지도 · 마커를 그렸고 타일을 한 장이라도 받았으면, 실패한 타일이 있을 때 곧바로, 응답 없이 매달린 타일이 있으면
+ * 첫 타일 뒤 SETTLE_MS 가 지나서 다 그린 것으로 본다. 한 장도 못 받으면 알리지 않아 앱이 실패로 본다.
  * 고객 위치는 쓰지 않는다(PL MBR-46) — geolocation 을 부르지 않는다.
  */
 export function storeMapPage(
@@ -56,12 +60,13 @@ export function storeMapPage(
 </head><body><div id="map"></div>
 <script type="application/json" id="store">${jsonForScript({ ...point, options: MAP_OPTIONS })}</script>
 <script nonce="${nonce}">
-var told=false,drawn=false,tileOk=false,tileBad=false;
+var told=false,drawn=false,tileOk=false,tileBad=false,wait=null;
 function tell(m){if(told)return;told=true;if(window.MapSheet)window.MapSheet.postMessage(m)}
-function settle(){if(drawn&&tileOk&&tileBad)tell('ready')}
+function settle(){if(!drawn||!tileOk)return;if(tileBad)tell('ready');else if(!wait)wait=setTimeout(function(){tell('ready')},${SETTLE_MS})}
 // 스크립트를 불러오지 못한 것(capture)과 그리다 난 오류를 받는다. 그림 하나의 실패는 지도 실패가 아니다
 window.addEventListener('error',function(e){var g=e.target&&e.target.tagName;if(g==='IMG'){tileBad=true;settle();return}if(g&&g!=='SCRIPT')return;tell('error')},true);
-window.addEventListener('load',function(e){var i=e.target;if(i&&i.tagName==='IMG'&&i.naturalWidth>=${TILE_PX}){tileOk=true;settle()}},true);
+// 그림의 load 는 window 까지 오지 않아 document 에서 받는다
+document.addEventListener('load',function(e){var i=e.target;if(i&&i.tagName==='IMG'&&i.naturalWidth>=${TILE_PX}){tileOk=true;settle()}},true);
 function draw(){
   var s=JSON.parse(document.getElementById('store').textContent);
   var at=new kakao.maps.LatLng(s.latitude,s.longitude);

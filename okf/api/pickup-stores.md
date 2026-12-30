@@ -4,7 +4,7 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API · 점포 지도 페이지(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 고객 토큰). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-30T06:11:44Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T06:18:58Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
@@ -21,7 +21,7 @@ sources:
   - id: store-map-page
     resource: ../../src/pickup/stores/store-map-page.ts
     title: storeMapPage — 카카오 지도 HTML · CSP
-    last_modified: 2026-12-30T06:11:44Z
+    last_modified: 2026-12-30T06:18:58Z
   - id: store-open
     resource: ../../src/pickup/stores/store-open.ts
     title: isOpenForBusiness — 화면의 영업중
@@ -127,7 +127,7 @@ sources:
 - 값은 `<script type="application/json">` 한 덩어리로 넣고 `<` · `>` · `&` · U+2028 · U+2029 를 `\uXXXX` 로 바꾼다(`jsonForScript`). 점포명은 `textContent` 로만 넣는다.[^store-map-page]
 - CSP 는 `default-src 'none'`, 인라인 스크립트는 요청마다 만든 nonce 만, 카카오 스크립트 · 타일 주소만 연다. 카카오가 실제로 부르는 주소는 도메인 등록 뒤 개발 서버에서 확인하고 막힌 것만 `KAKAO_SCRIPTS` · `KAKAO_IMAGES` 에 더한다. nonce 가 요청마다 달라 `no-store` 다. 오류(404 · 503)도 `no-store` 라 좌표 · 키를 넣은 뒤 다시 열면 바로 보인다.
 - **Referrer-Policy 를 `no-referrer` 로 하지 않는다.** 카카오가 Referer 로 「JavaScript SDK 도메인」을 확인한다 — 앞단(nginx)에서 덮어도 지도가 나오지 않는다.
-- 지도 끌기 · 확대 · 두 번 탭 확대(`disableDoubleClickZoom`)는 `MAP_OPTIONS` 에서 막는다(창은 끌어내려 닫는다, 2026-12-30 우선 이렇게). 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나 오류가 나면 `'error'` — 먼저 생긴 것 하나만 알린다. 응답이 없으면 앱의 10초 시간 초과가 실패로 본다. 「다 그림」은 tilesloaded 이고, 타일 일부가 실패하면 SDK 가 tilesloaded 를 보내지 않으므로 지도 · 마커를 그렸고 타일(256px 이상 그림)을 한 장이라도 받았으면 다 그린 것으로 본다. 한 장도 못 받으면 알리지 않는다. 고객 위치는 쓰지 않는다(MBR-46).
+- 지도 끌기 · 확대 · 두 번 탭 확대(`disableDoubleClickZoom`)는 `MAP_OPTIONS` 에서 막는다(창은 끌어내려 닫는다, 2026-12-30 우선 이렇게). 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나 오류가 나면 `'error'` — 먼저 생긴 것 하나만 알린다. 응답이 없으면 앱의 10초 시간 초과가 실패로 본다. 「다 그림」은 tilesloaded 이고, 타일 일부가 실패하면 SDK 가 tilesloaded 를 보내지 않으므로 지도 · 마커를 그렸고 타일(256px 이상 그림)을 한 장이라도 받았으면, 실패한 타일이 있을 때는 곧바로, 응답 없이 매달린 타일이 있을 때는 첫 타일 3초 뒤(`SETTLE_MS`) 다 그린 것으로 본다. 그림의 load 는 window 까지 오지 않아 document 에서 받는다. 한 장도 못 받으면 알리지 않는다. 고객 위치는 쓰지 않는다(MBR-46).
 
 # 운영 스위치
 

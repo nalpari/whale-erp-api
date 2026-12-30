@@ -93,11 +93,15 @@ describe('StoreMapController', () => {
     const code = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1];
     const told: string[] = [];
     const drawn: unknown[] = [];
+    // 실제 브라우저처럼 그림의 load 는 window 까지 오지 않는다(error 는 온다)
     const on: Record<string, (e: object) => void> = {};
+    const onDoc: Record<string, (e: object) => void> = {};
     let sdk: { src: string; onload(): void; onerror(): void } | undefined;
     let tiles: (() => void) | undefined;
+    const timers: { f: () => void; ms: number }[] = [];
     const ctx: Record<string, unknown> = {
       JSON,
+      setTimeout: (f: () => void, ms: number) => timers.push({ f, ms }),
       window: {
         MapSheet: { postMessage: (m: string) => told.push(m) },
         addEventListener: (ev: string, f: (e: object) => void) => {
@@ -105,6 +109,9 @@ describe('StoreMapController', () => {
         },
       },
       document: {
+        addEventListener: (ev: string, f: (e: object) => void) => {
+          onDoc[ev] = f;
+        },
         getElementById: (id: string) =>
           id === 'store' ? { textContent: json } : { id },
         createElement: () => ({
@@ -145,10 +152,11 @@ describe('StoreMapController', () => {
     return {
       told,
       drawn,
+      timers,
       sdk: () => sdk!,
       tiles: () => tiles!(),
-      tileLoad: () => on.load(img(256)),
-      markerLoad: () => on.load(img(29)),
+      tileLoad: () => onDoc.load(img(256)),
+      markerLoad: () => onDoc.load(img(29)),
       imgError: () => on.error(img(0)),
     };
   }
@@ -194,6 +202,20 @@ describe('StoreMapController', () => {
     expect(p.told).toEqual(['ready']);
   });
 
+  it('타일 하나가 응답 없이 매달려도 첫 타일 3초 뒤 ready 다', async () => {
+    const p = await runPage();
+    p.sdk().onload();
+    p.markerLoad();
+    expect(p.timers).toEqual([]);
+    p.tileLoad();
+    p.tileLoad();
+    // 첫 타일에서 한 번만 잰다
+    expect(p.timers.map((x) => x.ms)).toEqual([3000]);
+    expect(p.told).toEqual([]);
+    p.timers[0].f();
+    expect(p.told).toEqual(['ready']);
+  });
+
   it('타일을 한 장도 받지 못하면 알리지 않는다 — 앱의 시간 초과가 실패로 본다', async () => {
     const p = await runPage();
     p.sdk().onload();
@@ -201,6 +223,7 @@ describe('StoreMapController', () => {
     p.imgError();
     p.imgError();
     expect(p.told).toEqual([]);
+    expect(p.timers).toEqual([]);
   });
 
   it('지도를 그리다 오류가 나면 error 하나만 알린다', async () => {
@@ -222,6 +245,7 @@ describe('StoreMapController', () => {
         },
       },
       document: {
+        addEventListener: () => {},
         getElementById: () => ({ textContent: json }),
         createElement: () => ({}),
         head: { appendChild: (s: typeof sdk) => (sdk = s) },
