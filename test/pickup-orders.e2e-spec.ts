@@ -431,20 +431,19 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       ]);
     });
 
-    it('「지금」(0분)은 점포의 도착 최소 시간과 상관없이 받는다', async () => {
+    it('점포의 도착 최소 시간보다 짧은 픽업시간은 받지 않는다', async () => {
       await prisma.pickupStoreSetting.update({
         where: { storeId },
-        data: { minPickupMinutes: 30 },
+        data: { minPickupMinutes: 15 },
       });
-      const { orderId } = await service.create(
-        me,
-        request({ pickupMinutes: 0 }),
-      );
-      expect(
-        await prisma.pickupOrder.findUniqueOrThrow({
-          where: { pickupOrderId: orderId },
-        }),
-      ).toMatchObject({ status: 'PAYMENT_PENDING', pickupMinutes: 0 });
+      const { status, body } = await failure(service.create(me, request()));
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        check: { issues: ['PICKUP_MINUTES_UNAVAILABLE'], minPickupMinutes: 15 },
+      });
+      await expect(
+        service.create(me, request({ pickupMinutes: 15 })),
+      ).resolves.toMatchObject({ paymentAmount: 13000 });
     });
 
     it('걸린 것을 모두 한 번에 알리고 주문을 만들지 않는다', async () => {
@@ -967,10 +966,10 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('그대로면 통과하고 가격 · 픽업시간 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
-      // 여섯 칸 전에 만든 결제 대기 주문(예: 60분)도 결제할 수 있어야 한다
-      await prisma.pickupOrder.update({
-        where: { pickupOrderId: orderId },
-        data: { pickupMinutes: 60 },
+      // 10분 주문 뒤 점포가 도착 최소 시간을 30분으로 올려도 결제할 수 있어야 한다
+      await prisma.pickupStoreSetting.update({
+        where: { storeId },
+        data: { minPickupMinutes: 30 },
       });
       await prisma.productOption.update({
         where: { productOptionId: shot },
@@ -979,6 +978,14 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       await prisma.product.update({
         where: { productId: coffee },
         data: { standardPriceAmount: 9000 },
+      });
+      await expect(service.assertPayable(me, orderId)).resolves.toBeUndefined();
+    });
+
+    it('여섯 칸 전에 만든 결제 대기 주문(예: 60분)도 통과한다', async () => {
+      await prisma.pickupOrder.update({
+        where: { pickupOrderId: orderId },
+        data: { pickupMinutes: 60 },
       });
       await expect(service.assertPayable(me, orderId)).resolves.toBeUndefined();
     });
