@@ -34,6 +34,8 @@ import {
   nextUpdatedAt,
 } from './order-rules';
 
+/** 점포 설정이 없을 때의 도착 최소 시간 — 매장 프로그램 기본값 「지금」. 설정이 없으면 주문을 받지 않는 점포다. */
+const DEFAULT_MIN_PICKUP_MINUTES = 0;
 /** 이니시스 결제창의 최소 결제 금액(원). */
 const MIN_PAYMENT_AMOUNT = 1000;
 /** 이니시스 결제 금액(`P_AMT`)은 9자리까지다. */
@@ -401,10 +403,13 @@ export class OrdersService {
         ? amountsOf(lines).paymentAmount
         : null;
 
+    const minPickupMinutes =
+      setting?.minPickupMinutes ?? DEFAULT_MIN_PICKUP_MINUTES;
+
     const issues: OrderCheckDto['issues'] = [];
     if (!store || !isTakingOrders(setting, now))
       issues.push('STORE_NOT_ACCEPTING');
-    if (!isPickupMinutesAllowed(request.pickupMinutes))
+    if (!isPickupMinutesAllowed(request.pickupMinutes, minPickupMinutes))
       issues.push('PICKUP_MINUTES_UNAVAILABLE');
     if (request.lines.length > MAX_CART_LINES) issues.push('CART_FULL');
     if (paymentAmount === 0) issues.push('ZERO_AMOUNT');
@@ -420,6 +425,7 @@ export class OrdersService {
         isOrderable:
           issues.length === 0 && checked.every((c) => c.issues.length === 0),
         issues,
+        minPickupMinutes,
         paymentAmount,
         lines: checked.map(({ issues: lineIssues, priced }, i) => ({
           productId: request.lines[i].productId,

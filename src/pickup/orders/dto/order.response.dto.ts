@@ -23,6 +23,8 @@ export class OrderCheckLineDto {
 export class OrderCheckDto {
   isOrderable: boolean;
   issues: OrderIssue[];
+  /** 점포의 지금 도착 최소 시간(분) — 앱은 여섯 칸 중 이 값 이상만 보인다 */
+  minPickupMinutes: number;
   /** 지금 가격으로 셈한 결제 금액(원). 셈할 수 없는 줄이 있으면 null */
   paymentAmount: number | null;
   /** 보낸 순서 그대로. 앱에 보이지 않는 점포면 비어 있다 */

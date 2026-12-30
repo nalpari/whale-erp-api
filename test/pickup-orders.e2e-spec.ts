@@ -431,20 +431,19 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       ]);
     });
 
-    it('「지금」(0분)은 점포의 도착 최소 시간과 상관없이 받는다', async () => {
+    it('점포의 도착 최소 시간보다 짧은 픽업시간은 받지 않는다', async () => {
       await prisma.pickupStoreSetting.update({
         where: { storeId },
-        data: { minPickupMinutes: 30 },
+        data: { minPickupMinutes: 15 },
       });
-      const { orderId } = await service.create(
-        me,
-        request({ pickupMinutes: 0 }),
-      );
-      expect(
-        await prisma.pickupOrder.findUniqueOrThrow({
-          where: { pickupOrderId: orderId },
-        }),
-      ).toMatchObject({ status: 'PAYMENT_PENDING', pickupMinutes: 0 });
+      const { status, body } = await failure(service.create(me, request()));
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        check: { issues: ['PICKUP_MINUTES_UNAVAILABLE'], minPickupMinutes: 15 },
+      });
+      await expect(
+        service.create(me, request({ pickupMinutes: 15 })),
+      ).resolves.toMatchObject({ paymentAmount: 13000 });
     });
 
     it('걸린 것을 모두 한 번에 알리고 주문을 만들지 않는다', async () => {

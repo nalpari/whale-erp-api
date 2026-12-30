@@ -147,9 +147,12 @@ export function amountsOf(
   };
 }
 
-/** 예상 픽업시간 — 앱의 여섯 칸 중 하나다. 점포의 도착 최소 시간은 보지 않는다 (ORD-17). */
-export function isPickupMinutesAllowed(minutes: number): boolean {
-  return PICKUP_MINUTES.includes(minutes);
+/** 예상 픽업시간 — 앱의 여섯 칸 중 하나이고 점포의 도착 최소 시간 이상이다 (ORD-17). */
+export function isPickupMinutesAllowed(
+  minutes: number,
+  minPickupMinutes: number,
+): boolean {
+  return PICKUP_MINUTES.includes(minutes) && minutes >= minPickupMinutes;
 }
 
 /** 점포가 지금 새 주문을 받는지 — 주문받기 ON 이고 연결 신호가 30초 안이다 (ORD-07). */
