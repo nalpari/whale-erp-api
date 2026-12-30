@@ -1,10 +1,10 @@
 ---
 type: Service
 title: Pickup store screens
-description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 고객 토큰). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
+description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API · 점포 지도 페이지(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 고객 토큰). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T06:18:58Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
@@ -14,6 +14,14 @@ sources:
     resource: ../../src/pickup/stores/stores.service.ts
     title: StoresService — 영업중 · 찜 수 · 주문수 · 이미지 주소 · 검색
     last_modified: 2026-12-29T02:30:00Z
+  - id: store-map
+    resource: ../../src/pickup/stores/store-map.controller.ts
+    title: StoreMapController — 점포 지도 페이지(HTML)
+    last_modified: 2026-12-30T05:58:51Z
+  - id: store-map-page
+    resource: ../../src/pickup/stores/store-map-page.ts
+    title: storeMapPage — 카카오 지도 HTML · CSP
+    last_modified: 2026-12-30T06:18:58Z
   - id: store-open
     resource: ../../src/pickup/stores/store-open.ts
     title: isOpenForBusiness — 화면의 영업중
@@ -74,6 +82,7 @@ sources:
 | 9 | `PUT /pickup/me/favorites/:storeId` | 찜 넣기 204. 이미 있으면(숨긴 찜이어도) 204, 보이지 않는 점포 404, 보이는 찜이 100개면 409 |
 | 10 | `DELETE /pickup/me/favorites/:storeId` | 찜 빼기 204. 없어도 · 숨긴 점포여도 204 |
 | 11 | `POST /pickup/addresses/search` `{ keyword, page }` · `POST /pickup/addresses/coordinates` `{ roadAddress, jibunAddress }` | 도로명주소 검색(한 쪽 10건) · 선택한 주소의 위도 · 경도. 조회라 200. 아래 「주소 검색」 |
+| 12 | `GET /pickup/stores/:storeId/map` | `text/html` — 앱의 점포 지도 창(웹뷰)이 여는 카카오 지도 페이지. 아래 「점포 지도 페이지」 |
 
 `cards` · `search` 는 `:storeId` 보다 먼저 선언한다 — 뒤에 두면 점포 번호로 잡혀 404 다. 8 ~ 10 은 `@Public()` 이 아니라 고객 토큰(`@UserTypes('customer')`)만 받는다.
 
@@ -109,6 +118,16 @@ sources:
 - **점포 전화번호는 DB 에 숫자만 있다.** 관리자 웹처럼 하이픈을 넣어 보이는 것은 앱이 한다(SIF-04).
 - **픽업오더 구독은 `isSubscribed` 하나가 본다.** 구독 표가 없어 지금은 모두 참이다. 표가 생기면 이 함수만 바꾼다 — 주문의 `findStore` 도 같이 따른다.
 - **찜 수는 `pickup_store_favorites` 를 바로 센다.** `customer_id` 는 `customers` 에 외래키(CASCADE)가 SQL 에만 있다. 외래키를 걸 때 임시 고객 번호로 만든 찜은 모두 지웠다.[^favorites-customer-fk]
+
+# 점포 지도 페이지
+
+앱의 점포 지도 창(PL-STRINF SIF-03)이 웹뷰로 연다. Swagger 에서는 뺀다(`@ApiExcludeController`).[^store-map]
+
+- 점포 번호만 받는다. 이름 · 좌표는 `findVisibleStores` 로 앱에 보이는 점포에서 읽는다 — 주소로 받은 글을 우리 도메인 페이지에 띄우면 그 도메인으로 아무 글이나 보일 수 있다. 보이지 않는 점포 · 좌표 없음은 404, `KAKAO_MAP_JS_KEY` 가 없으면 503. 앱은 HTTP 오류를 모두 불러오기 실패로 본다.
+- 값은 `<script type="application/json">` 한 덩어리로 넣고 `<` · `>` · `&` · U+2028 · U+2029 를 `\uXXXX` 로 바꾼다(`jsonForScript`). 점포명은 `textContent` 로만 넣는다.[^store-map-page]
+- CSP 는 `default-src 'none'`, 인라인 스크립트는 요청마다 만든 nonce 만, 카카오 스크립트 · 타일 주소만 연다. 카카오가 실제로 부르는 주소는 도메인 등록 뒤 개발 서버에서 확인하고 막힌 것만 `KAKAO_SCRIPTS` · `KAKAO_IMAGES` 에 더한다. nonce 가 요청마다 달라 `no-store` 다. 오류(404 · 503)도 `no-store` 라 좌표 · 키를 넣은 뒤 다시 열면 바로 보인다.
+- **Referrer-Policy 를 `no-referrer` 로 하지 않는다.** 카카오가 Referer 로 「JavaScript SDK 도메인」을 확인한다 — 앞단(nginx)에서 덮어도 지도가 나오지 않는다.
+- 지도 끌기 · 확대 · 두 번 탭 확대(`disableDoubleClickZoom`)는 `MAP_OPTIONS` 에서 막는다(창은 끌어내려 닫는다, 2026-12-30 우선 이렇게). 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나 오류가 나면 `'error'` — 먼저 생긴 것 하나만 알린다. 응답이 없으면 앱의 10초 시간 초과가 실패로 본다. 「다 그림」은 tilesloaded 이고, 타일 일부가 실패하면 SDK 가 tilesloaded 를 보내지 않으므로 지도 · 마커를 그렸고 타일(256px 이상 그림)을 한 장이라도 받았으면, 실패한 타일이 있을 때는 곧바로, 응답 없이 매달린 타일이 있을 때는 첫 타일 3초 뒤(`SETTLE_MS`) 다 그린 것으로 본다. 그림의 load 는 window 까지 오지 않아 document 에서 받는다. 한 장도 못 받으면 알리지 않는다. 고객 위치는 쓰지 않는다(MBR-46).
 
 # 운영 스위치
 
@@ -151,3 +170,6 @@ sources:
 [^favorites-customer-fk]: 점포 찜 회원 외래키
 [^address-search]: AddressSearchService
 [^addresses-controller]: AddressesController — /pickup/addresses 와 요청 제한
+
+[^store-map]: StoreMapController
+[^store-map-page]: storeMapPage

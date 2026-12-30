@@ -48,6 +48,7 @@ import {
   PickupApiSwitchMiddleware,
   pickupApiSwitchWarning,
 } from './pickup-api-switch';
+import { StoreMapController } from './stores/store-map.controller';
 import { PickupStoresController } from './stores/stores.controller';
 import { StoreOrderEventsController } from './store-orders/store-order-events.controller';
 import { StoreOrderEventsService } from './store-orders/store-order-events.service';
@@ -68,6 +69,7 @@ import { StoresService } from './stores/stores.service';
   ],
   controllers: [
     PickupStoresController,
+    StoreMapController,
     PosMenusController,
     FavoritesController,
     AddressesController,
