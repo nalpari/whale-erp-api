@@ -2,7 +2,7 @@
 
 ## 2026-12-30
 
-* **Update**: [Pickup store screens](/api/pickup-stores.md) — 점포 지도 페이지 `GET /pickup/stores/:storeId/map` 를 더했다. 점포 번호만 받아 서버가 이름 · 좌표를 읽고, nonce CSP · JSON 이스케이프, 키는 `KAKAO_MAP_JS_KEY`(비면 503). Swagger 제외, 마이그레이션 없음. 오류(404 · 503)에도 `no-store` 를 붙였다.
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 점포 지도 페이지 `GET /pickup/stores/:storeId/map` 를 더했다. 점포 번호만 받아 서버가 이름 · 좌표를 읽고, nonce CSP · JSON 이스케이프, 키는 `KAKAO_MAP_JS_KEY`(비면 503). Swagger 제외, 마이그레이션 없음. 오류(404 · 503)에도 `no-store` 를 붙였다. 타일 일부가 실패해도 한 장이라도 받았으면 다 그린 것으로 보고, 두 번 탭 확대를 막았다.
 * **Update**: [Categories](/api/categories.md) — 표준 카테고리 복사 `POST /categories/lists/standard/copies`(등록 권한, 새 카테고리 리스트는 사용 상태) 와, 두 복사 모두에 선택 칸 `categoryIds`(체크한 분류만 복사 · 2단계를 넣으면 상위 1단계도 · 원본에 없는 분류 · 빈 배열 · null 은 400) — 2026-12-30 사용자 요청. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Pickup order creation](/api/pickup-orders.md) — 픽업시간 정정(재영 2026-12-30): 점포의 도착 최소 시간을 다시 본다 — 여섯 칸 중 최소 시간 이상만 받고, 결제 전 확인 응답에 `minPickupMinutes` 를 되살렸다. 점포 설정이 없으면 0(「지금」). 점포 설정 DB 제약(5~30분)이 바뀌기 전에는 「지금」 주문이 늘 걸린다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Pickup order creation](/api/pickup-orders.md) · [Pickup payments](/api/pickup-payments.md) — 예상 픽업시간은 앱의 여섯 칸(0 「지금」 · 5 · 10 · 15 · 20 · 30분)만 받는다(2026-12-30 재영 결정, 디자인 Fin_Ver2.0). 점포의 도착 최소 시간은 보지 않고 결제 전 확인 응답의 `minPickupMinutes` 를 뺐다. 「지금」 · 5분 주문은 대사까지 가면 늘 취소된다. openapi 갱신, 마이그레이션 없음.

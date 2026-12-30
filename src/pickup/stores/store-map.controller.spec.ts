@@ -83,8 +83,8 @@ describe('StoreMapController', () => {
     expect(html).not.toContain('innerHTML');
   });
 
-  it('페이지 스크립트는 서버 값으로 핀 · 이름을 그리고 앱에 ready · error 를 알린다', async () => {
-    stores[0].name = '</script>"무교점"';
+  /** 페이지 스크립트를 가짜 카카오 SDK 로 돌린다. 그림 load · error 는 window capture 로 넘긴다. */
+  async function runPage() {
     const html = await controller.map('7', res);
     const json =
       /<script type="application\/json" id="store">([\s\S]*?)<\/script>/.exec(
@@ -93,15 +93,15 @@ describe('StoreMapController', () => {
     const code = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1];
     const told: string[] = [];
     const drawn: unknown[] = [];
+    const on: Record<string, (e: object) => void> = {};
     let sdk: { src: string; onload(): void; onerror(): void } | undefined;
     let tiles: (() => void) | undefined;
-    let onError: ((e: object) => void) | undefined;
     const ctx: Record<string, unknown> = {
       JSON,
       window: {
         MapSheet: { postMessage: (m: string) => told.push(m) },
         addEventListener: (ev: string, f: (e: object) => void) => {
-          if (ev === 'error') onError = f;
+          on[ev] = f;
         },
       },
       document: {
@@ -116,9 +116,6 @@ describe('StoreMapController', () => {
       },
     };
     runInNewContext(code, ctx);
-    expect(sdk!.src).toBe(
-      'https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=js-key',
-    );
     ctx.kakao = {
       maps: {
         load: (cb: () => void) => cb(),
@@ -142,24 +139,68 @@ describe('StoreMapController', () => {
         },
       },
     };
-    sdk!.onload();
-    expect(drawn).toEqual([
+    const img = (naturalWidth: number) => ({
+      target: { tagName: 'IMG', naturalWidth },
+    });
+    return {
+      told,
+      drawn,
+      sdk: () => sdk!,
+      tiles: () => tiles!(),
+      tileLoad: () => on.load(img(256)),
+      markerLoad: () => on.load(img(29)),
+      imgError: () => on.error(img(0)),
+    };
+  }
+
+  it('페이지 스크립트는 서버 값으로 핀 · 이름을 그리고 앱에 ready 하나만 알린다', async () => {
+    stores[0].name = '</script>"무교점"';
+    const p = await runPage();
+    expect(p.sdk().src).toBe(
+      'https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=js-key',
+    );
+    p.sdk().onload();
+    expect(p.drawn).toEqual([
       ['at', 37.5679, 126.9796],
-      ['map', expect.objectContaining({ level: 3, draggable: false })],
+      [
+        'map',
+        expect.objectContaining({
+          level: 3,
+          draggable: false,
+          disableDoubleClickZoom: true,
+        }),
+      ],
       ['zoomable', false],
       ['marker'],
       ['name', '</script>"무교점"'],
       ['overlay'],
     ]);
-    expect(told).toEqual([]);
-    // 타일 · 마커 그림 하나를 못 불러와도 실패가 아니다
-    onError!({ target: { tagName: 'IMG' } });
-    expect(told).toEqual([]);
-    tiles!();
-    tiles!();
-    sdk!.onerror();
+    expect(p.told).toEqual([]);
+    p.tiles();
+    p.tiles();
+    p.sdk().onerror();
     // 먼저 생긴 것 하나만 알린다
-    expect(told).toEqual(['ready']);
+    expect(p.told).toEqual(['ready']);
+  });
+
+  it('타일 일부가 실패해도 한 장이라도 받았으면 ready 다 — tilesloaded 는 오지 않는다', async () => {
+    const p = await runPage();
+    p.sdk().onload();
+    p.markerLoad();
+    p.imgError();
+    expect(p.told).toEqual([]);
+    p.tileLoad();
+    p.tileLoad();
+    expect(p.told).toEqual(['ready']);
+  });
+
+  it('타일을 한 장도 받지 못하면 알리지 않는다 — 앱의 시간 초과가 실패로 본다', async () => {
+    const p = await runPage();
+    p.sdk().onload();
+    p.markerLoad();
+    p.imgError();
+    p.imgError();
+    expect(p.told).toEqual([]);
   });
 
   it('지도를 그리다 오류가 나면 error 하나만 알린다', async () => {
