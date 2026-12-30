@@ -7,7 +7,7 @@ import type {
 /** 매장 프로그램의 마지막 연결 신호가 이보다 오래되면 주문 · 결제를 막는다 (ORD-07). */
 const HEARTBEAT_MS = 30_000;
 /** 앱이 보여 주는 예상 픽업시간(분) — 0 은 「지금」 (ORD-17). */
-export const PICKUP_MINUTES: readonly number[] = [0, 5, 10, 15, 20, 30];
+const PICKUP_MINUTES: readonly number[] = [0, 5, 10, 15, 20, 30];
 /** 장바구니 최대 줄 수 · 한 줄 최대 수량 — 모든 점포에 같다 (S-MDCART). */
 export const MAX_CART_LINES = 20;
 export const MAX_LINE_QUANTITY = 20;

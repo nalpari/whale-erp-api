@@ -29,7 +29,7 @@ sources:
   - id: order-request-dto
     resource: ../../src/pickup/orders/dto/order.request.dto.ts
     title: 결제 전 확인 · 주문 요청 검사
-    last_modified: 2026-12-29T04:48:00Z
+    last_modified: 2026-12-30T01:33:55Z
   - id: pickup-orders-migration
     resource: ../../prisma/migrations/20261216172800_team3_pickup_orders/migration.sql
     title: 픽업오더 주문 표
@@ -37,7 +37,7 @@ sources:
   - id: order-rules
     resource: ../../src/pickup/orders/order-rules.ts
     title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
-    last_modified: 2026-12-24T02:40:00Z
+    last_modified: 2026-12-30T01:33:55Z
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳

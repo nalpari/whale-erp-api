@@ -2,7 +2,7 @@
 
 ## 2026-12-30
 
-* **Update**: [Pickup order creation](/api/pickup-orders.md) · [Pickup payments](/api/pickup-payments.md) — 예상 픽업시간은 앱의 여섯 칸(0 「지금」 · 5 · 10 · 15 · 20 · 30분)만 받는다(2026-12-30 재영 결정, 디자인 Fin_Ver2.0). 점포의 도착 최소 시간은 보지 않고 결제 전 확인 응답의 `minPickupMinutes` 를 뺐다. 「지금」 주문은 대사까지 간 승인을 늘 취소한다. openapi 갱신, 마이그레이션 없음.
+* **Update**: [Pickup order creation](/api/pickup-orders.md) · [Pickup payments](/api/pickup-payments.md) — 예상 픽업시간은 앱의 여섯 칸(0 「지금」 · 5 · 10 · 15 · 20 · 30분)만 받는다(2026-12-30 재영 결정, 디자인 Fin_Ver2.0). 점포의 도착 최소 시간은 보지 않고 결제 전 확인 응답의 `minPickupMinutes` 를 뺐다. 「지금」 · 5분 주문은 대사까지 가면 늘 취소된다. openapi 갱신, 마이그레이션 없음.
 
 ## 2026-12-29
 

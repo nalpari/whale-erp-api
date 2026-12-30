@@ -966,7 +966,12 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       ({ orderId } = await service.create(me, request()));
     });
 
-    it('그대로면 통과하고 가격 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
+    it('그대로면 통과하고 가격 · 픽업시간 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
+      // 여섯 칸 전에 만든 결제 대기 주문(예: 60분)도 결제할 수 있어야 한다
+      await prisma.pickupOrder.update({
+        where: { pickupOrderId: orderId },
+        data: { pickupMinutes: 60 },
+      });
       await prisma.productOption.update({
         where: { productOptionId: shot },
         data: { maxQuantity: 2 },
