@@ -4,12 +4,12 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T07:23:19Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T01:24:26Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-29T06:49:01Z
+    last_modified: 2026-12-30T01:24:26Z
   - id: orders-controller
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 고객 주문 경로
@@ -29,7 +29,7 @@ sources:
   - id: order-request-dto
     resource: ../../src/pickup/orders/dto/order.request.dto.ts
     title: 결제 전 확인 · 주문 요청 검사
-    last_modified: 2026-12-29T04:48:00Z
+    last_modified: 2026-12-30T01:33:55Z
   - id: pickup-orders-migration
     resource: ../../prisma/migrations/20261216172800_team3_pickup_orders/migration.sql
     title: 픽업오더 주문 표
@@ -37,7 +37,7 @@ sources:
   - id: order-rules
     resource: ../../src/pickup/orders/order-rules.ts
     title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
-    last_modified: 2026-12-24T02:40:00Z
+    last_modified: 2026-12-30T01:33:55Z
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
@@ -72,8 +72,9 @@ sources:
   다른 회원의 주문 · 숫자가 아닌 번호는 404 `ORDER_NOT_FOUND`.[^orders-controller]
 - 요청 검사(400): 줄 1~100개(20줄을 넘으면 400 이 아니라 `CART_FULL` 로 알린다), 수량 1~20, 한 줄 옵션 50개 · 같은 옵션 두 번 금지,
   앱이 보인 줄 금액 0 이상, 요청사항은 앞뒤 공백을 떼고 1~80자(DB CHECK 처럼 코드 포인트로 센다, NUL 없음 — 비면 없는 것), 모르는 칸.
-  픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 허용 값(도착 최소 시간 이상 60분 이하 5분 단위)이 아니면
-  `PICKUP_MINUTES_UNAVAILABLE` 로 알린다.[^order-request-dto]
+  픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 앱의 여섯 칸(0 「지금」 · 5 · 10 · 15 · 20 · 30분)이 아니면
+  `PICKUP_MINUTES_UNAVAILABLE` 로 알린다. 점포의 도착 최소 시간은 보지 않고, 결제 전 확인 응답에도 없다
+  (2026-12-30 재영 결정 — 디자인 Fin_Ver2.0 기준).[^order-request-dto]
 - 결제 금액이 999,999,999원(이니시스 `P_AMT` 9자리)을 넘으면 `ABOVE_MAXIMUM_AMOUNT` 다 — DB 의 정수 칸을 넘기 전에 막는다.
 - **주문자 이름 · 휴대전화번호는 회원 정보에서 복사한다.** `create` 가 회원별 잠금 뒤에 `customers` 를 읽고, 이용중이 아니면 401 —
   탈퇴도 같은 잠금을 먼저 잡으므로, 탈퇴와 동시에 오면 주문이 먼저면 탈퇴가 그 주문을 버리고(결제 실패) 탈퇴가 먼저면 주문이 401 이다 —

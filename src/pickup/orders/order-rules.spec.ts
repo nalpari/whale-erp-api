@@ -177,14 +177,16 @@ describe('amountsOf', () => {
 
 describe('isPickupMinutesAllowed', () => {
   it.each([
-    [10, true],
-    [60, true],
-    [5, false],
-    [65, false],
+    [0, true],
+    [5, true],
+    [30, true],
+    [25, false],
+    [35, false],
+    [60, false],
     [12, false],
-    [0, false],
-  ])('도착 최소 시간이 10분일 때 %i분 → %s', (minutes, allowed) => {
-    expect(isPickupMinutesAllowed(minutes, 10)).toBe(allowed);
+    [-5, false],
+  ])('%i분 → %s', (minutes, allowed) => {
+    expect(isPickupMinutesAllowed(minutes)).toBe(allowed);
   });
 });
 
