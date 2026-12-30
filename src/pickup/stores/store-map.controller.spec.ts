@@ -183,7 +183,8 @@ describe('StoreMapController', () => {
       kakao: { maps: { load: (cb: () => void) => cb() } },
     };
     runInNewContext(code, ctx);
-    sdk!.onload();
+    // 그리다 난 오류는 window 의 error 로 간다
+    expect(() => sdk!.onload()).toThrow();
     onError!();
     sdk!.onerror();
     expect(told).toEqual(['error']);

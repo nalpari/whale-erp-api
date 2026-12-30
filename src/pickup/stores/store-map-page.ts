@@ -47,8 +47,9 @@ export function storeMapPage(
 <script nonce="${nonce}">
 var told=false;
 function tell(m){if(told)return;told=true;if(window.MapSheet)window.MapSheet.postMessage(m)}
+// 스크립트를 불러오지 못한 것(capture)과 그리다 난 오류를 모두 받는다
 window.addEventListener('error',function(){tell('error')},true);
-function draw(){try{
+function draw(){
   var s=JSON.parse(document.getElementById('store').textContent);
   var at=new kakao.maps.LatLng(s.latitude,s.longitude);
   var map=new kakao.maps.Map(document.getElementById('map'),{center:at,level:s.options.level,draggable:s.options.draggable});
@@ -57,10 +58,10 @@ function draw(){try{
   var name=document.createElement('div');name.className='name';name.textContent=s.name;
   new kakao.maps.CustomOverlay({map:map,position:at,content:name,yAnchor:1});
   kakao.maps.event.addListener(map,'tilesloaded',function(){tell('ready')});
-}catch(e){tell('error')}}
+}
 var sdk=document.createElement('script');
 sdk.src=${jsonForScript(sdk)};
-sdk.onload=function(){try{kakao.maps.load(draw)}catch(e){tell('error')}};
+sdk.onload=function(){kakao.maps.load(draw)};
 sdk.onerror=function(){tell('error')};
 document.head.appendChild(sdk);
 </script></body></html>`;
