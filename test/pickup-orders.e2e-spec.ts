@@ -966,11 +966,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
     });
 
     it('그대로면 통과하고 가격 · 픽업시간 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
-      // 여섯 칸 전에 만든 결제 대기 주문(예: 60분)도, 주문 뒤 점포가 도착 최소 시간을 올려도 결제할 수 있어야 한다
-      await prisma.pickupOrder.update({
-        where: { pickupOrderId: orderId },
-        data: { pickupMinutes: 60 },
-      });
+      // 10분 주문 뒤 점포가 도착 최소 시간을 30분으로 올려도 결제할 수 있어야 한다
       await prisma.pickupStoreSetting.update({
         where: { storeId },
         data: { minPickupMinutes: 30 },
@@ -982,6 +978,14 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       await prisma.product.update({
         where: { productId: coffee },
         data: { standardPriceAmount: 9000 },
+      });
+      await expect(service.assertPayable(me, orderId)).resolves.toBeUndefined();
+    });
+
+    it('여섯 칸 전에 만든 결제 대기 주문(예: 60분)도 통과한다', async () => {
+      await prisma.pickupOrder.update({
+        where: { pickupOrderId: orderId },
+        data: { pickupMinutes: 60 },
       });
       await expect(service.assertPayable(me, orderId)).resolves.toBeUndefined();
     });
