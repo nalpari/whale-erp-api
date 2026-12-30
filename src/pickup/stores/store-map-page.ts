@@ -47,8 +47,8 @@ export function storeMapPage(
 <script nonce="${nonce}">
 var told=false;
 function tell(m){if(told)return;told=true;if(window.MapSheet)window.MapSheet.postMessage(m)}
-// 스크립트를 불러오지 못한 것(capture)과 그리다 난 오류를 모두 받는다
-window.addEventListener('error',function(){tell('error')},true);
+// 스크립트를 불러오지 못한 것(capture)과 그리다 난 오류를 받는다. 타일 그림 하나의 실패는 보지 않는다
+window.addEventListener('error',function(e){var g=e.target&&e.target.tagName;if(g&&g!=='SCRIPT')return;tell('error')},true);
 function draw(){
   var s=JSON.parse(document.getElementById('store').textContent);
   var at=new kakao.maps.LatLng(s.latitude,s.longitude);

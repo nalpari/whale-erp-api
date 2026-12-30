@@ -95,11 +95,14 @@ describe('StoreMapController', () => {
     const drawn: unknown[] = [];
     let sdk: { src: string; onload(): void; onerror(): void } | undefined;
     let tiles: (() => void) | undefined;
+    let onError: ((e: object) => void) | undefined;
     const ctx: Record<string, unknown> = {
       JSON,
       window: {
         MapSheet: { postMessage: (m: string) => told.push(m) },
-        addEventListener: () => {},
+        addEventListener: (ev: string, f: (e: object) => void) => {
+          if (ev === 'error') onError = f;
+        },
       },
       document: {
         getElementById: (id: string) =>
@@ -149,6 +152,9 @@ describe('StoreMapController', () => {
       ['overlay'],
     ]);
     expect(told).toEqual([]);
+    // 타일 · 마커 그림 하나를 못 불러와도 실패가 아니다
+    onError!({ target: { tagName: 'IMG' } });
+    expect(told).toEqual([]);
     tiles!();
     tiles!();
     sdk!.onerror();
@@ -165,12 +171,12 @@ describe('StoreMapController', () => {
     const code = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1];
     const told: string[] = [];
     let sdk: { onload(): void; onerror(): void } | undefined;
-    let onError: (() => void) | undefined;
+    let onError: ((e: object) => void) | undefined;
     const ctx: Record<string, unknown> = {
       JSON,
       window: {
         MapSheet: { postMessage: (m: string) => told.push(m) },
-        addEventListener: (ev: string, f: () => void) => {
+        addEventListener: (ev: string, f: (e: object) => void) => {
           if (ev === 'error') onError = f;
         },
       },
@@ -185,7 +191,7 @@ describe('StoreMapController', () => {
     runInNewContext(code, ctx);
     // 그리다 난 오류는 window 의 error 로 간다
     expect(() => sdk!.onload()).toThrow();
-    onError!();
+    onError!({});
     sdk!.onerror();
     expect(told).toEqual(['error']);
   });
