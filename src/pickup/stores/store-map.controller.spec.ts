@@ -241,7 +241,10 @@ describe('StoreMapController', () => {
       expect(ok.headers['content-security-policy']).toContain('nonce-');
       expect(ok.text).toMatch(/^<!DOCTYPE html>/);
       stores = [];
-      await request(server).get('/pickup/stores/7/map').expect(404);
+      await request(server)
+        .get('/pickup/stores/7/map')
+        .expect(404)
+        .expect('Cache-Control', 'no-store');
       stores = [
         {
           storeId: 7,
@@ -252,7 +255,10 @@ describe('StoreMapController', () => {
         },
       ];
       key = undefined;
-      await request(server).get('/pickup/stores/7/map').expect(503);
+      await request(server)
+        .get('/pickup/stores/7/map')
+        .expect(503)
+        .expect('Cache-Control', 'no-store');
     } finally {
       await app.close();
     }

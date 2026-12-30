@@ -41,6 +41,8 @@ export class StoreMapController {
     @Param('storeId') raw: string,
     @Res({ passthrough: true }) res: Response,
   ): Promise<string> {
+    // 오류(404 · 503)도 캐시에 두지 않는다 — 좌표 · 키를 넣은 뒤 다시 열면 바로 보이게
+    res.set({ 'Cache-Control': 'no-store' });
     const storeId = parseRouteId(raw);
     if (storeId === null) throw new NotFoundException(STORE_NOT_FOUND);
     const [store] = await this.catalog.findVisibleStores({
@@ -62,7 +64,6 @@ export class StoreMapController {
     // Referrer-Policy 는 기본값 그대로 — 카카오가 Referer 로 등록 도메인을 확인한다
     res.set({
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
       'Content-Security-Policy': page.csp,
       'X-Content-Type-Options': 'nosniff',
     });
