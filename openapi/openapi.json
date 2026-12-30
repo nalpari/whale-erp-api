@@ -23320,18 +23320,10 @@
         ]
       }
     },
-    "/categories/lists/{id}/copies": {
+    "/categories/lists/standard/copies": {
       "post": {
-        "operationId": "CategoryListsController_copy",
+        "operationId": "CategoryListsController_copyStandard",
         "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "X-Bp-Code-Id",
             "in": "header",
@@ -23347,7 +23339,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateCategoryListDto"
+                "$ref": "#/components/schemas/CopyCategoryListDto"
               }
             }
           }
@@ -23384,7 +23376,77 @@
             "bearer": []
           }
         ],
-        "summary": "복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트로. 새 상품 리스트에 담지 않은 상품의 배정은 빠진다.",
+        "summary": "표준 카테고리 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 카테고리 리스트(사용 상태)로. `categoryIds` 를 보내면\n체크한 분류만 옮긴다. 새 상품 리스트에 담지 않은 상품의 배정은 빠진다.",
+        "tags": [
+          "CategoryLists"
+        ]
+      }
+    },
+    "/categories/lists/{id}/copies": {
+      "post": {
+        "operationId": "CategoryListsController_copy",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyCategoryListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCategoryListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "409": {
+            "description": "이미 있는 리스트명 · 이미 카테고리 리스트가 있는 상품 리스트 · 분류 코드를 다 씀"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트로. `categoryIds` 를 보내면 체크한 분류만 옮긴다. 새 상품\n리스트에 담지 않은 상품의 배정은 빠진다.",
         "tags": [
           "CategoryLists"
         ]
@@ -53938,6 +54000,33 @@
         "required": [
           "categoryListId",
           "updatedAt"
+        ]
+      },
+      "CopyCategoryListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "리스트명 1~30자 — BP 안에서 겹치면 409",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "productListId": {
+            "type": "number",
+            "description": "붙일 상품 리스트 — 카테고리 리스트가 아직 없는 것만. 등록한 뒤 바꿀 수 없다"
+          },
+          "categoryIds": {
+            "description": "복사할 분류 — 복사 창 트리에서 체크한 분류. 비우면(보내지 않으면) 전부 복사한다. 2단계를 넣으면 상위 1단계도 함께\n복사하고, 1단계만 넣으면 하위 2단계는 따라가지 않는다. 원본에 없는 분류가 섞이거나 빈 배열이면 400",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "productListId"
         ]
       },
       "UpdateCategoryListDto": {

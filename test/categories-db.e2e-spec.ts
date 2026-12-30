@@ -911,6 +911,126 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       expect(await treeOf(categoryListId)).toEqual(copy);
     });
 
+    it('표준 카테고리 복사 — 체크한 분류만, 2단계를 고르면 상위도 따라가고, 새 상품 리스트에 없는 상품은 빠진다', async () => {
+      const [p1, p2, p3] = [
+        await addProduct('a'),
+        await addProduct('b'),
+        await addProduct('c'),
+      ];
+      const drinks = await addCategory('음료');
+      const ice = await addCategory('아이스', { parentCategoryId: drinks });
+      await addCategory('핫', { parentCategoryId: drinks });
+      const food = await addCategory('푸드');
+      await assign(ice, [p2, p1]);
+      await assign(food, [p3]);
+      const before = await tree();
+
+      const fall = await addProductList('가을', [p1, p3]);
+      const res = await call('post', `${STANDARD}/copies`, {
+        name: '가을 카테고리',
+        productListId: fall,
+        categoryIds: [ice],
+      }).expect(201);
+      const { categoryListId } = res.body as CreateCategoryListResponseDto;
+      const copy = await treeOf(categoryListId);
+      expect(copy).toMatchObject({
+        name: '가을 카테고리',
+        isActive: true,
+        productList: { productListId: fall },
+        categories: [
+          {
+            name: '음료',
+            productIds: [],
+            children: [{ name: '아이스', productIds: [p1] }],
+          },
+        ],
+      });
+      expect(copy.categories).toHaveLength(1);
+      expect(copy.categories[0].children).toHaveLength(1);
+      expect(copy.categories[0].categoryCode).toMatch(/^CL\d{4}$/);
+      // 원본 표준 카테고리는 그대로다
+      expect(await tree()).toEqual(before);
+
+      // 선택을 보내지 않으면 전부 복사한다
+      const winter = await addProductList('겨울', [p3]);
+      const all = await call('post', `${STANDARD}/copies`, {
+        name: '겨울 카테고리',
+        productListId: winter,
+      }).expect(201);
+      const whole = await treeOf(
+        (all.body as CreateCategoryListResponseDto).categoryListId,
+      );
+      expect(
+        whole.categories.map((c) => [c.name, c.children.map((x) => x.name)]),
+      ).toEqual([
+        ['음료', ['아이스', '핫']],
+        ['푸드', []],
+      ]);
+      expect(nodeIn(whole, whole.categories[1].categoryId)?.productIds).toEqual(
+        [p3],
+      );
+    });
+
+    it('표준 카테고리가 아직 없는 BP 에서 표준 복사를 부르면 표준을 먼저 만들고 복사한다', async () => {
+      const productListId = await addProductList('여름');
+      await prisma.categoryList.deleteMany({
+        where: { bpCodeId, isStandard: true },
+      });
+      const res = await call('post', `${STANDARD}/copies`, {
+        name: '여름 카테고리',
+        productListId,
+      }).expect(201);
+      const copy = await treeOf(
+        (res.body as CreateCategoryListResponseDto).categoryListId,
+      );
+      expect(copy).toMatchObject({ name: '여름 카테고리', categories: [] });
+      expect(
+        await prisma.categoryList.count({
+          where: { bpCodeId, isStandard: true },
+        }),
+      ).toBe(1);
+    });
+
+    it('카테고리 리스트 복사도 체크한 분류만 — 원본에 없는 분류 · 빈 선택은 400', async () => {
+      const p = await addProduct('a');
+      const summer = await addList('여름', await addProductList('여름', [p]));
+      const on = { categoryListId: summer };
+      await addCategory('음료', on);
+      const food = await addCategory('푸드', on);
+      await assign(food, [p], 200, summer);
+      const standardCategory = await addCategory('표준 분류');
+
+      const fall = await addProductList('가을', [p]);
+      const res = await call('post', `/categories/lists/${summer}/copies`, {
+        name: '가을 카테고리',
+        productListId: fall,
+        categoryIds: [food],
+      }).expect(201);
+      const copy = await treeOf(
+        (res.body as CreateCategoryListResponseDto).categoryListId,
+      );
+      expect(copy.categories).toMatchObject([
+        { name: '푸드', productIds: [p], children: [] },
+      ]);
+      expect(copy.categories).toHaveLength(1);
+
+      const winter = await addProductList('겨울', [p]);
+      const named = { name: '겨울 카테고리', productListId: winter };
+      for (const [path, categoryIds] of [
+        [`/categories/lists/${summer}/copies`, [standardCategory]],
+        [`/categories/lists/${summer}/copies`, []],
+        [`${STANDARD}/copies`, [food]],
+        [`${STANDARD}/copies`, []],
+      ] as const) {
+        await call('post', path, { ...named, categoryIds }).expect(400);
+      }
+      // 400 이면 리스트도 만들지 않는다 — 겨울 상품 리스트는 여전히 후보다
+      const { productLists } = (
+        await call('get', '/categories/lists/choices').expect(200)
+      ).body as CategoryListChoicesResponseDto;
+      expect(productLists.map((l) => l.productListId)).toContain(winter);
+    });
+
     it('삭제하면 분류 · 배정까지 지워지고 상품 리스트는 다시 후보가 된다. 표준 카테고리는 리스트로 다룰 수 없다', async () => {
       const p = await addProduct('a');
       const summer = await addProductList('여름', [p]);

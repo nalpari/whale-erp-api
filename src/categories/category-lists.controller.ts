@@ -34,6 +34,7 @@ import {
   CategoryListsService,
 } from './category-lists.service';
 import {
+  CopyCategoryListDto,
   CreateCategoryListDto,
   UpdateCategoryListDto,
 } from './dto/category.dto';
@@ -124,7 +125,29 @@ export class CategoryListsController {
     return this.lists.create(user.id, bp, body);
   }
 
-  /** 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트로. 새 상품 리스트에 담지 않은 상품의 배정은 빠진다. */
+  /**
+   * 표준 카테고리 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 카테고리 리스트(사용 상태)로. `categoryIds` 를 보내면
+   * 체크한 분류만 옮긴다. 새 상품 리스트에 담지 않은 상품의 배정은 빠진다.
+   */
+  // `:id/copies` 보다 먼저 선언해야 한다 — 뒤에 두면 standard 를 ID 로 읽는다
+  @Post('standard/copies')
+  @MenuPermission('create')
+  @ApiConflictResponse({
+    description:
+      '이미 있는 리스트명 · 이미 카테고리 리스트가 있는 상품 리스트 · 분류 코드를 다 씀',
+  })
+  copyStandard(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Body() body: CopyCategoryListDto,
+  ): Promise<CreateCategoryListResponseDto> {
+    return this.lists.copyStandard(user.id, bp, body);
+  }
+
+  /**
+   * 복사 — 분류 구조 · 사용 여부 · 순서 · 배정을 새 리스트로. `categoryIds` 를 보내면 체크한 분류만 옮긴다. 새 상품
+   * 리스트에 담지 않은 상품의 배정은 빠진다.
+   */
   @Post(':id/copies')
   @MenuPermission('create')
   @ApiConflictResponse({
@@ -135,7 +158,7 @@ export class CategoryListsController {
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,
     @Param('id') rawId: string,
-    @Body() body: CreateCategoryListDto,
+    @Body() body: CopyCategoryListDto,
   ): Promise<CreateCategoryListResponseDto> {
     return this.lists.copy(user.id, bp, listIdOf(rawId), body);
   }

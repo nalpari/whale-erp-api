@@ -25,7 +25,9 @@ import {
   type TreeRef,
   type Tx,
 } from './category-tree';
+import { pickCopiedCategories } from './category-copy';
 import type {
+  CopyCategoryListDto,
   CreateCategoryListDto,
   UpdateCategoryListDto,
 } from './dto/category.dto';
@@ -39,6 +41,7 @@ import type {
 } from './dto/category.response.dto';
 
 export const CATEGORY_LIST_NOT_FOUND = '카테고리 리스트를 찾을 수 없습니다';
+const STANDARD_CATEGORY_NOT_FOUND = '표준 카테고리를 찾을 수 없습니다';
 
 const BY_ORDER = [
   { displayOrder: 'asc' },
@@ -164,29 +167,55 @@ export class CategoryListsService {
   /**
    * 복사 — 분류 구조 · 사용 여부 · 순서와 리스트 상태를 그대로 옮기고 코드는 새로 딴다. 새 상품 리스트에 담지 않은 상품의 배정은
    * 빠진다(PL-25, 2026-12-14 사용자 결정). 점포의 분류 사용 설정은 옮기지 않는다 — 점포가 정하는 값이다.
+   * `categoryIds` 를 보내면 체크한 분류만 옮긴다(pickCopiedCategories, 2026-12-30 사용자 요청).
    */
   copy(
     callerId: number,
     bp: TargetBpContext,
     sourceId: number,
-    dto: CreateCategoryListDto,
+    dto: CopyCategoryListDto,
   ): Promise<CreateCategoryListResponseDto> {
     return this.write(
       callerId,
       bp,
       sourceId,
       undefined,
-      async (tx, { bpCodeId, isActive }) => {
-        const created = await insertList(tx, bpCodeId, dto, isActive, callerId);
-        await copyCategories(tx, {
-          bpCodeId,
-          sourceId,
-          categoryListId: created.categoryListId,
-          productListId: dto.productListId,
-          callerId,
-        });
-        return created;
-      },
+      (tx, { bpCodeId, isActive }) =>
+        copyInto(tx, { bpCodeId, sourceId, isActive, dto, callerId }),
+    );
+  }
+
+  /**
+   * 표준 카테고리를 새 카테고리 리스트로 복사한다(2026-12-30 사용자 요청) — 규칙은 리스트 복사와 같고, 새 리스트는 사용
+   * 상태로 만든다. 표준 카테고리 자체는 바뀌지 않는다.
+   */
+  async copyStandard(
+    callerId: number,
+    bp: TargetBpContext,
+    dto: CopyCategoryListDto,
+  ): Promise<CreateCategoryListResponseDto> {
+    // 옛 코드가 만든 BP 에는 표준이 없을 수 있다 — standard() 처럼 먼저 만든다(ensureStandardLists)
+    const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
+    const hasStandard = await this.prisma.categoryList.count({
+      where: { bpCodeId, isStandard: true },
+    });
+    if (!hasStandard)
+      await baseInfoWrite(this.prisma, 'products', bpCodeId, (tx) =>
+        ensureStandardLists(tx, bpCodeId),
+      );
+    const target = {
+      where: { isStandard: true },
+      updatedAt: undefined,
+      notFound: STANDARD_CATEGORY_NOT_FOUND,
+    };
+    return categoryWrite(this.prisma, callerId, bp, target, (tx, source) =>
+      copyInto(tx, {
+        bpCodeId: source.bpCodeId,
+        sourceId: source.categoryListId,
+        isActive: true,
+        dto,
+        callerId,
+      }),
     );
   }
 
@@ -415,6 +444,35 @@ async function insertList(
   });
 }
 
+/** 새 리스트를 만들고 원본의 분류를 옮긴다 — 표준 카테고리 복사와 리스트 복사가 함께 쓴다. */
+async function copyInto(
+  tx: Tx,
+  {
+    bpCodeId,
+    sourceId,
+    isActive,
+    dto,
+    callerId,
+  }: {
+    bpCodeId: number;
+    sourceId: number;
+    isActive: boolean;
+    dto: CopyCategoryListDto;
+    callerId: number;
+  },
+): Promise<CreateCategoryListResponseDto> {
+  const created = await insertList(tx, bpCodeId, dto, isActive, callerId);
+  await copyCategories(tx, {
+    bpCodeId,
+    sourceId,
+    categoryListId: created.categoryListId,
+    productListId: dto.productListId,
+    categoryIds: dto.categoryIds,
+    callerId,
+  });
+  return created;
+}
+
 /** 분류를 새 리스트로 옮겨 적고, 새 상품 리스트에 담긴 상품의 배정만 따라오게 한다. */
 async function copyCategories(
   tx: Tx,
@@ -423,16 +481,18 @@ async function copyCategories(
     sourceId,
     categoryListId,
     productListId,
+    categoryIds,
     callerId,
   }: {
     bpCodeId: number;
     sourceId: number;
     categoryListId: number;
     productListId: number;
+    categoryIds: number[] | undefined;
     callerId: number;
   },
 ): Promise<void> {
-  const rows = await tx.category.findMany({
+  const all = await tx.category.findMany({
     where: { categoryListId: sourceId },
     orderBy: [{ depth: 'asc' }, ...BY_ORDER],
     select: {
@@ -444,6 +504,8 @@ async function copyCategories(
       displayOrder: true,
     },
   });
+  // 체크한 분류만 — 원본에 없는 ID 면 400 이고 트랜잭션째 되돌려 리스트도 남지 않는다
+  const rows = pickCopiedCategories(all, categoryIds);
   if (!rows.length) return;
   const codes = await nextBaseInfoCodes(tx, bpCodeId, 'CL', rows.length);
   const sources = rows.map((row, i) => ({ ...row, categoryCode: codes[i] }));
@@ -470,7 +532,7 @@ async function copyCategories(
   }
   const assigned = await tx.categoryProduct.findMany({
     where: {
-      category: { categoryListId: sourceId },
+      categoryId: { in: [...newIds.keys()] },
       product: { productListItems: { some: { productListId } } },
     },
     select: { categoryId: true, productId: true, displayOrder: true },
