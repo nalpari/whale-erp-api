@@ -1,0 +1,75 @@
+import { randomBytes } from 'node:crypto';
+
+/** 지도에 그릴 점포 — 서버가 읽은 값만 넣는다(주소로 받은 값은 넣지 않는다). */
+export type StoreMapPoint = {
+  name: string;
+  latitude: number;
+  longitude: number;
+};
+
+/**
+ * 지도 조작 — 앱의 지도 창은 끌어내려 닫으므로 지도 끌기 · 확대를 막는다(2026-12-30, 바뀔 수 있음).
+ * 지도를 움직이고 싶은 고객은 창의 [카카오맵에서 보기]로 간다.
+ */
+const MAP_OPTIONS = { level: 3, draggable: false, zoomable: false };
+
+/** 카카오 SDK · 그것이 더 부르는 스크립트 · 지도 타일. 도메인 등록 뒤 막힌 것이 있으면 여기에만 더한다. */
+const KAKAO_SCRIPTS = 'https://dapi.kakao.com https://*.daumcdn.net';
+const KAKAO_IMAGES = 'https://*.daumcdn.net https://*.kakao.com data:';
+
+/** `<script type="application/json">` 안에서 태그 · 줄 끝으로 읽히지 않게 바꾼다. */
+export function jsonForScript(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[<>&\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
+/**
+ * 앱의 지도 창(웹뷰)이 여는 페이지. 다 그리면 `MapSheet.postMessage('ready')`, SDK 를 불러오지 못하면 `'error'`.
+ * 고객 위치는 쓰지 않는다(PL MBR-46) — geolocation 을 부르지 않는다.
+ */
+export function storeMapPage(
+  point: StoreMapPoint,
+  appKey: string,
+): { html: string; csp: string } {
+  const nonce = randomBytes(16).toString('base64');
+  const sdk = `https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=${encodeURIComponent(appKey)}`;
+  const html = `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>점포 위치</title>
+<style>html,body,#map{margin:0;width:100%;height:100%}
+.name{margin-bottom:44px;padding:8px 12px;border-radius:100px;background:rgba(17,17,17,.8);color:#fff;font:500 14px/1.4 sans-serif;white-space:nowrap}</style>
+</head><body><div id="map"></div>
+<script type="application/json" id="store">${jsonForScript({ ...point, options: MAP_OPTIONS })}</script>
+<script nonce="${nonce}">
+function tell(m){if(window.MapSheet)window.MapSheet.postMessage(m)}
+function draw(){
+  var s=JSON.parse(document.getElementById('store').textContent);
+  var at=new kakao.maps.LatLng(s.latitude,s.longitude);
+  var map=new kakao.maps.Map(document.getElementById('map'),{center:at,level:s.options.level,draggable:s.options.draggable});
+  map.setZoomable(s.options.zoomable);
+  new kakao.maps.Marker({map:map,position:at});
+  var name=document.createElement('div');name.className='name';name.textContent=s.name;
+  new kakao.maps.CustomOverlay({map:map,position:at,content:name,yAnchor:1});
+  kakao.maps.event.addListener(map,'tilesloaded',function(){tell('ready')});
+}
+var sdk=document.createElement('script');
+sdk.src=${jsonForScript(sdk)};
+sdk.onload=function(){try{kakao.maps.load(draw)}catch(e){tell('error')}};
+sdk.onerror=function(){tell('error')};
+document.head.appendChild(sdk);
+</script></body></html>`;
+  const csp = [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}' ${KAKAO_SCRIPTS}`,
+    `img-src ${KAKAO_IMAGES}`,
+    // SDK 가 지도 요소에 style 을 붙인다
+    "style-src 'unsafe-inline'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+  return { html, csp };
+}
