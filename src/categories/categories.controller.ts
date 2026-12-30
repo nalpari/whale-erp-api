@@ -50,7 +50,7 @@ import {
 })
 @ApiBadRequestResponse({
   description:
-    '입력 형식 · 상위 분류로 고를 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)',
+    '입력 형식 · 상위 분류로 선택할 수 없는 분류 · 배정할 수 없는 상품 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)',
 })
 @ApiNotFoundResponse({
   description:

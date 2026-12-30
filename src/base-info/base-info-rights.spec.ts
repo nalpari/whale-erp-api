@@ -84,6 +84,7 @@ describe('기초정보 경로의 메뉴 권한', () => {
       standard: read,
       detail: read,
       create,
+      copyStandard: create,
       copy: create,
       update,
       remove,

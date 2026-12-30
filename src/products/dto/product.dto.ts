@@ -45,7 +45,7 @@ const EXTRA_PRICE_MESSAGE = '추가 가격은 0 이상 999,999,999 이하의 정
 const QUANTITY_MESSAGE = '수량은 1 이상 99 이하의 정수입니다.';
 
 /** 빼고 보내면 기본값, null 은 검사해 400(@IsOptional 은 null 도 건너뛴다). */
-const NotOmitted = () =>
+export const NotOmitted = () =>
   ValidateIf((_: object, value: unknown) => value !== undefined);
 export const IsId = () => applyDecorators(IsInt(), Min(1), Max(INT4_MAX));
 export const IsIdList = (max: number, message?: string) =>

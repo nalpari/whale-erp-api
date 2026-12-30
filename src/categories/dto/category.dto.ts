@@ -6,7 +6,7 @@ import {
 } from 'class-validator';
 import { IsName } from '../../base-info/base-info.dto';
 import { IsUpdatedAt } from '../../common/updated-at';
-import { IsId, IsIdList } from '../../products/dto/product.dto';
+import { IsId, IsIdList, NotOmitted } from '../../products/dto/product.dto';
 
 /** 한 번에 받는 ID 수 — 저장이 끝없이 길어지지 않게 두는 안전선이다. 분류 코드는 4자리라 9,999개를 넘지 않는다. */
 const PRODUCT_ID_MAX = 5_000;
@@ -26,6 +26,18 @@ export class CreateCategoryListDto {
   /** 붙일 상품 리스트 — 카테고리 리스트가 아직 없는 것만. 등록한 뒤 바꿀 수 없다 */
   @IsId()
   productListId: number;
+}
+
+/** 카테고리 리스트 복사 — 표준 카테고리에서도, 카테고리 리스트에서도 */
+export class CopyCategoryListDto extends CreateCategoryListDto {
+  /**
+   * 복사할 분류 — 복사 창 트리에서 체크한 분류. 보내지 않으면 전부 복사한다. 2단계를 넣으면 상위 1단계도 함께
+   * 복사하고, 1단계만 넣으면 하위 2단계는 복사하지 않는다. 빈 배열 · null · 원본에 없는 분류는 400
+   */
+  @NotOmitted()
+  @ArrayMinSize(1, { message: '복사할 분류를 선택해 주세요.' })
+  @IsIdList(CATEGORY_ID_MAX)
+  categoryIds?: number[];
 }
 
 export class UpdateCategoryListDto {
