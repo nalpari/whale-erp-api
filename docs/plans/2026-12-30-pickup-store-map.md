@@ -37,7 +37,7 @@
 ## 앱 — 함께 쓰는 지도 창
 
 - 패키지는 `webview_flutter` 하나만 더한다(Flutter 3.47.9).
-- 파일: `lib/store/store_map_sheet.dart` — `showStoreMap(StoreMapTarget)`이 공통 `layerSheet`로 연다. 점포 정보 [지도보기]가 부른다.
+- 파일: `lib/store/store_map_sheet.dart` — `showStoreMap(StoreMapTarget)`(점포 번호 · 이름 · 주소 · 좌표 레코드)이 공통 `layerSheet`로 연다. 점포 정보 [지도보기]가 부른다.
   - 좌표가 없어도 주소가 있으면 [지도보기]를 보이고, 창에서 「지도를 표시할 수 없습니다」를 보인다(지금은 좌표가 없으면 버튼을 숨긴다).
 - 상태는 불러오는 중 · 보임 · 실패 · 좌표 없음 넷이다. 실패는 페이지의 `error`, 웹뷰의 HTTP 오류 · 주 프레임 불러오기 오류, 10초 안에 `ready`가 오지 않을 때다.
 - **창 안에서 다른 주소로 가지 못한다.** 주 프레임의 이동은 처음 연 지도 페이지 주소만 허용한다(`NavigationDelegate.onNavigationRequest`). 카카오 로고 · 저작권 링크 같은 것을 눌러도 창 안에서 다른 사이트가 열리지 않는다.
@@ -50,7 +50,7 @@
 ```dart
 import 'package:pickup/store/store_map_sheet.dart';
 
-showStoreMap(StoreMapTarget(
+showStoreMap((
   storeId: store.storeId,
   name: store.name,
   address: store.address,
