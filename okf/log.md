@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-30
+
+* **Update**: [Pickup order creation](/api/pickup-orders.md) · [Pickup payments](/api/pickup-payments.md) — 예상 픽업시간은 앱의 여섯 칸(0 「지금」 · 5 · 10 · 15 · 20 · 30분)만 받는다(2026-12-30 재영 결정, 디자인 Fin_Ver2.0). 점포의 도착 최소 시간은 보지 않고 결제 전 확인 응답의 `minPickupMinutes` 를 뺐다. 「지금」 주문은 대사까지 간 승인을 늘 취소한다. openapi 갱신, 마이그레이션 없음.
+
 ## 2026-12-29
 
 * **Update**: [Pickup order creation](/api/pickup-orders.md) — 최근 요청사항(S-PRNOTE): `GET /pickup/me/request-notes`(최근 것이 위 · 최대 5개) · `DELETE /pickup/me/request-notes/{requestNoteId}`(204, 고객 토큰). 결제 승인(`completePayment`)이 같은 트랜잭션에서 그 주문의 요청사항을 넣고 같은 글은 맨 위로 올리며 5개를 넘는 줄은 삭제한다. 탈퇴하면 삭제한다([Pickup customers](/api/pickup-customers.md)). 새 표 `20261229161152_team3_pickup_recent_request_notes`(회원 외래키 CASCADE · CHECK 는 SQL 에만, 공용 DB 미적용) — [Team 3 physical schema](/domain/team3-physical-schema.md) 3팀 모델 수 88. openapi 갱신.

@@ -431,24 +431,41 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       ]);
     });
 
+    it('「지금」(0분)은 점포의 도착 최소 시간과 상관없이 받는다', async () => {
+      await prisma.pickupStoreSetting.update({
+        where: { storeId },
+        data: { minPickupMinutes: 30 },
+      });
+      const { orderId } = await service.create(
+        me,
+        request({ pickupMinutes: 0 }),
+      );
+      expect(
+        await prisma.pickupOrder.findUniqueOrThrow({
+          where: { pickupOrderId: orderId },
+        }),
+      ).toMatchObject({ status: 'PAYMENT_PENDING', pickupMinutes: 0 });
+    });
+
     it('걸린 것을 모두 한 번에 알리고 주문을 만들지 않는다', async () => {
       await prisma.pickupStoreSetting.update({
         where: { storeId },
-        data: { isAcceptingOrders: false, minPickupMinutes: 15 },
+        data: { isAcceptingOrders: false },
       });
       await setStoreProduct({ productId: milk, isSoldOut: true });
       await prisma.product.update({
         where: { productId: coffee },
         data: { standardPriceAmount: 4500 },
       });
-      const { status, body } = await failure(service.create(me, request()));
+      const { status, body } = await failure(
+        service.create(me, request({ pickupMinutes: 25 })),
+      );
       expect(status).toBe(409);
       expect(body).toMatchObject({
         code: 'ORDER_CHECK_FAILED',
         check: {
           isOrderable: false,
           issues: ['STORE_NOT_ACCEPTING', 'PICKUP_MINUTES_UNAVAILABLE'],
-          minPickupMinutes: 15,
           paymentAmount: 14000,
           lines: [
             { productId: coffee, issues: ['PRICE_CHANGED'], lineAmount: 11000 },
@@ -949,7 +966,7 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       ({ orderId } = await service.create(me, request()));
     });
 
-    it('그대로면 통과하고 가격 · 픽업시간 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
+    it('그대로면 통과하고 가격 · 옵션 최대 수량이 바뀐 것은 보지 않는다', async () => {
       await prisma.productOption.update({
         where: { productOptionId: shot },
         data: { maxQuantity: 2 },
@@ -957,10 +974,6 @@ describe('픽업 주문 생성 (e2e, DB)', () => {
       await prisma.product.update({
         where: { productId: coffee },
         data: { standardPriceAmount: 9000 },
-      });
-      await prisma.pickupStoreSetting.update({
-        where: { storeId },
-        data: { minPickupMinutes: 30 },
       });
       await expect(service.assertPayable(me, orderId)).resolves.toBeUndefined();
     });

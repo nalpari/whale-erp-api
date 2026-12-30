@@ -6,7 +6,8 @@ import type {
 
 /** 매장 프로그램의 마지막 연결 신호가 이보다 오래되면 주문 · 결제를 막는다 (ORD-07). */
 const HEARTBEAT_MS = 30_000;
-const MAX_PICKUP_MINUTES = 60;
+/** 앱이 보여 주는 예상 픽업시간(분) — 0 은 「지금」 (ORD-17). */
+export const PICKUP_MINUTES: readonly number[] = [0, 5, 10, 15, 20, 30];
 /** 장바구니 최대 줄 수 · 한 줄 최대 수량 — 모든 점포에 같다 (S-MDCART). */
 export const MAX_CART_LINES = 20;
 export const MAX_LINE_QUANTITY = 20;
@@ -146,16 +147,9 @@ export function amountsOf(
   };
 }
 
-/** 예상 픽업시간 — 도착 최소 시간부터 60분까지 5분 단위 (ORD-17). */
-export function isPickupMinutesAllowed(
-  minutes: number,
-  minPickupMinutes: number,
-): boolean {
-  return (
-    minutes % 5 === 0 &&
-    minutes >= minPickupMinutes &&
-    minutes <= MAX_PICKUP_MINUTES
-  );
+/** 예상 픽업시간 — 앱의 여섯 칸 중 하나다. 점포의 도착 최소 시간은 보지 않는다 (ORD-17). */
+export function isPickupMinutesAllowed(minutes: number): boolean {
+  return PICKUP_MINUTES.includes(minutes);
 }
 
 /** 점포가 지금 새 주문을 받는지 — 주문받기 ON 이고 연결 신호가 30초 안이다 (ORD-07). */
