@@ -29,7 +29,7 @@ sources:
   - id: categories-controller
     resource: ../../src/categories/categories.controller.ts
     title: /categories 경로와 메뉴 권한
-    last_modified: 2026-12-17T01:55:00Z
+    last_modified: 2026-12-30T05:20:00Z
   - id: category-lists-controller
     resource: ../../src/categories/category-lists.controller.ts
     title: /categories/lists 경로와 메뉴 권한
