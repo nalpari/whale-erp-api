@@ -9,7 +9,7 @@ sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
     title: OrdersService — 확인 · 생성 · 버리기 · 결제 완료
-    last_modified: 2026-12-30T01:52:43Z
+    last_modified: 2026-12-31T03:00:00Z
   - id: orders-controller
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 고객 주문 경로
@@ -37,7 +37,7 @@ sources:
   - id: order-rules
     resource: ../../src/pickup/orders/order-rules.ts
     title: 줄 확인 · 옵션 금액 · 부가세 · 번호 규칙
-    last_modified: 2026-12-30T01:52:43Z
+    last_modified: 2026-12-31T03:00:00Z
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
