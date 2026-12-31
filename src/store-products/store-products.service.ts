@@ -436,7 +436,7 @@ export class StoreProductsService {
     productListId: number,
     requestedDate?: string,
   ): Promise<StoreProductRowsResponseDto> {
-    const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
+    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
     const { list, schedules } = await this.appliedList(
       bpCodeId,
       storeId,
@@ -493,6 +493,7 @@ export class StoreProductsService {
       bpCodeId,
       storeId,
       list,
+      priceDate < today || !isSelling(store, list, schedules, kstToday()),
       priceListIds,
     );
     const ctx: RowContext = {
@@ -533,7 +534,7 @@ export class StoreProductsService {
     storeId: number,
     productListScheduleId?: number,
   ): Promise<StoreScheduleProductsResponseDto> {
-    const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
+    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
     const schedule = await this.prisma.productListSchedule.findFirst({
       where: productListScheduleId
         ? { storeId, productListScheduleId }
@@ -576,6 +577,7 @@ export class StoreProductsService {
         bpCodeId,
         storeId,
         list,
+        !isSelling(store, list, schedule ? [schedule] : [], kstToday()),
         general ? [general.priceListId] : [],
         false,
       ),
@@ -809,8 +811,12 @@ export class StoreProductsService {
     storeId: number,
     productListId: number,
   ): Promise<StoreCategoriesResponseDto> {
-    const { bpCodeId } = await this.storeOf(callerId, bp, storeId);
-    const { list } = await this.appliedList(bpCodeId, storeId, productListId);
+    const { bpCodeId, store } = await this.storeOf(callerId, bp, storeId);
+    const { list, schedules } = await this.appliedList(
+      bpCodeId,
+      storeId,
+      productListId,
+    );
     const node = {
       categoryId: true,
       name: true,
@@ -818,7 +824,12 @@ export class StoreProductsService {
       _count: { select: { categoryProducts: true } },
       storeCategorySettings: { where: { storeId }, select: { isUsed: true } },
     } satisfies Prisma.CategorySelect;
-    const found = await categoryListOf(this.prisma, bpCodeId, list);
+    const found = await categoryListOf(
+      this.prisma,
+      bpCodeId,
+      list,
+      !isSelling(store, list, schedules, kstToday()),
+    );
     const categoryList = await this.prisma.categoryList.findFirst({
       where: { categoryListId: found?.categoryListId ?? 0 },
       select: {
@@ -1200,12 +1211,18 @@ export class StoreProductsService {
   private async listProducts(
     bpCodeId: number,
     storeId: number,
-    list: { productListId: number; isStandard: boolean; isDeleted: boolean },
+    list: { productListId: number; isStandard: boolean },
+    isPast: boolean,
     priceListIds: number[],
     hasOptions = true,
   ) {
     const { productListId, isStandard } = list;
-    const categoryList = await categoryListOf(this.prisma, bpCodeId, list);
+    const categoryList = await categoryListOf(
+      this.prisma,
+      bpCodeId,
+      list,
+      isPast,
+    );
     return this.prisma.product.findMany({
       where: isStandard
         ? { bpCodeId }
@@ -1514,14 +1531,36 @@ function categoryListWhere(
 }
 
 /**
- * 상품 리스트의 카테고리 리스트 — 표준이면 표준 카테고리, 아니면 연결된 살아 있는 리스트. 상품 리스트를 지웠으면 연결돼 있다가 함께
- * 지운 리스트 중 마지막 것(지난 일자를 볼 때, 2026-12-30). 살아 있는 상품 리스트는 지운 카테고리 리스트를 쓰지 않는다 — 판매
- * (픽업 메뉴)도 연결된 리스트만 읽어서, 쓰면 관리자 화면과 판매가 달라진다.
+ * 이 점포가 그 상품 리스트를 지금 팔거나 앞으로 파는가 — 끝나지 않은 줄이 있는가. 폐점 점포는 종료일 없는 줄이 그대로라 줄만
+ * 보면 안 되고, 삭제된 리스트는 팔지 않는다. today 는 한국 날짜(kstToday)다.
+ */
+function isSelling(
+  store: { storeStatusCode: string },
+  list: { productListId: number; isDeleted: boolean },
+  schedules: { productListId: number; endDate: Date | null }[],
+  today: Date,
+): boolean {
+  return (
+    store.storeStatusCode !== CLOSED &&
+    !list.isDeleted &&
+    schedules.some(
+      (s) =>
+        s.productListId === list.productListId &&
+        (!s.endDate || s.endDate >= today),
+    )
+  );
+}
+
+/**
+ * 상품 리스트의 카테고리 리스트 — 표준이면 표준 카테고리, 아니면 연결된 살아 있는 리스트. 없으면 지난 일정을 볼 때(isPast)만 연결돼
+ * 있다가 지운 리스트 중 마지막 것 — 상품 리스트를 지웠는지는 보지 않는다(2026-12-31 사용자 결정). 지금 파는 리스트의 오늘에는 쓰지
+ * 않는다: 픽업 메뉴가 연결된 리스트만 읽어서, 쓰면 관리자 화면과 판매가 달라진다.
  */
 async function categoryListOf(
   db: Db,
   bpCodeId: number,
-  list: { productListId: number; isStandard: boolean; isDeleted: boolean },
+  list: { productListId: number; isStandard: boolean },
+  isPast: boolean,
 ): Promise<{ categoryListId: number } | null> {
   const select = { categoryListId: true } as const;
   if (list.isStandard)
@@ -1533,7 +1572,7 @@ async function categoryListOf(
     where: { bpCodeId, productListId: list.productListId },
     select,
   });
-  if (live || !list.isDeleted) return live;
+  if (live || !isPast) return live;
   return db.categoryList.findFirst({
     where: { bpCodeId, deletedProductListId: list.productListId },
     orderBy: { categoryListId: 'desc' },

@@ -1168,6 +1168,109 @@ describe('점포 상품 관리 (e2e, DB)', () => {
     );
   });
 
+  it('카테고리 리스트만 지워도 끝난 일정에는 그 분류가 보인다 — 지금 파는 점포의 오늘에는 보이지 않는다', async () => {
+    const [past, selling] = [
+      await addStore('끝난점'),
+      await addStore('파는점'),
+    ];
+    const { productListId: list } = await prisma.productList.create({
+      data: { bpCodeId, name: '봄', isActive: true, createdBy: by },
+    });
+    await prisma.productListItem.create({
+      data: { productListId: list, productId: latte, createdBy: by },
+    });
+    await prisma.storeProductList.createMany({
+      data: [past, selling].map((storeId) => ({
+        storeId,
+        productListId: list,
+        createdBy: by,
+      })),
+    });
+    const { categoryListId } = await prisma.categoryList.create({
+      data: {
+        bpCodeId,
+        productListId: list,
+        categoryListCode: `CT${randomInt(100_000, 999_999)}`,
+        name: `봄 카테고리 ${randomInt(1000, 9999)}`,
+        createdBy: by,
+      },
+    });
+    const { categoryId } = await prisma.category.create({
+      data: {
+        categoryListId,
+        depth: 1,
+        categoryCode: `CL${randomInt(1000, 9999)}`,
+        name: '봄 분류',
+        displayOrder: 1,
+        createdBy: by,
+      },
+    });
+    await prisma.categoryProduct.create({
+      data: { categoryId, productId: latte, displayOrder: 1, createdBy: by },
+    });
+    const rows = await prisma.productListSchedule.createManyAndReturn({
+      data: [past, selling].map((storeId) => ({
+        storeId,
+        listRole: 'PERIOD' as const,
+        productListId: list,
+        startDate: new Date(`${day(-20)}T00:00:00.000Z`),
+        endDate: new Date(`${day(-10)}T00:00:00.000Z`),
+        createdAt: new Date(`${day(-30)}T00:00:00.000Z`),
+        createdBy: by,
+        updatedBy: by,
+      })),
+    });
+    await call('delete', `/categories/lists/${categoryListId}`).expect(204);
+    // 지운 뒤 한 점포가 같은 상품 리스트를 다시 기본으로 판다
+    await call('put', `/store-products/${selling}`, {
+      base: { productListId: list },
+      periods: [],
+      updatedAt: (await applyOf(selling)).updatedAt,
+    }).expect(200);
+
+    const tab = async (store: number) =>
+      (
+        await call(
+          'get',
+          `/store-products/${store}/categories?productListId=${list}`,
+        ).expect(200)
+      ).body as {
+        isProductListDeleted: boolean;
+        isCategoryListDeleted: boolean;
+        items: { categoryId: number }[];
+      };
+    expect(await tab(past)).toMatchObject({
+      isProductListDeleted: false,
+      isCategoryListDeleted: true,
+      items: [expect.objectContaining({ categoryId })],
+    });
+    expect(await tab(selling)).toMatchObject({
+      isCategoryListDeleted: false,
+      items: [],
+    });
+
+    const pathsOn = async (store: number, priceDate: string) =>
+      JSON.stringify(
+        (
+          await call(
+            'get',
+            `/store-products/${store}/products?productListId=${list}&priceDate=${priceDate}`,
+          ).expect(200)
+        ).body,
+      ).includes('봄 분류');
+    expect(await pathsOn(past, day(-15))).toBe(true);
+    expect(await pathsOn(selling, day(-15))).toBe(true);
+    expect(await pathsOn(selling, day(0))).toBe(false);
+
+    const popup = await call(
+      'get',
+      `/store-products/${past}/schedule-products?productListScheduleId=${
+        rows.find((r) => r.storeId === past)!.productListScheduleId
+      }`,
+    ).expect(200);
+    expect(JSON.stringify(popup.body)).toContain('봄 분류');
+  });
+
   it('일정 변경 이력 — 등록 · 수정마다 바뀐 뒤 값, 최근순 · 리스트로 거르기 · 이력에 나온 리스트 목록, 폐점 점포도 조회', async () => {
     const store = await addStore('이력점');
     await prisma.storeProductList.create({

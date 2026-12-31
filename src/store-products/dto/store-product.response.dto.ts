@@ -280,7 +280,7 @@ export class StoreCategoriesResponseDto {
   isProductListDeleted: boolean;
   /** 카테고리 리스트가 없으면 '' */
   categoryListName: string;
-  /** 삭제된 카테고리 리스트 — 지운 상품 리스트 · 카테고리 리스트의 지난 일자. 분류 · 사용 설정은 지운 때 그대로다 */
+  /** 삭제된 카테고리 리스트 — 이 점포가 그 상품 리스트를 더는 팔지 않을 때(일정이 모두 끝남 · 폐점), 연결됐던 마지막 리스트를 상품 리스트의 삭제 여부와 상관없이 보여 준다(조회만). 분류 · 사용 설정은 삭제한 때 그대로다 */
   isCategoryListDeleted: boolean;
   /** 상품 리스트 단위 「카테고리 사용」 — 표준 상품 리스트는 null, 매핑 행이 없으면 true */
   isCategoryUsed: boolean | null;
