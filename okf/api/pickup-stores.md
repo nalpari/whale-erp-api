@@ -4,7 +4,7 @@ title: Pickup store screens
 description: 픽업오더 고객 앱의 홈 목록 · 카드 · 검색 · 점포 메인 · 메뉴 목록 · 매장정보 · 메뉴 상세 · 주소 검색 API · 점포 지도 페이지(/pickup/stores · /pickup/addresses, 로그인 없음)와 내 즐겨찾기(/pickup/me/favorites, 고객 토큰). 영업중 1분 기준, 운영에서 /pickup 을 막는 스위치, 점포 묶음 메뉴 읽기, 요청 제한.
 tags: [pickup, stores, catalog, menus, search, favorites, addresses, public]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T03:00:00Z }
 sources:
   - id: stores-controller
     resource: ../../src/pickup/stores/stores.controller.ts
@@ -76,7 +76,7 @@ sources:
 | 3 | `GET /pickup/stores/search?q=` | `{ stores, menuStores }`(둘 다 `{ items, total }`) — [매장] 점포명에 검색어가 든 점포, [메뉴] 메뉴명에 검색어가 든 노출 메뉴를 파는 점포마다 한 줄 + 대표 메뉴 `menu: { name, priceAmount }`. 줄은 1번과 같은 값이고 사진 · 주소는 2번으로 받는다. 대소문자 무시 포함 검색(`%` · `_` · `\` 는 글자 그대로), 앞뒤 공백을 지운 검색어가 비면 빈 결과, 다듬은 뒤 50자를 넘거나 NUL 문자가 있으면 400. 같은 IP 분당 120건(확정 아님) |
 | 4 | `GET /pickup/stores/:storeId` | 점포명 · 소개 · 오늘의 공지 · 사진(대표 → 서브 순서, 원본 주소) · 영업중 · 픽업완료 주문수 · 찜 수 · 내 찜(고객 토큰이 있으면 그 고객의 찜, 없으면 false. 토큰이 맞지 않으면 401 — 아래 「즐겨찾기」) |
 | 5 | `GET /pickup/stores/:storeId/menus` | 1단계 분류(탭)마다 바로 배정한 메뉴 → 2단계 분류 묶음. 메뉴 줄은 썸네일 주소 · 설명 · 적용 가격 · 판매가 · 품절 · 뱃지 |
-| 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS |
+| 6 | `GET /pickup/stores/:storeId/info` | 대표자명 · 사업자등록번호 · 주소 · 좌표 · 전화 · 요일별 영업시간 · 평일/주말 브레이크 · 소개 · 공지 · 편의시설(값과 한글) · SNS · 도착 최소 시간 `minPickupMinutes`(분 — 장바구니가 첫 결제 전 확인 전에도 고를 수 있는 픽업시간만 보이게. 결제 전 확인과 같은 `minPickupMinutesOf`, 설정 행이 없으면 0) |
 | 7 | `GET /pickup/stores/:storeId/menus/:productId` | 메뉴 줄 값 + 원본 이미지 주소 · 옵션 SET(필수 · 다중 · 기본 선택 · 기본 수량 · 품절) · 영업중 |
 | 8 | `GET /pickup/me/favorites?q=` | `{ items, total }` — 보이는 내 찜 전체(숨긴 찜이 다시 보이면 100개를 넘을 수 있다), 최근 찜한 순. 줄은 1번 값 + `favoritedAt`. 검색어가 있으면 점포명이나 그 점포의 노출 메뉴명에 든 찜만(FAV-17), 다듬은 뒤 50자를 넘거나 NUL 문자가 있으면 400. 아래 「즐겨찾기」 |
 | 9 | `PUT /pickup/me/favorites/:storeId` | 찜 넣기 204. 이미 있으면(숨긴 찜이어도) 204, 보이지 않는 점포 404, 보이는 찜이 100개면 409 |

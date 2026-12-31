@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T03:00:00Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -73,7 +73,7 @@ sources:
 - 요청 검사(400): 줄 1~100개(20줄을 넘으면 400 이 아니라 `CART_FULL` 로 알린다), 수량 1~20, 한 줄 옵션 50개 · 같은 옵션 두 번 금지,
   앱이 보인 줄 금액 0 이상, 요청사항은 앞뒤 공백을 떼고 1~80자(DB CHECK 처럼 코드 포인트로 센다, NUL 없음 — 비면 없는 것), 모르는 칸.
   픽업시간은 0 ~ 2,147,483,647 의 정수가 아니면 400 이고, 그 안에서 앱의 여섯 칸(0 「지금」 · 5 · 10 · 15 · 20 · 30분) 중
-  점포의 도착 최소 시간 이상이 아니면 `PICKUP_MINUTES_UNAVAILABLE` 로 알린다. 결제 전 확인 응답의 `minPickupMinutes` 가 그 최소 시간이고,
+  점포의 도착 최소 시간 이상이 아니면 `PICKUP_MINUTES_UNAVAILABLE` 로 알린다. 결제 전 확인 응답과 매장정보(`/pickup/stores/:id/info`)의 `minPickupMinutes` 가 그 최소 시간이고(둘 다 `order-rules.ts` 의 `minPickupMinutesOf`),
   앱은 여섯 칸 중 이 값 이상만 보인다. 점포 설정이 없으면 0(「지금」)으로 본다(2026-12-30 재영 결정 · 정정 — 디자인 Fin_Ver2.0 기준).
   매장 프로그램에서 최소 시간을 「지금」으로 정하려면 점포 설정의 DB 제약(5~30분)을 바꿔야 한다 — 그 전에는 「지금」 주문이 늘 걸린다.[^order-request-dto]
 - 결제 금액이 999,999,999원(이니시스 `P_AMT` 9자리)을 넘으면 `ABOVE_MAXIMUM_AMOUNT` 다 — DB 의 정수 칸을 넘기 전에 막는다.
