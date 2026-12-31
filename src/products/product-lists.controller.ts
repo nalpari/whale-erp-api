@@ -130,6 +130,14 @@ export class ProductListsController {
    */
   @Post(':id/copies')
   @MenuPermission('create')
+  @ApiBadRequestResponse({
+    description:
+      '입력 형식 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)',
+  })
+  @ApiNotFoundResponse({
+    description:
+      '없거나 삭제한 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음',
+  })
   copy(
     @CurrentUser() user: AuthUser,
     @TargetBp() bp: TargetBpContext,

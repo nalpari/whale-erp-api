@@ -288,8 +288,8 @@ export class ProductListsService {
 
   /**
    * 복사(2026-12-31 사용자 요청) — 포함한 상품을 원본과 같은 차례로 새 리스트에 넣는다. 새 리스트는 등록과 같이 비활성이고, 원본에
-   * 딸린 카테고리 리스트 · 가격 리스트는 복사하지 않는다. includeStores 면 적용 점포도 넣는다. 점포의 판매 일정과 카테고리 사용
-   * 여부는 점포가 정하는 값이라 옮기지 않는다.
+   * 딸린 카테고리 리스트 · 가격 리스트는 복사하지 않는다. includeStores 면 적용 점포도 넣는다. 점포의 판매 일정 · 품절 ·
+   * 판매 채널 · 카테고리 사용 여부는 점포가 정하는 값이라 옮기지 않는다.
    */
   copy(
     callerId: number,
@@ -314,7 +314,7 @@ export class ProductListsService {
           select: { productListId: true, updatedAt: true },
         });
         const { productListId } = created;
-        // 차례는 등록 일시가 정한다 — 한 시각으로 넣으면 상품 ID 순이 되므로 1ms 씩 앞당긴다
+        // 차례는 등록 일시가 정한다 — 한 시각으로 넣으면 상품 ID 역순이 되므로 1ms 씩 앞당긴다
         const now = Date.now();
         if (items.length)
           await tx.productListItem.createMany({

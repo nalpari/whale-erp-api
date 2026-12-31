@@ -4,7 +4,7 @@ title: Products and product lists
 description: 관리자 웹 기초정보관리 「상품 정보 관리」(MN000017, /products) — 단위 상품(/products)과 상품 리스트(/products/lists). 표준 상품 리스트 · 표준 카테고리는 BP 를 만들 때, 점포의 기본 노출 줄은 점포를 만들 때 넣는다. 저장은 화면 전체를 받고 남는 줄의 ID 를 지킨다. 활성화한 적이 있는 상품은 지울 수 없다.
 tags: [admin, base-info, products, product-lists, storage, team1]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-31T02:24:00Z }
+generated: { by: claude-code/opus-5.6, at: 2026-12-31T04:09:00Z }
 sources:
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
@@ -37,7 +37,7 @@ sources:
   - id: product-lists-service
     resource: ../../src/products/product-lists.service.ts
     title: ProductListsService — 목록 · 상세 · 담은 상품 쪽 조회 · 등록 · 복사 · 이름 · 상태 · 상품 담기(일괄) · 점포 · 삭제
-    last_modified: 2026-12-31T02:24:00Z
+    last_modified: 2026-12-31T04:09:00Z
   - id: standard-lists
     resource: ../../src/products/standard-lists.ts
     title: 표준 상품 리스트 · 표준 카테고리 만들기와 코드 채번
@@ -49,7 +49,7 @@ sources:
   - id: product-lists-controller
     resource: ../../src/products/product-lists.controller.ts
     title: /products/lists 경로와 메뉴 권한
-    last_modified: 2026-12-31T02:24:00Z
+    last_modified: 2026-12-31T04:09:00Z
   - id: products-module
     resource: ../../src/products/products.module.ts
     title: 컨트롤러 등록 순서
@@ -161,8 +161,9 @@ deleted and remade.
   copy popup). The copy is 비활성 like a new list even when the source is active, so no store can choose it before someone checks it.
   The products keep the source's order: the order is `created_at`, so the rows are written 1ms apart. 폐점 and deleted stores are left
   out silently, since a closed store cannot be newly applied (PL-3). Not copied: the 카테고리 리스트 (it has its own copy, `POST
-  /categories/lists/:id/copies`, which takes a 상품 리스트 without one), the 가격 리스트, the stores' schedules, and
-  `is_category_used`, which each store decides. Names may repeat, as on registration. No `updatedAt` — it copies the source as it is now.
+  /categories/lists/:id/copies`, which takes a 상품 리스트 without one), the 가격 리스트, and what each store
+  decides: its schedules, `is_category_used`, and the 품절 · 판매 채널 settings — those are per list (`store_product_settings`), so a
+  product 품절 in the source is on sale in the copy. Names may repeat, as on registration. No `updatedAt` — it copies the source as it is now.
 - **A store that sells from a list cannot be taken off it** (user decision 2026-12-24). `PUT /products/lists/:id/stores` answers
   the same 409 `LIST_IN_USE_BY_STORES` when a store it would drop has a schedule line on this list not yet ended — `DEFAULT` or
   `PERIOD`, `end_date` empty or ≥ KST today, future ones included (`scheduledStoresOfProductList`); a base line ended by a 익일부터

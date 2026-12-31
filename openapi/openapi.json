@@ -21910,13 +21910,13 @@
             }
           },
           "400": {
-            "description": "입력 형식 · 고를 수 없는 점포 · 플랫폼 계정이 BP 를 고르지 않음(X-Bp-Code-Id 누락)"
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
           },
           "403": {
             "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
           },
           "404": {
-            "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+            "description": "없거나 삭제한 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "503": {
             "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
