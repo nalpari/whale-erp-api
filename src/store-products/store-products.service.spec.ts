@@ -1420,6 +1420,7 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
     $executeRaw: jest.fn(),
     $queryRaw: jest.fn().mockResolvedValue([]),
     category: { findMany: jest.fn() },
+    productList: { findFirst: jest.fn() },
     storeProductList: { updateMany: jest.fn() },
     storeCategorySetting: { createMany: jest.fn(), updateMany: jest.fn() },
   };
@@ -1510,6 +1511,7 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
         parentCategory: null,
       },
     ]);
+    tx.productList.findFirst.mockResolvedValue({ productListId: 6 });
     tx.storeProductList.updateMany.mockResolvedValue({ count: 1 });
   });
 
@@ -1740,6 +1742,25 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
       await expect(save({ isCategoryUsed: false })).rejects.toMatchObject({
         status: 409,
       });
+    });
+
+    it('잠금을 기다리는 사이 상품 리스트가 삭제됐으면 400 — 유지된 매핑의 카테고리 사용을 바꾸지 않는다', async () => {
+      tx.productList.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        save({
+          isCategoryUsed: false,
+          categories: [{ categoryId: 31, isUsed: true }],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: '삭제된 상품 리스트는 조회만 할 수 있습니다.',
+      });
+      expect(tx.productList.findFirst).toHaveBeenCalledWith({
+        where: { productListId: 6, bpCodeId: 7, isDeleted: false },
+        select: { productListId: true },
+      });
+      expect(tx.storeProductList.updateMany).not.toHaveBeenCalled();
+      expect(tx.storeCategorySetting.createMany).not.toHaveBeenCalled();
     });
 
     it('가맹 역할도 저장한다 — 분류 사용은 묶어서, 카테고리 사용은 매핑에', async () => {

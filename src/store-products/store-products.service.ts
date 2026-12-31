@@ -903,6 +903,12 @@ export class StoreProductsService {
     const updatedBy = callerId;
     await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
       await assertOpenStores(tx, [storeId]);
+      // 잠금 밖에서 본 리스트가 그 사이 삭제됐을 수 있다 — 삭제해도 매핑이 유지되므로 다시 본다
+      const live = await tx.productList.findFirst({
+        where: { productListId: dto.productListId, bpCodeId, isDeleted: false },
+        select: { productListId: true },
+      });
+      if (!live) throw new BadRequestException(LIST_DELETED);
       if (categories.length) {
         const found = await tx.category.findMany({
           where: {

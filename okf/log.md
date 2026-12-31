@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+* **Update**: [Store products](/api/store-products.md) — 분류 사용 저장이 상품 리스트 삭제 여부를 쓰기 잠금 안에서 다시 확인한다(PR #419 리뷰). 저장과 삭제가 겹치면 삭제된 리스트의 카테고리 사용 값이 바뀌던 것을 400 으로 막는다.
 * **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup carts](/api/pickup-carts.md) · [Pickup order creation](/api/pickup-orders.md) · [POS authentication](/api/pos-auth.md) — 점포 메뉴 읽기(`store-catalog.service.ts`)가 지운 분류(`categories.is_deleted`)를 제외한다(2026-12-30 분류 논리 삭제에 맞춤). 응답 모양은 변경되지 않는다. 같은 변경으로 고친 원본의 `last_modified` 를 categories · products · store-products 에서도 맞췄다.
 
 ## 2026-12-30

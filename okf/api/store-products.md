@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T00:31:36Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 일정 줄의 상품 보기 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-30T08:50:00Z
+    last_modified: 2026-12-31T00:31:36Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -115,7 +115,7 @@ One list can be scheduled in several periods with different price lists, so the 
   last one that was connected and deleted (`categoryListOf`, through `deleted_product_list_id`). The response carries
   `isProductListDeleted`; the categories route also carries `isCategoryListDeleted`. Without `priceDate` the day is the list's first
   row's start, as for any list not on today's base. It is read-only: saving 분류 사용 is 400 「삭제된 상품 리스트는 조회만 할 수
-  있습니다.」 and saving sold-out · channels the existing 400 「이 점포에서 쓸 수 없는 상품 리스트입니다.」. `visibility` is as of now,
+  있습니다.」 (checked again under the write lock, since a deleted list keeps its store mapping) and saving sold-out · channels the existing 400 「이 점포에서 쓸 수 없는 상품 리스트입니다.」. `visibility` is as of now,
   so every row of a deleted list is `HIDDEN` with `LIST_INACTIVE`.
 - Only the saved 점포 적용 counts, not an unsaved draft on the screen.
 - **The day's rows are the ones in force when that day ended** (KST 23:59:59.999, history included — below). The day is settled
