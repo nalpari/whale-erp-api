@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-31
+
+* **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup carts](/api/pickup-carts.md) · [Pickup order creation](/api/pickup-orders.md) · [POS authentication](/api/pos-auth.md) — 점포 메뉴 읽기(`store-catalog.service.ts`)가 지운 분류(`categories.is_deleted`)를 제외한다(2026-12-30 분류 논리 삭제에 맞춤). 응답 모양은 변경되지 않는다. 같은 변경으로 고친 원본의 `last_modified` 를 categories · products · store-products 에서도 맞췄다.
+
 ## 2026-12-30
 
 * **Update**: [Categories](/api/categories.md) · [Team 1 physical schema](/domain/team1-physical-schema.md) · [Naming conventions](/conventions/naming.md) — 분류 삭제도 논리 삭제(2026-12-30 사용자 결정, PL-27 의 실제 삭제를 바꿨다): `20261230171706_team1_categories_soft_delete` 가 `categories.is_deleted` 를 더한다(공용 DB 미적용). 1단계를 지우면 2단계도 함께 표시하고 배정 · 점포 분류 사용 설정은 유지한다. 트리 · 상품 화면 · 미배정 · 점포 상품 관리 · 픽업 메뉴 · 복사가 지운 분류를 제외한다.

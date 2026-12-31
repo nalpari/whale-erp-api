@@ -4,7 +4,7 @@ title: Categories
 description: 관리자 웹 기초정보관리 「카테고리 정보 관리」(MN000019, /categories) — 표준 카테고리와 카테고리 리스트(/categories/lists)의 2단계 분류 트리와 상품 배정. 있는 트리를 고치는 저장은 트리의 updatedAt 으로 낡은 화면을 가르고(리스트 등록 · 복사는 받지 않는다), 배정은 남길 상품 전부를 순서대로 보낸다. 상품 수정 화면과 서로의 배정을 덮어쓰지 않는다.
 tags: [admin, base-info, categories, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-30T08:50:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
 sources:
   - id: categories-soft-delete-migration
     resource: ../../prisma/migrations/20261230171706_team1_categories_soft_delete/migration.sql
@@ -21,7 +21,7 @@ sources:
   - id: categories-service
     resource: ../../src/categories/categories.service.ts
     title: CategoriesService — 분류 추가 · 수정 · 순서 · 배정 · 삭제
-    last_modified: 2026-12-17T02:45:00Z
+    last_modified: 2026-12-31T01:00:00Z
   - id: category-lists-service
     resource: ../../src/categories/category-lists.service.ts
     title: CategoryListsService — 트리 조회 · 카테고리 리스트 목록 · 후보 · 등록 · 복사(표준 카테고리 포함) · 수정 · 삭제

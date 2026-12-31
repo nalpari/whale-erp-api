@@ -4,7 +4,7 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-30T08:50:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
@@ -57,7 +57,7 @@ sources:
   - id: e2e
     resource: ../../test/store-products-db.e2e-spec.ts
     title: 실제 DB e2e
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-31T01:00:00Z
 ---
 
 # Routes
