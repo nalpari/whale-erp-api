@@ -10,7 +10,7 @@
 
 1. 지도는 웹뷰에 카카오 지도 JavaScript API를 띄운다. 카카오 공식 Flutter 플러그인이 없고, 네이티브 SDK는 Android ARM 전용이라 웹뷰를 쓴다.
 2. 지도 페이지는 api 서버가 낸다. JavaScript 키는 등록한 도메인에서만 동작하므로, `https://api-dev.whaleerp.co.kr`을 카카오 앱의 「JavaScript SDK 도메인」에 더한다(등록 요청함, 등록 전에는 지도가 나오지 않는다).
-3. 키는 서버 환경 값 `KAKAO_MAP_JS_KEY`로 읽는다. 앱에는 키가 없다. 값은 직원 근무 앱 웹의 `KAKAO_MAP_APP_KEY`와 같은 카카오 앱의 JavaScript 키다.
+3. 키는 서버 환경 값 `KAKAO_MAP_APP_KEY`로 읽는다. 앱에는 키가 없다. 값은 직원 근무 앱 웹의 `KAKAO_MAP_APP_KEY`와 같은 카카오 앱의 JavaScript 키라 이름도 같게 했다(2026-12-31, 처음 이름 `KAKAO_MAP_JS_KEY`는 어느 서버에도 넣기 전에 바꿈).
 4. 고객 위치는 읽지도 보내지도 않는다(PL MBR-46, F-LOCSET). 페이지는 `navigator.geolocation`을 부르지 않고, 앱은 새 권한을 더하지 않는다.
 
 ## 우선 이렇게 만든다 (바뀔 수 있음 — 명세의 미정 질문은 그대로)
@@ -65,5 +65,6 @@ showStoreMap((
 
 1. 서버 PR(whale-erp-api, main) — 페이지 · 테스트 · `.env.example`에 이름만 · okf.
 2. 앱 PR(whale-erp-pickup, main) — 지도 창 · [지도보기] · 테스트 · 캡처(정상 · 불러오기 실패 · 좌표 없음).
-3. 개발 서버에 `KAKAO_MAP_JS_KEY`를 넣고 도메인을 등록한 뒤 실제 지도를 확인한다. 웹뷰 콘솔의 CSP 위반이 0건인지 본다 — 막힌 것이 있으면 그 종류(`connect-src` 등)만 연다.
+3. 개발 서버에 `KAKAO_MAP_APP_KEY`를 넣고 도메인을 등록한 뒤 실제 지도를 확인한다. 웹뷰 콘솔의 CSP 위반이 0건인지 본다 — 막힌 것이 있으면 그 종류(`connect-src` 등)만 연다.
+   - 2026-12-31 도메인 등록 뒤 헤드리스 Chrome 확인: sdk.js 가 `t1.kakaocdn.net` 의 kakao.js 를 부르고 타일은 `t1` · `mts.kakaocdn.net` 에서 와서, `KAKAO_SCRIPTS` · `KAKAO_IMAGES` 에 `https://*.kakaocdn.net` 을 더했다(daumcdn.net 은 그대로). 더한 뒤 ready 가 약 0.3초에 오고 CSP 위반은 0건이었다.
 4. 운영 api 도메인도 출시 전에 「JavaScript SDK 도메인」에 등록하고 운영 환경 값을 넣는다.
