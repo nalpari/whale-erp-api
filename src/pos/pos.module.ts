@@ -7,6 +7,8 @@ import { AcceptanceController } from './devices/acceptance.controller';
 import { AcceptanceService } from './devices/acceptance.service';
 import { OrderSettingsController } from './order-settings/order-settings.controller';
 import { OrderSettingsService } from './order-settings/order-settings.service';
+import { OrderHistoryController } from './orders/order-history.controller';
+import { OrderHistoryService } from './orders/order-history.service';
 import { PosSessionModule } from './session/pos-session.module';
 import { PosTossMerchantsController } from './toss/toss-merchants.controller';
 import { PosTossMerchantsService } from './toss/toss-merchants.service';
@@ -22,6 +24,7 @@ import { PosTossSalesService } from './toss/toss-sales.service';
     AcceptanceController,
     PosTossSalesController,
     PosTossMerchantsController,
+    OrderHistoryController,
   ],
   providers: [
     PosAuthService,
@@ -29,6 +32,7 @@ import { PosTossSalesService } from './toss/toss-sales.service';
     AcceptanceService,
     PosTossSalesService,
     PosTossMerchantsService,
+    OrderHistoryService,
   ],
 })
 export class PosModule {}

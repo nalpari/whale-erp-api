@@ -28810,6 +28810,195 @@
         ]
       }
     },
+    "/pickup/pos/orders": {
+      "get": {
+        "description": "이 점포의 결제된 주문. 결제 최신순. counts 는 기간 · 검색 기준이고 total · summary 는 선택한 탭도 따른다.",
+        "operationId": "OrderHistoryController_list",
+        "parameters": [
+          {
+            "name": "tab",
+            "required": false,
+            "in": "query",
+            "description": "기본 ALL",
+            "schema": {
+              "$ref": "#/components/schemas/PosOrderTab"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "기본 50",
+            "schema": {
+              "default": 50,
+              "type": "number",
+              "enum": [
+                20,
+                50,
+                100
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "YYYY-MM-DD. 결제한 날(한국 날짜)의 시작. 한 달 전 같은 날부터",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "YYYY-MM-DD. 결제한 날(한국 날짜)의 끝, 그날 포함. 오늘까지",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "주문번호 16자리, 휴대전화 끝 4자리 · 픽업번호(앞의 # 허용). 있으면 최근 한 달 전체에서 찾는다.\n이때도 from · to 는 보내야 하고 모양만 검사한다. 숫자가 아니면 빈 결과다.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "1부터, 기본 1",
+            "schema": {
+              "minimum": 1,
+              "maximum": 10000000,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosOrderListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검사 실패 · 조회 기간 밖 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosValidationErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "주문내역 목록",
+        "tags": [
+          "OrderHistory"
+        ]
+      }
+    },
+    "/pickup/pos/orders/{orderId}": {
+      "get": {
+        "description": "시각은 모두 한국 시각(+09:00)이다.",
+        "operationId": "OrderHistoryController_detail",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosOrderDetailDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "접근 토큰이 없거나 끝난 접속 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "매장 프로그램 토큰이 아니다 — `code` 가 없다",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ORDER_NOT_FOUND — 없는 주문, 다른 점포, 결제되지 않았거나 한 달보다 오래된 주문, 잘못된 번호",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "주문내역 상세",
+        "tags": [
+          "OrderHistory"
+        ]
+      }
+    },
     "/public-staff-app-versions": {
       "get": {
         "operationId": "StaffAppVersionsController_find",
@@ -55879,7 +56068,8 @@
           "BUSINESS_NUMBER_MISMATCH",
           "STORE_SELECTION_REQUIRED",
           "TOSS_MERCHANT_HAS_SALES",
-          "TOSS_SESSION_REQUIRED"
+          "TOSS_SESSION_REQUIRED",
+          "ORDER_NOT_FOUND"
         ]
       },
       "PosErrorResponseDto": {
@@ -59858,6 +60048,467 @@
         "required": [
           "runUid",
           "isAcceptingOrders"
+        ]
+      },
+      "PosOrderTab": {
+        "type": "string",
+        "enum": [
+          "ALL",
+          "WAITING_ACCEPTANCE",
+          "PREPARING",
+          "READY",
+          "PICKED_UP",
+          "CANCELED"
+        ]
+      },
+      "PosOrderListItemDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "환불이 끝난 취소 주문은 REFUNDED",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderStatus"
+              }
+            ]
+          },
+          "orderId": {
+            "type": "number"
+          },
+          "orderNumber": {
+            "type": "string",
+            "description": "주문번호 16자리"
+          },
+          "pickupNumber": {
+            "type": "number"
+          },
+          "maskedCustomerName": {
+            "type": "string",
+            "description": "가린 이름 (예: 박*준)"
+          },
+          "menuNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "paymentAmount": {
+            "type": "number"
+          },
+          "paidAt": {
+            "type": "string",
+            "description": "결제 시각(한국 시각 +09:00)"
+          }
+        },
+        "required": [
+          "status",
+          "orderId",
+          "orderNumber",
+          "pickupNumber",
+          "maskedCustomerName",
+          "menuNames",
+          "paymentAmount",
+          "paidAt"
+        ]
+      },
+      "PosOrderCountsDto": {
+        "type": "object",
+        "properties": {
+          "ALL": {
+            "type": "number"
+          },
+          "WAITING_ACCEPTANCE": {
+            "type": "number"
+          },
+          "PREPARING": {
+            "type": "number"
+          },
+          "READY": {
+            "type": "number"
+          },
+          "PICKED_UP": {
+            "type": "number"
+          },
+          "CANCELED": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ALL",
+          "WAITING_ACCEPTANCE",
+          "PREPARING",
+          "READY",
+          "PICKED_UP",
+          "CANCELED"
+        ]
+      },
+      "PosOrderSummaryDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "이 탭의 결제금액 합. CANCELED 탭만 취소 · 환불 금액이고, 그 밖은 취소 · 환불을 뺀다(원)"
+          },
+          "excludedCancelCount": {
+            "type": "number",
+            "description": "합계에서 뺀 취소 · 환불 건수. ALL 탭만, 그 밖은 0"
+          }
+        },
+        "required": [
+          "amount",
+          "excludedCancelCount"
+        ]
+      },
+      "PosOrderListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosOrderListItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "이 탭의 건수"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PosOrderCountsDto"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PosOrderSummaryDto"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "counts",
+          "summary"
+        ]
+      },
+      "PosOrderCustomerDto": {
+        "type": "object",
+        "properties": {
+          "maskedName": {
+            "type": "string",
+            "description": "가린 이름 (예: 박*준)"
+          },
+          "phoneLast4": {
+            "type": "string",
+            "description": "휴대전화 끝 4자리"
+          },
+          "orderCount": {
+            "type": "number",
+            "description": "이 점포의 누적 주문 수 — 이 주문 결제 시각까지, 취소 · 환불 제외 (HST-08). 이 주문이 취소면 자신도 세지 않아 0 일 수 있다"
+          }
+        },
+        "required": [
+          "maskedName",
+          "phoneLast4",
+          "orderCount"
+        ]
+      },
+      "PosOrderItemOptionDto": {
+        "type": "object",
+        "properties": {
+          "optionName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "옵션 수량"
+          },
+          "priceAmount": {
+            "type": "number",
+            "description": "옵션 1개의 추가 가격(원)"
+          },
+          "optionSetName": {
+            "type": "string"
+          },
+          "addedAmount": {
+            "type": "number",
+            "description": "이 옵션이 메뉴 1개에 실제로 더한 금액(원). priceAmount × quantity 가 아니다 (MNU-05)"
+          }
+        },
+        "required": [
+          "optionName",
+          "quantity",
+          "priceAmount",
+          "optionSetName",
+          "addedAmount"
+        ]
+      },
+      "PosOrderItemDto": {
+        "type": "object",
+        "properties": {
+          "orderItemId": {
+            "type": "number",
+            "description": "메뉴 줄 ID — 재제조할 메뉴를 가리킬 때 쓴다"
+          },
+          "menuName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unitPriceAmount": {
+            "type": "number",
+            "description": "옵션 가격을 더한 1개 가격(원)"
+          },
+          "lineAmount": {
+            "type": "number",
+            "description": "줄 금액 = unitPriceAmount × quantity(원)"
+          },
+          "isTaxFree": {
+            "type": "boolean",
+            "description": "면세 메뉴인지"
+          },
+          "optionsAmount": {
+            "type": "number",
+            "description": "메뉴 1개의 옵션 금액 합(원). unitPriceAmount 에 이미 들어 있다"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosOrderItemOptionDto"
+            }
+          }
+        },
+        "required": [
+          "orderItemId",
+          "menuName",
+          "quantity",
+          "unitPriceAmount",
+          "lineAmount",
+          "isTaxFree",
+          "optionsAmount",
+          "options"
+        ]
+      },
+      "PosOrderCardDto": {
+        "type": "object",
+        "properties": {
+          "cardName": {
+            "type": "string",
+            "nullable": true
+          },
+          "maskedNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "이니시스가 가린 카드번호"
+          },
+          "installmentMonths": {
+            "type": "number",
+            "nullable": true,
+            "description": "0 은 일시불, null 은 모름"
+          },
+          "acquirerName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "cardName",
+          "maskedNumber",
+          "installmentMonths",
+          "acquirerName"
+        ]
+      },
+      "PosOrderPaymentDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PickupPaymentMethod"
+              }
+            ]
+          },
+          "approvalNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "카드가 아니거나 대사로 확정한 결제면 null 일 수 있다"
+          },
+          "approvedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "승인 시각(한국 시각 +09:00). 대사로 확정한 결제는 인증 시각"
+          },
+          "tid": {
+            "type": "string",
+            "nullable": true
+          },
+          "card": {
+            "nullable": true,
+            "description": "method 가 CARD 일 때만. 대사로 확정한 결제는 안의 칸이 모두 null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosOrderCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "method",
+          "approvalNumber",
+          "approvedAt",
+          "tid",
+          "card"
+        ]
+      },
+      "PosOrderReceiptStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeName": {
+            "type": "string"
+          },
+          "storePhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "storeAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "bizRegistrationNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "bizCeoName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "storeName",
+          "storePhone",
+          "storeAddress",
+          "bizRegistrationNumber",
+          "bizCeoName"
+        ]
+      },
+      "PosOrderDetailDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderStatus"
+              }
+            ]
+          },
+          "orderId": {
+            "type": "number"
+          },
+          "orderNumber": {
+            "type": "string",
+            "description": "주문번호 16자리"
+          },
+          "pickupNumber": {
+            "type": "number"
+          },
+          "paidAt": {
+            "type": "string"
+          },
+          "arrivalAt": {
+            "type": "string",
+            "description": "도착 예정 시각 = 결제 시각 + 고객이 선택한 분"
+          },
+          "autoCancelAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "접수대기일 때만 — 미접수 자동 취소 예정 시각"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "readyAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "pickedUpAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "픽업 시각. 완료 취소하면 지워진다"
+          },
+          "claimDeadlineAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "픽업완료일 때만 — 점포 취소 · 재제조를 받는 마지막 시각"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "마지막 변경 시각. 이 값이 더 오래된 변경은 버린다"
+          },
+          "requestNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "amounts": {
+            "$ref": "#/components/schemas/StoreOrderAmountsDto"
+          },
+          "refundedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "환불 완료 시각 — 상태가 REFUNDED 일 때만"
+          },
+          "cancellation": {
+            "nullable": true,
+            "description": "취소된 주문만",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoreOrderCancellationDto"
+              }
+            ]
+          },
+          "remakes": {
+            "description": "재제조 기록. 오래된순",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderRemakeDto"
+            }
+          },
+          "customer": {
+            "$ref": "#/components/schemas/PosOrderCustomerDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosOrderItemDto"
+            }
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PosOrderPaymentDto"
+          },
+          "receiptStore": {
+            "$ref": "#/components/schemas/PosOrderReceiptStoreDto"
+          }
+        },
+        "required": [
+          "status",
+          "orderId",
+          "orderNumber",
+          "pickupNumber",
+          "paidAt",
+          "arrivalAt",
+          "autoCancelAt",
+          "acceptedAt",
+          "readyAt",
+          "pickedUpAt",
+          "claimDeadlineAt",
+          "updatedAt",
+          "requestNote",
+          "amounts",
+          "refundedAt",
+          "cancellation",
+          "remakes",
+          "customer",
+          "items",
+          "payment",
+          "receiptStore"
         ]
       },
       "StaffAppVersionDto": {
