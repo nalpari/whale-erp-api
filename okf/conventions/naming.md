@@ -4,7 +4,7 @@ title: Naming conventions
 description: One Korean term maps to one English identifier across the three repositories; per-layer casing follows from that.
 tags: [naming, conventions, database, api, glossary]
 status: stable
-generated: { by: claude-code/sonnet-5.6, at: 2026-12-23T09:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T08:50:00Z }
 verified: { by: human:jaeyoung, at: 2026-10-02T05:18:35Z }
 sources:
   - id: naming-raw
@@ -104,9 +104,13 @@ nothing should remove — with four exceptions. The link table `todo_assignees` 
 it was never sent, so there is nothing to keep (2026-10-13 재영); contracts from 발송 대기 on are never removed.
 The link table `post_audiences` (공지사항·FAQ 노출 대상) is also `DELETE`d and
 re-inserted on every edit; the change is recorded as the post's last editor and time (2026-10-13 재영, api #18).
-1팀's 기초정보관리 tables are a fourth, by its ERD: mappings, 옵션 SET and option lines, 분류 and 카테고리 리스트, and price
+1팀's 기초정보관리 tables are a fourth, by its ERD: mappings, 옵션 SET and option lines, and price
 lines are `DELETE`d when removed, and a product only while it was never activated — its price history goes
 with it, the one case where a `*_histories` row is deleted (2026-12-16 사용자 결정, [Team 1 physical schema](/domain/team1-physical-schema.md)).
+The three lists are flagged, not removed: 상품 리스트 and 가격 리스트 always had `is_deleted`, and 카테고리 리스트 got it on
+2026-12-30 (사용자 결정 — a deleted list's past days must still show in 점포 상품 관리, so its 분류 and assignments stay;
+[categories](/api/categories.md)). So are 분류 (2026-12-30, the same decision — PL-27 deleted them for real before). Deleting a 상품 리스트
+keeps its 적용 점포 mappings for the same reason.
 
 Two consequences come with the flag, and both bite silently:
 

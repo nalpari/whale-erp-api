@@ -64,7 +64,11 @@ import { ensureStandardLists, nextBaseInfoCode } from './standard-lists';
 
 type Tx = Prisma.TransactionClient;
 
-const STANDARD = { categoryList: { isStandard: true } } as const;
+/** 표준 카테고리의 지우지 않은 분류(2026-12-30 — 분류도 지움 표시) */
+const STANDARD = {
+  categoryList: { isStandard: true },
+  isDeleted: false,
+} as const;
 const LIVE_IMAGE = { where: { isDeleted: false }, take: 1 } as const;
 
 const OPTION_SET_SELECT = {
@@ -245,11 +249,19 @@ export class ProductsService {
     const category = { categoryId: true, name: true, isActive: true } as const;
     const [categories, badges, options, stores] = await Promise.all([
       this.prisma.category.findMany({
-        where: { categoryList: { bpCodeId, isStandard: true }, depth: 1 },
+        where: {
+          categoryList: { bpCodeId, isStandard: true },
+          depth: 1,
+          isDeleted: false,
+        },
         orderBy: byOrder,
         select: {
           ...category,
-          children: { orderBy: byOrder, select: category },
+          children: {
+            where: { isDeleted: false },
+            orderBy: byOrder,
+            select: category,
+          },
         },
       }),
       this.prisma.productBadge.findMany({
@@ -300,7 +312,10 @@ export class ProductsService {
       where: { productId, bpCodeId },
       include: {
         productImageFiles: { ...LIVE_IMAGE, select: IMAGE_SELECT },
-        categoryProducts: { select: CATEGORY_SELECT },
+        categoryProducts: {
+          where: { category: { isDeleted: false } },
+          select: CATEGORY_SELECT,
+        },
         productBadgeMappings: {
           orderBy: [{ createdAt: 'asc' }, { productBadgeId: 'asc' }],
           select: {

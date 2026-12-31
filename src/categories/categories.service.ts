@@ -10,7 +10,6 @@ import { nextBaseInfoCode } from '../products/standard-lists';
 import { CATEGORY_LIST_NOT_FOUND } from './category-lists.service';
 import {
   categoryWrite,
-  deleteCategories,
   touchProducts,
   touchTree,
   type TreeRef,
@@ -59,7 +58,7 @@ export class CategoriesService {
         if (parentCategoryId !== null)
           await assertCanHaveChildren(tx, categoryListId, parentCategoryId);
         const last = await tx.category.aggregate({
-          where: { categoryListId, parentCategoryId },
+          where: { categoryListId, parentCategoryId, isDeleted: false },
           _max: { displayOrder: true },
         });
         const prefix = productListId === null ? 'SC' : 'CL';
@@ -111,7 +110,7 @@ export class CategoriesService {
     };
     return categoryWrite(this.prisma, callerId, bp, target, async (tx) => {
       const siblings = await tx.category.findMany({
-        where: { categoryListId, parentCategoryId },
+        where: { categoryListId, parentCategoryId, isDeleted: false },
         select: { categoryId: true },
       });
       const wanted = new Set(categoryIds);
@@ -141,7 +140,7 @@ export class CategoriesService {
         select: {
           name: true,
           categoryProducts: { select: { productId: true } },
-          _count: { select: { children: true } },
+          _count: { select: { children: { where: { isDeleted: false } } } },
         },
       });
       if (productIds.length && category._count.children)
@@ -169,7 +168,10 @@ export class CategoriesService {
     });
   }
 
-  /** 삭제 — 하위 분류와 배정까지 실제로 지운다(PL-27). 상품은 남는다. */
+  /**
+   * 삭제 — 지움 표시만 한다(2026-12-30 사용자 결정, PL-27 의 실제 삭제를 바꿨다). 1단계면 그 2단계도 함께. 배정 · 점포의 분류 사용
+   * 설정은 유지하고, 지운 분류는 어느 화면에도 보이지 않는다. 배정돼 있던 상품은 미배정이 될 수 있어 수정일시를 올린다.
+   */
   remove(
     callerId: number,
     bp: TargetBpContext,
@@ -177,13 +179,19 @@ export class CategoriesService {
     updatedAt?: string,
   ): Promise<void> {
     return this.write(callerId, bp, categoryId, updatedAt, async (tx, list) => {
-      const where = { OR: [{ categoryId }, { parentCategoryId: categoryId }] };
+      const where = {
+        OR: [{ categoryId }, { parentCategoryId: categoryId }],
+        isDeleted: false,
+      };
       const assigned = await tx.categoryProduct.findMany({
         where: { category: where },
         distinct: ['productId'],
         select: { productId: true },
       });
-      await deleteCategories(tx, where);
+      await tx.category.updateMany({
+        where,
+        data: { isDeleted: true, updatedBy: callerId },
+      });
       const productIds = assigned.map((a) => a.productId);
       await touchProducts(tx, list, productIds, callerId);
       await touchTree(tx, list.categoryListId, callerId);
@@ -198,7 +206,7 @@ export class CategoriesService {
     work: (tx: Tx, list: TreeRef) => Promise<T>,
   ): Promise<T> {
     const target = {
-      where: { categories: { some: { categoryId } } },
+      where: { categories: { some: { categoryId, isDeleted: false } } },
       updatedAt,
       notFound: CATEGORY_NOT_FOUND,
     };
@@ -212,7 +220,7 @@ async function assertCanHaveChildren(
   categoryId: number,
 ): Promise<void> {
   const parent = await tx.category.findFirst({
-    where: { categoryId, categoryListId, depth: 1 },
+    where: { categoryId, categoryListId, depth: 1, isDeleted: false },
     select: { name: true, _count: { select: { categoryProducts: true } } },
   });
   if (!parent)

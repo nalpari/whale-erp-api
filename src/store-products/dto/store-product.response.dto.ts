@@ -186,6 +186,8 @@ export class StoreProductPriceScheduleDto {
 export class StoreProductRowsResponseDto {
   productListId: number;
   isStandard: boolean;
+  /** 삭제된 상품 리스트 — 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)에만 있다. 지운 뒤에도 그 날의 상품 · 가격 · 분류를 조회만 한다(저장 400) */
+  isProductListDeleted: boolean;
   /** 실제로 쓴 가격 기준일 YYYY-MM-DD */
   priceDate: string;
   /** 그 날 이 상품 리스트가 걸려 있지 않으면 null — 가격은 표준가격, 프로모션 없음 */
@@ -244,6 +246,8 @@ export class StoreScheduleProductsResponseDto {
   productListId: number;
   productListName: string;
   isStandard: boolean;
+  /** 삭제된 상품 리스트 — 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)에만 있다. 지운 뒤에도 그 날의 상품 · 가격 · 분류를 조회만 한다(저장 400) */
+  isProductListDeleted: boolean;
   /** null 이면 표준가격 */
   generalPriceListName: string | null;
   isGeneralPriceListDeleted: boolean;
@@ -272,8 +276,12 @@ export class StoreCategoryDto {
 export class StoreCategoriesResponseDto {
   productListId: number;
   isStandard: boolean;
+  /** 삭제된 상품 리스트 — 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)에만 있다. 지운 뒤에도 그 날의 상품 · 가격 · 분류를 조회만 한다(저장 400) */
+  isProductListDeleted: boolean;
   /** 카테고리 리스트가 없으면 '' */
   categoryListName: string;
+  /** 삭제된 카테고리 리스트 — 이 점포가 그 상품 리스트를 더는 팔지 않을 때(일정이 모두 끝남 · 폐점), 연결됐던 마지막 리스트를 상품 리스트의 삭제 여부와 상관없이 보여 준다(조회만). 분류 · 사용 설정은 삭제한 때 그대로다 */
+  isCategoryListDeleted: boolean;
   /** 상품 리스트 단위 「카테고리 사용」 — 표준 상품 리스트는 null, 매핑 행이 없으면 true */
   isCategoryUsed: boolean | null;
   /** 노출 순서 — 1단계 다음 그 아래 2단계 */

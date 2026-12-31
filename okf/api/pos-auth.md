@@ -4,7 +4,7 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store · toss 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T05:36:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
@@ -45,7 +45,7 @@ sources:
   - id: store-catalog-service
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: 판매 채널(PICK_UP_ORDER · POS)별 메뉴 읽기
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-31T01:00:00Z
   - id: toss-merchants-service
     resource: ../../src/pos/toss/toss-merchants.service.ts
     title: 토스 가맹점 연결 해제(플랫폼 관리자)

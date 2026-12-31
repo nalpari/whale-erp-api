@@ -21671,7 +21671,7 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 폐점 점포만 남았으면 지운다",
+            "description": "점포 상품 관리에서 쓰는 점포가 있음 — 폐점 · 삭제하지 않은 점포의 끝나지 않은 기본 · 기간 줄이 이 리스트(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 적용 점포로 넣기만 했거나 끝난 줄뿐이면 막지 않는다",
             "content": {
               "application/json": {
                 "schema": {
@@ -21689,7 +21689,7 @@
             "bearer": []
           }
         ],
-        "summary": "삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 지운다. 상품은 남는다.",
+        "summary": "삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 삭제한다(모두 지움 표시 — 포함한 상품 · 가격 · 분류는 점포 상품 관리의 지난 일자에 보인다). 상품은 유지된다.",
         "tags": [
           "ProductLists"
         ]
@@ -21929,7 +21929,7 @@
             "description": "없거나 지운 상품 리스트 · 표준 상품 리스트 · 없는 상품 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "비활성으로 바꾸는데 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "description": "비활성으로 바꾸는데 점포 상품 관리에서 쓰는 점포가 있음 — 폐점 · 삭제하지 않은 점포의 끝나지 않은 기본 · 기간 줄이 이 리스트(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 적용 점포로 넣기만 했거나 끝난 줄뿐이면 막지 않는다 · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23228,7 +23228,7 @@
             "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "미사용으로 바꾸는데 연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)",
+            "description": "미사용으로 바꾸는데 연결된 상품 리스트를 점포 상품 관리에서 쓰는 점포가 있음 — 끝나지 않은 기본 · 기간 줄(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23296,7 +23296,7 @@
             "description": "없는 카테고리 리스트 · 표준 카테고리를 리스트로 다룸 · 없거나 지운 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
           },
           "409": {
-            "description": "연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
+            "description": "연결된 상품 리스트를 점포 상품 관리에서 쓰는 점포가 있음 — 끝나지 않은 기본 · 기간 줄(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23314,7 +23314,7 @@
             "bearer": []
           }
         ],
-        "summary": "삭제 — 분류와 배정까지 실제로 지운다. 상품 리스트와 상품은 남는다.",
+        "summary": "삭제 — 지움 표시. 분류 · 배정은 유지돼 점포 상품 관리의 지난 일자에 보이고, 상품 리스트 연결이 풀려 새 카테고리 리스트를 만들 수 있다. 상품 리스트와 상품은 유지된다.",
         "tags": [
           "CategoryLists"
         ]
@@ -52299,7 +52299,7 @@
             }
           },
           "inUseStores": {
-            "description": "쓰는 점포 — 적용 점포 중 폐점 · 삭제하지 않은 것, 이름순. 있으면 활성에서 비활성으로 바꾸기 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
+            "description": "쓰는 점포 — 점포 상품 관리에서 이 리스트를 선택한 끝나지 않은 기본 · 기간 줄(오늘 바뀌기 전 값 포함)이 있는, 폐점 · 삭제하지 않은 점포. 이름순. 적용 점포로 넣기만 했거나 끝난 줄뿐인 점포는 들지 않는다. 있으면 활성에서 비활성으로 바꾸기 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InUseStoreDto"
@@ -52307,7 +52307,7 @@
           },
           "isDeletable": {
             "type": "boolean",
-            "description": "지울 수 있는가 — 쓰는 점포가 있으면 false. 폐점 점포만 남았으면 true"
+            "description": "지울 수 있는가 — 쓰는 점포(inUseStores)가 없으면 true. 적용 점포로 넣기만 했거나 끝난 줄 · 폐점 점포뿐이면 true"
           },
           "createdAt": {
             "format": "date-time",
@@ -53937,7 +53937,7 @@
             }
           },
           "inUseStores": {
-            "description": "쓰는 점포 — 연결된 상품 리스트를 적용한, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 사용에서 미사용으로 바꾸는 저장 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다. 표준 카테고리는 늘 빈 목록",
+            "description": "쓰는 점포 — 연결된 상품 리스트를 점포 상품 관리에서 선택한 끝나지 않은 기본 · 기간 줄이 있는, 폐점 · 삭제하지 않은 점포. 이름순. 있으면 사용에서 미사용으로 바꾸는 저장 · 삭제가 409 `LIST_IN_USE_BY_STORES` 다. 표준 카테고리는 늘 빈 목록",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InUseStoreDto"
@@ -58493,6 +58493,10 @@
           "isStandard": {
             "type": "boolean"
           },
+          "isProductListDeleted": {
+            "type": "boolean",
+            "description": "삭제된 상품 리스트 — 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)에만 있다. 지운 뒤에도 그 날의 상품 · 가격 · 분류를 조회만 한다(저장 400)"
+          },
           "priceDate": {
             "type": "string",
             "description": "실제로 쓴 가격 기준일 YYYY-MM-DD"
@@ -58525,6 +58529,7 @@
         "required": [
           "productListId",
           "isStandard",
+          "isProductListDeleted",
           "priceDate",
           "priceSchedule",
           "serviceCodes",
@@ -58670,6 +58675,10 @@
           "isStandard": {
             "type": "boolean"
           },
+          "isProductListDeleted": {
+            "type": "boolean",
+            "description": "삭제된 상품 리스트 — 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)에만 있다. 지운 뒤에도 그 날의 상품 · 가격 · 분류를 조회만 한다(저장 400)"
+          },
           "generalPriceListName": {
             "type": "string",
             "nullable": true,
@@ -58710,6 +58719,7 @@
           "productListId",
           "productListName",
           "isStandard",
+          "isProductListDeleted",
           "generalPriceListName",
           "isGeneralPriceListDeleted",
           "promotion",
@@ -58839,9 +58849,17 @@
           "isStandard": {
             "type": "boolean"
           },
+          "isProductListDeleted": {
+            "type": "boolean",
+            "description": "삭제된 상품 리스트 — 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)에만 있다. 지운 뒤에도 그 날의 상품 · 가격 · 분류를 조회만 한다(저장 400)"
+          },
           "categoryListName": {
             "type": "string",
             "description": "카테고리 리스트가 없으면 ''"
+          },
+          "isCategoryListDeleted": {
+            "type": "boolean",
+            "description": "삭제된 카테고리 리스트 — 이 점포가 그 상품 리스트를 더는 팔지 않을 때(일정이 모두 끝남 · 폐점), 연결됐던 마지막 리스트를 상품 리스트의 삭제 여부와 상관없이 보여 준다(조회만). 분류 · 사용 설정은 삭제한 때 그대로다"
           },
           "isCategoryUsed": {
             "type": "boolean",
@@ -58859,7 +58877,9 @@
         "required": [
           "productListId",
           "isStandard",
+          "isProductListDeleted",
           "categoryListName",
+          "isCategoryListDeleted",
           "isCategoryUsed",
           "items"
         ]

@@ -170,7 +170,7 @@ export class CategoryListsController {
   @ApiConflictResponse({
     type: ListInUseConflictResponseDto,
     description:
-      '미사용으로 바꾸는데 연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)',
+      '미사용으로 바꾸는데 연결된 상품 리스트를 점포 상품 관리에서 쓰는 점포가 있음 — 끝나지 않은 기본 · 기간 줄(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 이미 있는 리스트명 · 그 사이 다른 관리자가 고침(code 없음)',
   })
   update(
     @CurrentUser() user: AuthUser,
@@ -181,7 +181,7 @@ export class CategoryListsController {
     return this.lists.update(user.id, bp, listIdOf(rawId), body);
   }
 
-  /** 삭제 — 분류와 배정까지 실제로 지운다. 상품 리스트와 상품은 남는다. */
+  /** 삭제 — 지움 표시. 분류 · 배정은 유지돼 점포 상품 관리의 지난 일자에 보이고, 상품 리스트 연결이 풀려 새 카테고리 리스트를 만들 수 있다. 상품 리스트와 상품은 유지된다. */
   @Delete(':id')
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -189,7 +189,7 @@ export class CategoryListsController {
   @ApiConflictResponse({
     type: ListInUseConflictResponseDto,
     description:
-      '연결된 상품 리스트를 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
+      '연결된 상품 리스트를 점포 상품 관리에서 쓰는 점포가 있음 — 끝나지 않은 기본 · 기간 줄(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   remove(
     @CurrentUser() user: AuthUser,

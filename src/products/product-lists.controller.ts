@@ -141,7 +141,7 @@ export class ProductListsController {
   @ApiConflictResponse({
     type: ListInUseConflictResponseDto,
     description:
-      '비활성으로 바꾸는데 쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`) · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
+      '비활성으로 바꾸는데 점포 상품 관리에서 쓰는 점포가 있음 — 폐점 · 삭제하지 않은 점포의 끝나지 않은 기본 · 기간 줄이 이 리스트(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 적용 점포로 넣기만 했거나 끝난 줄뿐이면 막지 않는다 · 보낸 updatedAt 뒤에 다른 관리자가 고침(code 없음)',
   })
   changeActive(
     @CurrentUser() user: AuthUser,
@@ -235,7 +235,7 @@ export class ProductListsController {
     return this.lists.updateStores(user.id, bp, listIdOf(rawId), body);
   }
 
-  /** 삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 지운다. 상품은 남는다. */
+  /** 삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 삭제한다(모두 지움 표시 — 포함한 상품 · 가격 · 분류는 점포 상품 관리의 지난 일자에 보인다). 상품은 유지된다. */
   @Delete(':id')
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -243,7 +243,7 @@ export class ProductListsController {
   @ApiConflictResponse({
     type: ListInUseConflictResponseDto,
     description:
-      '쓰는 점포가 있음(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 폐점 점포만 남았으면 지운다',
+      '점포 상품 관리에서 쓰는 점포가 있음 — 폐점 · 삭제하지 않은 점포의 끝나지 않은 기본 · 기간 줄이 이 리스트(`code: LIST_IN_USE_BY_STORES` 와 `stores`). 적용 점포로 넣기만 했거나 끝난 줄뿐이면 막지 않는다',
   })
   remove(
     @CurrentUser() user: AuthUser,

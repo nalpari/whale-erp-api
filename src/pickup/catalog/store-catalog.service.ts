@@ -277,6 +277,7 @@ export class StoreCatalogService {
       this.prisma.category.findMany({
         where: {
           isActive: true,
+          isDeleted: false,
           categoryList: {
             bpCodeId: { in: stores.map((s) => s.bpCodeId) },
             isActive: true,
@@ -995,6 +996,7 @@ function usedCategoryWhere(
 ): Prisma.CategoryWhereInput {
   const used = {
     isActive: true,
+    isDeleted: false,
     storeCategorySettings: { none: { storeId, isUsed: false } },
   };
   return {

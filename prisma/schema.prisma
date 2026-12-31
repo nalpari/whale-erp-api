@@ -4846,6 +4846,7 @@ model ProductList {
 
   productListItems     ProductListItem[]     @relation("ProductListItemsProductList")
   categoryList         CategoryList?         @relation("CategoryListsProductList")
+  deletedCategoryLists CategoryList[]        @relation("CategoryListsDeletedProductList")
   priceLists           PriceList[]           @relation("PriceListsProductList")
   storeProductLists    StoreProductList[]    @relation("StoreProductListsProductList")
   productListSchedules ProductListSchedule[] @relation("ProductListSchedulesProductList")
@@ -4876,8 +4877,8 @@ model ProductListItem {
   @@map("product_list_items")
 }
 
-/// 카테고리 리스트 — 분류 트리 한 벌. 표준 카테고리는 BP 마다 하나(PL-23), 나머지는 상품 리스트와 1:1(PL-25). 지우면 행과 분류 · 배정을 지운다(PL-27).
-/// SQL 에만 있는 것: CHECK 4, 고유 인덱스 category_lists_bp_code_id_is_standard_key, 외래키 bp_code_id · created_by · updated_by.
+/// 카테고리 리스트 — 분류 트리 한 벌. 표준 카테고리는 BP 마다 하나(PL-23), 나머지는 상품 리스트와 1:1(PL-25). 지움 표시 — 지우면 상품 리스트 연결을 풀고 deleted_product_list_id 에 기록하며, 분류 · 배정은 유지한다(점포 상품 관리의 지난 일자, 2026-12-30).
+/// SQL 에만 있는 것: CHECK 4, 고유 인덱스 category_lists_bp_code_id_is_standard_key · 부분 고유 category_lists_bp_code_id_name_key(살아 있는 리스트끼리), 외래키 bp_code_id · created_by · updated_by.
 model CategoryList {
   /// 카테고리 리스트 ID
   categoryListId   Int      @id @default(autoincrement()) @map("category_list_id")
@@ -4885,14 +4886,18 @@ model CategoryList {
   bpCodeId         Int      @map("bp_code_id")
   /// 표준 카테고리 여부 — true 인 행은 BP 마다 하나
   isStandard       Boolean  @default(false) @map("is_standard")
-  /// 상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리면 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)
+  /// 상품 리스트 — product_lists FK, 고유(1:1). 표준 카테고리 · 지운 리스트는 비움, 아니면 필수. 표준 상품 리스트는 넣지 않는다 — 표준 카테고리를 쓴다(앱 검사)
   productListId    Int?     @map("product_list_id")
+  /// 지울 때 연결돼 있던 상품 리스트 — product_lists FK. 지운 리스트만 채운다
+  deletedProductListId Int? @map("deleted_product_list_id")
   /// 리스트 코드 — CT+6자리, 자동 채번, 변경 불가, BP 안 고유. 지운 코드도 다시 쓰지 않는다(앱 채번)
   categoryListCode String   @map("category_list_code")
-  /// 리스트명 — 1~30자, BP 안 고유(글자 그대로 비교). 표준은 「표준 카테고리」
+  /// 리스트명 — 1~30자, BP 안 살아 있는 리스트끼리 고유(글자 그대로 비교). 표준은 「표준 카테고리」
   name             String
   /// 사용 여부
   isActive         Boolean  @default(true) @map("is_active")
+  /// 삭제 여부 — 지워도 분류 · 배정 · 점포 분류 사용 설정을 유지한다
+  isDeleted        Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자 — admin_accounts FK. BP 가 생길 때 만든 표준 카테고리는 NULL
@@ -4903,12 +4908,13 @@ model CategoryList {
   updatedBy        Int?     @map("updated_by")
 
   productList ProductList? @relation("CategoryListsProductList", fields: [productListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "category_lists_product_list_id_fkey")
+  deletedProductList ProductList? @relation("CategoryListsDeletedProductList", fields: [deletedProductListId], references: [productListId], onDelete: Restrict, onUpdate: NoAction, map: "category_lists_deleted_product_list_id_fkey")
 
   categories Category[] @relation("CategoriesCategoryList")
 
   @@unique([bpCodeId, categoryListCode], map: "category_lists_bp_code_id_category_list_code_key")
   @@unique([productListId], map: "category_lists_product_list_id_key")
-  @@unique([bpCodeId, name], map: "category_lists_bp_code_id_name_key")
+  @@index([deletedProductListId], map: "category_lists_deleted_product_list_id_idx")
   @@map("category_lists")
 }
 
@@ -4931,6 +4937,8 @@ model Category {
   isActive         Boolean  @default(true) @map("is_active")
   /// 노출 순서 — 형제 분류 사이, 1부터
   displayOrder     Int      @map("display_order")
+  /// 삭제 여부 — 지워도 배정 · 점포 분류 사용 설정을 유지한다. 1단계를 지우면 2단계도 함께(앱 처리)
+  isDeleted        Boolean  @default(false) @map("is_deleted")
   /// 등록 일시
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   /// 등록자 — admin_accounts FK

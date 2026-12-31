@@ -29,16 +29,34 @@ const ORDER = [
 const OPEN = { isDeleted: false, storeStatusCode: { not: 'CLOSED' } } as const;
 
 /**
- * 상품 리스트를 쓰는 점포 — 그 리스트를 적용한 점포. 카테고리 리스트는 연결된 상품 리스트로 묻는다. 상품 리스트가 없으면(표준
- * 카테고리) 빈 목록이다.
+ * 상품 리스트를 쓰는 점포 — 점포 상품 관리에서 이 리스트를 고른 끝나지 않은 줄(종료일이 없거나 오늘 이후 — 지금 · 예정된 기본 · 기간)이
+ * 있는 점포. 적용 점포로 넣기만 하고 고르지 않았거나, 끝난 줄(지난 기간 · 익일부터 복사로 끝난 기본)뿐이면 쓰는 점포가 아니다
+ * (2026-12-30 사용자 결정 — 그 전에는 적용 점포면 막았다). 오늘 바뀌거나 삭제되기 전 값도 든다(오늘 앞서 판 주문에 쓰였을 수 있다).
+ * 카테고리 리스트는 연결된 상품 리스트로 묻는다. 상품 리스트가 없으면(표준 카테고리) 빈 목록이다. today 는 한국 날짜(kstToday)다.
  */
 export async function inUseStoresOfProductList(
   db: Db,
   productListId: number | null,
+  today: Date,
 ): Promise<InUseStoreDto[]> {
   if (productListId === null) return [];
+  const changedToday = await storesChangedTodayWith(
+    db,
+    (r) => r.productListId === productListId,
+    today,
+  );
   return db.store.findMany({
-    where: { ...OPEN, storeProductLists: { some: { productListId } } },
+    where: {
+      ...OPEN,
+      OR: [
+        {
+          productListSchedules: {
+            some: { AND: [notEndedWhere(today), { productListId }] },
+          },
+        },
+        { storeId: { in: changedToday } },
+      ],
+    },
     orderBy: ORDER,
     select: SELECT,
   });
@@ -82,7 +100,13 @@ export async function inUseStoresOfPriceList(
   priceListId: number,
   today: Date,
 ): Promise<InUseStoreDto[]> {
-  const changedToday = await storesChangedTodayWith(db, priceListId, today);
+  const changedToday = await storesChangedTodayWith(
+    db,
+    (r) =>
+      r.generalPriceListId === priceListId ||
+      r.promotionPriceListId === priceListId,
+    today,
+  );
   return db.store.findMany({
     where: {
       ...OPEN,
@@ -102,13 +126,21 @@ export async function inUseStoresOfPriceList(
   });
 }
 
+/** 일정 줄 한 값 — 오늘 바뀐 줄을 볼 때 이 값이 그 리스트를 걸었는지 가린다 */
+type ScheduleValue = {
+  productListId: number;
+  generalPriceListId: number | null;
+  promotionPriceListId: number | null;
+};
+
 /**
- * 오늘 바뀐 일정 줄 중, 오늘 어느 때라도 이 가격 리스트를 건 끝나지 않은 값이었던 줄의 점포 — 오늘 남긴 이력 줄(바뀐 뒤 값 · 삭제된
+ * 오늘 바뀐 일정 줄 중, 오늘 어느 때라도 그 리스트를 건(uses), 오늘을 품은 값이었던 줄의 점포 — 앞으로의 기간 줄을 오늘 넣었다가
+ * 뺀 것은 오늘 팔지 않았으니 들지 않는다 — 오늘 남긴 이력 줄(바뀐 뒤 값 · 삭제된
  * 값)과 오늘 0시의 값(그 줄의 오늘 전 마지막 이력)을 본다.
  */
 async function storesChangedTodayWith(
   db: Db,
-  priceListId: number,
+  uses: (row: ScheduleValue) => boolean,
   today: Date,
 ): Promise<number[]> {
   const dayStart = kstDayStart(today);
@@ -123,7 +155,9 @@ async function storesChangedTodayWith(
   const select = {
     storeId: true,
     changeType: true,
+    startDate: true,
     endDate: true,
+    productListId: true,
     generalPriceListId: true,
     promotionPriceListId: true,
   } as const;
@@ -151,9 +185,9 @@ async function storesChangedTodayWith(
   ]);
   const used = (r: (typeof todays)[number], wasLive: boolean) =>
     wasLive &&
+    (!r.startDate || r.startDate <= today) &&
     (!r.endDate || r.endDate >= today) &&
-    (r.generalPriceListId === priceListId ||
-      r.promotionPriceListId === priceListId);
+    uses(r);
   return [
     ...new Set(
       [

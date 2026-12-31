@@ -541,7 +541,7 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       expect(page.items.map((i) => i.productId)).toEqual([p]);
     });
 
-    it('1단계를 지우면 2단계 · 배정 · 점포의 분류 사용 설정이 함께 지워지고 상품은 남는다. 코드는 다시 쓰지 않는다', async () => {
+    it('1단계를 지우면 2단계도 함께 지움 표시 — 배정 · 점포의 분류 사용 설정은 유지되고 화면에서는 사라진다. 코드는 다시 쓰지 않는다', async () => {
       const p = await addProduct('아메리카노');
       const coffee = await addCategory('커피');
       const hot = await addCategory('따뜻한', { parentCategoryId: coffee });
@@ -565,10 +565,60 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       const now = await tree();
       expect(now.categories.map((c) => c.categoryId)).toEqual([tea]);
       expect(unassignedIn(now)).toEqual([p]);
+      // 행 · 배정 · 점포 설정은 그대로, 지움 표시만(2026-12-30 사용자 결정)
+      expect(
+        await prisma.category.findMany({
+          where: { categoryId: { in: [coffee, hot] } },
+          orderBy: { categoryId: 'asc' },
+          select: { categoryId: true, isDeleted: true },
+        }),
+      ).toEqual([
+        { categoryId: coffee, isDeleted: true },
+        { categoryId: hot, isDeleted: true },
+      ]);
+      expect(
+        await prisma.categoryProduct.count({ where: { categoryId: hot } }),
+      ).toBe(1);
+      expect(
+        await prisma.storeCategorySetting.count({
+          where: { storeId: store.storeId, categoryId: hot },
+        }),
+      ).toBe(1);
+      // 지운 분류는 상품 상세 · 상품 목록 분류 필터에도 없다
+      const detail = (await call('get', `/products/${p}`).expect(200)).body as {
+        categories: unknown[];
+      };
+      expect(detail.categories).toEqual([]);
+      // 지운 분류는 고치기 · 배정 · 삭제 · 상위 분류로 쓰기가 모두 없는 분류다
+      const { categoryListId, updatedAt } = await tree();
+      await call('put', `/categories/${hot}`, {
+        name: 'x',
+        isActive: true,
+        updatedAt,
+      }).expect(404);
+      await call('put', `/categories/${hot}/products`, {
+        productIds: [p],
+        updatedAt,
+      }).expect(404);
+      await call('delete', `/categories/${coffee}`).expect(404);
+      await call('post', '/categories', {
+        categoryListId,
+        parentCategoryId: coffee,
+        name: 'x',
+        updatedAt,
+      }).expect(400);
+      // 형제 순서는 살아 있는 분류끼리
+      await call('put', '/categories/order', {
+        categoryListId,
+        parentCategoryId: null,
+        categoryIds: [tea],
+        updatedAt,
+      }).expect(200);
       const next = await addCategory('새 분류');
       expect(nodeIn(await tree(), next)?.categoryCode).toBe('SC0004');
 
       const where = { storeId: store.storeId };
+      await prisma.storeCategorySetting.deleteMany({ where });
       await prisma.productListScheduleHistory.deleteMany({ where });
       await prisma.productListSchedule.deleteMany({ where });
       await prisma.storeChangeHistory.deleteMany({ where });
@@ -1065,7 +1115,7 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       expect(productLists.map((l) => l.productListId)).toContain(winter);
     });
 
-    it('삭제하면 분류 · 배정까지 지워지고 상품 리스트는 다시 후보가 된다. 표준 카테고리는 리스트로 다룰 수 없다', async () => {
+    it('삭제는 지움 표시 — 분류 · 배정은 유지되고(점포 상품 관리의 지난 일자) 상품 리스트 연결이 풀려 다시 후보가 된다. 표준 카테고리는 리스트로 다룰 수 없다', async () => {
       const p = await addProduct('a');
       const summer = await addProductList('여름', [p]);
       const listId = await addList('여름', summer);
@@ -1083,9 +1133,40 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
       ).expect(409);
       await call('delete', path).expect(204);
       await call('get', path).expect(404);
+      // 분류 · 배정은 그대로, 행은 지움 표시와 지울 때의 상품 리스트를 기록한다
       expect(
         await prisma.category.count({ where: { categoryListId: listId } }),
-      ).toBe(0);
+      ).toBe(2);
+      expect(
+        await prisma.categoryProduct.count({ where: { categoryId: ice } }),
+      ).toBe(1);
+      expect(
+        await prisma.categoryList.findUniqueOrThrow({
+          where: { categoryListId: listId },
+          select: {
+            isDeleted: true,
+            productListId: true,
+            deletedProductListId: true,
+          },
+        }),
+      ).toEqual({
+        isDeleted: true,
+        productListId: null,
+        deletedProductListId: summer,
+      });
+      // 목록 · 고치기 · 복사에서는 없는 리스트다
+      const lists = (await call('get', '/categories/lists').expect(200))
+        .body as { items: { categoryListId: number }[] };
+      expect(lists.items.map((l) => l.categoryListId)).not.toContain(listId);
+      await call('put', path, {
+        name: '여름2',
+        isActive: true,
+        updatedAt: stale.updatedAt,
+      }).expect(404);
+      await call('post', `${path}/copies`, {
+        name: '여름 복사',
+        productListId: summer,
+      }).expect(404);
       const detail = (
         await call('get', `/products/lists/${summer}`).expect(200)
       ).body as ProductListDetailResponseDto;
@@ -1093,7 +1174,7 @@ describe('카테고리 정보 관리 (e2e, DB)', () => {
         categoryList: null,
         products: [{ productId: p }],
       });
-      // 지운 리스트 코드는 다시 쓰지 않는다
+      // 지운 리스트 코드는 다시 쓰지 않는다 — 이름은 살아 있는 리스트끼리만 겹치지 않는다
       const next = await addList('여름', summer);
       expect((await treeOf(next)).categoryListCode).toBe('CT000003');
 

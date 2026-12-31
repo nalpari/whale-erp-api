@@ -87,8 +87,9 @@ export function assertFresh(
     throw new ConflictException(CHANGED_MEANWHILE);
 }
 
-/** 쓰는 분류 — 그 분류와 상위 분류가 모두 사용 중. 쓰는 분류에 하나도 없으면 미배정이다. */
+/** 쓰는 분류 — 지우지 않았고 그 분류와 상위 분류가 모두 사용 중. 쓰는 분류에 하나도 없으면 미배정이다. */
 export const USED_CATEGORY = {
+  isDeleted: false,
   isActive: true,
   OR: [{ parentCategoryId: null }, { parentCategory: { isActive: true } }],
 } satisfies Prisma.CategoryWhereInput;

@@ -8,6 +8,7 @@ import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
 import { adminNames } from '../common/admin-names';
 import { PrismaService } from '../prisma/prisma.service';
+import { kstToday } from '../staff-members/kst-date';
 import {
   assertNotInUse,
   inUseStoresOfProductList,
@@ -20,7 +21,7 @@ import {
 } from '../products/standard-lists';
 import {
   categoryWrite,
-  deleteCategories,
+  softDeleteCategoryLists,
   touchTree,
   type TreeRef,
   type Tx,
@@ -75,7 +76,7 @@ export class CategoryListsService {
     const bpCodeId = await baseInfoBpId(this.prisma, callerId, bp);
     const [rows, unassigned] = await Promise.all([
       this.prisma.categoryList.findMany({
-        where: { bpCodeId, isStandard: false },
+        where: { bpCodeId, isStandard: false, isDeleted: false },
         orderBy: [{ createdAt: 'desc' }, { categoryListId: 'desc' }],
         select: {
           categoryListId: true,
@@ -83,7 +84,7 @@ export class CategoryListsService {
           name: true,
           isActive: true,
           productList: { select: { productListId: true, name: true } },
-          _count: { select: { categories: true } },
+          _count: { select: { categories: { where: { isDeleted: false } } } },
         },
       }),
       this.unassignedCounts(bpCodeId),
@@ -241,8 +242,9 @@ export class CategoryListsService {
   }
 
   /**
-   * 삭제 — 분류와 배정까지 실제로 지운다(PL-27). 상품 리스트와 상품은 남는다. 연결된 상품 리스트를 쓰는 점포가 있으면 409
-   * `LIST_IN_USE_BY_STORES` 다.
+   * 삭제 — 지움 표시만 하고 분류 · 배정 · 점포 분류 사용 설정은 유지한다(softDeleteCategoryLists — 점포 상품 관리의 지난 일자에
+   * 보인다, 2026-12-30 사용자 결정. 그 전에는 실제로 지웠다, PL-27). 상품 리스트와 상품은 남는다. 연결된 상품 리스트를 점포 상품
+   * 관리에서 쓰는 점포(끝나지 않은 기본 · 기간 줄)가 있으면 409 `LIST_IN_USE_BY_STORES` 다.
    */
   remove(
     callerId: number,
@@ -257,8 +259,7 @@ export class CategoryListsService {
       updatedAt,
       async (tx, list) => {
         await assertUnused(tx, list.productListId, '삭제할');
-        await deleteCategories(tx, { categoryListId });
-        await tx.categoryList.delete({ where: { categoryListId } });
+        await softDeleteCategoryLists(tx, { categoryListId }, callerId);
       },
     );
   }
@@ -285,7 +286,7 @@ export class CategoryListsService {
     categoryListId?: number;
   }): Promise<CategoryTreeResponseDto | null> {
     const list = await this.prisma.categoryList.findFirst({
-      where,
+      where: { ...where, isDeleted: false },
       select: {
         categoryListId: true,
         categoryListCode: true,
@@ -300,11 +301,19 @@ export class CategoryListsService {
     const { updatedBy, productList, ...rest } = list;
     const [rows, products, names, inUseStores] = await Promise.all([
       this.prisma.category.findMany({
-        where: { categoryListId: list.categoryListId, depth: 1 },
+        where: {
+          categoryListId: list.categoryListId,
+          depth: 1,
+          isDeleted: false,
+        },
         orderBy: BY_ORDER,
         select: {
           ...CHILD_SELECT,
-          children: { orderBy: BY_ORDER, select: CHILD_SELECT },
+          children: {
+            where: { isDeleted: false },
+            orderBy: BY_ORDER,
+            select: CHILD_SELECT,
+          },
         },
       }),
       this.prisma.product.findMany({
@@ -326,7 +335,11 @@ export class CategoryListsService {
       }),
       adminNames(this.prisma, [updatedBy]),
       // 표준 카테고리는 끄거나 지울 수 없어 묻지 않는다(빈 목록)
-      inUseStoresOfProductList(this.prisma, productList?.productListId ?? null),
+      inUseStoresOfProductList(
+        this.prisma,
+        productList?.productListId ?? null,
+        kstToday(),
+      ),
     ]);
     const categories = rows.map(({ children, ...row }) => ({
       ...childOf(row),
@@ -363,8 +376,9 @@ export class CategoryListsService {
          SELECT 1 FROM "category_products" cp
            JOIN "categories" c USING ("category_id")
            LEFT JOIN "categories" p ON p."category_id" = c."parent_category_id"
+          -- 1단계를 지우면 2단계도 함께 지움 표시하므로 상위의 is_deleted 는 보지 않는다
           WHERE cp."product_id" = i."product_id" AND c."category_list_id" = l."category_list_id"
-            AND c."is_active" AND p."is_active" IS NOT FALSE)
+            AND c."is_active" AND NOT c."is_deleted" AND p."is_active" IS NOT FALSE)
        GROUP BY 1`;
     return new Map(rows.map((r) => [r.id, r.count]));
   }
@@ -390,10 +404,10 @@ async function assertUnused(
   productListId: number | null,
   action: '미사용으로 바꿀' | '삭제할',
 ): Promise<void> {
-  const stores = await inUseStoresOfProductList(tx, productListId);
+  const stores = await inUseStoresOfProductList(tx, productListId, kstToday());
   assertNotInUse(
     stores,
-    `점포 ${stores.length}곳이 쓰는 카테고리 리스트라 ${action} 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
+    `점포 ${stores.length}곳이 점포 상품 관리에서 쓰는 상품 리스트의 카테고리 리스트라 ${action} 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.`,
   );
 }
 
@@ -405,7 +419,12 @@ async function assertNameFree(
   exceptId?: number,
 ): Promise<void> {
   const taken = await tx.categoryList.count({
-    where: { bpCodeId, name, categoryListId: { not: exceptId } },
+    where: {
+      bpCodeId,
+      name,
+      isDeleted: false,
+      categoryListId: { not: exceptId },
+    },
   });
   if (taken) throw new ConflictException('이미 있는 리스트명입니다.');
 }
@@ -480,7 +499,7 @@ async function copyInto(
 /** 원본 리스트의 분류 — 1단계가 앞, 같은 단계 안에서는 순서대로 */
 function sourceCategories(tx: Tx, sourceId: number) {
   return tx.category.findMany({
-    where: { categoryListId: sourceId },
+    where: { categoryListId: sourceId, isDeleted: false },
     orderBy: [{ depth: 'asc' }, ...BY_ORDER],
     select: {
       categoryId: true,
