@@ -3,6 +3,7 @@ import {
   amountsOf,
   checkLine,
   isPickupMinutesAllowed,
+  minPickupMinutesOf,
   isTakingOrders,
   nextUpdatedAt,
   orderNumberOf,
@@ -172,6 +173,13 @@ describe('amountsOf', () => {
       vatAmount: 0,
       taxFreeAmount: 3000,
     });
+  });
+});
+
+describe('minPickupMinutesOf', () => {
+  it('설정 값이고, 설정 행이 없으면 0(「지금」)이다', () => {
+    expect(minPickupMinutesOf({ minPickupMinutes: 10 })).toBe(10);
+    expect(minPickupMinutesOf(null)).toBe(0);
   });
 });
 

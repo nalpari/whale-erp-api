@@ -37,6 +37,7 @@ import type {
   PickupStoreSummaryDto,
 } from './dto/pickup-store.response.dto';
 import { isOpenForBusiness } from './store-open';
+import { minPickupMinutesOf } from '../orders/order-rules';
 
 export const STORE_NOT_FOUND = '점포를 찾을 수 없습니다.';
 export const MENU_NOT_FOUND = '메뉴를 찾을 수 없습니다.';
@@ -205,7 +206,13 @@ export class StoresService {
     storeId: number,
     now = new Date(),
   ): Promise<PickupStoreInfoResponseDto> {
-    const store = await this.detailOrThrow(storeId, now);
+    const [store, setting] = await Promise.all([
+      this.detailOrThrow(storeId, now),
+      this.prisma.pickupStoreSetting.findUnique({
+        where: { storeId },
+        select: { minPickupMinutes: true },
+      }),
+    ]);
     return {
       storeId,
       name: store.name,
@@ -230,6 +237,7 @@ export class StoresService {
         label: AMENITY_LABELS.get(value) ?? value,
       })),
       snsUrl: store.snsUrl,
+      minPickupMinutes: minPickupMinutesOf(setting),
     };
   }
 

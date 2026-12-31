@@ -633,6 +633,21 @@ describe('픽업 점포 화면 API (e2e, DB)', () => {
         amenities: [],
       });
     });
+
+    it('도착 최소 시간은 주문 설정 값이고, 설정 행이 없으면 0 이다 (결제 전 확인과 같은 기준)', async () => {
+      await prisma.pickupStoreSetting.update({
+        where: { storeId },
+        data: { minPickupMinutes: 15 },
+      });
+      const path = `/pickup/stores/${storeId}/info`;
+      expect(
+        (await get<PickupStoreInfoResponseDto>(path)).minPickupMinutes,
+      ).toBe(15);
+      await prisma.pickupStoreSetting.delete({ where: { storeId } });
+      expect(
+        (await get<PickupStoreInfoResponseDto>(path)).minPickupMinutes,
+      ).toBe(0);
+    });
   });
 
   describe('메뉴 상세 (API 7)', () => {
