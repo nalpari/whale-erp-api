@@ -32,6 +32,7 @@ import { ChangeActiveDto } from '../base-info/base-info.dto';
 import { parseRouteId } from '../common/route-id';
 import {
   AddProductListProductsDto,
+  CopyProductListDto,
   CreateProductListDto,
   ListProductListProductsQueryDto,
   ListProductListsQueryDto,
@@ -121,6 +122,29 @@ export class ProductListsController {
     @Body() body: CreateProductListDto,
   ): Promise<CreateProductListResponseDto> {
     return this.lists.create(user.id, bp, body);
+  }
+
+  /**
+   * 복사 — 포함한 상품을 같은 순서로 새 상품 리스트(비활성)에 넣는다. `includeStores` 가 true 면 적용 점포도 함께 복사하고, 폐점 ·
+   * 삭제한 점포는 제외한다. 카테고리 리스트 · 가격 리스트 · 점포의 판매 일정은 복사하지 않는다. 원본은 변경되지 않는다.
+   */
+  @Post(':id/copies')
+  @MenuPermission('create')
+  @ApiBadRequestResponse({
+    description:
+      '입력 형식 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)',
+  })
+  @ApiNotFoundResponse({
+    description:
+      '없거나 삭제한 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음',
+  })
+  copy(
+    @CurrentUser() user: AuthUser,
+    @TargetBp() bp: TargetBpContext,
+    @Param('id') rawId: string,
+    @Body() body: CopyProductListDto,
+  ): Promise<CreateProductListResponseDto> {
+    return this.lists.copy(user.id, bp, listIdOf(rawId), body);
   }
 
   /** 이름 수정. */

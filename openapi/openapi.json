@@ -21866,6 +21866,73 @@
         ]
       }
     },
+    "/products/lists/{id}/copies": {
+      "post": {
+        "operationId": "ProductListsController_copy",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bp-Code-Id",
+            "in": "header",
+            "description": "대상 BP(bpCodeId). WHALE_ERP 메뉴 경로에서만 읽는다 — 없으면 소속 BP. 플랫폼 계정은 없는 BP · 플랫폼 BP 면 404, BP · 가맹 계정은 소속 BP 가 아니면 403",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyProductListDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateProductListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 형식 · 플랫폼 계정이 BP 를 선택하지 않음(X-Bp-Code-Id 누락)"
+          },
+          "403": {
+            "description": "직원 앱 토큰 · 사용 중인 관리자 계정이 아님 · 메뉴 권한 없음 · BP 계정이 다른 BP 의 X-Bp-Code-Id 를 보냄"
+          },
+          "404": {
+            "description": "없거나 삭제한 상품 리스트 · 표준 상품 리스트 · 다른 BP 의 것 · 플랫폼 계정이 보낸 X-Bp-Code-Id 의 BP 가 없음"
+          },
+          "503": {
+            "description": "저장이 몰려 시간을 넘김 — 잠시 뒤 다시"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "복사 — 포함한 상품을 같은 순서로 새 상품 리스트(비활성)에 넣는다. `includeStores` 가 true 면 적용 점포도 함께 복사하고, 폐점 ·\n삭제한 점포는 제외한다. 카테고리 리스트 · 가격 리스트 · 점포의 판매 일정은 복사하지 않는다. 원본은 변경되지 않는다.",
+        "tags": [
+          "ProductLists"
+        ]
+      }
+    },
     "/products/lists/{id}/active": {
       "patch": {
         "operationId": "ProductListsController_changeActive",
@@ -52387,6 +52454,25 @@
         "required": [
           "productListId",
           "updatedAt"
+        ]
+      },
+      "CopyProductListDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "새 리스트명 1~50자",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "includeStores": {
+            "type": "boolean",
+            "description": "적용 점포도 복사할지 — 복사 창의 체크박스. true 여도 폐점 · 삭제한 점포는 제외한다"
+          }
+        },
+        "required": [
+          "name",
+          "includeStores"
         ]
       },
       "UpdateProductListDto": {

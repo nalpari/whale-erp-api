@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+* **Update**: [Products](/api/products.md) — 상품 리스트 복사 `POST /products/lists/:id/copies`(등록 권한, 2026-12-31 사용자 요청): 상품을 같은 순서로 새 비활성 리스트에 넣고, `includeStores` 가 true 면 적용 점포도 복사한다(폐점 · 삭제 점포 제외). 카테고리 · 가격 리스트와 점포 판매 일정은 복사하지 않는다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup order creation](/api/pickup-orders.md) — 매장정보(`GET /pickup/stores/:id/info`)가 도착 최소 시간 `minPickupMinutes` 를 준다. 장바구니가 첫 결제 전 확인 전에도 선택할 수 있는 픽업시간만 보이게 하려는 것이다. 설정 행이 없을 때 0 으로 보는 기준을 `order-rules.ts` 의 `minPickupMinutesOf` 하나로 모아 결제 전 확인과 함께 쓴다.
 * **Update**: [Pickup store screens](/api/pickup-stores.md) — 점포 지도 페이지 CSP 의 스크립트 · 그림에 `https://*.kakaocdn.net` 을 더했다(실제 sdk.js 가 kakaocdn.net 의 kakao.js · 타일을 불러 막히던 것). 키 환경 값 이름을 `KAKAO_MAP_JS_KEY` 에서 `KAKAO_MAP_APP_KEY` 로 바꿨다(직원 근무 앱 웹과 같은 이름, 아직 어느 서버에도 넣지 않아 호환 처리 없음).
 * **Update**: [Store products](/api/store-products.md) — 카테고리 리스트만 삭제해도 지난 일정에는 연결됐던 분류를 보여 준다(2026-12-31 사용자 결정 — 상품 리스트의 삭제 여부를 보지 않는다). 점포가 아직 파는 리스트의 오늘에는 쓰지 않는다. openapi 갱신.
