@@ -26,6 +26,7 @@ export const POS_ERROR_CODES = [
   'STORE_SELECTION_REQUIRED',
   'TOSS_MERCHANT_HAS_SALES',
   'TOSS_SESSION_REQUIRED',
+  'ORDER_NOT_FOUND',
 ] as const;
 export type PosErrorCode = (typeof POS_ERROR_CODES)[number];
 

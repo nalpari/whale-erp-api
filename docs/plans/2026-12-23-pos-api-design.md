@@ -642,24 +642,25 @@ class PosStoreInfoResponseDto extends PosStoreInfoDto {
 class PosOrderListQueryDto {
   from: string; to: string;        // YYYY-MM-DD 한국 날짜, to 포함. 한 달 전 같은 날 ~ 오늘 밖이면 400
   tab?: 'ALL' | 'WAITING_ACCEPTANCE' | 'PREPARING' | 'READY' | 'PICKED_UP' | 'CANCELED';  // 기본 ALL
-  q?: string;                      // 있으면 기간을 무시하고 최근 한 달 전체
+  q?: string;                      // 있으면 기간을 무시하고 최근 한 달 전체(from · to 는 모양만 검사)
   page?: number;                   // 1부터
   pageSize?: 20 | 50 | 100;        // 기본 50 (HST-07)
 }
 class PosOrderListResponseDto {
-  items: { orderId: number; orderNumber: string; pickupNumber: number; status: PosOrderStatus;
+  items: { orderId: number; orderNumber: string; pickupNumber: number; status: StoreOrderStatus;
            maskedCustomerName: string; menuNames: string[]; paymentAmount: number; paidAt: string }[];
   total: number;                   // 이 탭의 건수
   counts: Record<Tab, number>;     // 기간 · 검색 기준 탭별 건수
   summary: { amount: number; excludedCancelCount: number };   // HST-06
 }
-type PosOrderStatus = 'WAITING_ACCEPTANCE' | 'PREPARING' | 'READY' | 'PICKED_UP'
-                    | 'STORE_CANCELED' | 'CUSTOMER_CANCELED' | 'REFUNDED';
+type StoreOrderStatus = 'WAITING_ACCEPTANCE' | 'PREPARING' | 'READY' | 'PICKED_UP'
+                      | 'STORE_CANCELED' | 'CUSTOMER_CANCELED' | 'REFUNDED';   // 처리할 주문과 같은 enum
 ```
 
 - 대상: 이 점포, `paid_at` 이 있는 주문(결제 대기 · 결제 실패 제외). 기간은 결제 시각의 한국 날짜.
 - 상태: DB 상태 그대로, 다만 취소 주문의 환불이 `COMPLETED` 면 `REFUNDED`. `CANCELED` 탭 = 매장취소 · 고객취소 · 환불.
-- 정렬: `paid_at` 최신순, 마지막에 `pickup_order_id`(목록 규칙). `findMany` 와 `count` 같은 `where`, `$transaction`.
+- 정렬: `paid_at` 최신순, 마지막에 `pickup_order_id`(목록 규칙).
+- 읽기: 건수 · 합계는 상태별 `groupBy`(탭 조건 없음), 목록은 같은 조건에 탭을 더한 `findMany`. `RepeatableRead` 트랜잭션 한 스냅숏이다.
 - 검색: 숫자만(`#` 앞머리 허용). 16자리 → 주문번호, 4자리 → 휴대전화 끝 4자리 또는 픽업번호, 그 밖 → 픽업번호. 고객명 검색 없음.
   검색어는 로그에 기록하지 않는다.
 - 합계: `ALL` 과 진행 탭은 취소 · 환불을 뺀 결제금액 합, `CANCELED` 탭은 취소 · 환불 결제금액 합, `excludedCancelCount` 는 `ALL` 에서만.
@@ -668,37 +669,28 @@ type PosOrderStatus = 'WAITING_ACCEPTANCE' | 'PREPARING' | 'READY' | 'PICKED_UP'
 
 ### 상세
 
+**2026-12-31 사용자 결정:** 처리할 주문 · SSE 와 같은 공용 주문 모양(`StoreOrderDto`, `toStoreOrder`)을 그대로 쓰고 상세에만 필요한 칸을
+더한다. 칸 이름은 공용 모양을 따른다(`menuName` · `amounts` · `cancellation.canceledBy`(`STORE` · `AUTO` · `CUSTOMER`) · `remakes`).
+
 ```ts
-class PosOrderDetailDto {
-  orderId: number; orderNumber: string; pickupNumber: number; status: PosOrderStatus;
-  paidAt: string; arrivalAt: string; autoCancelAt: string | null; updatedAt: string;   // updatedAt 은 ms, SSE 와 같은 값
-  statusTimes: { acceptedAt: string | null; readyAt: string | null; pickedUpAt: string | null };
-  requestNote: string | null;
-  customer: { maskedName: string; phoneLast4: string; orderCount: number };
-  items: { orderItemId: number; productName: string; quantity: number; unitPriceAmount: number; optionsAmount: number;
-           lineAmount: number; isTaxFree: boolean;
-           options: { optionSetName: string; optionName: string; quantity: number; addedAmount: number }[] }[];
-  payment: { itemsAmount: number; discountAmount: number; discounts: []; paymentAmount: number;
-             taxableAmount: number; vatAmount: number; taxFreeAmount: number;
-             method: 'CARD' | 'KAKAO_PAY' | 'NAVER_PAY' | 'TOSS_PAY';
-             approvalNumber: string | null; approvedAt: string | null; tid: string | null;
+class PosOrderDetailDto extends StoreOrderDto {   // 아래는 더한 칸만
+  customer: { maskedName; phoneLast4; orderCount: number };
+  items: { ...; optionsAmount: number;            // 한 개당 옵션 합계(unitPriceAmount 에 이미 들어 있다)
+           options: { ...; optionSetName: string; addedAmount: number }[] }[];
+  payment: { method; approvalNumber: string | null; approvedAt: string | null; tid: string | null;
              card: { cardName: string | null; maskedNumber: string | null; installmentMonths: number | null;
-                     acquirerName: string | null } | null };   // 신용 · 체크 구분은 1차에서 뺀다(결정 X-1)
-  cancel: { canceledAt: string; actor: 'STORE' | 'CUSTOMER' | 'SYSTEM'; reason: string; refundedAt: string | null } | null;
-  remakes: { createdAt: string; reason: string; faultType: 'STORE_FAULT' | 'CUSTOMER_MISTAKE';
-             items: { orderItemId: number; quantity: number }[] }[];
+                     acquirerName: string | null } | null };   // CARD 일 때만. 신용 · 체크 구분은 1차에서 뺀다(결정 X-1)
   receiptStore: { storeName: string; storePhone: string | null; storeAddress: string | null;
                   bizRegistrationNumber: string | null; bizCeoName: string | null };   // 주문 시점 값
 }
 ```
 
-- 결제: 그 주문의 `APPROVED` 결제 한 건. 카드번호는 이니시스가 가린 값 그대로. `discounts` 는 1차에 늘 빈 배열(할인 없음).
-- 옵션 금액은 `added_amount`(MNU-05 — 다시 셈하지 않는다).
-- 이름 가림(박*준)과 끝 4자리는 서버가 만든다. 가림 함수는 `src/common/personal-data-mask.ts` 에 더한다(이름 가림 함수가 아직 없다).
+- 결제: 그 주문의 `APPROVED` 결제 한 건. 카드번호는 이니시스가 가린 값 그대로.
+- 옵션이 더한 금액은 `added_amount`(MNU-05 — 다시 셈하지 않는다).
+- 이름 가림(박*준) · 끝 4자리는 공용 함수가 만든다.
 - 누적 주문 수: 같은 고객 · 같은 점포의 결제된 주문 가운데 이 주문 결제 시각까지, 취소 · 환불 제외(HST-08). 인덱스
   `pickup_orders_customer_id_paid_at_idx`.
-- 없음 · 다른 점포 · 한 달보다 오래됨: 하나의 404 `ORDER_NOT_FOUND`(POS 요청 3.7 「찾을 수 없을 때의 응답」).
-- 상세 · 목록의 「매장 화면 주문 모양」 변환은 SSE · 처리할 주문과 같은 함수를 쓴다(「협의 필요」 W).
+- 없음 · 다른 점포 · 결제 안 됨 · 한 달보다 오래됨 · 잘못된 번호: 하나의 404 `ORDER_NOT_FOUND`(POS 요청 3.7).
 
 ### 표
 
@@ -752,9 +744,9 @@ class PosOrderDetailDto {
 | 주문내역 | `payment.method` 표시 이름 | enum 4가지 — 표시 이름은 화면 |
 | 주문내역 | `card.kind` 신용 · 체크, `division` 글자 | 신용 · 체크 없음(결정 X-1), `installmentMonths` 숫자(0 = 일시불) |
 | 주문내역 | `transactionId` | `tid` |
-| 주문내역 | `cancel.by` `store` · `customer` · `auto` | `actor` `STORE` · `CUSTOMER` · `SYSTEM` |
+| 주문내역 | `cancel.by` `store` · `customer` · `auto` | `cancellation.canceledBy` `STORE` · `CUSTOMER` · `AUTO` |
 | 주문내역 | `fetchReceiptStore()` 따로 | 상세의 `receiptStore`(주문 시점 값) |
-| 주문내역 | 옵션 `{ name, price }` | `{ optionSetName, optionName, quantity, addedAmount }` |
+| 주문내역 | 옵션 `{ name, price }` | `{ optionSetName, optionName, quantity, priceAmount, addedAmount }` |
 
 ## POS 명세의 옛 규칙과 ORD-07(2026-12-23 재영 결정)
 
@@ -791,7 +783,7 @@ POS 모의 서버 `createMockOrderBackend`(끊기면 OFF · 이어지면 직전 
 | O | 1팀(재영) | 편의시설 태그 출처 | 1. enum `store_amenity` 17개 2. 새 공통코드 그룹(12개 4묶음) | — |
 | P | 1팀(재영) | 편의시설 노출 여부 칸 | 1. `stores` 에 칸 추가 2. 만들지 않음 | — |
 | U | 백엔드(민식) | 자동으로 꺼진 이유 · 미접수 연속 횟수 칸 | 1. POS 마이그레이션에 칸, 백엔드 자동 취소가 쓴다 2. 백엔드가 자동 취소와 같이 | 2(#400) |
-| W | 백엔드(민식) | 매장 화면 주문 모양 공용 변환(주문내역 상세 · SSE · 처리할 주문, `updatedAt` 같은 값) | 1. POS 작업이 `src/pickup` 에 먼저 2. 백엔드가 먼저 | — |
+| W | 백엔드(민식) | 매장 화면 주문 모양 공용 변환(주문내역 상세 · SSE · 처리할 주문, `updatedAt` 같은 값) | 끝남 — 민식 님 코드(`toStoreOrder`)를 쓴다 | 2026-12-31 |
 | 구독 | 3팀 | 구독 서비스 — 종료일이 날짜인지 시각까지인지, `findEndDate` · `findEndDates`(여러 점포 한 번에) 모양, 일정 | — | 날짜 기준(결정 H-2) |
 | 키 | 배포 | `POS_JWT_SECRET` 환경 변수(dev · prod, 32바이트 이상) — 없으면 api 가 뜨지 않는다 | 머지 전에 넣는다 | — |
 

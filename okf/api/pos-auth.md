@@ -4,7 +4,7 @@ title: POS authentication (매장 프로그램 로그인)
 description: 매장 프로그램의 웨일ERP 계정 로그인 · 토스 POS 플러그인 로그인과 가맹점 연결 · 토스 POS 메뉴 · 재발급 · 로그아웃 (/pickup/pos/auth/*, /pickup/pos/menus), store · toss 토큰(별도 키 POS_JWT_SECRET), pos_sessions, POS 오류 형식과 +09:00 시각.
 tags: [auth, jwt, pos, pickup, session]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-31T01:00:00Z }
+generated: { by: claude-code/sonnet-5.6, at: 2026-12-31T05:17:44Z }
 sources:
   - id: pos-auth-service
     resource: ../../src/pos/auth/pos-auth.service.ts
@@ -33,7 +33,7 @@ sources:
   - id: pos-error
     resource: ../../src/pos/pos-error.ts
     title: POS 오류 형식(code)과 시각 변환 필터
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-31T04:16:27Z
   - id: pos-toss-merchants-migration
     resource: ../../prisma/migrations/20261229160100_team3_pos_toss_merchants/migration.sql
     title: 토스 POS 가맹점 연결 표
@@ -70,7 +70,8 @@ sources:
 
 설계는 `docs/plans/2026-12-23-pos-api-design.md` 다. 로그인은 웨일ERP 계정 것만 있다. 점포번호 로그인
 (`pos_login_attempts` 를 쓴다), 구독 판정은 아직 없다. 로그인 뒤에 쓰는 경로는
-[POS order settings](/api/pos-order-settings.md) · [POS acceptance](/api/pos-acceptance.md) 가 있다.
+[POS order settings](/api/pos-order-settings.md) · [POS acceptance](/api/pos-acceptance.md) ·
+[POS order history](/api/pos-order-history.md) 가 있다.
 
 # Routes
 
