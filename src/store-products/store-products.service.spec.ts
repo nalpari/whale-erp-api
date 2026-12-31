@@ -551,6 +551,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
     productListSchedule: { findMany: jest.fn(), findFirst: jest.fn() },
     productListScheduleHistory: { findMany: jest.fn() },
     productList: { findFirst: jest.fn() },
+    categoryList: { findFirst: jest.fn() },
     priceListItem: { findMany: jest.fn() },
     product: { findMany: jest.fn() },
     $transaction: jest.fn((work: (t: typeof tx) => unknown) => work(tx)),
@@ -588,6 +589,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
   type ProductQuery = {
     where: unknown;
     include: {
+      categoryProducts: { where: unknown };
       priceListItems: { where: unknown };
       productOptionSets: { where: unknown };
       storeProductSettings: { where: unknown };
@@ -887,10 +889,50 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       });
     });
 
-    it('삭제된 상품 리스트는 상품 탭에서 고를 수 없다 — 400', async () => {
+    it('살아 있는 상품 리스트는 지운 카테고리 리스트를 쓰지 않는다 — 연결된 것이 없으면 분류 없음', async () => {
+      prisma.productListSchedule.findMany.mockResolvedValue([
+        { listRole: 'DEFAULT', productListId: 6, createdAt: OLD },
+      ]);
+      // 지운 카테고리 리스트가 있어도 묻지 않는다 — 기본 mock 이 그 리스트를 돌려주게 해 둔다
+      prisma.categoryList.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({ categoryListId: 60 });
+      await rows();
+      expect(prisma.categoryList.findFirst).toHaveBeenCalledTimes(1);
+      prisma.categoryList.findFirst.mockResolvedValue(null);
+      expect(productQuery().include.categoryProducts.where).toEqual({
+        category: { categoryListId: 0, isDeleted: false },
+      });
+    });
+
+    it('삭제된 상품 리스트도 끝난 줄에 있으면 조회된다 — 지운 카테고리 리스트의 분류로', async () => {
       prisma.productList.findFirst.mockResolvedValue(list({ isDeleted: true }));
       prisma.productListSchedule.findMany.mockResolvedValue([
         { listRole: 'PERIOD', productListId: 6, createdAt: OLD },
+      ]);
+      // 살아 있는 카테고리 리스트는 없고, 지운 것이 있다
+      prisma.categoryList.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ categoryListId: 60 });
+      await expect(rows()).resolves.toMatchObject({
+        productListId: 6,
+        isProductListDeleted: true,
+      });
+      expect(prisma.categoryList.findFirst).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: { bpCodeId: 7, deletedProductListId: 6 },
+        }),
+      );
+      expect(productQuery().include.categoryProducts.where).toEqual({
+        category: { categoryListId: 60, isDeleted: false },
+      });
+    });
+
+    it('삭제된 상품 리스트라도 줄에 없으면 400', async () => {
+      prisma.productList.findFirst.mockResolvedValue(list({ isDeleted: true }));
+      prisma.productListSchedule.findMany.mockResolvedValue([
+        { listRole: 'PERIOD', productListId: 5, createdAt: OLD },
       ]);
       await expect(rows()).rejects.toMatchObject({ status: 400 });
     });
@@ -978,6 +1020,7 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
         productListId: 6,
         productListName: '겨울',
         isStandard: false,
+        isProductListDeleted: false,
         generalPriceListName: '가격11',
         isGeneralPriceListDeleted: false,
         promotion: {
@@ -1071,10 +1114,12 @@ describe('StoreProductsService 상품 줄 · 판매 설정', () => {
       );
     });
 
-    it('상품 리스트가 삭제된 줄은 400', async () => {
+    it('상품 리스트가 삭제된 줄도 조회된다 — 삭제 표시와 함께', async () => {
       prisma.productList.findFirst.mockResolvedValue(list({ isDeleted: true }));
-      await expect(rows(40)).rejects.toMatchObject({ status: 400 });
-      expect(prisma.product.findMany).not.toHaveBeenCalled();
+      await expect(rows(40)).resolves.toMatchObject({
+        productListId: 6,
+        isProductListDeleted: true,
+      });
     });
 
     it('삭제된 가격 리스트는 삭제 표시와 함께 그 금액을 내려 준다', async () => {
@@ -1501,7 +1546,9 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
       await expect(read()).resolves.toEqual({
         productListId: 6,
         isStandard: false,
+        isProductListDeleted: false,
         categoryListName: '겨울 카테고리',
+        isCategoryListDeleted: false,
         isCategoryUsed: false,
         items: [
           {
@@ -1581,7 +1628,9 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
       await expect(read(5)).resolves.toEqual({
         productListId: 5,
         isStandard: true,
+        isProductListDeleted: false,
         categoryListName: '',
+        isCategoryListDeleted: false,
         isCategoryUsed: null,
         items: [],
       });
@@ -1628,6 +1677,7 @@ describe('StoreProductsService 카테고리 분류 사용', () => {
           where: {
             categoryId: { in: [99] },
             categoryList: { bpCodeId: 7, productListId: 6 },
+            isDeleted: false,
           },
         }),
       );

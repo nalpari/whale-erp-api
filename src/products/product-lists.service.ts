@@ -3,7 +3,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TargetBpContext } from '../auth/menu-permission.guard';
 import { baseInfoBpId, baseInfoWrite } from '../base-info/base-info-caller';
-import { deleteCategories, unassignProduct } from '../categories/category-tree';
+import {
+  softDeleteCategoryLists,
+  unassignProduct,
+} from '../categories/category-tree';
 import { adminNames } from '../common/admin-names';
 import {
   recordPriceListsDeleted,
@@ -184,7 +187,7 @@ export class ProductListsService {
     if (!row) throw new NotFoundException(PRODUCT_LIST_NOT_FOUND);
     const [names, inUseStores] = await Promise.all([
       adminNames(this.prisma, [row.updatedBy]),
-      inUseStoresOfProductList(this.prisma, productListId),
+      inUseStoresOfProductList(this.prisma, productListId, kstToday()),
     ]);
     const products = row.productListItems.map((item) =>
       lineOf(item, row.categoryList !== null),
@@ -308,10 +311,14 @@ export class ProductListsService {
       async (tx, _bpCodeId, current) => {
         // 비활성으로 바꿀 때만 — 이미 비활성이면 다시 꺼도 그대로다
         if (!isActive && current.isActive) {
-          const stores = await inUseStoresOfProductList(tx, productListId);
+          const stores = await inUseStoresOfProductList(
+            tx,
+            productListId,
+            kstToday(),
+          );
           assertNotInUse(
             stores,
-            `점포 ${stores.length}곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
+            inUseMessage(stores.length, '비활성으로 바꿀'),
           );
         }
         return touch(tx, productListId, callerId, { isActive });
@@ -469,12 +476,12 @@ export class ProductListsService {
   }
 
   /**
-   * 삭제. 쓰는 점포(폐점 · 삭제하지 않은 적용 점포)가 있으면 409 `LIST_IN_USE_BY_STORES` 로 막는다 — 폐점 점포만 남았으면
-   * 지운다(막기는 2026-12-22 사용자 결정). 폐점 점포의 매핑 · 노출 줄은 건드리지 않는다 — 폐점 전 기록이다(PL-3). 리스트는
-   * 지움 표시라 그 행이 계속 가리켜도 외래키에 걸리지 않는다. 리스트와 가격 리스트는 지움 표시, 카테고리 리스트는 실제
-   * 삭제다(PL-19 · PL-27). 외래키는 지움 표시를 모르므로 가격 리스트를 가리키는 칸은 여기서 비운다 — 폐점 점포의 노출 줄만
-   * 예외로, 지운 가격 리스트를 그대로 가리킨다(폐점은 되돌릴 수 없어 다시 쓰이지 않고, 읽는 쪽은 지움 표시를 거른다).
-   * 카테고리 리스트는 실제 삭제라 폐점 점포의 카테고리 설정(`store_category_settings`)도 함께 삭제된다.
+   * 삭제. 점포 상품 관리에서 쓰는 점포(폐점 · 삭제하지 않은 점포의 끝나지 않은 기본 · 기간 줄이 이 리스트)가 있으면 409
+   * `LIST_IN_USE_BY_STORES` 로 막는다 — 적용 점포로 넣기만 했거나 끝난 줄뿐이면 지운다(2026-12-30 사용자 결정, 그 전에는 적용
+   * 점포면 막았다). 끝난 줄은 지난 기록이라 그대로 지운 리스트를 가리킨다(PL-3). 폐점 점포의 매핑 · 노출 줄도 건드리지 않는다.
+   * 리스트 · 가격 리스트 · 카테고리 리스트는 모두 지움 표시라 담은 상품 · 가격 줄 · 분류 · 배정이 유지되고, 점포 상품 관리의 지난
+   * 일자에 보인다(카테고리 리스트는 2026-12-30 부터 — 그 전에는 실제 삭제, PL-27). 외래키는 지움 표시를 모르므로 이 리스트의
+   * 가격 리스트를 기준가격으로 쓰던 프로모션의 칸은 여기서 비운다.
    */
   async remove(
     callerId: number,
@@ -487,38 +494,23 @@ export class ProductListsService {
       productListId,
       undefined,
       async (tx, bpCodeId) => {
-        const stores = await inUseStoresOfProductList(tx, productListId);
-        assertNotInUse(
-          stores,
-          `점포 ${stores.length}곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.`,
-        );
-        // 지운 점포의 매핑 · 노출 줄은 걷는다. 폐점 점포의 것은 기록으로 그대로(PL-3)
-        const notClosed = {
+        const stores = await inUseStoresOfProductList(
+          tx,
           productListId,
-          store: { storeStatusCode: { not: 'CLOSED' } },
-        };
-        const storeIds = [
-          ...new Set(
-            [
-              ...(await tx.storeProductList.findMany({
-                where: notClosed,
-                select: { storeId: true },
-              })),
-              ...(await tx.productListSchedule.findMany({
-                where: notClosed,
-                select: { storeId: true },
-              })),
-            ].map((r) => r.storeId),
-          ),
-        ];
-        if (storeIds.length) {
-          const where = { productListId, storeId: { in: storeIds } };
-          await resetSchedules(tx, bpCodeId, where, callerId);
-          await tx.storeProductList.deleteMany({ where });
-        }
+          kstToday(),
+        );
+        assertNotInUse(stores, inUseMessage(stores.length, '삭제할'));
+        // 막기 밖의 점포 중 지운 점포에 남은 끝나지 않은 줄만 표준으로 되돌린다 — 끝난 줄은 rewriteSchedules 가 건드리지 않고,
+        // 폐점 점포의 줄은 폐점 전 기록이라 그대로다(PL-3). 적용 점포 매핑도 유지한다 — 지난 일자의 카테고리 사용(isCategoryUsed)이
+        // 보여야 한다. 매핑을 읽는 쪽은 리스트의 지움 표시를 거른다
+        await resetSchedules(
+          tx,
+          bpCodeId,
+          { productListId, store: { storeStatusCode: { not: 'CLOSED' } } },
+          callerId,
+        );
 
-        await deleteCategories(tx, { categoryList: { productListId } });
-        await tx.categoryList.deleteMany({ where: { productListId } });
+        await softDeleteCategoryLists(tx, { productListId }, callerId);
 
         const meta = changeMeta(callerId);
         await recordReferencesCleared(
@@ -586,7 +578,9 @@ const itemSelect = (productListId: number) =>
         standardPriceAmount: true,
         isActive: true,
         categoryProducts: {
-          where: { category: { categoryList: { productListId } } },
+          where: {
+            category: { categoryList: { productListId }, isDeleted: false },
+          },
           select: CATEGORY_SELECT,
         },
       },
@@ -607,6 +601,11 @@ function lineOf(
     categories,
     isUnassigned: hasCategoryList && !categories.some((c) => c.isUsed),
   };
+}
+
+/** 쓰는 점포가 있어 막은 409 의 문구 */
+function inUseMessage(count: number, action: string): string {
+  return `점포 ${count}곳이 점포 상품 관리에서 쓰는 상품 리스트라 ${action} 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.`;
 }
 
 /** 리스트의 수정자 · 수정일시를 올린다 — 담은 상품이나 점포만 바뀌어도. */
@@ -630,7 +629,11 @@ function touch(
 async function resetSchedules(
   tx: Tx,
   bpCodeId: number,
-  where: { productListId: number; storeId?: { in: number[] } },
+  where: {
+    productListId: number;
+    storeId?: { in: number[] };
+    store?: Prisma.StoreWhereInput;
+  },
   updatedBy: number,
 ): Promise<void> {
   const standardId = await ensureStandardLists(tx, bpCodeId);

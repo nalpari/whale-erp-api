@@ -1613,7 +1613,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       ).toMatchObject({ referencePriceListId: null, isDeleted: true });
     });
 
-    it('판매하는 점포는 못 빼고, 쓰는 점포가 있으면 리스트를 못 지운다 — 선택을 바꾸면 뺄 수 있다', async () => {
+    it('판매하는 점포는 못 빼고, 점포 상품 관리에서 쓰는 점포가 있으면 리스트를 못 지운다 — 선택을 바꾸면 뺄 수 있다', async () => {
       const id = await addList('겨울 메뉴');
       const [x, y] = [await addStore('적용 X'), await addStore('적용 Y')];
       await putStores(id, 400, [hqStoreId]);
@@ -1646,8 +1646,9 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       expect(d.priceLists[0].storeNames).toEqual(['적용 X']);
       expect(d.isDeletable).toBe(false);
       const path = `/products/lists/${id}`;
+      // 쓰는 점포는 기본 · 기간 줄로 고른 x 뿐이다 — 적용 점포로 넣기만 한 y 는 막지 않는다(2026-12-30)
       expect(messageOf(await call('delete', path).expect(409))).toContain(
-        '점포 2곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
+        '점포 1곳이 점포 상품 관리에서 쓰는 상품 리스트라 삭제할 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
       );
 
       // x 는 기본 줄 · 끝나지 않은 기간 줄이 이 리스트라 뺄 수 없다. 노출 줄에 걸지 않은 y 는 뺄 수 있다
@@ -1879,12 +1880,27 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         // 자정 직전이면 최대 10.5초 기다리므로 기본 5초보다 길게 준다
       }, 20_000);
 
-      it('상품 리스트 — 비활성 · 삭제는 적용한 영업 점포가 있으면 409, 폐점하면 풀린다', async () => {
+      // 점포 상품 관리의 기본 줄을 그 리스트로 — 화면 저장 대신 직접(이력 없이)
+      const pickBase = (storeId: number, productListId: number) =>
+        prisma.productListSchedule.updateMany({
+          where: { storeId, listRole: 'DEFAULT' },
+          data: { productListId },
+        });
+      const standardListId = async () =>
+        (
+          await prisma.productList.findFirstOrThrow({
+            where: { bpCodeId, isStandard: true },
+          })
+        ).productListId;
+
+      it('상품 리스트 — 비활성 · 삭제는 점포 상품 관리에서 고른 영업 점포가 있으면 409(적용 점포로 넣기만 한 점포는 막지 않는다), 폐점하면 풀린다', async () => {
         const id = await addList('쓰는 상품 리스트');
         const path = `/products/lists/${id}`;
         await call('patch', `${path}/active`, { isActive: true }).expect(200);
         const x = await addStore('쓰는 점포 가');
         await putStores(id, 200, [x]);
+        expect((await listDetail(id)).inUseStores).toEqual([]);
+        await pickBase(x, id);
         expect((await listDetail(id)).inUseStores).toEqual([await storeOf(x)]);
 
         const off = await call('patch', `${path}/active`, {
@@ -1892,12 +1908,12 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         }).expect(409);
         expect(conflict(off)).toMatchObject(inUse([x]));
         expect(conflict(off).message).toBe(
-          '점포 1곳이 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
+          '점포 1곳이 점포 상품 관리에서 쓰는 상품 리스트라 비활성으로 바꿀 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
         );
         const del = await call('delete', path).expect(409);
         expect(conflict(del)).toMatchObject(inUse([x]));
         expect(conflict(del).message).toBe(
-          '점포 1곳이 쓰는 상품 리스트라 삭제할 수 없습니다. 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
+          '점포 1곳이 점포 상품 관리에서 쓰는 상품 리스트라 삭제할 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
         );
         expect((await listDetail(id)).isActive).toBe(true);
         // 켜기는 묻지 않는다
@@ -1912,13 +1928,15 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         const offId = await addList('꺼 둔 상품 리스트');
         const y = await addStore('꺼 둔 점포');
         await putStores(offId, 200, [y]);
+        await pickBase(y, offId);
         expect((await listDetail(offId)).inUseStores).toHaveLength(1);
         await call('patch', `/products/lists/${offId}/active`, {
           isActive: false,
         }).expect(200);
+        await pickBase(y, await standardListId());
       });
 
-      it('카테고리 리스트 — 미사용 저장 · 삭제는 연결된 상품 리스트를 쓰는 점포가 있으면 409', async () => {
+      it('카테고리 리스트 — 미사용 저장 · 삭제는 연결된 상품 리스트를 점포 상품 관리에서 쓰는 점포가 있으면 409', async () => {
         const productListId = await addList('카테고리 쓰는 리스트');
         const categoryListId = await addCategoryList(
           productListId,
@@ -1934,7 +1952,11 @@ describe('상품 정보 관리 (e2e, DB)', () => {
             updatedAt: string;
             inUseStores: unknown[];
           };
+        // 적용 점포로 넣기만 해서는 쓰는 점포가 아니다
         let t = await tree();
+        expect(t.inUseStores).toEqual([]);
+        await pickBase(x, productListId);
+        t = await tree();
         expect(t.inUseStores).toEqual([await storeOf(x)]);
         const off = await call('put', path, {
           name: t.name,
@@ -1943,7 +1965,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         }).expect(409);
         expect(conflict(off)).toMatchObject(inUse([x]));
         expect(conflict(off).message).toBe(
-          '점포 1곳이 쓰는 카테고리 리스트라 미사용으로 바꿀 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
+          '점포 1곳이 점포 상품 관리에서 쓰는 상품 리스트의 카테고리 리스트라 미사용으로 바꿀 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
         );
         // 사용 상태 그대로 이름만 바꾸는 것은 된다
         await call('put', path, {
@@ -1958,9 +1980,9 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         ).expect(409);
         expect(conflict(del)).toMatchObject(inUse([x]));
         expect(conflict(del).message).toBe(
-          '점포 1곳이 쓰는 카테고리 리스트라 삭제할 수 없습니다. 연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트 선택부터 바꿔 주세요.',
+          '점포 1곳이 점포 상품 관리에서 쓰는 상품 리스트의 카테고리 리스트라 삭제할 수 없습니다. 점포 상품 관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.',
         );
-        await putStores(productListId, 200, []);
+        await pickBase(x, await standardListId());
         t = await tree();
         expect(t.inUseStores).toEqual([]);
         await call('put', path, {
@@ -1982,13 +2004,14 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           isActive: false,
           updatedAt: o.updatedAt,
         }).expect(200);
-        await putStores(productListId, 200, [x]);
+        await pickBase(x, productListId);
         o = (await call('get', offPath).expect(200)).body as Head;
         await call('put', offPath, {
           name: `${o.name}2`,
           isActive: false,
           updatedAt: o.updatedAt,
         }).expect(200);
+        await pickBase(x, await standardListId());
         // 표준 카테고리는 끄거나 지울 수 없으니 쓰는 점포를 싣지 않는다
         const standard = (
           await call('get', '/categories/lists/standard').expect(200)
@@ -2360,7 +2383,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       });
     });
 
-    it('삭제 — 카테고리 리스트는 지우고 가격 리스트는 지움 표시, 상품은 남는다', async () => {
+    it('삭제 — 카테고리 리스트 · 가격 리스트는 지움 표시(분류 · 배정 유지), 상품은 남는다', async () => {
       const id = await addList('지울 리스트');
       const { productId } = await add('리스트 상품');
       const path = `/products/lists/${id}`;
@@ -2384,8 +2407,22 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       await call('delete', path).expect(204);
       await call('get', path).expect(404);
       expect(
-        await prisma.categoryList.count({ where: { categoryListId } }),
-      ).toBe(0);
+        await prisma.categoryList.findUniqueOrThrow({
+          where: { categoryListId },
+          select: {
+            isDeleted: true,
+            productListId: true,
+            deletedProductListId: true,
+          },
+        }),
+      ).toEqual({
+        isDeleted: true,
+        productListId: null,
+        deletedProductListId: id,
+      });
+      expect(
+        await prisma.categoryProduct.count({ where: { categoryId } }),
+      ).toBe(1);
       const priceList = await prisma.priceList.findUniqueOrThrow({
         where: { priceListId },
       });

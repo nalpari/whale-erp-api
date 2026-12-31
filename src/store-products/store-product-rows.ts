@@ -8,9 +8,10 @@ import type {
 
 /** 점포 상품 줄 하나를 만드는 데 읽는 것 — 픽업 findProducts 와 같은 규칙(옵션 SET · 분류) */
 export function productRowInclude(
-  bpCodeId: number,
   storeId: number,
   list: { productListId: number; isStandard: boolean },
+  /** 분류를 읽을 카테고리 리스트 — 지운 리스트일 수 있다(지난 일자). 없으면 분류 없음 */
+  categoryListId: number | null,
   priceListIds: number[],
   /** false 면 옵션을 읽지 않는다 — 「상품 보기」 */
   hasOptions = true,
@@ -20,14 +21,7 @@ export function productRowInclude(
     // 그 상품 리스트의 카테고리 리스트에 배정된 분류 전부 — 본사 · 점포 조건은 줄을 만들 때 본다
     categoryProducts: {
       where: {
-        category: {
-          categoryList: {
-            bpCodeId,
-            ...(list.isStandard
-              ? { isStandard: true }
-              : { productListId: list.productListId }),
-          },
-        },
+        category: { categoryListId: categoryListId ?? 0, isDeleted: false },
       },
       orderBy: { category: { displayOrder: 'asc' } },
       select: {

@@ -81,7 +81,7 @@ const BP_ROLES = ['PM', 'PA', 'BM', 'BA'];
 const CLOSED = 'CLOSED';
 const NOT_APPLIED = '이 점포에 적용되지 않은 상품 리스트입니다.';
 const SCHEDULE_NOT_FOUND = '상품 리스트 일정을 찾을 수 없습니다.';
-const LIST_DELETED = '삭제된 상품 리스트의 상품은 볼 수 없습니다.';
+const LIST_DELETED = '삭제된 상품 리스트는 조회만 할 수 있습니다.';
 const PRODUCT_NOT_FOUND = '이 BP 의 상품이 아닙니다.';
 const PRODUCT_NOT_IN_LIST = '이 상품 리스트의 상품이 아닙니다.';
 const LIST_NOT_USABLE = '이 점포에서 쓸 수 없는 상품 리스트입니다.';
@@ -505,6 +505,7 @@ export class StoreProductsService {
     return {
       productListId,
       isStandard: list.isStandard,
+      isProductListDeleted: list.isDeleted,
       priceDate,
       priceSchedule: isApplied
         ? {
@@ -566,7 +567,8 @@ export class StoreProductsService {
         },
       },
     });
-    if (!list || list.isDeleted) throw new BadRequestException(LIST_DELETED);
+    // 삭제된 리스트도 끝난 줄의 상품 보기는 된다 — 지운 뒤에도 유지된 상품 · 가격 · 분류(2026-12-30)
+    if (!list) throw new BadRequestException(NOT_APPLIED);
     const general = schedule?.generalPriceList ?? null;
     const promotion = schedule?.promotionPriceList ?? null;
     const [products, promotionItems] = await Promise.all([
@@ -606,6 +608,7 @@ export class StoreProductsService {
       productListId,
       productListName: list.name,
       isStandard: list.isStandard,
+      isProductListDeleted: list.isDeleted,
       generalPriceListName: general?.name ?? null,
       isGeneralPriceListDeleted: general?.isDeleted ?? false,
       promotion: promotion && {
@@ -815,17 +818,23 @@ export class StoreProductsService {
       _count: { select: { categoryProducts: true } },
       storeCategorySettings: { where: { storeId }, select: { isUsed: true } },
     } satisfies Prisma.CategorySelect;
+    const found = await categoryListOf(this.prisma, bpCodeId, list);
     const categoryList = await this.prisma.categoryList.findFirst({
-      where: categoryListWhere(bpCodeId, list),
+      where: { categoryListId: found?.categoryListId ?? 0 },
       select: {
         name: true,
         isActive: true,
+        isDeleted: true,
         categories: {
-          where: { depth: 1 },
+          where: { depth: 1, isDeleted: false },
           orderBy: BY_ORDER,
           select: {
             ...node,
-            children: { orderBy: BY_ORDER, select: node },
+            children: {
+              where: { isDeleted: false },
+              orderBy: BY_ORDER,
+              select: node,
+            },
           },
         },
       },
@@ -852,7 +861,9 @@ export class StoreProductsService {
     return {
       productListId,
       isStandard: list.isStandard,
+      isProductListDeleted: list.isDeleted,
       categoryListName: categoryList?.name ?? '',
+      isCategoryListDeleted: categoryList?.isDeleted ?? false,
       isCategoryUsed: list.isStandard
         ? null
         : (list.storeProductLists[0]?.isCategoryUsed ?? true),
@@ -887,6 +898,7 @@ export class StoreProductsService {
       bpCodeId,
       storeId,
       dto.productListId,
+      true,
     );
     const updatedBy = callerId;
     await baseInfoWrite(this.prisma, 'products', bpCodeId, async (tx) => {
@@ -896,6 +908,7 @@ export class StoreProductsService {
           where: {
             categoryId: { in: categories.map((c) => c.categoryId) },
             categoryList: categoryListWhere(bpCodeId, list),
+            isDeleted: false,
           },
           select: {
             categoryId: true,
@@ -1130,12 +1143,13 @@ export class StoreProductsService {
 
   /**
    * 이 점포에 적용된 상품 리스트(그 점포 스케줄 줄의 리스트)와 그 점포의 스케줄 줄 전부. 기본 줄이 없는 옛 데이터는 표준 상품
-   * 리스트가 적용된 것으로 본다(점포 적용 조회와 같다). 아니면 400.
+   * 리스트가 적용된 것으로 본다(점포 적용 조회와 같다). 아니면 400. 삭제된 리스트도 줄에 있으면 조회된다 — writable 이면 400.
    */
   private async appliedList(
     bpCodeId: number,
     storeId: number,
     productListId: number,
+    writable = false,
   ) {
     const [schedules, list] = await Promise.all([
       this.prisma.productListSchedule.findMany({
@@ -1169,30 +1183,32 @@ export class StoreProductsService {
     const isScheduled = schedules.some(
       (s) => s.productListId === productListId,
     );
-    // 삭제된 리스트는 끝난 줄(기간 · 익일부터 복사로 끝난 기본)에만 있다 — 상품 탭에서는 고를 수 없다
-    if (!list || list.isDeleted || (!isScheduled && !isFallback))
+    if (!list || (!isScheduled && !isFallback))
       throw new BadRequestException(NOT_APPLIED);
+    // 삭제된 리스트는 끝난 줄(기간 · 익일부터 복사로 끝난 기본)에만 있다 — 지난 일자를 보도록 조회는 되고 저장은 막는다(2026-12-30)
+    if (writable && list.isDeleted) throw new BadRequestException(LIST_DELETED);
     return { list, schedules };
   }
 
   /** 상품 리스트의 상품 — 표준이면 BP 의 모든 단위 상품, 상품 코드순. */
-  private listProducts(
+  private async listProducts(
     bpCodeId: number,
     storeId: number,
-    list: { productListId: number; isStandard: boolean },
+    list: { productListId: number; isStandard: boolean; isDeleted: boolean },
     priceListIds: number[],
     hasOptions = true,
   ) {
     const { productListId, isStandard } = list;
+    const categoryList = await categoryListOf(this.prisma, bpCodeId, list);
     return this.prisma.product.findMany({
       where: isStandard
         ? { bpCodeId }
         : { bpCodeId, productListItems: { some: { productListId } } },
       orderBy: [{ productCode: 'asc' }, { productId: 'asc' }],
       include: productRowInclude(
-        bpCodeId,
         storeId,
         list,
+        categoryList?.categoryListId ?? null,
         priceListIds,
         hasOptions,
       ),
@@ -1306,6 +1322,7 @@ async function copyCategories(
           bpCodeId,
           OR: [{ isStandard: true }, { productListId: { in: keptListIds } }],
         },
+        isDeleted: false,
       },
       select: {
         categoryId: true,
@@ -1488,6 +1505,34 @@ function categoryListWhere(
   return list.isStandard
     ? { bpCodeId, isStandard: true }
     : { bpCodeId, productListId: list.productListId };
+}
+
+/**
+ * 상품 리스트의 카테고리 리스트 — 표준이면 표준 카테고리, 아니면 연결된 살아 있는 리스트. 상품 리스트를 지웠으면 연결돼 있다가 함께
+ * 지운 리스트 중 마지막 것(지난 일자를 볼 때, 2026-12-30). 살아 있는 상품 리스트는 지운 카테고리 리스트를 쓰지 않는다 — 판매
+ * (픽업 메뉴)도 연결된 리스트만 읽어서, 쓰면 관리자 화면과 판매가 달라진다.
+ */
+async function categoryListOf(
+  db: Db,
+  bpCodeId: number,
+  list: { productListId: number; isStandard: boolean; isDeleted: boolean },
+): Promise<{ categoryListId: number } | null> {
+  const select = { categoryListId: true } as const;
+  if (list.isStandard)
+    return db.categoryList.findFirst({
+      where: { bpCodeId, isStandard: true },
+      select,
+    });
+  const live = await db.categoryList.findFirst({
+    where: { bpCodeId, productListId: list.productListId },
+    select,
+  });
+  if (live || !list.isDeleted) return live;
+  return db.categoryList.findFirst({
+    where: { bpCodeId, deletedProductListId: list.productListId },
+    orderBy: { categoryListId: 'desc' },
+    select,
+  });
 }
 
 /** 이 점포에서 고를 수 있는 상품 리스트 — 표준 맨 위, 다음은 매핑된 활성 · 미삭제 리스트 이름순. */

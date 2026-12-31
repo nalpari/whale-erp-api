@@ -45,7 +45,11 @@ export async function saveCategories(
   { tx, bpCodeId, productId, by }: SaveContext,
   categoryIds: number[],
 ): Promise<void> {
-  const standard = { categoryList: { bpCodeId, isStandard: true } };
+  // 지운 분류의 배정은 보이지 않으니 그대로 유지하고, 새로 고를 수도 없다(2026-12-30 — 분류도 지움 표시)
+  const standard = {
+    categoryList: { bpCodeId, isStandard: true },
+    isDeleted: false,
+  };
   const before = await tx.categoryProduct.findMany({
     where: { productId, category: standard },
     select: { categoryId: true },
@@ -71,7 +75,7 @@ export async function saveCategories(
       name: true,
       isActive: true,
       parentCategory: { select: { isActive: true } },
-      _count: { select: { children: true } },
+      _count: { select: { children: { where: { isDeleted: false } } } },
     },
   });
   if (rows.length !== added.length)

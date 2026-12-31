@@ -4,12 +4,12 @@ title: Store products
 description: 관리자 웹 기초정보관리 「점포 상품 관리」(/store-products) — 점포마다 어느 상품 리스트를 언제 쓰는지(점포 적용), 그 리스트 상품의 노출 · 품절 · 판매 채널, 카테고리 분류 사용, 다른 점포에 복사. 점포 적용 · 복사는 BP 역할만, 폐점 점포는 보기만.
 tags: [admin, base-info, store-products, products, categories, prices, team1]
 status: draft
-generated: { by: claude-code/opus-5.6, at: 2026-12-29T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T08:50:00Z }
 sources:
   - id: store-products-service
     resource: ../../src/store-products/store-products.service.ts
     title: StoreProductsService — 점포 목록 · 점포 적용 · 상품 줄 · 일정 줄의 상품 보기 · 판매 설정 · 분류 사용 · 복사
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-30T08:50:00Z
   - id: schedule-rules
     resource: ../../src/store-products/schedule-rules.ts
     title: 점포 적용 저장 검사(기본 하나 · 기간 겹침 · 선택지 · 저장값과 지난 기간은 선택지 검사 건너뜀)와 가격 기준일의 줄 선택(priceScheduleOn)
@@ -37,7 +37,7 @@ sources:
   - id: store-product-rows
     resource: ../../src/store-products/store-product-rows.ts
     title: 상품 줄 만들기와 본사 사용 분류 판정(isHqLiveCategory)
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-30T07:40:00Z
   - id: store-visibility
     resource: ../../src/base-info/store-visibility.ts
     title: 점포 노출 판정과 숨김 사유(픽업과 함께 씀)
@@ -73,7 +73,7 @@ menu. Rules marked "가맹 역할도 된다" below apply once that is done.
 | `GET /store-products/:storeId/schedule-histories?productListId=&page=&pageSize=` | read | scope, 폐점 점포도 | 일정 변경 이력(PL-5) — every history row, newest `changedAt` first then id; `productListId` filters; `{ items, total, productLists }`, `productLists` being every list in that store's history by name, whatever the filter. Items: `changedAt`, `changeType` (`CREATE` · `UPDATE` · `DELETE`, 등록 · 수정 · 삭제 — the value after the change, or the deleted row's value), `changedByName` (null for the standard base the code made, or after a withdrawal erased the name), role, list and price-list names with deleted flags, dates |
 | `PUT /store-products/:storeId` | update | BP roles | replaces every row; 409 for a 폐점 store (checked again under a `FOR SHARE` lock inside the write transaction, so a store closed meanwhile is 409 too — likewise for settings, categories and copy) or a stale `updatedAt` |
 | `GET /store-products/:storeId/products?productListId=&priceDate=` | read | scope | that list's products with price on 가격 기준일 (below), visibility, sold-out, channels and option lines; a list not applied to the store is 400 |
-| `GET /store-products/:storeId/schedule-products?productListScheduleId=` | read | scope, 폐점 점포도 | 「상품 보기」 — one 점포 적용 row's products with the general and promotion prices (below); 404 for a row of another store or none, 400 when its 상품 리스트 is deleted |
+| `GET /store-products/:storeId/schedule-products?productListScheduleId=` | read | scope, 폐점 점포도 | 「상품 보기」 — one 점포 적용 row's products with the general and promotion prices (below); 404 for a row of another store or none. A row whose 상품 리스트 is deleted is shown too, with `isProductListDeleted` (2026-12-30) |
 | `PUT /store-products/:storeId/settings` | update | 가맹 역할도 된다 | `{ productListId, items }` — sold-out and per-channel on-sale of one 상품 리스트, up to 1,000 lines; 409 for 폐점 |
 | `GET /store-products/:storeId/categories?productListId=` | read | scope | the list's category tree (standard → 표준 카테고리) and this store's use |
 | `PUT /store-products/:storeId/categories` | update | 가맹 역할도 된다 | category use and the list-level 「카테고리 사용」 |
@@ -87,7 +87,8 @@ BP roles are PM · PA · BM · BA. A store out of scope, another BP's or the 본
 schedule row names it. The one exception is old data without a DEFAULT row: then the standard list counts as applied, and
 `GET :storeId` shows it with `productListScheduleId: null`.
 The products, categories and sales routes all go through that one check (`appliedList`), so a list that is mapped
-(`store_product_lists`) but not scheduled is 400 there.
+(`store_product_lists`) but not scheduled is 400 there. A deleted list passes it for reading when a row still names it (only ended rows
+can — deleting is refused while a row has not ended); writes refuse it (below).
 
 # 가격 기준일 (`priceDate`)
 
@@ -109,8 +110,13 @@ One list can be scheduled in several periods with different price lists, so the 
   **today**: a future `priceDate` can return a `SCHEDULED` promotion. `priceSchedule.promotionPriceListName` is the row's
   choice and stays even outside the promotion's period.
 - Sold-out, channels, visibility and options do not depend on the date. The categories route takes no `priceDate` (400).
-- Sold-out and channels are the chosen list's own (below). A deleted list is 400 here, even on a store whose ended periods still
-  name it.
+- Sold-out and channels are the chosen list's own (below). A deleted list is shown here when an ended row names it (2026-12-30):
+  its products, that day's price lists (deleted ones too), the promotion and the 분류 of its 카테고리 리스트 — the one connected, else the
+  last one that was connected and deleted (`categoryListOf`, through `deleted_product_list_id`). The response carries
+  `isProductListDeleted`; the categories route also carries `isCategoryListDeleted`. Without `priceDate` the day is the list's first
+  row's start, as for any list not on today's base. It is read-only: saving 분류 사용 is 400 「삭제된 상품 리스트는 조회만 할 수
+  있습니다.」 and saving sold-out · channels the existing 400 「이 점포에서 쓸 수 없는 상품 리스트입니다.」. `visibility` is as of now,
+  so every row of a deleted list is `HIDDEN` with `LIST_INACTIVE`.
 - Only the saved 점포 적용 counts, not an unsaved draft on the screen.
 - **The day's rows are the ones in force when that day ended** (KST 23:59:59.999, history included — below). The day is settled
   first — `priceDate`, or the default above from the current rows — and then the period covering it, else the base, is picked from
@@ -269,9 +275,10 @@ code makes with a store or a BP).
   - `GET :storeId` `baseHistories` — every day from the first start of an earlier base to today gets that day's base (at its end);
     days decided by a base that has not ended (today's or planned) are dropped, the rest are joined into spans of equal list and price
     lists, the first starting `null` (`baseSpans`). The shape is unchanged;
-  - the price-list 쓰는 점포 check: of the rows changed today, a value they held at any time today (today's history rows, and the value
-    at today's KST start — that row's last history row before it, unless a `DELETE`) that has not ended may have priced an order today,
-    so it counts ([prices](/api/prices.md)). A base row that ended — before today — does not.
+  - the 쓰는 점포 check of a price list and of a 상품 리스트 (2026-12-30): of the rows changed today, a value they held at any time today
+    (today's history rows, and the value at today's KST start — that row's last history row before it, unless a `DELETE`) that covered
+    today may have sold or priced an order today, so it counts ([prices](/api/prices.md), [products](/api/products.md)). A base row that
+    ended — before today — does not, nor a future period added and removed today.
 - **Deleted lists stay on past rows** (user decision 2026-12-24). Deleting a price list or product list, and taking a store out of
   a list's 적용 점포, never touch an ended row (end before today, KST — a period or a base a copy ended) or a history row — they keep pointing at the deleted
   list. The rows those deletes still change (a closed or deleted store's base or running period; a store taken out of the list) go
@@ -280,7 +287,7 @@ code makes with a store or a BP).
   (false when there is no list), and the products route's `priceSchedule` carries the two price-list flags. A price list deleted
   later still prices the past day it was used on. The screen adds 「(삭제)」 after the name.
 - Choices leave deleted lists out: `choices` (and its price lists), the product tab's list selector (the screen builds it from
-  `base`, `plannedBases` and `periods`, dropping rows with `isProductListDeleted`), and the lists a copy can carry (only rows from `applyFrom` on are
+  `base`, `plannedBases` and `periods`; since 2026-12-30 it may keep ended rows with `isProductListDeleted` and open them read-only), and the lists a copy can carry (only rows from `applyFrom` on are
   copied).
 
 ## Limits that are guesses

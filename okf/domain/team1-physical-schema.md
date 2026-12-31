@@ -4,8 +4,16 @@ title: Team 1 physical schema
 description: The PostgreSQL schema for 1팀's 58 tables (auth · BP · stores · facilities · base info — products · categories · prices · system settings) and the migrations that load its reference data; what Prisma cannot carry and why the platform master has no password.
 tags: [database, schema, erd, postgresql, prisma, seed]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-29T02:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T08:50:00Z }
 sources:
+  - id: categories-soft-delete-migration
+    resource: ../../prisma/migrations/20261230171706_team1_categories_soft_delete/migration.sql
+    title: 분류 지움 표시 — categories.is_deleted
+    last_modified: 2026-12-30T08:20:00Z
+  - id: category-lists-soft-delete-migration
+    resource: ../../prisma/migrations/20261230160928_team1_category_lists_soft_delete/migration.sql
+    title: 카테고리 리스트 지움 표시 — 칸 2개 · CHECK 넓힘 · 리스트명 부분 고유
+    last_modified: 2026-12-30T07:40:00Z
   - id: store-sns-url-notice-migration
     resource: ../../prisma/migrations/20261218102353_team1_store_sns_url_notice/migration.sql
     title: 점포 SNS URL · 점포 공지 — stores 칸 4개 · CHECK 4개
@@ -49,7 +57,7 @@ sources:
   - id: prisma-schema
     resource: ../../prisma/schema.prisma
     title: Prisma 스키마 (3팀 87개 + 1팀 61개)
-    last_modified: 2026-12-29T02:30:00Z
+    last_modified: 2026-12-30T07:40:00Z
   - id: base-dates-migration
     resource: ../../prisma/migrations/20261228134011_team1_product_list_schedule_base_dates/migration.sql
     title: 기본 줄에 시작일 · 종료일 — CHECK 넓힘 · 종료일 없는 기본 하나
@@ -170,11 +178,11 @@ edited by hand to match the migration, not regenerated.
 
 # What Prisma will not carry
 
-149 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
+150 constraints exist only in the migration SQL — 37 from the initial DDL, one partial
 unique index added later, four from the holiday period migration, five from the excel
 download log, seventeen from the facilities, one from the facility document codes and two from
 the 본사 점포 migration, six from the store operation info, two from the terms version management and two from
-the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters and four from the store SNS URL · notice and three from the schedule history and nine from the change histories, less the four of the initial DDL's
+the store business hours overnight migration and nine from the option products and badges and fifty from the rest of 기초정보관리 and two from the code counters and four from the store SNS URL · notice and three from the schedule history and nine from the change histories and one from the category list soft delete, less the four of the initial DDL's
 that the 본사 점포 migration dropped with their `bp_codes` columns and the one (one live image per store)
 that the store operation info replaced (foreign keys not counted; the excel log's three
 and four of the facilities' six are SQL-only too); six CHECKs were
@@ -402,8 +410,8 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
     was ever sold. It is the one exception to PL-37, which otherwise never deletes the history; the rows point at the product
     with `RESTRICT`, so they go first, in the same transaction.
   - **Every foreign key is `RESTRICT`, so deletes go from the outside in.** An option line, option SET or 연결 상품: first the
-    `store_product_service_settings` and `store_product_settings` that point at the options. A 분류 or 카테고리 리스트: first
-    `store_category_settings` and `category_products` (a 1단계 and its 2단계 may go in one `DELETE`). A price line: first its
+    `store_product_service_settings` and `store_product_settings` that point at the options. A 분류 and a 카테고리 리스트 are
+    only marked deleted since 2026-12-30 (below), so their `store_category_settings` and `category_products` stay. A price line: first its
     `price_list_item_service_prices`. A product: every row that points at it — **including `product_image_files` already marked
     deleted and lines left in logically deleted lists**, which a usual `is_deleted = false` read misses; a product that is a
     연결 상품 of another 세트 cannot be deleted.
@@ -432,6 +440,20 @@ the same trap as 3팀's, whose CHECKs live only in their DDL migration.
   - Two limits are not in the ERD: translated names up to 100 characters, and amounts up to 999,999,999 (the demo's input
     width, as `option_products` already does).
   - `store_master_data_settings` holds only who saved last; whether to keep it is an open question in the ERD.
+- **카테고리 리스트 지움 표시** — `20261230160928_team1_category_lists_soft_delete` (user decision 2026-12-30, [categories](/api/categories.md)).
+  A deleted 상품 리스트 or 카테고리 리스트 must still show its past days in 점포 상품 관리, so a 카테고리 리스트 is no longer deleted for real
+  (PL-27 still holds for a single 분류). `category_lists` gets `is_deleted` (NOT NULL, false) and `deleted_product_list_id` (foreign key to
+  `product_lists`, a Prisma relation, `RESTRICT`, indexed): a deleted list clears `product_list_id` and keeps the 상품 리스트 there, so the full
+  unique `category_lists_product_list_id_key` — and with it Prisma's 1:1 `ProductList.categoryList` — holds among live lists and a surviving
+  상품 리스트 can get a new one. `category_lists_is_standard_product_list_id` is widened in place (standard: neither column and never deleted;
+  deleted: only `deleted_product_list_id`; otherwise only `product_list_id`), and `category_lists_bp_code_id_name_key` is rebuilt as a partial
+  unique `WHERE NOT is_deleted` — one more SQL-only constraint, since the full one was a Prisma `@@unique`. A `DO` block checks the columns are
+  empty and the constraints exist. `schema.prisma` edited by hand. Checked on embedded PostgreSQL: every migration applies, and the
+  products · categories · prices · store products e2e pass.[^category-lists-soft-delete-migration]
+- **분류 지움 표시** — `20261230171706_team1_categories_soft_delete` (same user decision, [categories](/api/categories.md)). `categories` gets
+  `is_deleted` (NOT NULL, false, with a column comment); a deleted 1단계 takes its 2단계 along (the app's), so the row's own flag decides.
+  No constraint is added or changed, so the counts stay. The `DO` block checks no row starts deleted. `schema.prisma` edited by hand.
+  Checked on embedded PostgreSQL: every migration applies, and the categories · products · prices · store products · pickup e2e pass.
 - **기초정보 채번 표** — `20261217091151_team1_products_api` adds `base_info_code_counters` (PK `bp_code_id` × `code_prefix`, the last
   number used; two SQL-only CHECKs and a SQL-only foreign key), makes the standard rows for existing BPs and open stores, and turns
   on MN000017 상품 정보 관리 with all rights for PM000001 · BM000001. It also narrows `products_description_length` in place, from 200 to 50 characters, and makes the column nullable (상품소개 is optional, front request). Not in front's logical ERD yet. SC and CL codes are
@@ -628,6 +650,7 @@ must be absent, and no lunar holiday may appear after 2050.
 [^team1-migration]: 1팀 27 테이블 마이그레이션 (제약의 진실)
 [^team1-data-migration]: 1팀 초기 기준 데이터 245행 (마이그레이션 INSERT)
 [^prisma-schema]: Prisma 스키마 (3팀 87개 + 1팀 61개)
+[^category-lists-soft-delete-migration]: 카테고리 리스트 지움 표시 — 칸 2개 · CHECK 넓힘 · 리스트명 부분 고유
 [^base-info-histories-migration]: 상품 · 가격 리스트 변경 이력 표 · 가격 변경 이력 칸 4개 · CHECK 9개 · 지금 값 이관
 [^base-list-history-migration]: 상품 리스트 일정 변경 이력 표 — 등록 · 수정 · 삭제마다 바뀐 뒤 값, CHECK 3 · 외래키 5
 [^store-product-settings-per-list-migration]: 점포 상품 설정에 상품 리스트 칸 · 고유 키 교체 · 리스트별 복제

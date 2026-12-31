@@ -21,13 +21,70 @@ describe('쓰는 점포', () => {
   const db = { store: { findMany } } as unknown as PrismaService;
   beforeEach(() => findMany.mockClear());
 
-  it('상품 리스트 — 이 리스트를 적용한, 폐점 · 삭제하지 않은 점포를 이름순으로', async () => {
-    expect(await inUseStoresOfProductList(db, 7)).toEqual([store]);
+  it('상품 리스트 — 점포 상품 관리에서 끝나지 않은 줄(기본 · 기간)이 이 리스트인 점포와 오늘 바뀐 줄의 오늘 값. 적용만 하고 고르지 않았거나 끝난 줄뿐이면 쓰지 않는다', async () => {
+    const today = new Date('2026-12-22T00:00:00.000Z');
+    const historyFind = jest
+      .fn()
+      .mockResolvedValueOnce([
+        { productListScheduleId: 1 },
+        { productListScheduleId: 2 },
+      ])
+      // 오늘 남긴 이력 — 1 은 오늘 7 을 걸어 등록, 13 은 앞으로의 기간 줄을 오늘 넣었다 뺐다(오늘 팔지 않았다)
+      .mockResolvedValueOnce([
+        {
+          storeId: 11,
+          changeType: 'CREATE',
+          startDate: null,
+          endDate: null,
+          productListId: 7,
+          generalPriceListId: null,
+          promotionPriceListId: null,
+        },
+        {
+          storeId: 13,
+          changeType: 'DELETE',
+          startDate: new Date('2026-12-27T00:00:00.000Z'),
+          endDate: new Date('2026-12-31T00:00:00.000Z'),
+          productListId: 7,
+          generalPriceListId: null,
+          promotionPriceListId: null,
+        },
+      ])
+      // 오늘 0시의 값 — 2 는 7 이었다(오늘 다른 리스트로 바뀜)
+      .mockResolvedValueOnce([
+        {
+          storeId: 12,
+          changeType: 'UPDATE',
+          endDate: null,
+          productListId: 7,
+          generalPriceListId: null,
+          promotionPriceListId: null,
+        },
+      ]);
+    const withHistory = {
+      store: { findMany },
+      productListScheduleHistory: { findMany: historyFind },
+    } as unknown as PrismaService;
+    expect(await inUseStoresOfProductList(withHistory, 7, today)).toEqual([
+      store,
+    ]);
     expect(findMany).toHaveBeenCalledWith({
       where: {
         isDeleted: false,
         storeStatusCode: { not: 'CLOSED' },
-        storeProductLists: { some: { productListId: 7 } },
+        OR: [
+          {
+            productListSchedules: {
+              some: {
+                AND: [
+                  { OR: [{ endDate: null }, { endDate: { gte: today } }] },
+                  { productListId: 7 },
+                ],
+              },
+            },
+          },
+          { storeId: { in: [11, 12] } },
+        ],
       },
       orderBy: [{ name: 'asc' }, { storeId: 'asc' }],
       select: {
@@ -41,7 +98,7 @@ describe('쓰는 점포', () => {
   });
 
   it('상품 리스트가 없으면(표준 카테고리) 묻지 않고 빈 목록', async () => {
-    expect(await inUseStoresOfProductList(db, null)).toEqual([]);
+    expect(await inUseStoresOfProductList(db, null, new Date())).toEqual([]);
     expect(findMany).not.toHaveBeenCalled();
   });
 

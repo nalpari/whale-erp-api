@@ -4,12 +4,20 @@ title: Categories
 description: 관리자 웹 기초정보관리 「카테고리 정보 관리」(MN000019, /categories) — 표준 카테고리와 카테고리 리스트(/categories/lists)의 2단계 분류 트리와 상품 배정. 있는 트리를 고치는 저장은 트리의 updatedAt 으로 낡은 화면을 가르고(리스트 등록 · 복사는 받지 않는다), 배정은 남길 상품 전부를 순서대로 보낸다. 상품 수정 화면과 서로의 배정을 덮어쓰지 않는다.
 tags: [admin, base-info, categories, products, team1]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-30T05:20:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-30T08:50:00Z }
 sources:
+  - id: categories-soft-delete-migration
+    resource: ../../prisma/migrations/20261230171706_team1_categories_soft_delete/migration.sql
+    title: 분류 지움 표시
+    last_modified: 2026-12-30T08:20:00Z
+  - id: category-lists-soft-delete-migration
+    resource: ../../prisma/migrations/20261230160928_team1_category_lists_soft_delete/migration.sql
+    title: 카테고리 리스트 지움 표시
+    last_modified: 2026-12-30T07:40:00Z
   - id: list-in-use
     resource: ../../src/products/list-in-use.ts
     title: 상품 · 카테고리 · 가격 리스트를 쓰는 점포와 409 LIST_IN_USE_BY_STORES
-    last_modified: 2026-12-28T02:30:00Z
+    last_modified: 2026-12-30T07:40:00Z
   - id: categories-service
     resource: ../../src/categories/categories.service.ts
     title: CategoriesService — 분류 추가 · 수정 · 순서 · 배정 · 삭제
@@ -17,7 +25,7 @@ sources:
   - id: category-lists-service
     resource: ../../src/categories/category-lists.service.ts
     title: CategoryListsService — 트리 조회 · 카테고리 리스트 목록 · 후보 · 등록 · 복사(표준 카테고리 포함) · 수정 · 삭제
-    last_modified: 2026-12-30T05:20:00Z
+    last_modified: 2026-12-30T07:40:00Z
   - id: category-copy
     resource: ../../src/categories/category-copy.ts
     title: 복사 창에서 체크한 분류만 복사(상위 1단계 자동 포함 · 원본에 없는 분류 400)
@@ -25,7 +33,7 @@ sources:
   - id: category-tree
     resource: ../../src/categories/category-tree.ts
     title: 트리 쓰기의 공통 앞부분 · 수정일시 올리기 · 분류 지우는 순서
-    last_modified: 2026-12-17T02:45:00Z
+    last_modified: 2026-12-30T07:40:00Z
   - id: categories-controller
     resource: ../../src/categories/categories.controller.ts
     title: /categories 경로와 메뉴 권한
@@ -33,7 +41,7 @@ sources:
   - id: category-lists-controller
     resource: ../../src/categories/category-lists.controller.ts
     title: /categories/lists 경로와 메뉴 권한
-    last_modified: 2026-12-30T05:20:00Z
+    last_modified: 2026-12-30T07:40:00Z
   - id: migration
     resource: ../../prisma/migrations/20261217103515_team1_categories_menu/migration.sql
     title: 메뉴 「카테고리 정보 관리」 켜기
@@ -106,13 +114,27 @@ The tree answer holds the 분류 with their `productIds` in order and, once, eve
 - **SC · CL codes have four digits and are never reissued**, across all of a BP's lists; a copy spends one CL per copied 분류 (a 1단계 brought
   along included). After 9,999 the
   answer is 409.
-- **Deleting is real** (PL-27): a 분류 goes with its 2단계, assignments and the stores' 분류 사용 settings.
-- **A 카테고리 리스트 in use cannot be switched off or deleted** (user decision 2026-12-22). Its 쓰는 점포 are those of its 상품 리스트
-  — applied, not closed, not deleted ([products](/api/products.md)). Saving `isActive: false` on a used list (`PUT /categories/lists/:id`,
+- **Deleting a 분류 only marks it** (user decision 2026-12-30, replacing PL-27's real delete — migration
+  `20261230171706_team1_categories_soft_delete`): `categories.is_deleted` is set on it and its 2단계, and the assignments and the
+  stores' 분류 사용 settings stay. Since a 1단계 never stays live under a deleted parent, a 분류 is live when its own row is: every read —
+  the tree, sibling order, a new 분류's order, the 상품 화면's choices and `categories`, 미배정 (`USED_CATEGORY`), 점포 상품 관리's tabs and
+  rows, the pickup menus, copying — filters `isDeleted: false`, and every write route answers a deleted 분류 404 (as a parent, 400). A 1단계
+  whose 2단계 are all deleted can hold products again. Codes are still never reissued.
+- **Deleting a 카테고리 리스트 only marks it** (user decision 2026-12-30 — before, it was real like a 분류). Its 분류, assignments and the
+  stores' 분류 사용 settings stay, so [store products](/api/store-products.md) can show a past day of a list that was deleted. The row gets
+  `is_deleted`, its `product_list_id` is cleared and the 상품 리스트 goes into `deleted_product_list_id`
+  (`softDeleteCategoryLists`, migration `20261230160928_team1_category_lists_soft_delete`): the 1:1 unique stays among live lists, so the
+  상품 리스트 becomes a candidate again and may get a new 카테고리 리스트, and the name is unique among live lists only (partial unique).
+  Codes are still never reissued. A deleted list is gone from every route here — the list, the tree (404), edits, 분류 · assignment writes
+  and copying as a source (`categoryWrite` adds `isDeleted: false`); readers that reach a list through its 상품 리스트 miss it because the
+  link is cleared. Deleting a 상품 리스트 marks its 카테고리 리스트 the same way ([products](/api/products.md)).
+- **A 카테고리 리스트 in use cannot be switched off or deleted** (user decision 2026-12-22, narrowed 2026-12-30). Its 쓰는 점포 are those
+  of its 상품 리스트 — open stores that chose it in 점포 상품 관리 on a base or period line not yet ended ([products](/api/products.md)); being in
+  적용 점포 alone no longer counts. Saving `isActive: false` on a used list (`PUT /categories/lists/:id`,
   only when it was 사용) and `DELETE` answer 409 `{ code: 'LIST_IN_USE_BY_STORES', message, stores }`; the tree carries them as
   `inUseStores`, which is always empty for the 표준 카테고리. A name change that keeps it 사용 goes through.
-  The message ends in two steps (2026-12-24): 「연결된 상품 리스트의 적용 점포를 먼저 빼 주세요. 판매 중인 점포는 점포의 상품 리스트
-  선택부터 바꿔 주세요.」 — a store that sells from the 상품 리스트 cannot be taken off it ([products](/api/products.md)).
+  The message is 「점포 N곳이 점포 상품 관리에서 쓰는 상품 리스트의 카테고리 리스트라 미사용으로 바꿀 · 삭제할 수 없습니다. 점포 상품
+  관리에서 그 점포의 상품 리스트 선택을 먼저 바꿔 주세요.」 (2026-12-30).
 
 # Rollout
 

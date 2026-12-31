@@ -19,7 +19,7 @@ export interface TreeRef {
   isActive: boolean;
 }
 
-/** 트리 하나의 쓰기 — BP 의 products 잠금을 잡고, 이 BP 의 트리인지(404)와 낡은 화면인지(409)를 본다. */
+/** 트리 하나의 쓰기 — BP 의 products 잠금을 잡고, 이 BP 의 지우지 않은 트리인지(404)와 낡은 화면인지(409)를 본다. */
 export async function categoryWrite<T>(
   prisma: PrismaService,
   callerId: number,
@@ -34,7 +34,7 @@ export async function categoryWrite<T>(
   const bpCodeId = await baseInfoBpId(prisma, callerId, bp);
   return baseInfoWrite(prisma, 'products', bpCodeId, async (tx) => {
     const list = await tx.categoryList.findFirst({
-      where: { ...target.where, bpCodeId },
+      where: { ...target.where, bpCodeId, isDeleted: false },
       select: {
         bpCodeId: true,
         categoryListId: true,
@@ -105,13 +105,28 @@ export async function unassignProduct(
   });
 }
 
-/** 분류를 실제로 지운다 — 점포의 분류 사용 설정 · 상품 배정 · 2단계 · 1단계 순서(외래키가 모두 RESTRICT). */
-export async function deleteCategories(
+/**
+ * 카테고리 리스트를 지운다 — 지움 표시만 하고 분류 · 배정 · 점포 분류 사용 설정은 유지한다(점포 상품 관리의 지난 일자, 2026-12-30
+ * 사용자 결정). 상품 리스트 연결(고유 1:1)은 풀고 그 상품 리스트를 deleted_product_list_id 에 기록한다 — 남은 상품 리스트는 새
+ * 카테고리 리스트를 만들 수 있다.
+ */
+export async function softDeleteCategoryLists(
   tx: Tx,
-  where: Prisma.CategoryWhereInput,
+  where: Prisma.CategoryListWhereInput,
+  updatedBy: number,
 ): Promise<void> {
-  await tx.storeCategorySetting.deleteMany({ where: { category: where } });
-  await tx.categoryProduct.deleteMany({ where: { category: where } });
-  await tx.category.deleteMany({ where: { AND: [where, { depth: 2 }] } });
-  await tx.category.deleteMany({ where });
+  const rows = await tx.categoryList.findMany({
+    where: { ...where, isStandard: false, isDeleted: false },
+    select: { categoryListId: true, productListId: true },
+  });
+  for (const { categoryListId, productListId } of rows)
+    await tx.categoryList.update({
+      where: { categoryListId },
+      data: {
+        isDeleted: true,
+        productListId: null,
+        deletedProductListId: productListId,
+        updatedBy,
+      },
+    });
 }
