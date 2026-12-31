@@ -866,10 +866,6 @@ type ProductRow = Prisma.ProductGetPayload<{
   include: ReturnType<typeof productInclude>;
 }>;
 
-/**
- * 한 점포에서의 메뉴 값 — 노출 조건 다섯 가지(SMN-01) · 가격 순위(SMN-04) · 품절 · 옵션.
- * 관계 줄은 여러 점포 것이 섞여 올 수 있어 여기서 이 점포 것만 본다.
- */
 function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
   const out = new Map<K, T[]>();
   for (const row of rows) {
@@ -881,6 +877,10 @@ function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
   return out;
 }
 
+/**
+ * 한 점포에서의 메뉴 값 — 노출 조건 다섯 가지(SMN-01) · 가격 순위(SMN-04) · 품절 · 옵션.
+ * 관계 줄은 여러 점포 것이 섞여 올 수 있어 여기서 이 점포 것만 본다.
+ */
 function catalogProductOf(
   product: ProductRow,
   ctx: {

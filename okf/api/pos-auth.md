@@ -45,7 +45,7 @@ sources:
   - id: store-catalog-service
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: 판매 채널(PICK_UP_ORDER · POS)별 메뉴 읽기
-    last_modified: 2026-12-31T01:00:00Z
+    last_modified: 2026-12-31T06:21:01Z
   - id: toss-merchants-service
     resource: ../../src/pos/toss/toss-merchants.service.ts
     title: 토스 가맹점 연결 해제(플랫폼 관리자)
