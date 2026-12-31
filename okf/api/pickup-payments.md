@@ -43,7 +43,7 @@ sources:
 
 | 경로 | 하는 일 |
 | --- | --- |
-| `POST /pickup/me/orders/{orderId}/payments` | 결제창 열기(`start`) — 본문 `{ method }`(CARD · KAKAO_PAY · NAVER_PAY · TOSS_PAY), 201 `{ fields }`. [다시 결제하기] · [다른 수단으로 결제]도 새 시도다 |
+| `POST /pickup/me/orders/{orderId}/payments` | 결제창 열기(`start`) — 본문 `{ method }`(CARD · KAKAO_PAY · NAVER_PAY · TOSS_PAY), 201 `{ fields }`. [다시 시도] · [다른 수단으로 결제]도 새 시도다 |
 | `GET /pickup/me/orders/{orderId}/payment` | 결제 결과(`findOutcome`) — `PAID`(픽업번호 · 도착 예정 시각) · `FAILED`(code · message) · `CONFIRMING`(잠시 뒤 다시 묻는다) |
 | `POST /pickup/payments/inicis/return` | 이니시스 인증 결과(P_NEXT_URL) — 로그인 없음, form 으로 받아 승인하고 웹뷰에 짧은 화면(200 HTML)을 준다. openapi 에서 뺐다 |
 
@@ -63,8 +63,8 @@ sources:
 - **웹뷰는 이 주소의 화면을 다 불러온 뒤 닫는다**(페이지 로드 완료). 이동을 가로채 닫으면 인증 결과가 서버에 오지 않아 결제가 결제창
   상태(READY)에 머문다 — 대사는 이 결제를 보지 않는다.
 - **`CONFIRMING` 은 정해진 만큼만 다시 묻는다.** 결제창 상태(인증 결과가 오지 않음)와 승인 결과를 모르는 결제가 모두 `CONFIRMING` 이다.
-  승인 · 망취소 요청은 각각 30초 안에 끝나므로 2초 간격으로 1분쯤 묻는다. 그래도 `CONFIRMING` 이면 결제 실패로 안내하지 않고 [다시 결제하기]를
-  보인다. 결제창 열기가 409 면 결제 결과를 다시 묻고 그 상태대로 안내한다 — 그 사이 승인됐으면 `PAID` 고, 여전히 `CONFIRMING` 이면 승인
+  승인 · 망취소 요청은 각각 30초 안에 끝나므로 2초 간격으로 1분쯤 묻는다. 그래도 `CONFIRMING` 이면 결제 실패로 안내하지 않고 다시 결제하게 하지도 않는다.
+  [다시 확인] · [주문내역] · [홈으로]를 보인다. 결제창 열기가 409 면 결제 결과를 다시 묻고 그 상태대로 안내한다 — 그 사이 승인됐으면 `PAID` 고, 여전히 `CONFIRMING` 이면 승인
   결과를 모르는 결제가 있다는 뜻이라 「결제를 확인하고 있습니다」를 보이고 주문내역에서 다시 보게 한다(대사가 10분마다 맞춘다). 앞 결제가 뒤늦게 승인되면 나중 결제는 승인을 요청하지 않는다(같은 주문의 다른 결제).
 # 결과를 모를 때
 

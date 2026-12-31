@@ -103,7 +103,7 @@ export class OrdersController {
   @ApiOperation({
     summary: '결제창 열기',
     description:
-      '결제 대기 주문의 결제 시도를 만들고 이니시스 결제창에 넘길 칸을 준다. [다시 결제하기] · [다른 수단으로 결제]도 새 시도다. 결제창을 마치면 앱은 결제 결과를 묻는다.',
+      '결제 대기 주문의 결제 시도를 만들고 이니시스 결제창에 넘길 칸을 준다. [다시 시도] · [다른 수단으로 결제]도 새 시도다. 결제창을 마치면 앱은 결제 결과를 묻는다.',
   })
   @ApiParam(ORDER_ID)
   @ApiCreatedResponse({ type: PaymentWindowDto })
