@@ -346,7 +346,7 @@ export class StoresService {
 
   /**
    * 영업중인 점포 — 주문받기 · 연결 신호를 읽는 유일한 곳이다. 그 값은 매장 PC 쪽이 쓰고 저장할 표가 바뀔 수 있어,
-   * 바뀌면 여기와 isOpenForBusiness 만 고친다. 설정 행이 없는 점포는 준비중이다.
+   * 바뀌면 여기와 isOpenForBusiness, info 의 도착 최소 시간 조회를 고친다. 설정 행이 없는 점포는 준비중이다.
    */
   private async openStoreIds(
     storeIds: number[],

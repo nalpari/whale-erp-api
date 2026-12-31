@@ -187,7 +187,7 @@ export class PickupStoreInfoResponseDto {
   /** enum 순서 */
   amenities: PickupAmenityDto[];
   snsUrl: string | null;
-  /** 도착 최소 시간(분, ORD-17) — 장바구니가 고를 수 있는 예상 픽업시간. 결제 전 확인의 minPickupMinutes 와 같은 기준이다 */
+  /** 도착 최소 시간(분, ORD-17) — 장바구니가 선택할 수 있는 예상 픽업시간. 결제 전 확인의 minPickupMinutes 와 같은 기준이다 */
   minPickupMinutes: number;
 }
 
