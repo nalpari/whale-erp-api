@@ -25,7 +25,9 @@ describe('StoreMapController', () => {
   } as unknown as Response;
   const controller = new StoreMapController(
     { findVisibleStores } as unknown as StoreCatalogService,
-    { get: () => key } as unknown as ConfigService,
+    {
+      get: (name: string) => (name === 'KAKAO_MAP_APP_KEY' ? key : undefined),
+    } as unknown as ConfigService,
   );
 
   beforeEach(() => {
@@ -68,6 +70,11 @@ describe('StoreMapController', () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain('unsafe-eval');
+    // 카카오 sdk.js 가 부르는 kakao.js · 타일은 kakaocdn.net 에서 온다
+    const directive = (name: string) =>
+      csp.split(';').find((d) => d.trim().startsWith(name)) ?? '';
+    expect(directive('script-src')).toContain('https://*.kakaocdn.net');
+    expect(directive('img-src')).toContain('https://*.kakaocdn.net');
     await controller.map('7', res);
     expect(headers['Content-Security-Policy']).not.toContain(nonce);
   });
@@ -294,7 +301,13 @@ describe('StoreMapController', () => {
       controllers: [StoreMapController],
       providers: [
         { provide: StoreCatalogService, useValue: { findVisibleStores } },
-        { provide: ConfigService, useValue: { get: () => key } },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: (name: string) =>
+              name === 'KAKAO_MAP_APP_KEY' ? key : undefined,
+          },
+        },
       ],
     }).compile();
     const app = moduleRef.createNestApplication({ logger: false });

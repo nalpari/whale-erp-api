@@ -26,8 +26,10 @@ const TILE_PX = 256;
 const SETTLE_MS = 3000;
 
 /** 카카오 SDK · 그것이 더 부르는 스크립트 · 지도 타일. 도메인 등록 뒤 막힌 것이 있으면 여기에만 더한다. */
-const KAKAO_SCRIPTS = 'https://dapi.kakao.com https://*.daumcdn.net';
-const KAKAO_IMAGES = 'https://*.daumcdn.net https://*.kakao.com data:';
+const KAKAO_SCRIPTS =
+  'https://dapi.kakao.com https://*.daumcdn.net https://*.kakaocdn.net';
+const KAKAO_IMAGES =
+  'https://*.daumcdn.net https://*.kakaocdn.net https://*.kakao.com data:';
 
 /** `<script type="application/json">` 안에서 태그 · 줄 끝으로 읽히지 않게 바꾼다. */
 export function jsonForScript(value: unknown): string {
