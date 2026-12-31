@@ -42,6 +42,17 @@ export class CreateProductListDto {
   name: string;
 }
 
+/** 복사 — 포함한 상품을 새 상품 리스트에 넣는다. 원본은 변경되지 않는다 */
+export class CopyProductListDto {
+  /** 새 리스트명 1~50자 */
+  @IsListName()
+  name: string;
+
+  /** 적용 점포도 복사할지 — 복사 창의 체크박스. true 여도 폐점 · 삭제한 점포는 제외한다 */
+  @IsBoolean()
+  includeStores: boolean;
+}
+
 export class UpdateProductListDto {
   /** 리스트명 1~50자 */
   @IsListName()

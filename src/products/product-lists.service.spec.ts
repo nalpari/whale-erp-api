@@ -21,9 +21,12 @@ const tx = {
   productList: {
     findFirst: jest.fn(),
     update: jest.fn(),
+    create: jest.fn(),
   },
   product: { count: jest.fn() },
-  productListItem: { createMany: jest.fn() },
+  productListItem: { createMany: jest.fn(), findMany: jest.fn() },
+  storeProductList: { createMany: jest.fn() },
+  $queryRaw: jest.fn(),
 };
 
 /** 일괄 담기 — 잠금 · 409 · 404 는 e2e(DB)가 본다. 여기서는 세는 법과 updatedAt 을 올리는 조건만. */
@@ -88,5 +91,70 @@ describe('ProductListsService.addProducts', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(tx.productListItem.createMany).not.toHaveBeenCalled();
     expect(tx.productList.update).not.toHaveBeenCalled();
+  });
+});
+
+/** 복사 — 폐점 제외 · 404 는 e2e(DB)가 본다(점포 잠금의 경합은 시험하지 않는다). 여기서는 순서와 점포 포함 여부만. */
+describe('ProductListsService.copy', () => {
+  const service = new ProductListsService({} as PrismaService);
+  const bp = { bpCodeId: 7, isPlatformCaller: false } as TargetBpContext;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    tx.productList.findFirst.mockResolvedValue({
+      updatedAt: listAt,
+      isActive: true,
+    });
+    tx.productList.create.mockResolvedValue({
+      productListId: 20,
+      updatedAt: touchedAt,
+    });
+    // 원본의 차례 — 최근에 넣은 것이 위
+    tx.productListItem.findMany.mockResolvedValue([
+      { productId: 5 },
+      { productId: 9 },
+      { productId: 6 },
+    ]);
+  });
+
+  it('원본이 활성이어도 비활성 새 리스트로, 상품을 원본과 같은 차례로 넣는다', async () => {
+    await expect(
+      service.copy(1, bp, 10, { name: '사본', includeStores: false }),
+    ).resolves.toEqual({ productListId: 20, updatedAt: touchedAt });
+
+    expect(tx.productList.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { bpCodeId: 7, name: '사본', createdBy: 1, updatedBy: 1 },
+      }),
+    );
+    const [{ data }] = tx.productListItem.createMany.mock.calls[0] as [
+      { data: { productListId: number; productId: number; createdAt: Date }[] },
+    ];
+    expect(data.every((d) => d.productListId === 20)).toBe(true);
+    // 조회는 등록 일시가 늦은 것부터다
+    expect(
+      [...data]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .map((d) => d.productId),
+    ).toEqual([5, 9, 6]);
+    expect(new Set(data.map((d) => d.createdAt.getTime())).size).toBe(3);
+  });
+
+  it('적용 점포를 체크하지 않으면 점포를 읽지도 넣지도 않는다', async () => {
+    await service.copy(1, bp, 10, { name: '사본', includeStores: false });
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.storeProductList.createMany).not.toHaveBeenCalled();
+  });
+
+  it('적용 점포를 체크하면 새 리스트에 점포를 넣는다', async () => {
+    tx.$queryRaw.mockResolvedValue([{ storeId: 3 }, { storeId: 4 }]);
+    await service.copy(1, bp, 10, { name: '사본', includeStores: true });
+    expect(tx.storeProductList.createMany).toHaveBeenCalledWith({
+      data: [3, 4].map((storeId) => ({
+        storeId,
+        productListId: 20,
+        createdBy: 1,
+      })),
+    });
   });
 });

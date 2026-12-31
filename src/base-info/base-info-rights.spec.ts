@@ -53,12 +53,13 @@ describe('기초정보 경로의 메뉴 권한', () => {
       remove,
     }));
 
-  it('상품 리스트 — 상품을 담고 빼는 것은 리스트 수정이다', () =>
+  it('상품 리스트 — 상품을 담고 빼는 것은 리스트 수정, 복사는 등록 권한', () =>
     expect(rightsOf(ProductListsController)).toEqual({
       list: read,
       detail: read,
       products: read,
       create,
+      copy: create,
       update,
       changeActive: update,
       addProducts: update,

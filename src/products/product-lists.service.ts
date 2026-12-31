@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { kstToday } from '../staff-members/kst-date';
 import type {
   AddProductListProductsDto,
+  CopyProductListDto,
   CreateProductListDto,
   ListProductListProductsQueryDto,
   ListProductListsQueryDto,
@@ -283,6 +284,58 @@ export class ProductListsService {
       data: { bpCodeId, name, createdBy: callerId, updatedBy: callerId },
       select: { productListId: true, updatedAt: true },
     });
+  }
+
+  /**
+   * 복사(2026-12-31 사용자 요청) — 포함한 상품을 원본과 같은 차례로 새 리스트에 넣는다. 새 리스트는 등록과 같이 비활성이고, 원본에
+   * 딸린 카테고리 리스트 · 가격 리스트는 복사하지 않는다. includeStores 면 적용 점포도 넣는다. 점포의 판매 일정과 카테고리 사용
+   * 여부는 점포가 정하는 값이라 옮기지 않는다.
+   */
+  copy(
+    callerId: number,
+    bp: TargetBpContext,
+    sourceId: number,
+    { name, includeStores }: CopyProductListDto,
+  ): Promise<CreateProductListResponseDto> {
+    return this.write(
+      callerId,
+      bp,
+      sourceId,
+      undefined,
+      async (tx, bpCodeId) => {
+        const items = await tx.productListItem.findMany({
+          where: { productListId: sourceId },
+          orderBy: ITEM_ORDER,
+          select: { productId: true },
+        });
+        const storeIds = includeStores ? await openStoresOf(tx, sourceId) : [];
+        const created = await tx.productList.create({
+          data: { bpCodeId, name, createdBy: callerId, updatedBy: callerId },
+          select: { productListId: true, updatedAt: true },
+        });
+        const { productListId } = created;
+        // 차례는 등록 일시가 정한다 — 한 시각으로 넣으면 상품 ID 순이 되므로 1ms 씩 앞당긴다
+        const now = Date.now();
+        if (items.length)
+          await tx.productListItem.createMany({
+            data: items.map(({ productId }, i) => ({
+              productListId,
+              productId,
+              createdAt: new Date(now - i),
+              createdBy: callerId,
+            })),
+          });
+        if (storeIds.length)
+          await tx.storeProductList.createMany({
+            data: storeIds.map((storeId) => ({
+              storeId,
+              productListId,
+              createdBy: callerId,
+            })),
+          });
+        return created;
+      },
+    );
   }
 
   update(
@@ -601,6 +654,20 @@ function lineOf(
     categories,
     isUnassigned: hasCategoryList && !categories.some((c) => c.isUsed),
   };
+}
+
+/**
+ * 복사할 적용 점포 — 폐점 · 삭제 점포는 새로 넣을 수 없어 제외한다(PL-3). 점포 행을 공유 잠금해 저장하는 사이 폐점 · 삭제되지
+ * 않게 한다(resolveStores 와 같다). 잠금을 기다린 사이 폐점됐으면 조건을 다시 보고 제외된다.
+ */
+async function openStoresOf(tx: Tx, productListId: number): Promise<number[]> {
+  const rows = await tx.$queryRaw<{ storeId: number }[]>`
+    SELECT "store_id" AS "storeId" FROM "stores"
+     WHERE "store_id" IN (SELECT "store_id" FROM "store_product_lists"
+                           WHERE "product_list_id" = ${productListId})
+       AND "store_status_code" <> 'CLOSED' AND NOT "is_hq" AND NOT "is_deleted"
+     ORDER BY "store_id" FOR SHARE`;
+  return rows.map((r) => r.storeId);
 }
 
 /** 쓰는 점포가 있어 막은 409 의 문구 */

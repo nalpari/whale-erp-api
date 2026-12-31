@@ -1275,6 +1275,154 @@ describe('상품 정보 관리 (e2e, DB)', () => {
       await call('post', '/products/lists', { name: ' ' }).expect(400);
     });
 
+    describe('복사', () => {
+      const copy = async (id: number, body: object, status = 201) =>
+        (
+          await call('post', `/products/lists/${id}/copies`, body).expect(
+            status,
+          )
+        ).body as { productListId: number; updatedAt: string };
+      let sourceId: number;
+      let productIds: number[];
+      let openStoreId: number;
+      let closedStoreId: number;
+
+      beforeAll(async () => {
+        sourceId = await addList('복사 원본');
+        productIds = [];
+        for (const name of ['복사 가', '복사 나', '복사 다'])
+          productIds.push((await add(name)).productId);
+        // 넣은 차례를 상품 ID 차례와 다르게 — 가 · 다 · 나
+        for (const i of [0, 2, 1])
+          await call(
+            'put',
+            `/products/lists/${sourceId}/products/${productIds[i]}`,
+          ).expect(200);
+        openStoreId = await addStore('복사 영업 점포');
+        closedStoreId = await addStore('복사 폐점 점포');
+        const deletedStoreId = await addStore('복사 삭제 점포');
+        await putStores(sourceId, 200, [
+          openStoreId,
+          closedStoreId,
+          deletedStoreId,
+        ]);
+        await closeStore(closedStoreId);
+        await prisma.store.update({
+          where: { storeId: deletedStoreId },
+          data: { isDeleted: true },
+        });
+        await prisma.storeProductList.updateMany({
+          where: { productListId: sourceId, storeId: openStoreId },
+          data: { isCategoryUsed: false },
+        });
+        await addCategoryList(sourceId, '복사 원본 카테고리');
+        await prisma.priceList.create({
+          data: {
+            bpCodeId,
+            productListId: sourceId,
+            priceListType: 'GENERAL',
+            name: '복사 원본 가격',
+            createdBy: by,
+          },
+        });
+        await call('patch', `/products/lists/${sourceId}/active`, {
+          isActive: true,
+        }).expect(200);
+      });
+
+      it('체크하지 않으면 상품만 같은 차례로, 비활성으로 — 카테고리 · 가격 리스트와 점포는 없다', async () => {
+        const before = await listDetail(sourceId);
+        const made = await copy(sourceId, {
+          name: '상품만 사본',
+          includeStores: false,
+        });
+        const d = await listDetail(made.productListId);
+        expect(d).toMatchObject({
+          name: '상품만 사본',
+          isActive: false,
+          categoryList: null,
+          priceLists: [],
+          stores: [],
+        });
+        expect(d.updatedAt).toBe(made.updatedAt);
+        expect(d.products.map((p) => p.productId)).toEqual(
+          [1, 2, 0].map((i) => productIds[i]),
+        );
+        // 원본은 그대로다
+        expect(await listDetail(sourceId)).toEqual(before);
+      });
+
+      it('체크하면 영업 점포만 함께 — 폐점 · 삭제 점포는 제외, 점포의 판매 일정은 그대로', async () => {
+        const schedules = () =>
+          prisma.productListSchedule.findMany({
+            where: { storeId: openStoreId },
+          });
+        const before = await schedules();
+        const { productListId } = await copy(sourceId, {
+          name: '점포 포함 사본',
+          includeStores: true,
+        });
+        expect(
+          await prisma.storeProductList.findMany({
+            where: { productListId },
+            select: { storeId: true, isCategoryUsed: true, createdBy: true },
+          }),
+        ).toEqual([
+          { storeId: openStoreId, isCategoryUsed: true, createdBy: by },
+        ]);
+        expect(await schedules()).toEqual(before);
+      });
+
+      it('사본을 바꿔도 원본은 그대로이고, 빈 리스트도 복사한다', async () => {
+        const { productListId } = await copy(sourceId, {
+          name: '바꿀 사본',
+          includeStores: true,
+        });
+        await call(
+          'delete',
+          `/products/lists/${productListId}/products/${productIds[0]}`,
+        ).expect(200);
+        await putStores(productListId, 200, []);
+        const source = await listDetail(sourceId);
+        expect(source.products).toHaveLength(3);
+        expect(source.stores.map((s) => s.storeId)).toContain(openStoreId);
+
+        const emptyId = await addList('빈 원본');
+        const empty = await copy(emptyId, {
+          name: '빈 사본',
+          includeStores: true,
+        });
+        expect(await listDetail(empty.productListId)).toMatchObject({
+          products: [],
+          stores: [],
+        });
+      });
+
+      it('입력 검사 400 · 없는 · 삭제한 · 표준 · 다른 BP 의 리스트 404 · 조회 권한만으로는 403', async () => {
+        const body = { name: '사본', includeStores: false };
+        for (const bad of [
+          { includeStores: false },
+          { name: ' ', includeStores: false },
+          { name: '가'.repeat(51), includeStores: false },
+          { name: '사본' },
+          { name: '사본', includeStores: null },
+          { name: '사본', includeStores: 'true' },
+        ])
+          await copy(sourceId, bad, 400);
+        const deletedId = await addList('삭제할 원본');
+        await call('delete', `/products/lists/${deletedId}`).expect(204);
+        const { productListId: standardId } =
+          await prisma.productList.findFirstOrThrow({
+            where: { bpCodeId, isStandard: true },
+          });
+        for (const id of [deletedId, standardId, 2147483647, 2147483648])
+          await copy(id, body, 404);
+        const path = `/products/lists/${sourceId}/copies`;
+        await call('post', path, body, otherBm).expect(404);
+        await call('post', path, body, fm).expect(403);
+      });
+    });
+
     it('새 점포에는 표준 상품 리스트가 기본으로 걸린다', async () => {
       const storeId = await addStore('기본 점포');
       expect(
