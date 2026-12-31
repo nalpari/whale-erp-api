@@ -235,7 +235,7 @@ export class ProductListsController {
     return this.lists.updateStores(user.id, bp, listIdOf(rawId), body);
   }
 
-  /** 삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 지운다(모두 지움 표시 — 담은 상품 · 가격 · 분류는 점포 상품 관리의 지난 일자에 보인다). 상품은 유지된다. */
+  /** 삭제. 붙은 카테고리 리스트와 가격 리스트도 함께 삭제한다(모두 지움 표시 — 포함한 상품 · 가격 · 분류는 점포 상품 관리의 지난 일자에 보인다). 상품은 유지된다. */
   @Delete(':id')
   @MenuPermission('delete')
   @HttpCode(HttpStatus.NO_CONTENT)
