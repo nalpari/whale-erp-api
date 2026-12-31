@@ -147,6 +147,16 @@ export function amountsOf(
   };
 }
 
+/**
+ * 점포의 도착 최소 시간(ORD-17). 설정 행이 없으면 0(「지금」)으로 본다 — 설정이 없으면 어차피 주문을 받지 않는 점포다.
+ * 결제 전 확인과 점포 정보가 함께 쓴다.
+ */
+export function minPickupMinutesOf(
+  setting: Pick<PickupStoreSetting, 'minPickupMinutes'> | null,
+): number {
+  return setting?.minPickupMinutes ?? 0;
+}
+
 /** 예상 픽업시간 — 앱의 여섯 칸 중 하나이고 점포의 도착 최소 시간 이상이다 (ORD-17). */
 export function isPickupMinutesAllowed(
   minutes: number,
