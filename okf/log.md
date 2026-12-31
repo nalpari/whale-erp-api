@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+* **Update**: [Pickup payments](/api/pickup-payments.md) · [Pickup order creation](/api/pickup-orders.md) — 결제 결과를 1분 넘게 모르면 다시 결제하게 하지 않는다. [다시 결제하기] 대신 [다시 확인] · [주문내역] · [홈으로]를 보인다(앱 · 명세에 맞춤). 결제 실패의 버튼 이름은 [다시 시도]다. [다른 수단으로 결제]는 결제 시도가 아니라 주문 버리기(`abandon`)라고 바로잡았다. 앱이 장바구니로 돌아가 새 주문을 만들기 때문이다. 컨트롤러 설명을 고치고 openapi 를 갱신했다. `store-catalog.service.ts` 는 `groupBy` 자리만 옮겨 그 원본의 `last_modified` 를 pickup-orders · pickup-stores · pos-auth · pickup-carts 에서 맞췄다. 동작 변경 없음.
 * **Creation**: [POS order history](/api/pos-order-history.md) — 매장 프로그램 주문내역 목록 · 상세(`GET /pickup/pos/orders` · `/{orderId}`, WHALEERP-835). 상세는 처리할 주문의 공용 주문 모양에 칸을 더한다. [POS authentication](/api/pos-auth.md) 원본 `pos-error.ts` 에 `ORDER_NOT_FOUND` 를 더했다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Products](/api/products.md) — 상품 리스트 복사 `POST /products/lists/:id/copies`(등록 권한, 2026-12-31 사용자 요청): 상품을 같은 순서로 새 비활성 리스트에 넣고, `includeStores` 가 true 면 적용 점포도 복사한다(폐점 · 삭제 점포 제외). 카테고리 · 가격 리스트와 점포 판매 일정은 복사하지 않는다. openapi 갱신, 마이그레이션 없음.
 * **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup order creation](/api/pickup-orders.md) — 매장정보(`GET /pickup/stores/:id/info`)가 도착 최소 시간 `minPickupMinutes` 를 준다. 장바구니가 첫 결제 전 확인 전에도 선택할 수 있는 픽업시간만 보이게 하려는 것이다. 설정 행이 없을 때 0 으로 보는 기준을 `order-rules.ts` 의 `minPickupMinutesOf` 하나로 모아 결제 전 확인과 함께 쓴다.

@@ -4,7 +4,7 @@ title: Pickup payments (KG Inicis)
 description: 픽업오더 결제 — KG이니시스 결제창 값 · 승인 · 망취소 · 대사. 결과를 모르는 결제를 어떻게 맞추는지와 매뉴얼에 없던 것. 고객 경로는 결제창 열기 · 결제 결과, 이니시스 인증 결과는 로그인 없이 받는다.
 tags: [pickup, payments, inicis]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-30T03:19:41Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T06:21:01Z }
 sources:
   - id: payments-service
     resource: ../../src/pickup/payments/payments.service.ts
@@ -13,7 +13,7 @@ sources:
   - id: orders-controller
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 결제창 열기 · 결제 결과
-    last_modified: 2026-12-29T06:48:46Z
+    last_modified: 2026-12-31T06:21:01Z
   - id: inicis-return-controller
     resource: ../../src/pickup/payments/inicis-return.controller.ts
     title: InicisReturnController — P_NEXT_URL 인증 결과
@@ -43,7 +43,7 @@ sources:
 
 | 경로 | 하는 일 |
 | --- | --- |
-| `POST /pickup/me/orders/{orderId}/payments` | 결제창 열기(`start`) — 본문 `{ method }`(CARD · KAKAO_PAY · NAVER_PAY · TOSS_PAY), 201 `{ fields }`. [다시 시도] · [다른 수단으로 결제]도 새 시도다 |
+| `POST /pickup/me/orders/{orderId}/payments` | 결제창 열기(`start`) — 본문 `{ method }`(CARD · KAKAO_PAY · NAVER_PAY · TOSS_PAY), 201 `{ fields }`. [다시 시도]도 같은 주문의 새 시도다. [다른 수단으로 결제]는 여기를 부르지 않는다 — 앱이 주문을 버리고(`abandon`) 장바구니로 돌아가 새 주문을 만든다 |
 | `GET /pickup/me/orders/{orderId}/payment` | 결제 결과(`findOutcome`) — `PAID`(픽업번호 · 도착 예정 시각) · `FAILED`(code · message) · `CONFIRMING`(잠시 뒤 다시 묻는다) |
 | `POST /pickup/payments/inicis/return` | 이니시스 인증 결과(P_NEXT_URL) — 로그인 없음, form 으로 받아 승인하고 웹뷰에 짧은 화면(200 HTML)을 준다. openapi 에서 뺐다 |
 

@@ -33,7 +33,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-31T01:00:00Z
+    last_modified: 2026-12-31T06:21:01Z
   - id: menu-sections
     resource: ../../src/pickup/catalog/menu-sections.ts
     title: 메뉴 목록 순서

@@ -4,7 +4,7 @@ title: Pickup order creation
 description: 픽업오더 주문 생성 — 결제 전 확인 · 결제 대기 주문 · 승인 직전 확인 · 접수대기 전환과 주문번호 · 픽업번호 발급. 고객 경로는 /pickup/me/orders(고객 토큰).
 tags: [pickup, orders, catalog, numbering]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-31T03:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-31T06:21:01Z }
 sources:
   - id: orders-service
     resource: ../../src/pickup/orders/orders.service.ts
@@ -13,7 +13,7 @@ sources:
   - id: orders-controller
     resource: ../../src/pickup/orders/orders.controller.ts
     title: OrdersController — 고객 주문 경로
-    last_modified: 2026-12-29T04:48:00Z
+    last_modified: 2026-12-31T06:21:01Z
   - id: request-notes-controller
     resource: ../../src/pickup/request-notes/request-notes.controller.ts
     title: RequestNotesController — 최근 요청사항 조회 · 삭제
@@ -41,7 +41,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService — 1팀 표를 읽는 유일한 곳
-    last_modified: 2026-12-31T01:00:00Z
+    last_modified: 2026-12-31T06:21:01Z
   - id: settings-migration
     resource: ../../prisma/migrations/20261217100517_team3_pickup_order_settings/migration.sql
     title: 점포 주문 설정 · 번호 발급 기록
@@ -56,7 +56,7 @@ sources:
 4. `completePayment` — 승인된 주문을 접수대기로 넘기고 번호를 매기고, 회원 장바구니를 비우고, 요청사항을 최근 요청사항에 넣는다
    (S-OCAPPR · S-OCNUMB · S-PRNOTE · [Pickup carts](/api/pickup-carts.md)).
 
-[주문 취소]는 `abandon` 이고 결제 실패로 남긴다. 고객 취소(`cancel`)는
+[주문 취소] · [다른 수단으로 결제]는 `abandon` 이고 결제 실패로 남긴다. 고객 취소(`cancel`)는
 [Pickup cancellation and refunds](/api/pickup-refunds.md) 에 있다.[^orders-service]
 
 # 경로
@@ -65,7 +65,7 @@ sources:
 |---|---|
 | `POST /pickup/me/orders/check` | 결제 전 확인(`check`) — 저장하지 않음, 200 `OrderCheckDto` |
 | `POST /pickup/me/orders` | [동의하고 결제](`create`) — 201 `{ orderId, paymentAmount }`, 걸리면 409 `ORDER_CHECK_FAILED` + `check` |
-| `POST /pickup/me/orders/{orderId}/abandon` | 결제 실패 화면의 [주문 취소](`abandon`) — 204, 이미 버렸어도 204, 결제됐으면 409 `ORDER_ALREADY_PAID` |
+| `POST /pickup/me/orders/{orderId}/abandon` | 결제 실패 화면의 [주문 취소] · [다른 수단으로 결제](`abandon`) — 204, 이미 버렸어도 204, 결제됐으면 409 `ORDER_ALREADY_PAID` |
 | `POST /pickup/me/orders/{orderId}/cancel` | 고객 취소(`cancel`) — 200 `{ orderId, canceledAt }`, 다시 보내면 처음 결과 |
 
 - 고객 토큰(`@UserTypes('customer')` · `@CurrentCustomer()`)만 받는다. 명세 권한이 회원이라 결제 전 확인도 로그인해야 한다(S-PYCHCK).

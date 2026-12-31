@@ -41,7 +41,7 @@ sources:
   - id: store-catalog
     resource: ../../src/pickup/catalog/store-catalog.service.ts
     title: StoreCatalogService.findOperatingOptions — 운영 중인 옵션
-    last_modified: 2026-12-31T01:00:00Z
+    last_modified: 2026-12-31T06:21:01Z
 ---
 
 # 무엇을 저장하나

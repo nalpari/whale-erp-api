@@ -103,7 +103,7 @@ export class OrdersController {
   @ApiOperation({
     summary: '결제창 열기',
     description:
-      '결제 대기 주문의 결제 시도를 만들고 이니시스 결제창에 넘길 칸을 준다. [다시 시도] · [다른 수단으로 결제]도 새 시도다. 결제창을 마치면 앱은 결제 결과를 묻는다.',
+      '결제 대기 주문의 결제 시도를 만들고 이니시스 결제창에 넘길 칸을 준다. [다시 시도]도 같은 주문의 새 시도다. [다른 수단으로 결제]는 주문을 버리고(abandon) 장바구니에서 새 주문을 만든다. 결제창을 마치면 앱은 결제 결과를 묻는다.',
   })
   @ApiParam(ORDER_ID)
   @ApiCreatedResponse({ type: PaymentWindowDto })
@@ -155,7 +155,7 @@ export class OrdersController {
   @ApiOperation({
     summary: '결제 대기 주문 버리기',
     description:
-      '결제 실패 화면의 [주문 취소] — 결제 대기 주문을 결제 실패로 남긴다. 이미 버렸으면 그대로 204.',
+      '결제 실패 화면의 [주문 취소] · [다른 수단으로 결제] — 결제 대기 주문을 결제 실패로 남긴다. 이미 버렸으면 그대로 204.',
   })
   @ApiParam(ORDER_ID)
   @ApiNoContentResponse({ description: '버림' })
