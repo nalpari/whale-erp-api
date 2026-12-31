@@ -123,9 +123,9 @@ sources:
 
 앱의 점포 지도 창(PL-STRINF SIF-03)이 웹뷰로 연다. Swagger 에서는 뺀다(`@ApiExcludeController`).[^store-map]
 
-- 점포 번호만 받는다. 이름 · 좌표는 `findVisibleStores` 로 앱에 보이는 점포에서 읽는다 — 주소로 받은 글을 우리 도메인 페이지에 띄우면 그 도메인으로 아무 글이나 보일 수 있다. 보이지 않는 점포 · 좌표 없음은 404, `KAKAO_MAP_JS_KEY` 가 없으면 503. 앱은 HTTP 오류를 모두 불러오기 실패로 본다.
+- 점포 번호만 받는다. 이름 · 좌표는 `findVisibleStores` 로 앱에 보이는 점포에서 읽는다 — 주소로 받은 글을 우리 도메인 페이지에 띄우면 그 도메인으로 아무 글이나 보일 수 있다. 보이지 않는 점포 · 좌표 없음은 404, `KAKAO_MAP_APP_KEY`(직원 근무 앱 웹과 같은 이름 · 값) 가 없으면 503. 앱은 HTTP 오류를 모두 불러오기 실패로 본다.
 - 값은 `<script type="application/json">` 한 덩어리로 넣고 `<` · `>` · `&` · U+2028 · U+2029 를 `\uXXXX` 로 바꾼다(`jsonForScript`). 점포명은 `textContent` 로만 넣는다.[^store-map-page]
-- CSP 는 `default-src 'none'`, 인라인 스크립트는 요청마다 만든 nonce 만, 카카오 스크립트 · 타일 주소만 연다. 카카오가 실제로 부르는 주소는 도메인 등록 뒤 개발 서버에서 확인하고 막힌 것만 `KAKAO_SCRIPTS` · `KAKAO_IMAGES` 에 더한다. nonce 가 요청마다 달라 `no-store` 다. 오류(404 · 503)도 `no-store` 라 좌표 · 키를 넣은 뒤 다시 열면 바로 보인다.
+- CSP 는 `default-src 'none'`, 인라인 스크립트는 요청마다 만든 nonce 만, 카카오 스크립트 · 타일 주소만 연다. 카카오 주소는 `KAKAO_SCRIPTS` · `KAKAO_IMAGES` 두 곳이다 — sdk.js 가 `*.kakaocdn.net` 의 kakao.js · 타일을 불러 daumcdn.net 과 함께 연다(2026-12-31 도메인 등록 뒤 확인). 막힌 것이 더 나오면 여기에만 더한다. nonce 가 요청마다 달라 `no-store` 다. 오류(404 · 503)도 `no-store` 라 좌표 · 키를 넣은 뒤 다시 열면 바로 보인다.
 - **Referrer-Policy 를 `no-referrer` 로 하지 않는다.** 카카오가 Referer 로 「JavaScript SDK 도메인」을 확인한다 — 앞단(nginx)에서 덮어도 지도가 나오지 않는다.
 - 지도 끌기 · 확대 · 두 번 탭 확대(`disableDoubleClickZoom`)는 `MAP_OPTIONS` 에서 막는다(창은 끌어내려 닫는다, 2026-12-30 우선 이렇게). 다 그리면 `MapSheet.postMessage('ready')`, 그 전에 스크립트를 불러오지 못하거나 오류가 나면 `'error'` — 먼저 생긴 것 하나만 알린다. 응답이 없으면 앱의 10초 시간 초과가 실패로 본다. 「다 그림」은 tilesloaded 이고, 타일 일부가 실패하면 SDK 가 tilesloaded 를 보내지 않으므로 지도 · 마커를 그렸고 타일(256px 이상 그림)을 한 장이라도 받았으면, 실패한 타일이 있을 때는 곧바로, 응답 없이 매달린 타일이 있을 때는 첫 타일 3초 뒤(`SETTLE_MS`) 다 그린 것으로 본다. 그림의 load 는 window 까지 오지 않아 document 에서 받는다. 한 장도 못 받으면 알리지 않는다. 고객 위치는 쓰지 않는다(MBR-46).
 

@@ -25,7 +25,7 @@ const TILE_PX = 256;
 /** 첫 타일을 받고 이만큼(ms) 지나면 나머지 타일이 매달려 있어도 다 그린 것으로 본다. 앱의 시간 초과(10초)보다 짧게. */
 const SETTLE_MS = 3000;
 
-/** 카카오 SDK · 그것이 더 부르는 스크립트 · 지도 타일. 도메인 등록 뒤 막힌 것이 있으면 여기에만 더한다. */
+/** 카카오 SDK · 그것이 더 부르는 스크립트 · 지도 타일. sdk.js 는 kakaocdn.net 의 kakao.js · 타일을 부른다(2026-12-31 확인). 막힌 것이 더 나오면 여기에만 더한다. */
 const KAKAO_SCRIPTS =
   'https://dapi.kakao.com https://*.daumcdn.net https://*.kakaocdn.net';
 const KAKAO_IMAGES =

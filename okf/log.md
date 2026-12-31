@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+* **Update**: [Pickup store screens](/api/pickup-stores.md) — 점포 지도 페이지 CSP 의 스크립트 · 그림에 `https://*.kakaocdn.net` 을 더했다(실제 sdk.js 가 kakaocdn.net 의 kakao.js · 타일을 불러 막히던 것). 키 환경 값 이름을 `KAKAO_MAP_JS_KEY` 에서 `KAKAO_MAP_APP_KEY` 로 바꿨다(직원 근무 앱 웹과 같은 이름, 아직 어느 서버에도 넣지 않아 호환 처리 없음).
 * **Update**: [Store products](/api/store-products.md) — 카테고리 리스트만 삭제해도 지난 일정에는 연결됐던 분류를 보여 준다(2026-12-31 사용자 결정 — 상품 리스트의 삭제 여부를 보지 않는다). 점포가 아직 파는 리스트의 오늘에는 쓰지 않는다. openapi 갱신.
 * **Update**: [Store products](/api/store-products.md) — 분류 사용 저장이 상품 리스트 삭제 여부를 쓰기 잠금 안에서 다시 확인한다(PR #419 리뷰). 저장과 삭제가 겹치면 삭제된 리스트의 카테고리 사용 값이 바뀌던 것을 400 으로 막는다.
 * **Update**: [Pickup store screens](/api/pickup-stores.md) · [Pickup carts](/api/pickup-carts.md) · [Pickup order creation](/api/pickup-orders.md) · [POS authentication](/api/pos-auth.md) — 점포 메뉴 읽기(`store-catalog.service.ts`)가 지운 분류(`categories.is_deleted`)를 제외한다(2026-12-30 분류 논리 삭제에 맞춤). 응답 모양은 변경되지 않는다. 같은 변경으로 고친 원본의 `last_modified` 를 categories · products · store-products 에서도 맞췄다.
