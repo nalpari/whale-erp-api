@@ -1315,6 +1315,17 @@ describe('상품 정보 관리 (e2e, DB)', () => {
           where: { productListId: sourceId, storeId: openStoreId },
           data: { isCategoryUsed: false },
         });
+        // 원본을 가리키는 판매 일정 — 없으면 일정을 복사해도 시험이 통과한다
+        await prisma.productListSchedule.create({
+          data: {
+            storeId: openStoreId,
+            productListId: sourceId,
+            listRole: 'PERIOD',
+            startDate: new Date('2099-01-01'),
+            endDate: new Date('2099-01-31'),
+            createdBy: by,
+          },
+        });
         await addCategoryList(sourceId, '복사 원본 카테고리');
         await prisma.priceList.create({
           data: {
@@ -1370,6 +1381,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         ).toEqual([
           { storeId: openStoreId, isCategoryUsed: true, createdBy: by },
         ]);
+        expect(before.map((s) => s.productListId)).toContain(sourceId);
         expect(await schedules()).toEqual(before);
       });
 
@@ -1398,7 +1410,7 @@ describe('상품 정보 관리 (e2e, DB)', () => {
         });
       });
 
-      it('입력 검사 400 · 없는 · 삭제한 · 표준 · 다른 BP 의 리스트 404 · 조회 권한만으로는 403', async () => {
+      it('입력 검사 400 · 없는 · 삭제한 · 표준 · 다른 BP 의 리스트 404 · 메뉴 권한이 없으면 403', async () => {
         const body = { name: '사본', includeStores: false };
         for (const bad of [
           { includeStores: false },
